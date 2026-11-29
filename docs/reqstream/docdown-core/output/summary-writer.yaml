@@ -99,6 +99,7 @@ sections:
                   - SummaryWriter_WriteAsync_LookedForZeroFeature_OutlinesTheZero
                   - SummaryWriter_WriteAsync_FeatureWithDetail_RendersDetailInParentheses
                   - SummaryWriter_WriteAsync_UnknownFormat_OmitsGistRatherThanGuessing
+                  - SummaryWriter_WriteAsync_OpenXmlVariantFormat_NamesFamilyInGist
 
               - id: DocDownCore-Output-SummaryWriter-ImageSummary
                 title: >-

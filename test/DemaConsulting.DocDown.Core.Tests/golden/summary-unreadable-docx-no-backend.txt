@@ -14,7 +14,7 @@ Failure
 No registered extractor supports the detected format.
 Detected format: docx (application/vnd.openxmlformats-officedocument.wordprocessingml.document) - detected by file extension
 
-Core does not extract 'docx' itself; that capability comes from the separate DemaConsulting.DocDown.Word extractor package, which a host registers with the engine.
+Core does not extract 'docx' itself; that capability comes from the separate DemaConsulting.DocDown.Office extractor package, which a host registers with the engine.
 
 Backend
 -------

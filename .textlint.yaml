@@ -201,6 +201,7 @@ words:
   # Open XML variant extensions (template/macro-enabled forms); genuine file-type tokens.
   - dotm
   - vssx
+  - vssm
 
   # ApiMark integration: the ApiMark package/tool token and the source-language names appearing in
   # its self-validation test identifiers and its feature list. All genuine technical or product

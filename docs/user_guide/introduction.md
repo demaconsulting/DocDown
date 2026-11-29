@@ -306,8 +306,9 @@ Core directly; install Core yourself only when you are building a backend of you
 | PowerPoint | `.pptx`+ | `DemaConsulting.DocDown.Office` | Yes | With `DemaConsulting.DocDown.PowerPoint.Rendering` |
 | Visio | `.vsdx`+ | `DemaConsulting.DocDown.Office` | Yes | With `DemaConsulting.DocDown.Visio.Rendering` |
 
-The `+` marks variants: the macro-enabled, template, and slide-show forms of each format, read exactly like the base
-format (macros are never executed):
+The variants are the macro-enabled, template, and slide-show forms of each format, read exactly like the base
+format. Detection is by file extension; the main-part content type is not consulted, and an embedded macro project
+is ignored, so macros are never executed:
 
 - **Word:** `.docm`, `.dotx`, `.dotm`
 - **Excel:** `.xlsm`, `.xltx`, `.xltm`

@@ -68,6 +68,36 @@ public class DocDownPowerPointRenderingTests
     }
 
     /// <summary>
+    ///     Proves a page-rendering request renders each template, slide-show, and macro-enabled variant.
+    /// </summary>
+    /// <param name="extension">The variant file extension.</param>
+    /// <param name="contentType">The variant main-part content type.</param>
+    [Theory]
+    [InlineData(".pptm", "application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml")]
+    [InlineData(".potx", "application/vnd.openxmlformats-officedocument.presentationml.template.main+xml")]
+    [InlineData(".potm", "application/vnd.ms-powerpoint.template.macroEnabled.main+xml")]
+    [InlineData(".ppsx", "application/vnd.openxmlformats-officedocument.presentationml.slideshow.main+xml")]
+    [InlineData(".ppsm", "application/vnd.ms-powerpoint.slideshow.macroEnabled.main+xml")]
+    public async Task DocDownPowerPointRendering_Render_Variant_ProducesValidPngPages(string extension, string contentType)
+    {
+        // Arrange: the probe presentation retyped as the variant and saved under its extension
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "probe" + extension, PptxRenderingFixtures.ProbeAs(contentType));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract with page rendering requested
+        var result = await engine.ExtractAsync(input, scratch, RenderingOptions(), Ct);
+
+        // Assert: the rendering backend produced a valid PNG for the first slide
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Equal("powerpoint-rendering", result.SelectedExtractor?.Id);
+        var bytes = await File.ReadAllBytesAsync(Path.Join(scratch, "pages", "page0001.png"), Ct);
+        Assert.True(Png.HasSignature(bytes), "the rendered slide does not carry the PNG signature");
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves repeated renders of the same presentation in the same environment are byte-identical.
     /// </summary>
     [Fact]

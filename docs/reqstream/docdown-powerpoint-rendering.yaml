@@ -59,6 +59,7 @@ sections:
           - DocDown-OTS-CanvasNet
         tests:
           - DocDownPowerPointRendering_Render_ProbePresentation_ProducesValidPngPages
+          - DocDownPowerPointRendering_Render_Variant_ProducesValidPngPages
           - PowerPointPageRenderingExtractor_ExtractAsync_RenderRequested_WritesPagePngs
 
       - id: DocDownPowerPointRendering-SelectedWhenPagesRequested

@@ -376,6 +376,47 @@ public class SummaryWriterTests
     }
 
     /// <summary>
+    ///     Proves the gist names each Open XML variant by its family and measures it in the family's unit.
+    /// </summary>
+    /// <param name="formatId">The variant's format identifier.</param>
+    /// <param name="mediaType">The variant's media type.</param>
+    /// <param name="expectedGist">The gist the summary must open with.</param>
+    [Theory]
+    [InlineData("potx", "application/vnd.openxmlformats-officedocument.presentationml.template", "A 3-slide PowerPoint presentation; extracted")]
+    [InlineData("ppsm", "application/vnd.ms-powerpoint.slideshow.macroEnabled.12", "A 3-slide PowerPoint presentation; extracted")]
+    [InlineData("dotx", "application/vnd.openxmlformats-officedocument.wordprocessingml.template", "A 3-page Word document; extracted")]
+    [InlineData("vstx", "application/vnd.ms-visio.template", "A 3-page Visio drawing; extracted")]
+    [InlineData("xltx", "application/vnd.openxmlformats-officedocument.spreadsheetml.template", "An Excel workbook; extracted")]
+    public async Task SummaryWriter_WriteAsync_OpenXmlVariantFormat_NamesFamilyInGist(
+        string formatId, string mediaType, string expectedGist)
+    {
+        // Arrange: a run whose detected format is an Open XML variant
+        using var temp = new TempScratch();
+        var folder = ScratchFolder.Prepare(Path.Join(temp.Path, "out"), ScratchFolderMode.CleanIfDocDownFolder);
+        var sink = new ExtractionSink(folder, Options());
+        await WriteTextWithFeatures(sink);
+        var report = new ExtractionReport(
+            ExtractionOutcome.Produced,
+            DocumentSource.FromFile(temp.CreateFile("source.bin", "hello")),
+            new FormatDetection(DocumentFormat.Custom(formatId, mediaType), DetectionBasis.Extension),
+            SuccessExtractor(),
+            DefaultEnvironment(),
+            Options(),
+            FixedTimestamp,
+            null,
+            "DemaConsulting.DocDown.TestSupport");
+        var content = await ContentWriter.WriteAsync(sink, "Document", Ct);
+        var reviewComments = await ReviewCommentsWriter.WriteAsync(sink, Ct);
+
+        // Act: render the summary
+        await SummaryWriter.WriteAsync(folder, sink, report, content, reviewComments, Ct);
+        var summary = await File.ReadAllTextAsync(Path.Join(folder.AbsolutePath, "summary.txt"), Ct);
+
+        // Assert: the gist names the family and uses its unit
+        Assert.Contains(expectedGist, summary, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Proves the gist is omitted when the detected format has no plain-English name.
     /// </summary>
     [Fact]
