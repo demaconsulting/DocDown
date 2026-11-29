@@ -65,11 +65,12 @@ public class DocDownVisioRenderingTests
     }
 
     /// <summary>
-    ///     Proves a page-rendering request renders each Visio template variant.
+    ///     Proves a page-rendering request renders each non-default Visio variant (macro-enabled drawing and templates).
     /// </summary>
     /// <param name="extension">The variant file extension.</param>
     /// <param name="contentType">The variant main-part content type.</param>
     [Theory]
+    [InlineData(".vsdm", "application/vnd.ms-visio.drawing.macroEnabled.main+xml")]
     [InlineData(".vstx", "application/vnd.ms-visio.template.main+xml")]
     [InlineData(".vstm", "application/vnd.ms-visio.template.macroEnabled.main+xml")]
     public async Task DocDownVisioRendering_Render_Variant_ProducesValidPngPage(string extension, string contentType)
