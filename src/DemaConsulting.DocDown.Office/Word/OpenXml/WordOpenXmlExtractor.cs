@@ -58,7 +58,7 @@ public sealed class WordOpenXmlExtractor : IDocumentExtractor, ISelfValidating
     public string DisplayName => "Word (Open XML SDK)";
 
     /// <inheritdoc />
-    public IReadOnlyCollection<CoreFormat> SupportedFormats => [CoreFormat.Docx];
+    public IReadOnlyCollection<CoreFormat> SupportedFormats => [CoreFormat.Docx, CoreFormat.Docm, CoreFormat.Dotx, CoreFormat.Dotm];
 
     /// <inheritdoc />
     public int Priority => 10;

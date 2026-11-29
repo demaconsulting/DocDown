@@ -44,7 +44,7 @@ Install one format package per format you read; each brings `DemaConsulting.DocD
 
 ```bash
 dotnet add package DemaConsulting.DocDown.Pdf      # .pdf
-dotnet add package DemaConsulting.DocDown.Office   # .docx, .xlsx, .pptx, .vsdx, .vsdm
+dotnet add package DemaConsulting.DocDown.Office   # .docx/.docm/.dotx/.dotm, .xlsx/.xlsm/.xltx/.xltm, .pptx/.pptm/.potx/.potm/.ppsx/.ppsm, .vsdx/.vsdm/.vstx/.vstm
 ```
 
 Page images come from optional add-on packages: `DemaConsulting.DocDown.Pdf.Rendering`,

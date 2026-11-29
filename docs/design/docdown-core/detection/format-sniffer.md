@@ -24,7 +24,9 @@ nothing for an instance to carry.
 - **`PdfSignature`** (`static byte[]`) — The `%PDF-` ASCII signature.
 
 The extension table maps `.pdf`, `.docx`/`.doc`, `.xlsx`/`.xls`, `.pptx`/`.ppt`, `.vsdx`/`.vsdm`/`.vsd`,
-`.html`/`.htm`, and `.txt`/`.text`/`.log` to their formats — the `.doc`, `.xls`, `.ppt`, and `.vsd`
+`.html`/`.htm`, and `.txt`/`.text`/`.log` to their formats, plus the macro-enabled, template, and slide-show
+Open XML variants (`.docm`, `.dotx`, `.dotm`, `.xlsm`, `.xltx`, `.xltm`, `.pptm`, `.potx`, `.potm`, `.ppsx`,
+`.ppsm`, `.vstx`, `.vstm`), each with its own format identifier — the `.doc`, `.xls`, `.ppt`, and `.vsd`
 entries are the legacy binary Office formats, detectable but not extractable. Recognizing an
 extension here does not imply an extractor is registered for it — that is `ExtractorSelector`'s
 concern, and it reports the absence honestly by name.

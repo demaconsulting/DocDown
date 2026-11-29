@@ -50,6 +50,19 @@ public static class ExtractorSelector
         ["pptx"] = "DemaConsulting.DocDown.PowerPoint",
         ["vsdx"] = "DemaConsulting.DocDown.Visio",
         ["vsdm"] = "DemaConsulting.DocDown.Visio",
+        ["docm"] = "DemaConsulting.DocDown.Word",
+        ["dotx"] = "DemaConsulting.DocDown.Word",
+        ["dotm"] = "DemaConsulting.DocDown.Word",
+        ["xlsm"] = "DemaConsulting.DocDown.Excel",
+        ["xltx"] = "DemaConsulting.DocDown.Excel",
+        ["xltm"] = "DemaConsulting.DocDown.Excel",
+        ["pptm"] = "DemaConsulting.DocDown.PowerPoint",
+        ["potx"] = "DemaConsulting.DocDown.PowerPoint",
+        ["potm"] = "DemaConsulting.DocDown.PowerPoint",
+        ["ppsx"] = "DemaConsulting.DocDown.PowerPoint",
+        ["ppsm"] = "DemaConsulting.DocDown.PowerPoint",
+        ["vstx"] = "DemaConsulting.DocDown.Visio",
+        ["vstm"] = "DemaConsulting.DocDown.Visio",
         ["html"] = "DemaConsulting.DocDown.Html"
     };
 

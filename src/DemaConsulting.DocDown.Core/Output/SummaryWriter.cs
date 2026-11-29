@@ -213,10 +213,10 @@ public static class SummaryWriter
     private static (string Article, string Noun)? FormatPhrase(string? formatId) => formatId switch
     {
         "pdf" => ("A", "PDF document"),
-        "docx" or "doc" => ("A", "Word document"),
-        "xlsx" or "xls" => ("An", "Excel workbook"),
-        "pptx" or "ppt" => ("A", "PowerPoint presentation"),
-        "vsdx" or "vsdm" or "vsd" => ("A", "Visio drawing"),
+        "docx" or "doc" or "docm" or "dotx" or "dotm" => ("A", "Word document"),
+        "xlsx" or "xls" or "xlsm" or "xltx" or "xltm" => ("An", "Excel workbook"),
+        "pptx" or "ppt" or "pptm" or "potx" or "potm" or "ppsx" or "ppsm" => ("A", "PowerPoint presentation"),
+        "vsdx" or "vsdm" or "vsd" or "vstx" or "vstm" => ("A", "Visio drawing"),
         "html" => ("An", "HTML document"),
         "text" => ("A", "plain-text document"),
         _ => null
@@ -235,7 +235,7 @@ public static class SummaryWriter
     private static (int Count, string Noun)? UnitCount(string? formatId, DocumentInfo? info)
     {
         // A workbook reports its sheet count as the part count, because each sheet becomes a part
-        var count = formatId is "xlsx" or "xls" ? info?.PartCount : info?.PageCount;
+        var count = formatId is "xlsx" or "xls" or "xlsm" or "xltx" or "xltm" ? info?.PartCount : info?.PageCount;
         return count is > 0 ? (count.Value, UnitNoun(formatId)) : null;
     }
 
@@ -252,8 +252,8 @@ public static class SummaryWriter
     /// </remarks>
     private static string UnitNoun(string? formatId) => formatId switch
     {
-        "pptx" or "ppt" => "slide",
-        "xlsx" or "xls" => "sheet",
+        "pptx" or "ppt" or "pptm" or "potx" or "potm" or "ppsx" or "ppsm" => "slide",
+        "xlsx" or "xls" or "xlsm" or "xltx" or "xltm" => "sheet",
         _ => "page"
     };
 

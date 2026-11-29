@@ -58,7 +58,7 @@ public sealed class VisioOpenXmlExtractor : IDocumentExtractor, ISelfValidating
     public string DisplayName => "Visio (Open Packaging)";
 
     /// <inheritdoc />
-    public IReadOnlyCollection<CoreFormat> SupportedFormats => [CoreFormat.Vsdx, CoreFormat.Vsdm];
+    public IReadOnlyCollection<CoreFormat> SupportedFormats => [CoreFormat.Vsdx, CoreFormat.Vsdm, CoreFormat.Vstx, CoreFormat.Vstm];
 
     /// <inheritdoc />
     public int Priority => 10;

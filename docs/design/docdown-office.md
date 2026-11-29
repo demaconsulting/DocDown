@@ -23,7 +23,10 @@ ordinary; renaming them would have been churn that served the packaging rather t
 
 ## Architecture
 
-The system has four format subsystems.
+The system has four format subsystems. Each also reads its macro-enabled, template, and slide-show
+Open XML variants (`.docm`/`.dotx`/`.dotm`, `.xlsm`/`.xltx`/`.xltm`, `.pptm`/`.potx`/`.potm`/`.ppsx`/`.ppsm`,
+`.vstx`/`.vstm`) through the same backend as the base format; the variants differ only in the content type of
+the main package part.
 
 - **Word** — a managed Open XML SDK backend for `.docx`. See the *DemaConsulting.DocDown.Office Word Subsystem
   Design*.

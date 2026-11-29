@@ -117,7 +117,7 @@ public sealed class VisioPageRenderingExtractor : IDocumentExtractor, ISelfValid
     ///     backend, so the macro-enabled <c>.vsdm</c> variant is supported by construction, the same
     ///     package structure with only a different macro-enabled content type.
     /// </remarks>
-    public IReadOnlyCollection<CoreFormat> SupportedFormats => [CoreFormat.Vsdx, CoreFormat.Vsdm];
+    public IReadOnlyCollection<CoreFormat> SupportedFormats => [CoreFormat.Vsdx, CoreFormat.Vsdm, CoreFormat.Vstx, CoreFormat.Vstm];
 
     /// <inheritdoc />
     /// <remarks>

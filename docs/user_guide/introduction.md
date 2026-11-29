@@ -289,10 +289,10 @@ Core directly; install Core yourself only when you are building a backend of you
 | Format | Package (all prefixed `DemaConsulting.DocDown.`) | Optional extra | Platform note |
 | --- | --- | --- | --- |
 | PDF `.pdf` | `Pdf` | `Pdf.Rendering` for page images | Fully managed; every platform |
-| Word `.docx` | `Office` | — | Managed; every platform |
-| Excel `.xlsx` | `Office` | — | Managed; a workbook is not paginated |
-| PowerPoint `.pptx` | `Office` | `PowerPoint.Rendering` for slide images | Fully managed |
-| Visio `.vsdx`, `.vsdm` | `Office` | `Visio.Rendering` for page images | Fully managed |
+| Word `.docx`+ | `Office` | — | Managed; every platform |
+| Excel `.xlsx`+ | `Office` | — | Managed; a workbook is not paginated |
+| PowerPoint `.pptx`+ | `Office` | `PowerPoint.Rendering` for slide images | Fully managed |
+| Visio `.vsdx`+ | `Office` | `Visio.Rendering` for page images | Fully managed |
 | Any format, from a shell | `Tool` | — | Global or local tool manifest install |
 | Your own backend | `Core` | — | Abstractions only; extracts nothing itself |
 
@@ -301,10 +301,18 @@ Core directly; install Core yourself only when you are building a backend of you
 | Format | Extensions | Package | Text, tables, images | Page images |
 | --- | --- | --- | --- | --- |
 | PDF | `.pdf` | `DemaConsulting.DocDown.Pdf` | Yes | With `DemaConsulting.DocDown.Pdf.Rendering` |
-| Word | `.docx` | `DemaConsulting.DocDown.Office` | Yes | No |
-| Excel | `.xlsx` | `DemaConsulting.DocDown.Office` | Yes | Not applicable; not paginated |
-| PowerPoint | `.pptx` | `DemaConsulting.DocDown.Office` | Yes | With `DemaConsulting.DocDown.PowerPoint.Rendering` |
-| Visio | `.vsdx`, `.vsdm` | `DemaConsulting.DocDown.Office` | Yes | With `DemaConsulting.DocDown.Visio.Rendering` |
+| Word | `.docx`+ | `DemaConsulting.DocDown.Office` | Yes | No |
+| Excel | `.xlsx`+ | `DemaConsulting.DocDown.Office` | Yes | Not applicable; not paginated |
+| PowerPoint | `.pptx`+ | `DemaConsulting.DocDown.Office` | Yes | With `DemaConsulting.DocDown.PowerPoint.Rendering` |
+| Visio | `.vsdx`+ | `DemaConsulting.DocDown.Office` | Yes | With `DemaConsulting.DocDown.Visio.Rendering` |
+
+The `+` marks variants: the macro-enabled, template, and slide-show forms of each format, read exactly like the base
+format (macros are never executed):
+
+- **Word:** `.docm`, `.dotx`, `.dotm`
+- **Excel:** `.xlsm`, `.xltx`, `.xltm`
+- **PowerPoint:** `.pptm`, `.potx`, `.potm`, `.ppsx`, `.ppsm`
+- **Visio:** `.vsdm`, `.vstx`, `.vstm` (stencils `.vssx` and `.vssm` are not supported)
 
 Formats DocDown recognizes but does not extract today:
 
