@@ -3,13 +3,12 @@
 ![DemaConsulting.DocDown.Visio Structure](VisioView.svg)
 
 `DemaConsulting.DocDown.Visio` is the Visio extraction subsystem for the DocDown output contract. It reads each page
-name, the text of the shapes that carry text, the directed connections between shapes, embedded
-images, and metadata from modern `.vsdx` and `.vsdm` drawings, through the file itself. Rendered page
-images are a separate, opt-in concern provided by the `DemaConsulting.DocDown.Visio.Rendering` package; this
-subsystem's own backend always states that it provides no rendered pages. Every artifact is written
-through `IExtractionSink`, and the subsystem reports what it extracted through looked-for content
-inventory and short notes for attempted steps it could not complete. Legacy binary `.vsd` drawings
-are not supported and are returned as unreadable.
+name, the text of the shapes that carry text, the directed connections between shapes, embedded images, and metadata
+from modern `.vsdx` and `.vsdm` drawings and the `.vstx`/`.vstm` templates, through the file itself. Rendered page
+images are a separate, opt-in concern provided by the `DemaConsulting.DocDown.Visio.Rendering` package; this subsystem's
+own backend always states that it provides no rendered pages. Every artifact is written through `IExtractionSink`, and
+the subsystem reports what it extracted through looked-for content inventory and short notes for attempted steps it
+could not complete. Legacy binary `.vsd` drawings are not supported and are returned as unreadable.
 
 ## Architecture
 

@@ -20,7 +20,8 @@ extraction.
 - **`Id`** (`string`) — `powerpoint-openxml`; the stable key for selection, caller override, and
   manifest use.
 - **`DisplayName`** (`string`) — `PowerPoint (Open XML SDK)`.
-- **`SupportedFormats`** — `Pptx` only. The legacy binary `.ppt` format is not supported by DocDown.
+- **`SupportedFormats`** — `Pptx` plus the macro-enabled, template, and slide-show variants (`Pptm`, `Potx`, `Potm`,
+  `Ppsx`, `Ppsm`). The legacy binary `.ppt` format is not supported by DocDown.
 - **`PageRenderingApplicable`** — `true`; the backend participates in `.pptx` extraction requests
   even though rendered pages are not provided by this implementation.
 - **`Priority`** (`int`) — `10`; higher than the PowerPoint.Rendering backend (`5`), so the managed backend is

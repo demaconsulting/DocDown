@@ -43,7 +43,7 @@ page-rendering assemblies as `internal` types; see *PdfPageRenderingExtractor De
   providesRenderedPages: true)`, since CanvasNet.Vsdx is a fully-managed dependency resolved at
   restore time with nothing to probe for at run time. Never rasterizes.
 - **Descriptor members (`Id`, `DisplayName`, `SupportedFormats`, and `Priority`)** — expose the
-  stable identity (`"visio-rendering"`, `"Visio pages (CanvasNet.Vsdx)"`, `[Vsdx, Vsdm]`,
+  stable identity (`"visio-rendering"`, `"Visio pages (CanvasNet.Vsdx)"`, `[Vsdx, Vsdm, Vstx, Vstm]`,
   priority `5`) selection and reporting use when this backend participates in an extraction.
   The engine's selection step first narrows candidates to those that provide rendered pages
   whenever rendering is requested, so this backend's priority only decides ordering against other

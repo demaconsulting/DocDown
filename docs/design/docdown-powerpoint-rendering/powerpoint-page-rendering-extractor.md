@@ -41,14 +41,13 @@ page-rendering assemblies as `internal` types; see *PdfPageRenderingExtractor De
 - **`ProbeAvailability()`** — unconditionally returns `ExtractorAvailability.Available(
   providesRenderedPages: true)`, since CanvasNet.Pptx is a fully-managed dependency resolved at
   restore time with nothing to probe for at run time. Never rasterizes.
-- **Descriptor members (`Id`, `DisplayName`, `SupportedFormats`, and `Priority`)** — expose the
-  stable identity (`"powerpoint-rendering"`, `"PowerPoint slides (CanvasNet.Pptx)"`, `[Pptx]`,
-  priority `5`) selection and reporting use when this backend participates in an extraction.
-  The engine's selection step first narrows candidates to those that provide rendered pages
-  whenever rendering is requested, so this backend's priority only decides ordering against other
-  page-rendering-capable candidates; against the managed `PowerPointOpenXmlExtractor`'s priority
-  `10` when rendering is not requested, the managed backend wins, which is correct because this
-  backend's extra rasterization cost is unwanted in that case.
+- **Descriptor members (`Id`, `DisplayName`, `SupportedFormats`, and `Priority`)** — expose the stable identity
+  (`"powerpoint-rendering"`, `"PowerPoint slides (CanvasNet.Pptx)"`, `[Pptx, Pptm, Potx, Potm, Ppsx, Ppsm]`, priority
+  `5`) selection and reporting use when this backend participates in an extraction. The engine's selection step first
+  narrows candidates to those that provide rendered pages whenever rendering is requested, so this backend's priority
+  only decides ordering against other page-rendering-capable candidates; against the managed
+  `PowerPointOpenXmlExtractor`'s priority `10` when rendering is not requested, the managed backend wins, which is
+  correct because this backend's extra rasterization cost is unwanted in that case.
 - **`GetSelfTestCases()`** — contributes one case, `powerpoint-rendering.renderRoundTrip`, named
   distinctly from the managed backend's own self-test cases so existing case-name assertions stay
   valid.
