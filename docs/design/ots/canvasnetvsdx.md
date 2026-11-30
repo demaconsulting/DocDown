@@ -5,7 +5,7 @@
 `DemaConsulting.CanvasNet.Vsdx` is the managed Visio rasterization API
 `DemaConsulting.DocDown.Visio.Rendering` is built on. It was chosen because it turns a VSDX/VSDM page
 into pixel data through a small managed API, is fully managed with no native asset, ships real
-`net8.0`, `net9.0`, `net10.0`, and `net11.0` assets, and is
+`net10.0` and `net11.0` assets, and is
 MIT licensed, compatible with this repository's MIT license. Adopting it lets this package add page
 rendering without introducing a native, runtime-identifier-specific dependency of its own.
 
@@ -32,7 +32,7 @@ No other `CanvasNet.Vsdx` surface is used, and no type from it is named anywhere
 package. Its usage is confined to `PageRenderer`: a stateless, per-call open-render-dispose
 sequence with no retained configuration and no process-level state of this package's own.
 
-**Version pinning.** The package reference is pinned to an exact version range rather than a
+**Version pinning.** The package reference is pinned to an exact version rather than a
 floating minimum, for the same reason `DemaConsulting.DocDown.PowerPoint.Rendering` pins
 `CanvasNet.Pptx` — a floating reference could pick up a breaking change between builds.
 

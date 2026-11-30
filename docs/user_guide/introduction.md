@@ -383,7 +383,7 @@ only because a tool is executed rather than referenced, so end-of-support framew
 reachable surface.
 Every backend it carries, including PDF page rendering and PowerPoint slide rendering, is fully
 managed and runtime-identifier agnostic, so one package installs and runs on every platform with a
-.NET 10 or later runtime. The libraries are unaffected — they target .NET 8, 9, 10, and 11 and are
+.NET 10 or later runtime. The libraries are unaffected — they target .NET 10 and 11 and are
 platform-neutral, including the optional PDF and PowerPoint page renderers, so referencing them
 never constrains your project to the tool's runtime.
 

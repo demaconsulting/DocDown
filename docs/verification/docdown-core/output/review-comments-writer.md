@@ -23,7 +23,7 @@ stray file on disk would be exactly the dishonesty the conditional artifact exis
 
 #### Test Environment
 
-- **Framework**: xUnit v3 under the .NET SDK, targeting net8.0, net9.0, net10.0, and net11.0
+- **Framework**: xUnit v3 under the .NET SDK, targeting net10.0 and net11.0
 - **Filesystem**: a per-test `TempScratch` folder backs the real `ScratchFolder` and `ExtractionSink`
 - **Mocking**: none; the real sink supplies the recorded comments
 - **Isolation**: each test owns its scratch folder; no shared state

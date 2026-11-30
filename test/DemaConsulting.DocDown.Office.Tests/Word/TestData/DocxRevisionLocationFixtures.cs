@@ -21,7 +21,7 @@ public static partial class DocxFixtures
     /// <remarks>All text is invented. Used to prove row numbers agree with the rendered table.</remarks>
     public static byte[] DocumentWithDeletedRowBeforeEdit() => BuildDocx((document, mainPart) =>
     {
-        W.TableRow Row(string a, W.TableCell second, W.Deleted? tracked)
+        static W.TableRow Row(string a, W.TableCell second, W.Deleted? tracked)
         {
             var row = new W.TableRow();
             if (tracked is not null)

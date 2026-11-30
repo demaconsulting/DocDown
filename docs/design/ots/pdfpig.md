@@ -49,7 +49,7 @@ document is opened from a buffered byte array, read, and disposed within a singl
 call. There is no global initialization, no configuration object retained between calls, and no
 process-level state.
 
-**Version pinning.** The package reference is pinned to an exact version range rather than a floating
+**Version pinning.** The package reference is pinned to an exact version rather than a floating
 minimum, because PdfPig is pre-1.0 and its own documentation states that the public API may change on
 a minor version. A floating reference would let a restore silently substitute an incompatible API.
 

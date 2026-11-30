@@ -22,7 +22,7 @@ throughout the repository.
   and whatever could not be extracted is reported explicitly with a reason rather
   than silently omitted.
 - **languages**: C#
-- **technologies**: .NET (libraries: net8.0, net9.0, net10.0, net11.0; tool: net10.0, net11.0),
+- **technologies**: .NET (libraries: net10.0, net11.0; tool: net10.0, net11.0),
   DocumentFormat.OpenXml, PdfPig, CanvasNet
 
 # Project Structure

@@ -3,7 +3,7 @@
 #
 # These requirements specify the platforms and frameworks the tool must support.
 #
-# Test links can include a source filter prefix (e.g. "windows@", "ubuntu@", "net8.0@") to restrict
+# Test links can include a source filter prefix (e.g. "windows@", "ubuntu@", "net10.0@") to restrict
 # which test results count as evidence for a requirement. This is critical for platform and framework
 # requirements - removing these filters invalidates the evidence-based proof.
 #
@@ -46,12 +46,7 @@ sections:
         tags: [system]
         justification: |
           .NET 10 is the current Long-Term Support (LTS) release and the oldest runtime the tool is
-          packaged for. A .NET tool is executed rather than referenced, so it targets only supported
-          runtimes; the end-of-support .NET 8 and .NET 9 runtimes are not claimed, and the tool's
-          test project targets net10.0 and net11.0 alone, so no net8.0- or net9.0-filtered result
-          can exist. The libraries continue to require and prove .NET 8 through .NET 11 - see the
-          DocDownCore platform requirements - so a library consumer is unaffected by the tool's
-          choice.
+          packaged for, as are the libraries.
         tests:
           - "net10.0@DocDownTool_Extract_GeneratedPdf_PrintsAbsoluteSummaryPathAndExitsZero"
 

@@ -29,7 +29,7 @@ same library path the rendering suite already exercises against a real presentat
 ### Test Environment
 
 The evidence is produced by the standard `DemaConsulting.DocDown.PowerPoint.Rendering` test run: xUnit v3 under the
-.NET SDK, targeting net8.0, net9.0, net10.0, and net11.0, across the full CI operating-system matrix, since
+.NET SDK, targeting net10.0 and net11.0, across the full CI operating-system matrix, since
 CanvasNet.Pptx is fully managed and runs identically on every platform in the matrix.
 
 ### Test Scenarios

@@ -40,7 +40,7 @@ such project is created.
 ### Test Environment
 
 The evidence is produced by the standard `DemaConsulting.DocDown.Office.Tests` run: xUnit v3 under the .NET SDK,
-targeting net8.0, net9.0, net10.0, and net11.0, across the CI operating-system matrix. Every fixture is a
+targeting net10.0 and net11.0, across the CI operating-system matrix. Every fixture is a
 WordprocessingML document generated at test time by the SDK's own writer, so the evidence depends
 on no committed binary and no network access.
 

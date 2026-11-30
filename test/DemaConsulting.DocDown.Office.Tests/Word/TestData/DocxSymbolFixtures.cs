@@ -54,7 +54,7 @@ public static partial class DocxFixtures
     /// </remarks>
     public static byte[] DocumentWithSymbolDotMatrix() => BuildDocx((document, mainPart) =>
     {
-        W.TableRow Row(params W.TableCell[] cells)
+        static W.TableRow Row(params W.TableCell[] cells)
         {
             var row = new W.TableRow();
             foreach (var cell in cells)

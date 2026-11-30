@@ -2,12 +2,11 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <!-- The tool targets .NET 10 and .NET 11 only, unlike the libraries, which also target the
-         end-of-support .NET 8 and .NET 9 runtimes so existing library consumers can reference them.
+    <!-- The tool targets .NET 10 and .NET 11 only, like the libraries.
          A PackAsTool package is executed, never referenced: 'dotnet tool install' picks the best
          framework folder for the host and RollForward=LatestMajor below carries the build onto
          later hosts. Installing the tool therefore requires a .NET 10 or later runtime; the
-         libraries remain net8.0/net9.0/net10.0/net11.0 so library consumers are unaffected by this
+         libraries remain net10.0/net11.0 so library consumers are unaffected by this
          choice. -->
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <LangVersion>latest</LangVersion>
@@ -78,19 +77,19 @@
          build targets embed in this assembly; Cli/HelpCommand.cs is the only code that uses it. The
          package is managed and has no dependencies of its own. It is a pre-release, so the exact
          version is pinned. -->
-    <PackageReference Include="DemaConsulting.HelpCards" Version="0.1.0-beta.3" />
+    <PackageReference Include="DemaConsulting.HelpCards" Version="0.1.0-beta.4" />
     <!-- DemaConsulting.TestResults enters the dependency graph only here, in the tool: the SelfTest
          subsystem adapts Core's dependency-free self-test records into this package's TestResults
          object model and serializes them to TRX or JUnit. DemaConsulting.DocDown.Core and DemaConsulting.DocDown.Pdf remain free
          of it, so Core keeps its zero-runtime-NuGet-dependency posture. The package is MIT-licensed
          and has no transitive runtime dependencies of its own. -->
-    <PackageReference Include="DemaConsulting.TestResults" Version="1.10.0" />
+    <PackageReference Include="DemaConsulting.TestResults" Version="1.11.0" />
   </ItemGroup>
 
   <!-- Build Tool Dependencies -->
   <ItemGroup>
     <PackageReference Include="Microsoft.Sbom.Targets" Version="4.1.13" PrivateAssets="All" />
-    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.401" PrivateAssets="All" />
+    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="11.0.100" PrivateAssets="All" />
   </ItemGroup>
 
   <!-- Code Analysis Dependencies -->
@@ -100,11 +99,11 @@
            in packages that consume this tool.
          - IncludeAssets lists all asset types (including 'analyzers' and 'buildtransitive') to ensure
            Roslyn analyzers and MSBuild targets are fully activated during the build. -->
-    <PackageReference Include="Microsoft.CodeAnalysis.NetAnalyzers" Version="10.0.401">
+    <PackageReference Include="Microsoft.CodeAnalysis.NetAnalyzers" Version="11.0.100">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
-    <PackageReference Include="SonarAnalyzer.CSharp" Version="10.35.0.4138">
+    <PackageReference Include="SonarAnalyzer.CSharp" Version="10.37.0.15768">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>

@@ -32,7 +32,7 @@ content is acceptable.
   silently omitted
 - 🧩 **Pluggable Backends** - Explicit, reflection-free registration; write your own backend on the
   Core abstractions
-- 🌐 **Cross-Platform** - Fully managed libraries for .NET 8, 9, 10, and 11; the tool runs on .NET 10 and 11
+- 🌐 **Cross-Platform** - Fully managed libraries for .NET 10 and 11; the tool runs on .NET 10 and 11
 - ✅ **Self-Validation** - Built-in qualification tests for regulated environments
 - 📚 **Built-in Help** - `docdown help` topics with runnable examples, for people and AI agents
 

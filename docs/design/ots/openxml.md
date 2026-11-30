@@ -74,13 +74,11 @@ compilation. The features listed above are the Wordprocessing surfaces; the Exce
 readers use the corresponding spreadsheet and presentation surfaces of the same SDK.
 
 **Version pinning — reproducibility, not fragility.** The package reference in
-`src/DemaConsulting.DocDown.Office/DemaConsulting.DocDown.Office.csproj` is pinned to an exact
-version range (see the comment there). The pin's stated purpose
-is restore determinism and SBOM reproducibility: a floating reference would let a restore
-substitute a different patch, which would change the resolved dependency set recorded in the
-generated SBOM and break build reproducibility. This is **not** an API-fragility pin — the SDK
-follows semantic versioning, and its public API has been stable for years — it is a supply-chain
-reproducibility pin.
+`src/DemaConsulting.DocDown.Office/DemaConsulting.DocDown.Office.csproj` is pinned to an exact version (see the comment
+there). The pin's stated purpose is restore determinism and SBOM reproducibility: a floating reference would let a
+restore substitute a different patch, which would change the resolved dependency set recorded in the generated SBOM and
+break build reproducibility. This is **not** an API-fragility pin — the SDK follows semantic versioning, and its public
+API has been stable for years — it is a supply-chain reproducibility pin.
 
 **Transitive chain.** `DocumentFormat.OpenXml` → `DocumentFormat.OpenXml.Framework` →
 `System.IO.Packaging`. The Framework companion is treated as part of this OTS item (see above);

@@ -560,7 +560,7 @@ public static partial class DocxFixtures
     /// <remarks>Used to prove row-level revisions in markup and accepted modes.</remarks>
     public static byte[] DocumentWithRevisedTableRows() => BuildDocx((document, mainPart) =>
     {
-        W.TableRow Row(string a, string b, OpenXmlElement? tracked)
+        static W.TableRow Row(string a, string b, OpenXmlElement? tracked)
         {
             var row = new W.TableRow();
             if (tracked is not null)
