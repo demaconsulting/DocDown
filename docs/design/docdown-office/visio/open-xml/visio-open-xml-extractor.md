@@ -17,9 +17,9 @@ contribute self-tests that describe its own behavior.
 environment there, so one instance can be registered once and reused across concurrent extractions.
 
 - **`Id`** — `visio-openxml`. **`DisplayName`** — `Visio (Open Packaging)`.
-- **`SupportedFormats`** — `Vsdx` and `Vsdm`. **`Priority`** — `10`, above the rendering backend in
-  `DemaConsulting.DocDown.Visio.Rendering` (priority `5`), so this unit wins whenever rendering is not
-  requested.
+- **`SupportedFormats`** — `Vsdx`, `Vsdm`, and the template variants `Vstx` and `Vstm`. **`Priority`** — `10`, above the
+  rendering backend in `DemaConsulting.DocDown.Visio.Rendering` (priority `5`), so this unit wins whenever rendering is
+  not requested.
 - **`PageRenderingApplicable`** — `true`, because Visio drawings are paginated even though this
   managed backend does not render them.
 

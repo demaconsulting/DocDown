@@ -165,7 +165,8 @@ machine-enforced by a reflection test over the package's exported types.
   `DemaConsulting.DocDown.PowerPoint.Rendering`'s `SlideRenderer` uses. `PageRenderer` passes the
   caller's DPI through unchanged rather than casting, so the deviation is surfaced rather than
   papered over.
-- **`.vsdm` support is inherited by construction, not independently verified.** CanvasNet.Vsdx reads
+- **`.vsdm`, `.vstx`, and `.vstm` support is inherited by construction.** The tests render these variants
+  from a `.vsdx` probe retyped to each content type; no real-world sample is exercised. CanvasNet.Vsdx reads
   the same Open Packaging Conventions container the managed backend reads, so the macro-enabled
   `.vsdm` variant — the same package structure with only a different macro-enabled content type — is
   expected to rasterize identically to `.vsdx`. This is a documented, untested extrapolation: this

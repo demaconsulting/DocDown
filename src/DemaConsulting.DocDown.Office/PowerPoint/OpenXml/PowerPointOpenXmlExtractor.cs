@@ -56,7 +56,7 @@ public sealed class PowerPointOpenXmlExtractor : IDocumentExtractor, ISelfValida
     public string DisplayName => "PowerPoint (Open XML SDK)";
 
     /// <inheritdoc />
-    public IReadOnlyCollection<CoreFormat> SupportedFormats => [CoreFormat.Pptx];
+    public IReadOnlyCollection<CoreFormat> SupportedFormats => [CoreFormat.Pptx, CoreFormat.Pptm, CoreFormat.Potx, CoreFormat.Potm, CoreFormat.Ppsx, CoreFormat.Ppsm];
 
     /// <inheritdoc />
     public int Priority => 10;

@@ -58,7 +58,7 @@ public sealed class ExcelOpenXmlExtractor : IDocumentExtractor, ISelfValidating
     public string DisplayName => "Excel (Open XML SDK)";
 
     /// <inheritdoc />
-    public IReadOnlyCollection<CoreFormat> SupportedFormats => [CoreFormat.Xlsx];
+    public IReadOnlyCollection<CoreFormat> SupportedFormats => [CoreFormat.Xlsx, CoreFormat.Xlsm, CoreFormat.Xltx, CoreFormat.Xltm];
 
     /// <inheritdoc />
     public int Priority => 10;

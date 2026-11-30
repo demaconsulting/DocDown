@@ -3,13 +3,14 @@
 ![DemaConsulting.DocDown.PowerPoint Structure](PowerPointView.svg)
 
 `DemaConsulting.DocDown.PowerPoint` is the PowerPoint extraction subsystem for the DocDown output contract. It reads a
-modern `.pptx` deck's slide text, slide titles, speaker notes, slide order, embedded images, and deck
-metadata from the file itself. Rendered slide images are a separate, opt-in concern provided by the
+modern `.pptx` deck's (and its macro-enabled `.pptm`, template `.potx`/`.potm`, and slide-show `.ppsx`/`.ppsm`
+variants') slide text, slide titles, speaker notes, slide order, embedded images, and deck metadata from the file
+itself. Rendered slide images are a separate, opt-in concern provided by the
 `DemaConsulting.DocDown.PowerPoint.Rendering` package; this subsystem's own backend always states that it provides no
-rendered pages. Reporting follows one rule throughout the subsystem: DocDown reports what it extracted
-and where it wrote it. The content inventory states what was looked for, including counted zeros, and
-a short plain note is used only when DocDown attempted a step and could not complete it. Legacy
-binary `.ppt` decks are not extracted and complete as `Unreadable` with a plain explanation.
+rendered pages. Reporting follows one rule throughout the subsystem: DocDown reports what it extracted and where it
+wrote it. The content inventory states what was looked for, including counted zeros, and a short plain note is used only
+when DocDown attempted a step and could not complete it. Legacy binary `.ppt` decks are not extracted and complete as
+`Unreadable` with a plain explanation.
 
 ## Architecture
 

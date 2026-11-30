@@ -130,6 +130,45 @@ public readonly record struct DocumentFormat(string Id, string MediaType)
     /// </remarks>
     public static DocumentFormat Vsd => new("vsd", "application/vnd.visio");
 
+    /// <summary>Gets the macro-enabled Word document (<c>.docm</c>) descriptor.</summary>
+    public static DocumentFormat Docm => new("docm", "application/vnd.ms-word.document.macroEnabled.12");
+
+    /// <summary>Gets the Word template (<c>.dotx</c>) descriptor.</summary>
+    public static DocumentFormat Dotx => new("dotx", "application/vnd.openxmlformats-officedocument.wordprocessingml.template");
+
+    /// <summary>Gets the macro-enabled Word template (<c>.dotm</c>) descriptor.</summary>
+    public static DocumentFormat Dotm => new("dotm", "application/vnd.ms-word.template.macroEnabled.12");
+
+    /// <summary>Gets the macro-enabled Excel workbook (<c>.xlsm</c>) descriptor.</summary>
+    public static DocumentFormat Xlsm => new("xlsm", "application/vnd.ms-excel.sheet.macroEnabled.12");
+
+    /// <summary>Gets the Excel template (<c>.xltx</c>) descriptor.</summary>
+    public static DocumentFormat Xltx => new("xltx", "application/vnd.openxmlformats-officedocument.spreadsheetml.template");
+
+    /// <summary>Gets the macro-enabled Excel template (<c>.xltm</c>) descriptor.</summary>
+    public static DocumentFormat Xltm => new("xltm", "application/vnd.ms-excel.template.macroEnabled.12");
+
+    /// <summary>Gets the macro-enabled PowerPoint presentation (<c>.pptm</c>) descriptor.</summary>
+    public static DocumentFormat Pptm => new("pptm", "application/vnd.ms-powerpoint.presentation.macroEnabled.12");
+
+    /// <summary>Gets the PowerPoint template (<c>.potx</c>) descriptor.</summary>
+    public static DocumentFormat Potx => new("potx", "application/vnd.openxmlformats-officedocument.presentationml.template");
+
+    /// <summary>Gets the macro-enabled PowerPoint template (<c>.potm</c>) descriptor.</summary>
+    public static DocumentFormat Potm => new("potm", "application/vnd.ms-powerpoint.template.macroEnabled.12");
+
+    /// <summary>Gets the PowerPoint slide show (<c>.ppsx</c>) descriptor.</summary>
+    public static DocumentFormat Ppsx => new("ppsx", "application/vnd.openxmlformats-officedocument.presentationml.slideshow");
+
+    /// <summary>Gets the macro-enabled PowerPoint slide show (<c>.ppsm</c>) descriptor.</summary>
+    public static DocumentFormat Ppsm => new("ppsm", "application/vnd.ms-powerpoint.slideshow.macroEnabled.12");
+
+    /// <summary>Gets the Visio template (<c>.vstx</c>) descriptor.</summary>
+    public static DocumentFormat Vstx => new("vstx", "application/vnd.ms-visio.template");
+
+    /// <summary>Gets the macro-enabled Visio template (<c>.vstm</c>) descriptor.</summary>
+    public static DocumentFormat Vstm => new("vstm", "application/vnd.ms-visio.template.macroEnabled.12");
+
     /// <summary>
     ///     Gets the well-known HTML descriptor.
     /// </summary>

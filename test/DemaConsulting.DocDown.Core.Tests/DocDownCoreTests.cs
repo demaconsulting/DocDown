@@ -56,7 +56,7 @@ public class DocDownCoreTests
         Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
         Assert.NotNull(result.Failure);
         Assert.Contains("docx", result.Failure.Explanation, StringComparison.Ordinal);
-        Assert.Contains("DemaConsulting.DocDown.Word", result.Failure.Explanation, StringComparison.Ordinal);
+        Assert.Contains("DemaConsulting.DocDown.Office", result.Failure.Explanation, StringComparison.Ordinal);
         ContractAssert.LayoutPresent(scratch);
 
         using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Join(scratch, "manifest.json"), Ct));
@@ -90,7 +90,7 @@ public class DocDownCoreTests
             "DocDown does not support the legacy binary Office formats",
             result.Failure.Explanation,
             StringComparison.Ordinal);
-        Assert.DoesNotContain("DemaConsulting.DocDown.Word", result.Failure.Explanation, StringComparison.Ordinal);
+        Assert.DoesNotContain("DemaConsulting.DocDown.Office", result.Failure.Explanation, StringComparison.Ordinal);
         ContractAssert.LayoutPresent(scratch);
     }
 

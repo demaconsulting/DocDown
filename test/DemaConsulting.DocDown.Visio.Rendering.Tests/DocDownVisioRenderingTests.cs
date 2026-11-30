@@ -65,6 +65,34 @@ public class DocDownVisioRenderingTests
     }
 
     /// <summary>
+    ///     Proves a page-rendering request renders each non-default Visio variant (macro-enabled drawing and templates).
+    /// </summary>
+    /// <param name="extension">The variant file extension.</param>
+    /// <param name="contentType">The variant main-part content type.</param>
+    [Theory]
+    [InlineData(".vsdm", "application/vnd.ms-visio.drawing.macroEnabled.main+xml")]
+    [InlineData(".vstx", "application/vnd.ms-visio.template.main+xml")]
+    [InlineData(".vstm", "application/vnd.ms-visio.template.macroEnabled.main+xml")]
+    public async Task DocDownVisioRendering_Render_Variant_ProducesValidPngPage(string extension, string contentType)
+    {
+        // Arrange: the probe drawing retyped as the variant and saved under its extension
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "probe" + extension, VsdxRenderingFixtures.ProbeAs(contentType));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract with page rendering requested
+        var result = await engine.ExtractAsync(input, scratch, RenderingOptions(), Ct);
+
+        // Assert: the rendering backend produced a valid PNG for the page
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Equal("visio-rendering", result.SelectedExtractor?.Id);
+        var bytes = await File.ReadAllBytesAsync(Path.Join(scratch, "pages", "page0001.png"), Ct);
+        Assert.True(Png.HasSignature(bytes), "the rendered page does not carry the PNG signature");
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves repeated renders of the same drawing in the same environment are byte-identical.
     /// </summary>
     [Fact]

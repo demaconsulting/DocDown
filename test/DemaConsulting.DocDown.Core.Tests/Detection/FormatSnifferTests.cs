@@ -124,6 +124,28 @@ public class FormatSnifferTests
     }
 
     /// <summary>
+    ///     Proves macro-enabled, template, and slide-show Open XML extensions are detected by name.
+    /// </summary>
+    [Theory]
+    [InlineData("deck.potx", "potx")]
+    [InlineData("deck.PPSM", "ppsm")]
+    [InlineData("doc.dotx", "dotx")]
+    [InlineData("book.xlsm", "xlsm")]
+    [InlineData("diagram.vstx", "vstx")]
+    public void FormatSniffer_Detect_OpenXmlVariantExtension_IdentifiesByExtension(string fileName, string expectedId)
+    {
+        // Arrange: bytes with no signature, so only the file name can identify the format
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("plain content, no magic number"));
+
+        // Act: sniff using the primary extension signal
+        var detection = FormatSniffer.Detect(stream, fileName);
+
+        // Assert: the variant resolves to its own id by the extension basis
+        Assert.Equal(expectedId, detection.Format.Id);
+        Assert.Equal(DetectionBasis.Extension, detection.Basis);
+    }
+
+    /// <summary>
     ///     Proves each legacy binary Office extension is identified from its name, with the correct
     ///     format id and media type at the extension-primary basis (ExtensionPrimary).
     /// </summary>

@@ -55,7 +55,7 @@ public class ExtractorSelectorTests
         Assert.NotNull(failure);
         Assert.Equal("No registered extractor supports the detected format.", failure.Summary);
         Assert.Contains("Detected format: docx", failure.Explanation, StringComparison.Ordinal);
-        Assert.Contains("DemaConsulting.DocDown.Word", failure.Explanation, StringComparison.Ordinal);
+        Assert.Contains("DemaConsulting.DocDown.Office", failure.Explanation, StringComparison.Ordinal);
         Assert.Contains("which a host registers with the engine", failure.Explanation, StringComparison.Ordinal);
     }
 
@@ -81,7 +81,7 @@ public class ExtractorSelectorTests
             "DocDown does not support the legacy binary Office formats",
             failure.Explanation,
             StringComparison.Ordinal);
-        Assert.DoesNotContain("DemaConsulting.DocDown.Word", failure.Explanation, StringComparison.Ordinal);
+        Assert.DoesNotContain("DemaConsulting.DocDown.Office", failure.Explanation, StringComparison.Ordinal);
     }
 
     /// <summary>

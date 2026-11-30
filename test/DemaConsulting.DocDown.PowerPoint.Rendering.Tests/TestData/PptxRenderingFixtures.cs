@@ -1,3 +1,5 @@
+using System.IO.Compression;
+using System.Text;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.PowerPoint.Rendering;
 
@@ -33,4 +35,39 @@ public static class PptxRenderingFixtures
     /// <returns>The bytes of the probe presentation.</returns>
     /// <remarks>The anchor fixture for the single-slide render, determinism, and PNG-validity scenarios.</remarks>
     public static byte[] Probe() => SelfTestProbe.Load(typeof(PowerPointPageRenderingExtractor).Assembly, ProbeResourceName);
+
+    /// <summary>
+    ///     Loads the probe presentation with its main-part content type rewritten to a variant's.
+    /// </summary>
+    /// <param name="contentType">The variant's main-part content type (a template, slide show, or macro-enabled form).</param>
+    /// <returns>The bytes of the retyped probe presentation.</returns>
+    public static byte[] ProbeAs(string contentType)
+    {
+        const string baseContentType = "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml";
+        using var output = new MemoryStream();
+        using (var source = new ZipArchive(new MemoryStream(Probe()), ZipArchiveMode.Read))
+        using (var target = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var entry in source.Entries)
+            {
+                using var reader = entry.Open();
+                using var writer = target.CreateEntry(entry.FullName).Open();
+                if (entry.FullName != "[Content_Types].xml")
+                {
+                    reader.CopyTo(writer);
+                    continue;
+                }
+
+                var xml = new StreamReader(reader, Encoding.UTF8).ReadToEnd();
+                if (!xml.Contains(baseContentType, StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException("The probe's main-part content type was not found.");
+                }
+
+                writer.Write(Encoding.UTF8.GetBytes(xml.Replace(baseContentType, contentType, StringComparison.Ordinal)));
+            }
+        }
+
+        return output.ToArray();
+    }
 }

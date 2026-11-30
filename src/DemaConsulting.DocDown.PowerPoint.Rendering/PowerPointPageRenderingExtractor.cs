@@ -108,7 +108,7 @@ public sealed class PowerPointPageRenderingExtractor : IDocumentExtractor, ISelf
     public string DisplayName => "PowerPoint slides (CanvasNet.Pptx)";
 
     /// <inheritdoc />
-    public IReadOnlyCollection<CoreFormat> SupportedFormats => [CoreFormat.Pptx];
+    public IReadOnlyCollection<CoreFormat> SupportedFormats => [CoreFormat.Pptx, CoreFormat.Pptm, CoreFormat.Potx, CoreFormat.Potm, CoreFormat.Ppsx, CoreFormat.Ppsm];
 
     /// <inheritdoc />
     /// <remarks>

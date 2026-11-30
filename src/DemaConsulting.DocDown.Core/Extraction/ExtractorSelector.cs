@@ -45,11 +45,24 @@ public static class ExtractorSelector
     private static readonly Dictionary<string, string> WellKnownPackages = new(StringComparer.Ordinal)
     {
         ["pdf"] = "DemaConsulting.DocDown.Pdf",
-        ["docx"] = "DemaConsulting.DocDown.Word",
-        ["xlsx"] = "DemaConsulting.DocDown.Excel",
-        ["pptx"] = "DemaConsulting.DocDown.PowerPoint",
-        ["vsdx"] = "DemaConsulting.DocDown.Visio",
-        ["vsdm"] = "DemaConsulting.DocDown.Visio",
+        ["docx"] = "DemaConsulting.DocDown.Office",
+        ["xlsx"] = "DemaConsulting.DocDown.Office",
+        ["pptx"] = "DemaConsulting.DocDown.Office",
+        ["vsdx"] = "DemaConsulting.DocDown.Office",
+        ["vsdm"] = "DemaConsulting.DocDown.Office",
+        ["docm"] = "DemaConsulting.DocDown.Office",
+        ["dotx"] = "DemaConsulting.DocDown.Office",
+        ["dotm"] = "DemaConsulting.DocDown.Office",
+        ["xlsm"] = "DemaConsulting.DocDown.Office",
+        ["xltx"] = "DemaConsulting.DocDown.Office",
+        ["xltm"] = "DemaConsulting.DocDown.Office",
+        ["pptm"] = "DemaConsulting.DocDown.Office",
+        ["potx"] = "DemaConsulting.DocDown.Office",
+        ["potm"] = "DemaConsulting.DocDown.Office",
+        ["ppsx"] = "DemaConsulting.DocDown.Office",
+        ["ppsm"] = "DemaConsulting.DocDown.Office",
+        ["vstx"] = "DemaConsulting.DocDown.Office",
+        ["vstm"] = "DemaConsulting.DocDown.Office",
         ["html"] = "DemaConsulting.DocDown.Html"
     };
 

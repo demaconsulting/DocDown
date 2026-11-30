@@ -26,6 +26,21 @@ sections:
           - AddOffice_NullBuilder_Throws
           - AddExcel_Alone_RegistersOnlyTheExcelBackend
 
+      - id: DocDownOffice-OpenXmlVariants
+        title: >-
+          The system shall read the macro-enabled, template, and slide-show Open XML variants of each
+          Office format through the same backend as the base format.
+        tags: [system]
+        justification: |
+          Templates, slide shows, and macro-enabled files are ordinary packages whose main part carries
+          a different content type, and users hold documents in all of these forms. Refusing them as
+          unrecognized would turn a harmless difference in file extension into a failed extraction.
+        tests:
+          - OpenXmlVariant_Word_ExtractsByVariantExtension
+          - OpenXmlVariant_Excel_ExtractsByVariantExtension
+          - OpenXmlVariant_PowerPoint_ExtractsByVariantExtension
+          - OpenXmlVariant_Visio_ExtractsByVariantExtension
+
       - id: DocDownOffice-SelfTestProbes
         title: >-
           The system shall carry, for each format it reads, a probe document authored in the

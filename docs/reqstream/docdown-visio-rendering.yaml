@@ -59,6 +59,7 @@ sections:
           - DocDown-OTS-CanvasNet
         tests:
           - DocDownVisioRendering_Render_ProbeDrawing_ProducesValidPngPages
+          - DocDownVisioRendering_Render_Variant_ProducesValidPngPage
           - VisioPageRenderingExtractor_ExtractAsync_RenderRequested_WritesPagePng
 
       - id: DocDownVisioRendering-SelectedWhenPagesRequested
