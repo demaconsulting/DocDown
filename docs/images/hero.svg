@@ -127,7 +127,7 @@
   <text class="cmd file" x="348" y="503">report.pdf</text>
   <text class="cmd" x="138" y="539">--scratch</text>
   <text class="cmd file" x="288" y="539">./out</text>
-  <text class="note" x="58" y="604">.NET 8 to 11 libraries &#183; .NET 10 and 11 tool</text>
+  <text class="note" x="58" y="604">.NET 10 and 11 libraries &#183; .NET 10 and 11 tool</text>
 
   <!-- Input cards: the document formats DocDown reads -->
   <g>

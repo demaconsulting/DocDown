@@ -51,7 +51,7 @@ confined to `PageRenderer` (in both the Pdf.Rendering and Visio.Rendering packag
 `SlideRenderer` (in PowerPoint.Rendering): one call to `PngCodec.Save` per rendered page or slide,
 with no retained configuration and no process-level state of any of these packages' own.
 
-**Version pinning.** The package reference is pinned to an exact version range rather than a floating
+**Version pinning.** The package reference is pinned to an exact version rather than a floating
 minimum, for the same reproducibility reason `DemaConsulting.DocDown.Pdf` pins PdfPig, and additionally because
 `CanvasNet.Pdf`/`CanvasNet.Pptx`/`CanvasNet.Vsdx`'s own `Surface` and `CanvasNet`'s `PngCodec` must
 agree on the same

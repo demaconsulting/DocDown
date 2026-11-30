@@ -11,7 +11,7 @@ strongly-typed DOM on top of the parts it exposes.
 
 It is a separate OTS item from `DocumentFormat.OpenXml` because it is genuinely
 independently-sourced: it is shipped as part of the .NET runtime component family with its own
-OS- and framework-conditional version resolution rather than as an implementation split of the
+versioning rather than as an implementation split of the
 SDK. See the *DocumentFormat.OpenXml* OTS design for the sibling item that includes the SDK and
 its `Framework` companion, and the rule (one OTS item per independently-sourced component) that
 draws the boundary between the two.
@@ -47,15 +47,8 @@ package reference because its own source names the type. It would also arrive tr
 `DocumentFormat.OpenXml` → `DocumentFormat.OpenXml.Framework` → `System.IO.Packaging`, but a library
 whose code calls an API declares that API rather than inheriting it by accident.
 
-**Version resolution — different per target framework.** Because the package is part of the .NET
-runtime component family, the version referenced depends on the target framework: the Office project
-declares one exact-version reference for `net10.0` and a different exact-version reference for the
-other target frameworks (`net8.0`, `net9.0`, and `net11.0`), each selected by a target-framework condition on the
-`PackageReference`. See `src/DemaConsulting.DocDown.Office/DemaConsulting.DocDown.Office.csproj` for
-the current versions.
-
-Both are runtime-family builds current for their respective TFMs, pinned to exact versions per
-TFM in the Office project so restore is deterministic and cannot drift with the SDK's own graph.
+**Version resolution.** The Office project declares a single `PackageReference` for every target framework, kept current
+by Dependabot. See `src/DemaConsulting.DocDown.Office/DemaConsulting.DocDown.Office.csproj` for the current version.
 
 **Native assets.** None. The Office package's build output contains no `runtimes/` folder and no
 native binary of any origin; `System.IO.Packaging` is a fully managed component in every

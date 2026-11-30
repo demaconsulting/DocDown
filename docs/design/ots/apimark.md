@@ -81,7 +81,7 @@ it does not appear in any produced `.nuspec` dependency list and does not flow t
 dependency.
 
 **Version pinning — the same rule applied to PdfPig and the Open XML SDK.** The reference is
-pinned to an exact version range for restore determinism and SBOM reproducibility: a
+pinned to an exact version for restore determinism and SBOM reproducibility: a
 floating reference would allow a restore to substitute a different generator and silently change
 the documentation shipped in a package. The pin is also what bounds the prerelease exposure
 described above.
@@ -117,8 +117,8 @@ one reason — it is build output, not a relaxation of any authored-content rule
 Omitting any one of the three produces a lint gate whose result depends on whether a build has
 recently run — the precise failure mode this repository has already hit twice with `TestResults/`.
 
-**Multi-targeting.** Each library targets `net8.0;net9.0;net10.0;net11.0`. ApiMark's target runs for the
-first framework in `TargetFrameworks` only (`net8.0`), and the pack hook contributes the same
+**Multi-targeting.** Each library targets `net10.0;net11.0`. ApiMark's target runs for the
+first framework in `TargetFrameworks` only (`net10.0`), and the pack hook contributes the same
 single `api/` folder regardless of framework, so a multi-targeted package carries exactly one
 copy of the reference rather than one per framework.
 

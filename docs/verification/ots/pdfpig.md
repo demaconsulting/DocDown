@@ -49,7 +49,7 @@ in the requirement links themselves, so a reader can follow either direction.
 ### Test Environment
 
 The evidence is produced by the standard `DemaConsulting.DocDown.Pdf` test run: xUnit v3 under the .NET SDK,
-targeting net8.0, net9.0, net10.0, and net11.0, across the CI operating-system matrix. Every fixture is a PDF
+targeting net10.0 and net11.0, across the CI operating-system matrix. Every fixture is a PDF
 generated at test time, so the evidence depends on no committed binary and no network access.
 
 ### Test Scenarios

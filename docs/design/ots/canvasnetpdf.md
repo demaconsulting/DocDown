@@ -4,7 +4,7 @@
 
 `DemaConsulting.CanvasNet.Pdf` is the managed PDF rasterization API `DemaConsulting.DocDown.Pdf.Rendering` is built
 on. It was chosen because it turns a PDF page into pixel data through a small managed API, is fully
-managed with no native asset, ships real `net8.0`, `net9.0`, `net10.0`, and `net11.0` assets, and
+managed with no native asset, ships real `net10.0` and `net11.0` assets, and
 is MIT licensed,
 compatible with this repository's MIT license. Replacing the previously used PDFtoImage
 (PDFium/SkiaSharp) backend with `CanvasNet.Pdf`
@@ -31,7 +31,7 @@ flows to consumers, like PdfPig for `DemaConsulting.DocDown.Pdf`. Its usage is c
 stateless, per-call open-render-dispose sequence with no retained configuration and no process-level
 state of this package's own.
 
-**Version pinning.** The package reference is pinned to an exact version range rather than a floating
+**Version pinning.** The package reference is pinned to an exact version rather than a floating
 minimum, for the same reason `DemaConsulting.DocDown.Pdf` pins PdfPig — a floating reference could pick up a
 breaking change between builds.
 

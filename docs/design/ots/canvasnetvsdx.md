@@ -32,7 +32,7 @@ No other `CanvasNet.Vsdx` surface is used, and no type from it is named anywhere
 package. Its usage is confined to `PageRenderer`: a stateless, per-call open-render-dispose
 sequence with no retained configuration and no process-level state of this package's own.
 
-**Version pinning.** The package reference is pinned to an exact version range rather than a
+**Version pinning.** The package reference is pinned to an exact version rather than a
 floating minimum, for the same reason `DemaConsulting.DocDown.PowerPoint.Rendering` pins
 `CanvasNet.Pptx` — a floating reference could pick up a breaking change between builds.
 
