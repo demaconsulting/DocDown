@@ -22,6 +22,8 @@ sections:
               Glyphs are stored in the order a producer painted them, which on a multi-column page
               interleaves text a reader would take in sequence. Restoring reading order is what makes
               the output usable as prose rather than as a transcript of drawing operations.
+            children:
+              - DocDown-OTS-PdfPig-TextExtraction
             tests:
               - PdfTextExtractor_Extract_SingleTextPage_RendersParagraphsInReadingOrder
 

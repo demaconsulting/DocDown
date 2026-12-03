@@ -4,7 +4,7 @@
 # Requirements for the DocumentFormat.OpenXml SDK, the managed Open XML reader/writer
 # DemaConsulting.DocDown.Office's Word, Excel, and PowerPoint readers are built on. Like PdfPig, it is a runtime
 # library shipped to consumers rather
-# than a build-time tool, so its evidence comes from the Word extraction tests in
+# than a build-time tool, so its evidence comes from the Word, Excel, and PowerPoint reader tests in
 # DemaConsulting.DocDown.Office.Tests that
 # exercise it transitively. It is treated as one OTS item — the SDK and its Framework
 # companion are a single independently-sourced component under one MIT license from one
@@ -43,3 +43,32 @@ sections:
             tests:
               - DocDownWord_Extract_DocxWithImages_WritesImagesAndLinksThem
               - WordOpenXmlImageReader_Read_Png_YieldsPassthroughWithNullDimensions
+
+          - id: DocDown-OTS-OpenXml-Spreadsheets
+            title: >-
+              The Open XML SDK shall read a SpreadsheetML workbook's sheets, cells, drawings, and
+              chart parts.
+            justification: |
+              This is the use the Excel reader in DemaConsulting.DocDown.Office makes of the SDK: the
+              workbook, its cells and formulas, the drawing text, and the cached chart series are all
+              read through the SDK's part model. The named tests read generated workbooks.
+            tags: [ots]
+            tests:
+              - ExcelOpenXmlReader_Read_TwoSheetWorkbook_ReturnsSheetsInOrderWithNames
+              - ExcelOpenXmlReader_Read_FormulaCell_KeepsFormulaAndValueAndAddress
+              - ExcelDrawingTextReader_Collect_RealDrawing_ReadsShapesInOrderWithBreaksAsSpaces
+              - ExcelChartReader_ReadChartData_SingleSeries_ReadsTitlesAxesAndValues
+
+          - id: DocDown-OTS-OpenXml-Presentations
+            title: >-
+              The Open XML SDK shall read a PresentationML deck's slides, body text, and speaker
+              notes.
+            justification: |
+              This is the use the PowerPoint reader in DemaConsulting.DocDown.Office makes of the SDK:
+              slide order, shape text, and notes slides are all read through the SDK's part model. The
+              named tests read generated decks.
+            tags: [ots]
+            tests:
+              - PowerPointOpenXmlReader_Read_DeckWithNotes_ReturnsSlidesInOrder
+              - PowerPointOpenXmlReader_Read_Slide_ExtractsBodyTextLines
+              - PowerPointOpenXmlReader_Read_Slide_ExtractsSpeakerNotes

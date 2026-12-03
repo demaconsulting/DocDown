@@ -32,6 +32,8 @@ sections:
                   Mapping it to not-executed is what lets the traceability tooling ignore it as
                   evidence rather than count it as a fail, so a benign skip produces no false alarm and
                   satisfies nothing.
+                children:
+                  - DocDown-OTS-TestResults-Outcomes
                 tests:
                   - SelfTestAdapter_ToTestOutcome_Skipped_ReturnsNotExecuted
 

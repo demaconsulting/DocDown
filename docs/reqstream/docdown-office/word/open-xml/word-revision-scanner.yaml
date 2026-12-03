@@ -21,6 +21,8 @@ sections:
                   The count, authors, and date range reported to the reader of the summary are only as
                   honest as the scan behind them. A change in a header or footnote is still a change,
                   and a clean document must scan to nothing so that the reported zero is true.
+                children:
+                  - DocDown-OTS-OpenXml
                 tests:
                   - WordRevisionScanner_Scan_RedlineDocument_FindsRevisionsWithAuthorDateAndLocation
                   - WordRevisionScanner_Scan_CleanDocument_FindsNothing

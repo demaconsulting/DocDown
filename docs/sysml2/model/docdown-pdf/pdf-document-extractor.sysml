@@ -1,5 +1,6 @@
 package DocDownPdf_PdfDocumentExtractor {
     private import SoftwareItemMetadata::*;
+    private import OtsDependencies::*;
 
     part def PdfDocumentExtractor {
         doc /* Orchestrates a PDF extraction: availability, metadata, delegation, the content inventory including the comment and comment-author counts taken from a single annotation pass shared with the review comments, and notes. */
@@ -12,4 +13,7 @@ package DocDownPdf_PdfDocumentExtractor {
             requirementFiles = ("docs/reqstream/docdown-pdf/pdf-document-extractor.yaml");
         }
     }
+
+    // Opens the PDF with PdfPig for page access and its document-information dictionary
+    dependency PdfDocumentExtractor to PdfPig;
 }

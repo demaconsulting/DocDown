@@ -43,6 +43,8 @@ sections:
                   The results file is consumed by traceability tooling that expects one of two known
                   formats, so the extension selects the serializer. An unsupported extension is a
                   caller error to report rather than a format to guess.
+                children:
+                  - DocDown-OTS-TestResults
                 tests:
                   - Validation_Run_ResultsTrx_WritesFile
                   - Validation_Run_ResultsXml_WritesWellFormedJUnit

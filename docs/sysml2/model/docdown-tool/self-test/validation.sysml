@@ -1,5 +1,6 @@
 package DocDownTool_Validation {
     private import SoftwareItemMetadata::*;
+    private import OtsDependencies::*;
 
     part def Validation {
         doc /* The --validate driver: environment header, in-process command checks, the registered-backend self-test union, per-test results, and TRX/JUnit output. */
@@ -12,4 +13,7 @@ package DocDownTool_Validation {
             requirementFiles = ("docs/reqstream/docdown-tool/self-test/validation.yaml");
         }
     }
+
+    // Collects the results in the TestResults model and writes them with its TRX and JUnit serializers
+    dependency Validation to TestResults;
 }

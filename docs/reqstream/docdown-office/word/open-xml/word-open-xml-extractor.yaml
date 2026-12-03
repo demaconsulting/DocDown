@@ -93,6 +93,8 @@ sections:
                   An operator needs to confirm the backend works where it is deployed. A round-trip
                   case that reads back the embedded probe document proves the SDK is genuinely
                   functional against what Word itself emits.
+                children:
+                  - DocDown-OTS-OpenXml
                 tests:
                   - WordOpenXmlExtractor_SelfValidation_ReportsCases
 

@@ -50,6 +50,8 @@ sections:
                   render, so the reader joins each paragraph's text runs into one line, keeps the
                   non-blank lines of every non-title shape in reading order, and separates them from
                   the title.
+                children:
+                  - DocDown-OTS-OpenXml-Presentations
                 tests:
                   - PowerPointOpenXmlReader_Read_Slide_ExtractsBodyTextLines
 

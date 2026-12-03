@@ -79,10 +79,6 @@ DemaConsulting.DocDown.Core has no runtime NuGet dependencies. It is implemented
 Library, with `System.Text.Json` used through a source-generated context for manifest serialization.
 This keeps the library small, trim-safe, and easy for downstream tools to consume.
 
-Build and verification use the repository's standard toolchain, including ReqStream, ReviewMark,
-SysML2Tools, FileAssert, and xUnit. Those tools are build-time dependencies, not part of the runtime
-surface.
-
 ## Risk Control Measures
 
 N/A - DemaConsulting.DocDown.Core is an information-extraction library and has no safety-control partitioning

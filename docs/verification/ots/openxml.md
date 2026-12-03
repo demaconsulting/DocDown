@@ -71,3 +71,25 @@ The second proves the image reader retrieves the part's own media type (`image/p
 directly from the SDK, and that a byte-identity comparison against the fixture's source PNG
 holds — which is what makes the passthrough claim depend on the SDK's exposure of the raw stored
 bytes rather than on any label. Evidence for `DocDown-OTS-OpenXml-Images`.
+
+#### Managed SpreadsheetML reading
+
+**Tests**: `ExcelOpenXmlReader_Read_TwoSheetWorkbook_ReturnsSheetsInOrderWithNames`,
+`ExcelOpenXmlReader_Read_FormulaCell_KeepsFormulaAndValueAndAddress`,
+`ExcelDrawingTextReader_Collect_RealDrawing_ReadsShapesInOrderWithBreaksAsSpaces`,
+`ExcelChartReader_ReadChartData_SingleSeries_ReadsTitlesAxesAndValues`
+
+Together they prove the SDK opens a generated workbook and exposes its sheets in order with their names,
+each cell's formula, cached value, and address, the text of the drawing shapes, and a chart's titles, axes,
+and cached series values: the parts the Excel reader is built on. Evidence for
+`DocDown-OTS-OpenXml-Spreadsheets`.
+
+#### Managed PresentationML reading
+
+**Tests**: `PowerPointOpenXmlReader_Read_DeckWithNotes_ReturnsSlidesInOrder`,
+`PowerPointOpenXmlReader_Read_Slide_ExtractsBodyTextLines`,
+`PowerPointOpenXmlReader_Read_Slide_ExtractsSpeakerNotes`
+
+Together they prove the SDK opens a generated deck and exposes its slides in presentation order, the text
+of each slide's shapes, and the notes slide of each slide: the parts the PowerPoint reader is built on.
+Evidence for `DocDown-OTS-OpenXml-Presentations`.

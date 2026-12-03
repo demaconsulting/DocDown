@@ -63,6 +63,8 @@ sections:
               Metadata drives downstream routing decisions. Reporting a blank value as though the
               document had declared one is a different claim from reporting that it declared none,
               and only the second is true of a document with an empty title key.
+            children:
+              - DocDown-OTS-PdfPig-DocumentMetadata
             tests:
               - PdfDocumentExtractor_ExtractAsync_DocumentWithMetadata_ReportsTitleAuthorAndPageCount
 
@@ -76,6 +78,8 @@ sections:
               dates in its own offset-bearing form, so they are normalized to one comparable form; a
               date that cannot be parsed is omitted rather than guessed, because a wrong date is worse
               than a missing one.
+            children:
+              - DocDown-OTS-PdfPig-DocumentMetadata
             tests:
               - PdfDocumentExtractor_ExtractAsync_DocumentWithMetadata_ReportsDocumentMetadata
               - PdfDocumentExtractor_BuildDocumentMetadata_NoInformation_ReportsFieldsAbsent
@@ -144,6 +148,8 @@ sections:
               The engine converts a backend fault into an unreadable result that still writes the full
               output layout. Suppressing the fault here would discard the parser's own explanation and
               report a success that did not happen.
+            children:
+              - DocDown-OTS-PdfPig-ProtectedDocuments
             tests:
               - PdfDocumentExtractor_ExtractAsync_MalformedDocument_PropagatesParserFaultForCore
               - PdfDocumentExtractor_ExtractAsync_EncryptedDocument_PropagatesParserFaultForCore

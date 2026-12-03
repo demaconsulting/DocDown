@@ -1,5 +1,6 @@
 package DocDownPdf_PdfImageExtractor {
     private import SoftwareItemMetadata::*;
+    private import OtsDependencies::*;
 
     part def PdfImageExtractor {
         doc /* Writes a PDF's embedded images, choosing an encoding per image and accounting honestly for every one it cannot deliver. */
@@ -12,4 +13,7 @@ package DocDownPdf_PdfImageExtractor {
             requirementFiles = ("docs/reqstream/docdown-pdf/pdf-image-extractor.yaml");
         }
     }
+
+    // Enumerates each page's embedded images and their stored bytes and encoding through PdfPig
+    dependency PdfImageExtractor to PdfPig;
 }

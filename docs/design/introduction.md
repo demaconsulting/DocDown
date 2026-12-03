@@ -178,11 +178,8 @@ items, specifically:
   - **VisioRenderingDocDownBuilderExtensions (Unit)** — The reflection-free registration seam,
     carrying no CanvasNet type on its surface
 
-The following OTS items are also covered:
+The following runtime OTS items, shipped with the packages, are also covered:
 
-- **ApiMark** — build-time API reference generator whose Markdown output is packed into each
-  library's NuGet package
-- **BuildMark** — build-notes documentation tool
 - **CanvasNet** — fully-managed 2D canvas/codec library, a runtime dependency of the Pdf, PowerPoint, and
   Visio rendering packages used for PNG encoding
 - **CanvasNet.Charts** — fully-managed chart-rendering library used internally by CanvasNet.Pptx;
@@ -193,25 +190,36 @@ The following OTS items are also covered:
   DemaConsulting.DocDown.PowerPoint.Rendering used to rasterize slides; it carries no native assets
 - **CanvasNet.Vsdx** — fully-managed Visio rasterization API, the runtime dependency of
   DemaConsulting.DocDown.Visio.Rendering used to rasterize pages; it carries no native assets
-- **FileAssert** — document assertion tool
 - **HelpCards** — built-in help library, a runtime dependency of DemaConsulting.DocDown.Tool that serves
   `docdown help` from help cards embedded in the tool assembly
 - **Open XML SDK** — managed Open XML reader/writer, a runtime dependency of DemaConsulting.DocDown.Office
   shipped to consumers rather than a build-time tool
-- **Pandoc** — Markdown-to-HTML conversion tool
 - **PdfPig** — managed PDF parser, a runtime dependency of DemaConsulting.DocDown.Pdf shipped to consumers rather
   than a build-time tool
+- **System.IO.Packaging** — managed Open Packaging Conventions container reader, referenced and
+  called directly by DemaConsulting.DocDown.Office to open an Office document's container
+- **TestResults** — test-results serialization library, a runtime dependency of DemaConsulting.DocDown.Tool
+
+The following OTS tools, which build, test, and document the repository but never ship, are also covered:
+
+- **ApiMark** — build-time API reference generator whose Markdown output is packed into each
+  library's NuGet package
+- **BuildMark** — build-notes documentation tool
+- **CanvasNet Tool** — documentation diagram tool run as the Pandoc filter
+- **FileAssert** — document assertion tool
+- **LintMark** — Markdown lint and auto-fix tool
+- **Pandoc** — Markdown-to-HTML conversion tool
 - **ReqStream** — requirements traceability tool
 - **ReviewMark** — file review enforcement tool
 - **SarifMark** — SARIF report conversion tool
 - **SonarMark** — SonarCloud quality report tool
+- **SonarScanner** — SonarCloud static-analysis submission tool
 - **SysML2Tools** — architecture model lint and diagram rendering tool
-- **System.IO.Packaging** — managed Open Packaging Conventions container reader, referenced and
-  called directly by DemaConsulting.DocDown.Office to open an Office document's container
-- **TestResults** — test-results serialization library, a runtime dependency of DemaConsulting.DocDown.Tool
+- **TextLint** — spell-checking tool
 - **VersionMark** — tool-version documentation tool
 - **WeasyPrint** — HTML-to-PDF conversion tool
 - **xUnit** — unit-testing framework
+- **YamlLint** — YAML lint and auto-fix tool
 
 Version applicability: This design applies to all versions of DocDown.
 
@@ -231,8 +239,9 @@ The following topics are explicitly excluded from this design documentation:
 The software structure is modeled in SysML2 under `docs/sysml2/` and rendered to the
 diagram below by SysML2Tools as part of the build pipeline. AI agents should query the
 SysML2 model directly (see the `sysml2tools-query` skill) rather than parsing this
-diagram or the prose below. HelpCards, the one runtime OTS library that is modeled, is described in
-`docs/sysml2/model/ots.sysml` and drawn in the OTS view rather than in the overview below.
+diagram or the prose below. The runtime OTS libraries are modeled in `docs/sysml2/model/ots.sysml` as parts of
+the systems that ship them; the OTS tools are modeled in `docs/sysml2/model/tools.sysml` and drawn in the
+*OTS Integration Design* rather than in the overview below.
 
 ![Software Structure](SoftwareStructureView.svg)
 

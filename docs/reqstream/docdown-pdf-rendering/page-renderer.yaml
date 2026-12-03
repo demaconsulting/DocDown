@@ -38,6 +38,9 @@ sections:
               This unit is the only place CanvasNet.Pdf is called, so the promise that a page becomes
               a real, decodable PNG at the requested resolution lives here. Everything upstream
               depends on this producing genuine image bytes rather than an opaque buffer.
+            children:
+              - DocDown-OTS-CanvasNetPdf
+              - DocDown-OTS-CanvasNet
             tests:
               - PageRenderer_Render_SinglePage_ReturnsValidPng
 

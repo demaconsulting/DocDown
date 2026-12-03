@@ -18,6 +18,8 @@ sections:
                 justification: |
                   An Open XML image part stores a complete image file byte-for-byte, so the honest
                   transform is to pass the bytes through unchanged.
+                children:
+                  - DocDown-OTS-OpenXml-Images
                 tests:
                   - ExcelOpenXmlReader_Read_ImageWorkbook_ExtractsEmbeddedImage
 

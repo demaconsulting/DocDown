@@ -28,32 +28,44 @@ OTS test project is required only where no other evidence
 is available, which is not the case for any of them; the reasoning is set out in full in each item's
 verification document.
 
-Each item's individual verification document (`docs/verification/ots/{ots-name}.md`) records the
-detailed approach and named test scenarios.
+Each runtime item's verification document (`docs/verification/ots/{ots-name}.md`) and each tool's
+verification document (`docs/verification/ots/tools/{tool-name}.md`) records the detailed approach and named
+test scenarios. OTS tools are verified by the evidence they produce in CI: their self-validation results
+(`--validate --results`), FileAssert checks of their output, or, for xUnit, the test run itself.
 
-## OTS Items
+## Runtime OTS Items
 
 | OTS Item | Verification Approach |
 | :--- | :--- |
-| ApiMark | Self-validation CLI suite: the named ApiMark_DotNetGeneration test |
-| BuildMark | Self-validation CLI suite plus pipeline evidence via build-notes document |
 | CanvasNet | Transitive evidence from the Pdf, PowerPoint, and Visio rendering test suites |
 | CanvasNet.Charts | Transitive evidence from the DemaConsulting.DocDown.PowerPoint.Rendering render tests |
 | CanvasNet.Pdf | Transitive evidence from the DemaConsulting.DocDown.Pdf.Rendering render tests |
 | CanvasNet.Pptx | Transitive evidence from the DemaConsulting.DocDown.PowerPoint.Rendering render tests |
 | CanvasNet.Vsdx | Transitive evidence from the DemaConsulting.DocDown.Visio.Rendering render tests |
-| FileAssert | Self-validation CLI suite plus transitive evidence from document assertions |
 | HelpCards | Integration evidence from the DemaConsulting.DocDown.Tool help tests |
 | Open XML SDK | Transitive evidence from the Word, Excel and PowerPoint test suites |
-| Pandoc | Pipeline evidence: FileAssert assertions on each generated HTML document |
 | PdfPig | Transitive evidence from the DemaConsulting.DocDown.Pdf extraction and unit test suites |
+| System.IO.Packaging | Direct evidence from the Visio package-reader and Word extraction tests |
+| TestResults | Transitive evidence from the DemaConsulting.DocDown.Tool --validate tests |
+
+## OTS Tools
+
+| OTS Tool | Verification Approach |
+| :--- | :--- |
+| ApiMark | Self-validation CLI suite: the named ApiMark_DotNetGeneration test |
+| BuildMark | Self-validation CLI suite plus pipeline evidence via build-notes document |
+| CanvasNet Tool | Self-validation CLI suite (`canvasnet --validate`) in the build-docs job |
+| FileAssert | Self-validation CLI suite plus transitive evidence from document assertions |
+| LintMark | Self-validation CLI suite (`lintmark --validate`) in the quality-checks job |
+| Pandoc | Pipeline evidence: FileAssert assertions on each generated HTML document |
 | ReqStream | Self-validation CLI suite plus pipeline evidence via --enforce traceability |
 | ReviewMark | Self-validation CLI suite plus pipeline evidence via review plan/report |
 | SarifMark | Self-validation CLI suite plus pipeline evidence via SARIF markdown report |
 | SonarMark | Self-validation CLI suite plus pipeline evidence via SonarCloud report |
-| SysML2Tools | Self-validation CLI suite plus pipeline evidence via lint and rendered SVGs |
-| System.IO.Packaging | Direct evidence from the Visio package-reader and Word extraction tests |
-| TestResults | Transitive evidence from the DemaConsulting.DocDown.Tool --validate tests |
+| SonarScanner | FileAssert check that `report-task.txt` records the submitted analysis task |
+| SysML2Tools | Self-validation CLI suite plus FileAssert assertions on every rendered view SVG |
+| TextLint | Self-validation CLI suite (`textlint --validate`) in the quality-checks job |
 | VersionMark | Self-validation CLI suite plus pipeline evidence via version data |
 | WeasyPrint | Pipeline evidence: FileAssert assertions on each generated PDF document |
 | xUnit | Self-validation via discovery, execution, and TRX reporting of tests |
+| YamlLint | Self-validation CLI suite (`yamllint --validate`) in the quality-checks job |

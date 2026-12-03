@@ -1,5 +1,6 @@
 package DocDownPowerPointRendering_SlideRenderer {
     private import SoftwareItemMetadata::*;
+    private import OtsDependencies::*;
 
     part def SlideRenderer {
         doc /* Rasterizes one slide to PNG through CanvasNet.Pptx, a fully-managed PowerPoint rasterizer; reports the slide count. */
@@ -12,4 +13,13 @@ package DocDownPowerPointRendering_SlideRenderer {
             requirementFiles = ("docs/reqstream/docdown-powerpoint-rendering/slide-renderer.yaml");
         }
     }
+
+    // Rasterizes a slide to a surface through CanvasNet.Pptx
+    dependency SlideRenderer to CanvasNetPptx;
+
+    // Used indirectly through CanvasNet.Pptx when a slide embeds a chart
+    dependency SlideRenderer to CanvasNetCharts;
+
+    // Encodes the rendered surface to PNG bytes with CanvasNet's PngCodec
+    dependency SlideRenderer to CanvasNet;
 }

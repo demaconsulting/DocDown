@@ -1,5 +1,6 @@
 package DocDownVisioRendering_PageRenderer {
     private import SoftwareItemMetadata::*;
+    private import OtsDependencies::*;
 
     part def PageRenderer {
         doc /* Rasterizes one page to PNG through CanvasNet.Vsdx, a fully-managed Visio rasterizer; reports the page count. */
@@ -12,4 +13,10 @@ package DocDownVisioRendering_PageRenderer {
             requirementFiles = ("docs/reqstream/docdown-visio-rendering/page-renderer.yaml");
         }
     }
+
+    // Rasterizes a Visio page to a surface through CanvasNet.Vsdx
+    dependency PageRenderer to CanvasNetVsdx;
+
+    // Encodes the rendered surface to PNG bytes with CanvasNet's PngCodec
+    dependency PageRenderer to CanvasNet;
 }

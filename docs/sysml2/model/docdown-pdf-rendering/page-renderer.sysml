@@ -1,5 +1,6 @@
 package DocDownPdfRendering_PageRenderer {
     private import SoftwareItemMetadata::*;
+    private import OtsDependencies::*;
 
     part def PageRenderer {
         doc /* Rasterizes one page to PNG through CanvasNet.Pdf, a fully-managed PDF rasterizer; reports the page count. */
@@ -12,4 +13,10 @@ package DocDownPdfRendering_PageRenderer {
             requirementFiles = ("docs/reqstream/docdown-pdf-rendering/page-renderer.yaml");
         }
     }
+
+    // Rasterizes a PDF page to a surface through CanvasNet.Pdf
+    dependency PageRenderer to CanvasNetPdf;
+
+    // Encodes the rendered surface to PNG bytes with CanvasNet's PngCodec
+    dependency PageRenderer to CanvasNet;
 }

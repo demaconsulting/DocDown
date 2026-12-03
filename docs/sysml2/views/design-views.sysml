@@ -14,7 +14,6 @@ package DocDownDesignViews {
     private import DocDownPowerPointRendering::*;
     private import DocDownVisioRendering::*;
     private import DocDownTool::*;
-    private import OtsDependencies::*;
 
     // Several systems, so the overview exposes each system's part def: every system draws as a
     // frame with its direct subsystem usages nested inside. Documentation and comments are
@@ -142,10 +141,10 @@ package DocDownDesignViews {
         expose VisioOpenXml::**;
     }
 
-    // The modeled OTS runtime dependencies (only HelpCards so far). Rendered with the other views
-    // but not embedded in a design document, because one item would not represent the OTS set.
-    view OtsView : GeneralView {
-        expose OtsDependencies::*;
+    // The OTS tools that build, test, and document the repository; none of them ships. The runtime OTS
+    // items appear as parts of their owning systems in the system views.
+    view ToolchainView : InterconnectionView {
+        expose OtsTools::Toolchain;
         filter not (@SysML::Documentation);
     }
 }

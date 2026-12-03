@@ -3,6 +3,7 @@ package DocDownPowerPointRendering {
     public import DocDownPowerPointRendering_PowerPointRenderingDocDownBuilderExtensions::*;
     public import DocDownPowerPointRendering_SlideRenderer::*;
     private import SoftwareItemMetadata::*;
+    private import OtsDependencies::*;
 
     doc
     /*
@@ -29,5 +30,10 @@ package DocDownPowerPointRendering {
         part powerPointPageRenderingExtractor : PowerPointPageRenderingExtractor;
         part slideRenderer : SlideRenderer;
         part powerPointRenderingDocDownBuilderExtensions : PowerPointRenderingDocDownBuilderExtensions;
+
+        // Runtime OTS packages shipped with this system
+        part canvasNet : CanvasNet;
+        part canvasNetPptx : CanvasNetPptx;
+        part canvasNetCharts : CanvasNetCharts;
     }
 }

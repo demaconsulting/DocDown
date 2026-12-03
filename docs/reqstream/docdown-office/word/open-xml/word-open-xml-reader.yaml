@@ -37,6 +37,8 @@ sections:
                   The reader is where a `.docx` becomes the model the rest of the package works on,
                   so it must map heading styles, ordered and bulleted lists, and genuine table grids
                   into blocks the writers can render rather than a flat run of text.
+                children:
+                  - DocDown-OTS-OpenXml
                 tests:
                   - WordOpenXmlReader_Read_HeadingsListsAndTables_ProducesStructuredBlocks
 

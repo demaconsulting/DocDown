@@ -1,5 +1,6 @@
 package DocDownPdf_PdfAnnotationExtractor {
     private import SoftwareItemMetadata::*;
+    private import OtsDependencies::*;
 
     part def PdfAnnotationExtractor {
         doc /* Reads the reviewer commentary a PDF carries as annotations, applying a documented list of annotation types that count as commentary. */
@@ -12,4 +13,7 @@ package DocDownPdf_PdfAnnotationExtractor {
             requirementFiles = ("docs/reqstream/docdown-pdf/pdf-annotation-extractor.yaml");
         }
     }
+
+    // Reads each page's commentary annotations through PdfPig's annotation model
+    dependency PdfAnnotationExtractor to PdfPig;
 }

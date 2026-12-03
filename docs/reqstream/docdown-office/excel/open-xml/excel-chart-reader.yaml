@@ -19,6 +19,8 @@ sections:
                   A consumer that cannot recalculate the workbook can use only the cached values, so the
                   cache is what the reader recovers; the axis titles turn a column of numbers into a
                   measured quantity, so they are read alongside the values.
+                children:
+                  - DocDown-OTS-OpenXml-Spreadsheets
                 tests:
                   - ExcelChartReader_ReadChartData_SingleSeries_ReadsTitlesAxesAndValues
                   - ExcelChartReader_Collect_ChartWorkbook_ReturnsChartWithCachedData

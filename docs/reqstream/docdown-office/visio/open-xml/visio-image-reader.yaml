@@ -22,6 +22,8 @@ sections:
                   even when several pages share it, so a shared image is written and named once rather than
                   duplicated. Deduplication is by package part, not by content: identical bytes held in two
                   different parts yield two images, and any byte-level deduplication is a sink concern.
+                children:
+                  - DocDown-OTS-SystemIoPackaging
                 tests:
                   - VisioImageReader_Collect_PageImageAndThumbnail_YieldsImageOnlyWithPage
                   - VisioImageReader_Collect_SharedMediaPartAcrossPages_YieldedOnceWithBothPages

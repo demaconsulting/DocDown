@@ -3,6 +3,7 @@ package DocDownVisioRendering {
     public import DocDownVisioRendering_VisioPageRenderingExtractor::*;
     public import DocDownVisioRendering_VisioRenderingDocDownBuilderExtensions::*;
     private import SoftwareItemMetadata::*;
+    private import OtsDependencies::*;
 
     doc
     /*
@@ -29,5 +30,9 @@ package DocDownVisioRendering {
         part visioPageRenderingExtractor : VisioPageRenderingExtractor;
         part pageRenderer : PageRenderer;
         part visioRenderingDocDownBuilderExtensions : VisioRenderingDocDownBuilderExtensions;
+
+        // Runtime OTS packages shipped with this system
+        part canvasNet : CanvasNet;
+        part canvasNetVsdx : CanvasNetVsdx;
     }
 }

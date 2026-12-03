@@ -55,6 +55,8 @@ sections:
                   A worksheet's tab name is the citable identity of a sheet, and the workbook order is the
                   order a reader sees, so the reader carries both — a fact extracted from a sheet can be
                   traced back to the sheet that holds it.
+                children:
+                  - DocDown-OTS-OpenXml-Spreadsheets
                 tests:
                   - ExcelOpenXmlReader_Read_TwoSheetWorkbook_ReturnsSheetsInOrderWithNames
 

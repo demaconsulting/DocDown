@@ -22,6 +22,8 @@ sections:
                   flattened because a reader looking at the sheet reads it no differently, a shape with no
                   text contributes nothing, and a shape's paragraphs join into one readable annotation.
                   A line break within a paragraph reads as a space so the words either side do not fuse.
+                children:
+                  - DocDown-OTS-OpenXml-Spreadsheets
                 tests:
                   - ExcelDrawingTextReader_Collect_RealDrawing_ReadsShapesInOrderWithBreaksAsSpaces
                   - ExcelDrawingTextReader_Collect_NoPartOrNoDrawing_ReturnsEmpty

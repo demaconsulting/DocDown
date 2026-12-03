@@ -3,6 +3,7 @@ package DocDownTool {
     public import DocDownTool_Program::*;
     public import DocDownTool_SelfTestSubsystem::*;
     private import SoftwareItemMetadata::*;
+    private import OtsDependencies::*;
 
     doc
     /*
@@ -24,5 +25,9 @@ package DocDownTool {
         part program : Program;
         part cli : Cli;
         part selfTest : SelfTest;
+
+        // Runtime OTS packages shipped with this system
+        part helpCards : HelpCards;
+        part testResults : TestResults;
     }
 }
