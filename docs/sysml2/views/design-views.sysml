@@ -1,8 +1,8 @@
 // Views rendered into docs/design/generated/ for the Design document.
 // Per SysML2Tools syntax, 'expose' is only valid inside a named 'view' usage
 // (not a 'view def' definition), and it - not 'render' - is what scopes the
-// rendered diagram content. Every view is typed by a standard view definition
-// (sysml2tools 0.3.0-beta.3+): an untyped view has its notation inferred from its name,
+// rendered diagram content. Every view is typed by a standard view definition:
+// an untyped view has its notation inferred from its name,
 // so a name ending in 'ActionView' (such as 'ExtractionView') was drawn as an
 // action-flow diagram and rendered empty for a structural part def.
 package DocDownDesignViews {

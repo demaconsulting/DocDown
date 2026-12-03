@@ -78,7 +78,7 @@ native renderer and no native interop assembly.
   dedicated `review-comments.md` artifact. Authors are resolved through the presentation's
   comment-author list. **The modern persona-based, cloud-synced comments that current PowerPoint
   writes are a stated scope limitation: they are deliberately not read. This is a scope choice, not
-  a tooling limit — `DocumentFormat.OpenXml 3.5.1` does expose the part and its grammar; what could
+  a tooling limit — the referenced `DocumentFormat.OpenXml` version does expose the part and its grammar; what could
   not be validated here is the modern author model, and attributing a reviewer's words on unverified
   reasoning is a worse outcome than stating the boundary.** A deck whose comments are all modern is
   not silently reported as having no comments at all: the reader counts those comments and the

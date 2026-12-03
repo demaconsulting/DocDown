@@ -115,7 +115,7 @@ docdown --input sample-agreement.docx --scratch ./out
 ```
 
 ```text
-DocDown Tool version 1.2.3
+DocDown Tool version 0.0.0
 Copyright (c) DEMA Consulting
 
 Extraction produced the output layout.
@@ -136,7 +136,7 @@ argument was bad. On exit `1` the failure explanation is printed on standard err
 summary path:
 
 ```text
-DocDown Tool version 1.2.3
+DocDown Tool version 0.0.0
 Copyright (c) DEMA Consulting
 
 DocDown does not support the legacy binary Office formats, so 'ppt' cannot be extracted by any
@@ -985,7 +985,7 @@ When output is produced, the tool prints the absolute path to the produced `summ
 `0`:
 
 ```text
-DocDown Tool version 1.2.3
+DocDown Tool version 0.0.0
 Copyright (c) DEMA Consulting
 
 Extraction produced the output layout.

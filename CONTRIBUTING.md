@@ -80,6 +80,16 @@ We follow a standard GitHub workflow for contributions:
    dotnet test --configuration Release
    ```
 
+5. Run the tool you just built. The repository uses its own fresh build of `docdown`, never a pinned
+   release of itself, so the tool manifest does not list it:
+
+   ```bash
+   dotnet run --project src/DemaConsulting.DocDown.Tool -c Release -f net10.0 -- --validate
+   ```
+
+   CI follows the same rule: the integration-test job installs the package built and tested by the build
+   job from its uploaded artifact and runs `docdown --validate` on every platform.
+
 ## Coding Standards
 
 ### General Guidelines
