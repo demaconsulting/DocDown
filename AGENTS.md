@@ -95,7 +95,9 @@ yet cover something.
 
 # Key Configuration Files
 
-- **`.config/dotnet-tools.json`** - Local tool manifest for Continuous Compliance tools
+- **`.config/dotnet-tools.json`** - Local tool manifest for Continuous Compliance tools. DocDown itself is not
+  pinned: run the tool built from this repository's source
+  (`dotnet run --project src/DemaConsulting.DocDown.Tool -c Release -f net10.0 -- help`; see the `docdown` skill)
 - **`.editorconfig`** - Code formatting rules
 - **`.clang-format`** - C/C++ formatting (if applicable)
 - **`.textlint.yaml`** - Spell-check configuration and technical term dictionary (TextLint)
