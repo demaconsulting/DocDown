@@ -1,5 +1,6 @@
 package DocDownPdf_PdfTextExtractor {
     private import SoftwareItemMetadata::*;
+    private import OtsDependencies::*;
 
     part def PdfTextExtractor {
         doc /* Renders a PDF page's glyphs into markdown paragraphs in reading order, with image links and page markers. */
@@ -12,4 +13,7 @@ package DocDownPdf_PdfTextExtractor {
             requirementFiles = ("docs/reqstream/docdown-pdf/pdf-text-extractor.yaml");
         }
     }
+
+    // Recovers words and reading order from PdfPig's page letters and layout analysis
+    dependency PdfTextExtractor to PdfPig;
 }

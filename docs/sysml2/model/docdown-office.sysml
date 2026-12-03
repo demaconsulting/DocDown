@@ -4,6 +4,7 @@ package DocDownOffice {
     public import DocDownOffice_VisioSubsystem::*;
     public import DocDownOffice_WordSubsystem::*;
     private import SoftwareItemMetadata::*;
+    private import OtsDependencies::*;
 
     doc
     /*
@@ -31,6 +32,10 @@ package DocDownOffice {
         part excel : Excel;
         part powerPoint : PowerPoint;
         part visio : Visio;
+
+        // Runtime OTS packages shipped with this system
+        part openXml : OpenXml;
+        part systemIoPackaging : SystemIoPackaging;
     }
 
     part def OfficeDocDownBuilderExtensions {

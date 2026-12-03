@@ -136,7 +136,7 @@ items, specifically:
     call and rasterizes one page to a PNG
   - **PdfRenderingDocDownBuilderExtensions (Unit)** — The reflection-free registration seam,
     carrying no CanvasNet type on its surface
-- **DemaConsulting.DocDown.Tool (System)** — The `docdown` command-line tool; two subsystems and one direct unit
+- **DemaConsulting.DocDown.Tool (System)** — The `docdown` command-line tool; three subsystems and one direct unit
   - **Program (Unit, direct)** — The entry point: priority-ordered dispatch, banner and help,
     explicit engine registration, extraction and reporting, and the auxiliary commands
   - **Cli (Subsystem)** — Command-line parsing, validation, option mapping, and output routing
@@ -147,6 +147,8 @@ items, specifically:
       the backend self-test union, and TRX/JUnit output
     - **SelfTestAdapter (Unit)** — Maps Core's dependency-free self-test records into the TestResults
       model
+  - **Utilities (Subsystem)** — Helpers shared by the other subsystems
+    - **PathHelpers (Unit)** — Creates the missing folder of an output file before it is written
 - **DemaConsulting.DocDown.Office (System)** — Word, Excel, PowerPoint, and Visio extraction; four format
   subsystems
   - **Word (Subsystem)** — Word text, real tables, embedded images, reviewer comments, footnotes,
@@ -178,11 +180,8 @@ items, specifically:
   - **VisioRenderingDocDownBuilderExtensions (Unit)** — The reflection-free registration seam,
     carrying no CanvasNet type on its surface
 
-The following OTS items are also covered:
+The following runtime OTS items, shipped with the packages, are also covered:
 
-- **ApiMark** — build-time API reference generator whose Markdown output is packed into each
-  library's NuGet package
-- **BuildMark** — build-notes documentation tool
 - **CanvasNet** — fully-managed 2D canvas/codec library, a runtime dependency of the Pdf, PowerPoint, and
   Visio rendering packages used for PNG encoding
 - **CanvasNet.Charts** — fully-managed chart-rendering library used internally by CanvasNet.Pptx;
@@ -193,25 +192,36 @@ The following OTS items are also covered:
   DemaConsulting.DocDown.PowerPoint.Rendering used to rasterize slides; it carries no native assets
 - **CanvasNet.Vsdx** — fully-managed Visio rasterization API, the runtime dependency of
   DemaConsulting.DocDown.Visio.Rendering used to rasterize pages; it carries no native assets
-- **FileAssert** — document assertion tool
 - **HelpCards** — built-in help library, a runtime dependency of DemaConsulting.DocDown.Tool that serves
   `docdown help` from help cards embedded in the tool assembly
 - **Open XML SDK** — managed Open XML reader/writer, a runtime dependency of DemaConsulting.DocDown.Office
   shipped to consumers rather than a build-time tool
-- **Pandoc** — Markdown-to-HTML conversion tool
 - **PdfPig** — managed PDF parser, a runtime dependency of DemaConsulting.DocDown.Pdf shipped to consumers rather
   than a build-time tool
+- **System.IO.Packaging** — managed Open Packaging Conventions container reader, referenced and
+  called directly by DemaConsulting.DocDown.Office to open an Office document's container
+- **TestResults** — test-results serialization library, a runtime dependency of DemaConsulting.DocDown.Tool
+
+The following OTS tools, which build, test, and document the repository but never ship, are also covered:
+
+- **ApiMark** — build-time API reference generator whose Markdown output is packed into each
+  library's NuGet package
+- **BuildMark** — build-notes documentation tool
+- **CanvasNet Tool** — documentation diagram tool run as the Pandoc filter
+- **FileAssert** — document assertion tool
+- **LintMark** — Markdown lint and auto-fix tool
+- **Pandoc** — Markdown-to-HTML conversion tool
 - **ReqStream** — requirements traceability tool
 - **ReviewMark** — file review enforcement tool
 - **SarifMark** — SARIF report conversion tool
 - **SonarMark** — SonarCloud quality report tool
+- **SonarScanner** — SonarCloud static-analysis submission tool
 - **SysML2Tools** — architecture model lint and diagram rendering tool
-- **System.IO.Packaging** — managed Open Packaging Conventions container reader, referenced and
-  called directly by DemaConsulting.DocDown.Office to open an Office document's container
-- **TestResults** — test-results serialization library, a runtime dependency of DemaConsulting.DocDown.Tool
+- **TextLint** — spell-checking tool
 - **VersionMark** — tool-version documentation tool
 - **WeasyPrint** — HTML-to-PDF conversion tool
 - **xUnit** — unit-testing framework
+- **YamlLint** — YAML lint and auto-fix tool
 
 Version applicability: This design applies to all versions of DocDown.
 
@@ -231,8 +241,9 @@ The following topics are explicitly excluded from this design documentation:
 The software structure is modeled in SysML2 under `docs/sysml2/` and rendered to the
 diagram below by SysML2Tools as part of the build pipeline. AI agents should query the
 SysML2 model directly (see the `sysml2tools-query` skill) rather than parsing this
-diagram or the prose below. HelpCards, the one runtime OTS library that is modeled, is described in
-`docs/sysml2/model/ots.sysml` and drawn in the OTS view rather than in the overview below.
+diagram or the prose below. The runtime OTS libraries are modeled in `docs/sysml2/model/ots.sysml` as parts of
+the systems that ship them; the OTS tools are modeled in `docs/sysml2/model/tools.sysml` and drawn in the
+*OTS Integration Design* rather than in the overview below.
 
 ![Software Structure](SoftwareStructureView.svg)
 
@@ -276,8 +287,9 @@ the fully-managed CanvasNet.Pptx or CanvasNet.Vsdx OTS API (with CanvasNet for P
 rasterization seam. Each is chosen over its managed backend only when page rendering is requested.
 
 DemaConsulting.DocDown.Tool is the `docdown` command-line tool, a thin executable shell over
-DemaConsulting.DocDown.Core and the registered backends. It has two subsystems - Cli, which owns the command line,
-and SelfTest, which drives the `--validate` self-validation - plus Program, the entry point, as a
+DemaConsulting.DocDown.Core and the registered backends. It has three subsystems - Cli, which owns the command line,
+SelfTest, which drives the `--validate` self-validation, and Utilities, which creates the folders of its output
+files - plus Program, the entry point, as a
 direct unit. It registers its backends explicitly -
 `AddPdf().AddPdfRendering().AddOffice().AddPowerPointRendering().AddVisioRendering()`, which together
 register eight backends: PDF, PDF rendering, Word, Excel, PowerPoint, Visio, PowerPoint rendering, and Visio
@@ -442,6 +454,8 @@ DemaConsulting.DocDown.Tool/
 ├── SelfTest/
 │   ├── SelfTestAdapter.cs               — Unit: maps Core self-test records into the TestResults model
 │   ├── Validation.cs                    — Unit: the --validate driver: header, in-process checks, self-test union, TRX/JUnit
+├── Utilities/
+│   ├── PathHelpers.cs                   — Unit: creates the missing folder of an output file
 ```
 
 ## Code Coverage Policy

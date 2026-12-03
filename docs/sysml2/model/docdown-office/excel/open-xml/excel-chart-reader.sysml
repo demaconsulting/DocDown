@@ -1,5 +1,6 @@
 package DocDownOffice_ExcelChartReader {
     private import SoftwareItemMetadata::*;
+    private import OtsDependencies::*;
 
     part def ExcelChartReader {
         doc /* Reads the charts a worksheet shows into the model, recovering each chart's cached data series — the numbers as last plotted — with a name-driven XDocument walk that covers every plot type, keeping the source reference alongside the cache and returning an unparsable or extended chart as a reason rather than throwing. */
@@ -12,4 +13,7 @@ package DocDownOffice_ExcelChartReader {
             requirementFiles = ("docs/reqstream/docdown-office/excel/open-xml/excel-chart-reader.yaml");
         }
     }
+
+    // Reads chart parts and spreadsheet-drawing frames through the Open XML SDK
+    dependency ExcelChartReader to OpenXml;
 }

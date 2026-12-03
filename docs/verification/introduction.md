@@ -81,7 +81,7 @@ constituent software items, specifically:
     and rasterizes one page to a PNG
   - **PdfRenderingDocDownBuilderExtensions (Unit)** — The reflection-free registration seam, free of
     any CanvasNet type
-- **DemaConsulting.DocDown.Tool (System)** — The `docdown` command-line tool; two subsystems and one direct unit
+- **DemaConsulting.DocDown.Tool (System)** — The `docdown` command-line tool; three subsystems and one direct unit
   - **Program (Unit, direct)** — The entry point: priority-ordered dispatch, banner and help,
     explicit engine registration, extraction and reporting, and the auxiliary commands
   - **Cli (Subsystem)** — Command-line parsing, validation, option mapping, and output routing
@@ -92,6 +92,8 @@ constituent software items, specifically:
       the backend self-test union, and TRX/JUnit output
     - **SelfTestAdapter (Unit)** — Maps Core's dependency-free self-test records into the TestResults
       model
+  - **Utilities (Subsystem)** — Helpers shared by the other subsystems
+    - **PathHelpers (Unit)** — Creates the missing folder of an output file before it is written
 - **DemaConsulting.DocDown.Office (System)** — Word, Excel, PowerPoint, and Visio extraction, registered together
   by `AddOffice()` or one format at a time; four format subsystems
   - **Word (Subsystem)** — Word text, real tables, embedded-image, reviewer-comment, document-control, and
@@ -184,10 +186,8 @@ Across these systems, an extraction either writes the invariant layout (`Produce
 content inventory, including deliberate zeros for looked-for content, and short notes about steps
 DocDown attempted but could not complete.
 
-The following OTS items are also covered:
+The following runtime OTS items, shipped with the packages, are also covered:
 
-- **ApiMark** — build-time API reference generator, verified by its self-validation suite
-- **BuildMark** — build-notes documentation tool
 - **CanvasNet** — fully-managed canvas and codec library, verified by transitive evidence from the
   Pdf, PowerPoint, and Visio rendering test suites rather than from a pipeline stage
 - **CanvasNet.Charts** — fully-managed chart-rendering library used internally by CanvasNet.Pptx,
@@ -199,27 +199,37 @@ The following OTS items are also covered:
   DemaConsulting.DocDown.PowerPoint.Rendering render tests rather than from a pipeline stage
 - **CanvasNet.Vsdx** — fully-managed Visio rasterization API, verified by transitive evidence from the
   DemaConsulting.DocDown.Visio.Rendering render tests rather than from a pipeline stage
-- **FileAssert** — document assertion tool
 - **HelpCards** — built-in help library, verified by integration evidence from the
   DemaConsulting.DocDown.Tool help tests
 - **Open XML SDK** — managed Open XML reader/writer, verified by transitive evidence from the
   DemaConsulting.DocDown.Office Word, Excel, and PowerPoint extraction tests rather than from a pipeline
   stage
-- **Pandoc** — Markdown-to-HTML conversion tool
 - **PdfPig** — managed PDF parser, verified by transitive evidence from the DemaConsulting.DocDown.Pdf test suites
   rather than from a pipeline stage
-- **ReqStream** — requirements traceability tool
-- **ReviewMark** — file review enforcement tool
-- **SarifMark** — SARIF report conversion tool
-- **SonarMark** — SonarCloud quality report tool
-- **SysML2Tools** — architecture model lint and diagram rendering tool
 - **System.IO.Packaging** — managed OPC container reader, verified by direct evidence from the
   DemaConsulting.DocDown.Office Visio package-reader and Word extraction tests
 - **TestResults** — test-results serialization library, verified by transitive evidence from the
   DemaConsulting.DocDown.Tool `--validate` tests
+
+The following OTS tools, which build, test, and document the repository but never ship, are also covered:
+
+- **ApiMark** — build-time API reference generator, verified by its self-validation suite
+- **BuildMark** — build-notes documentation tool
+- **CanvasNet Tool** — documentation diagram tool, verified by its self-validation suite
+- **FileAssert** — document assertion tool
+- **LintMark** — Markdown lint and auto-fix tool, verified by its self-validation suite
+- **Pandoc** — Markdown-to-HTML conversion tool
+- **ReqStream** — requirements traceability tool
+- **ReviewMark** — file review enforcement tool
+- **SarifMark** — SARIF report conversion tool
+- **SonarMark** — SonarCloud quality report tool
+- **SonarScanner** — SonarCloud analysis submission tool, verified by a FileAssert check of its report-task file
+- **SysML2Tools** — architecture model lint and diagram rendering tool
+- **TextLint** — spell-checking tool, verified by its self-validation suite
 - **VersionMark** — tool-version documentation tool
 - **WeasyPrint** — HTML-to-PDF conversion tool
 - **xUnit** — unit-testing framework
+- **YamlLint** — YAML lint and auto-fix tool, verified by its self-validation suite
 
 This verification documentation covers the same software items as the design documentation.
 
@@ -244,10 +254,15 @@ trees. In-house items have artifacts in these parallel locations:
 - Source code: `src/{System}/.../{Item}.cs` (PascalCase for C#)
 - Tests: `test/{System}.Tests/.../{Item}Tests.cs` (PascalCase for C#)
 
-OTS items have parallel artifacts in:
+Runtime OTS items have parallel artifacts in:
 
 - Requirements: `docs/reqstream/ots/{ots-name}.yaml` (kebab-case)
 - Verification: `docs/verification/ots/{ots-name}.md` (kebab-case)
+
+OTS tools have parallel artifacts in:
+
+- Requirements: `docs/reqstream/ots/tools/{tool-name}.yaml` (kebab-case)
+- Verification: `docs/verification/ots/tools/{tool-name}.md` (kebab-case)
 
 Review-sets: defined in `.reviewmark.yaml`
 

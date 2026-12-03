@@ -3,6 +3,7 @@ package DocDownPdfRendering {
     public import DocDownPdfRendering_PdfPageRenderingExtractor::*;
     public import DocDownPdfRendering_PdfRenderingDocDownBuilderExtensions::*;
     private import SoftwareItemMetadata::*;
+    private import OtsDependencies::*;
 
     doc
     /*
@@ -28,5 +29,9 @@ package DocDownPdfRendering {
         part pdfPageRenderingExtractor : PdfPageRenderingExtractor;
         part pageRenderer : PageRenderer;
         part pdfRenderingDocDownBuilderExtensions : PdfRenderingDocDownBuilderExtensions;
+
+        // Runtime OTS packages shipped with this system
+        part canvasNet : CanvasNet;
+        part canvasNetPdf : CanvasNetPdf;
     }
 }

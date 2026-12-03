@@ -36,11 +36,13 @@ sections:
           - DocDown-OTS-VersionMark-Lint
 
       - id: Quality-StaticAnalysis
-        title: The repository shall rely on SarifMark and SonarMark to enforce static-analysis quality gates.
+        title: >-
+          The repository shall rely on SonarScanner, SarifMark, and SonarMark to submit static analysis and enforce
+          static-analysis quality gates.
         tags: [quality]
         justification: |
-          Code quality assurance depends on SarifMark's SARIF-based enforcement and
-          SonarMark's SonarCloud integration. This grouping requirement links those
+          Code quality assurance depends on SonarScanner's submission of the analysis to SonarCloud,
+          SarifMark's SARIF-based enforcement, and SonarMark's SonarCloud integration. This grouping requirement links those
           OTS requirements to the quality root so they participate in orphan
           detection without being falsely reported as disconnected from library
           functionality.
@@ -48,6 +50,7 @@ sections:
           - DocDown-OTS-SarifMark
           - DocDown-OTS-SarifMark-Enforcement
           - DocDown-OTS-SonarMark
+          - DocDown-OTS-SonarScanner-Analysis
 
       - id: Quality-PeerReview
         title: The repository shall rely on ReviewMark to enforce peer-review tracking and reporting.
@@ -68,16 +71,16 @@ sections:
 
       - id: Quality-DocumentationGeneration
         title: >-
-          The repository shall rely on Pandoc, WeasyPrint, and ApiMark to generate its HTML
-          documentation, its PDF documentation, and the Markdown API reference shipped in each library
-          package.
+          The repository shall rely on Pandoc, WeasyPrint, the CanvasNet tool, and ApiMark to generate its HTML
+          documentation, its PDF documentation, its diagrams, and the Markdown API reference shipped in each
+          library package.
         tags: [quality]
         justification: |
           Documentation generation depends on Pandoc's format conversion and
           WeasyPrint's PDF rendering for the requirements, design, and verification
-          documents, and on ApiMark to turn each packable assembly and its XML doc
+          documents, on the CanvasNet tool's Pandoc filter for their diagrams, and on ApiMark to turn each packable assembly and its XML doc
           comments into the api/ Markdown API reference shipped inside the NuGet
-          package. All three are documentation generators whose evidence is a
+          package. All four are documentation generators whose evidence is a
           self-validation check, so this grouping requirement links their OTS
           requirements to the quality root so they participate in orphan detection
           without being falsely reported as disconnected from library functionality.
@@ -85,6 +88,8 @@ sections:
           - DocDown-OTS-Pandoc
           - DocDown-OTS-WeasyPrint
           - DocDown-OTS-ApiMark-DotNetGeneration
+          - DocDown-OTS-CanvasNetTool-PandocFilter
+          - DocDown-OTS-CanvasNetTool-Render
 
       - id: Quality-ApiExampleCoverage
         title: >-
@@ -129,3 +134,19 @@ sections:
         children:
           - DocDown-OTS-SysML2Tools-Lint
           - DocDown-OTS-SysML2Tools-Render
+
+      - id: Quality-Linting
+        title: The repository shall lint its YAML, Markdown, and spelling on every CI run.
+        tags: [quality]
+        justification: |
+          Lint outcomes (well-formed YAML, consistent Markdown, and correct spelling) keep the
+          configuration and the compliance documents trustworthy for maintainers and reviewers.
+          CI only lints and fails the build on any finding; fixing is a local fix.ps1 step before
+          commit. This grouping requirement links the lint tools' OTS requirements to the quality
+          root so they participate in orphan detection.
+        children:
+          - DocDown-OTS-YamlLint-Lint
+          - DocDown-OTS-YamlLint-Fix
+          - DocDown-OTS-LintMark-Lint
+          - DocDown-OTS-LintMark-Fix
+          - DocDown-OTS-TextLint-SpellCheck

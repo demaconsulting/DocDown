@@ -1,0 +1,23 @@
+---
+# Software Subsystem Requirements for DocDownTool Utilities
+#
+# The Utilities subsystem holds the helpers the other subsystems of the tool share: today, creating
+# the missing folder of an output file before it is written. These requirements decompose into the
+# PathHelpers unit via children.
+
+sections:
+  - title: DocDownTool Requirements
+    sections:
+      - title: Utilities Requirements
+        requirements:
+          - id: DocDownTool-Utilities-OutputFolder
+            title: The subsystem shall create the missing folders of an output file path.
+            justification: |
+              Every subsystem that writes an output file needs the same folder handling, so the
+              Utilities subsystem provides it once for all of them, and a folder that cannot be
+              created surfaces the same way for every output.
+            children:
+              - DocDownTool-PathHelpers-OutputFolder
+            tests:
+              - Utilities_OutputFileWorkflow_MissingFolder_CreatesFolderForFile
+              - Utilities_OutputFileWorkflow_FolderIsFile_ThrowsIOException

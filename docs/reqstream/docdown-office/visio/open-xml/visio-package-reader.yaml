@@ -24,6 +24,8 @@ sections:
                   Engineers navigate and cite a drawing by page name, so the reader reads the pages
                   collection and carries each page's declared name into the model, making the name
                   available to the rest of the package as the page's identity.
+                children:
+                  - DocDown-OTS-SystemIoPackaging
                 tests:
                   - VisioPackageReader_Read_WashSystem_SurfacesPageName
 

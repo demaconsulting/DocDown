@@ -16,6 +16,10 @@ sections:
               This unit is the only place CanvasNet.Pptx is called, so the promise that a slide becomes
               a real, decodable PNG at the requested resolution lives here. Everything upstream
               depends on this producing genuine image bytes rather than an opaque buffer.
+            children:
+              - DocDown-OTS-CanvasNetPptx
+              - DocDown-OTS-CanvasNetCharts
+              - DocDown-OTS-CanvasNet
             tests:
               - SlideRenderer_Render_SingleSlide_ReturnsValidPng
               - SlideRenderer_Render_HigherDpi_ProducesLargerImage

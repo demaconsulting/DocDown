@@ -5,6 +5,7 @@ package DocDownPdf {
     public import DocDownPdf_PdfImageExtractor::*;
     public import DocDownPdf_PdfTextExtractor::*;
     private import SoftwareItemMetadata::*;
+    private import OtsDependencies::*;
 
     doc
     /*
@@ -29,5 +30,8 @@ package DocDownPdf {
         part pdfImageExtractor : PdfImageExtractor;
         part pdfAnnotationExtractor : PdfAnnotationExtractor;
         part pdfDocDownBuilderExtensions : PdfDocDownBuilderExtensions;
+
+        // Runtime OTS packages shipped with this system
+        part pdfPig : PdfPig;
     }
 }

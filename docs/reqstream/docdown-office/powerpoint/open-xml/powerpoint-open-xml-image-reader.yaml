@@ -26,6 +26,8 @@ sections:
                   deduplicating by package-part identity is what stops the reader under-extracting or
                   writing a shared part more than once. Naming candidates come from the referencing
                   picture's own description, title, and object name.
+                children:
+                  - DocDown-OTS-OpenXml-Images
                 tests:
                   - PowerPointOpenXmlReader_Read_DeckWithImage_ExtractsEmbeddedImage
 

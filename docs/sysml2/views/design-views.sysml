@@ -14,7 +14,6 @@ package DocDownDesignViews {
     private import DocDownPowerPointRendering::*;
     private import DocDownVisioRendering::*;
     private import DocDownTool::*;
-    private import OtsDependencies::*;
 
     // Several systems, so the overview exposes each system's part def: every system draws as a
     // frame with its direct subsystem usages nested inside. Documentation and comments are
@@ -72,8 +71,8 @@ package DocDownDesignViews {
         expose DocDownVisioRenderingSystem::**;
     }
 
-    // DocDownTool is the command-line tool system. It has two subsystems (Cli, SelfTest)
-    // and one direct unit (Program), so it carries a system view plus a view per subsystem.
+    // DocDownTool is the command-line tool system. It has three subsystems (Cli, SelfTest,
+    // Utilities) and one direct unit (Program), so it carries a system view plus a view per subsystem.
     view DocDownToolView : InterconnectionView {
         expose DocDownToolSystem::**;
     }
@@ -84,6 +83,10 @@ package DocDownDesignViews {
 
     view SelfTestView : InterconnectionView {
         expose SelfTest::**;
+    }
+
+    view UtilitiesView : InterconnectionView {
+        expose Utilities::**;
     }
 
     // DocDownOffice is the Microsoft Office extraction system. It has four format subsystems
@@ -142,10 +145,10 @@ package DocDownDesignViews {
         expose VisioOpenXml::**;
     }
 
-    // The modeled OTS runtime dependencies (only HelpCards so far). Rendered with the other views
-    // but not embedded in a design document, because one item would not represent the OTS set.
-    view OtsView : GeneralView {
-        expose OtsDependencies::*;
+    // The OTS tools that build, test, and document the repository; none of them ships. The runtime OTS
+    // items appear as parts of their owning systems in the system views.
+    view ToolchainView : InterconnectionView {
+        expose OtsTools::Toolchain;
         filter not (@SysML::Documentation);
     }
 }

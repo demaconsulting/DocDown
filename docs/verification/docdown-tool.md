@@ -51,14 +51,17 @@ not-executed, and surface the rendering backend's own self-test without reportin
   `deck.pptx`, and `drawing.vsdx`, and two committed text files, `notes.txt` and `legacy.doc`
 - **Mocking**: none; the tests drive the real tool, the real engine, and the real PDF backend
 - **Isolation**: each test owns its temporary folder and its captured log, and cleans them on
-  dispose. The scenarios that assert on `--validate` output are the exception: they read one of two
-  shared runs, since each assertion is about a run's output rather than about launching one.
+  dispose. A folder that cannot be created is made by using an existing temporary file as the parent
+  of the output path. The scenarios that assert on `--validate` output are the exception: they read
+  one of three shared runs, since each assertion is about a run's output rather than about launching
+  one.
 - **Rendering**: these are the suite's only `--validate` runs through the real command line. Every
   render case they exercise is fully managed, so no Microsoft application is required or started.
   Unit-level assertions about `--validate` use a managed engine instead.
-- **Concurrency**: the two `--validate` runs share a class fixture, so xUnit runs them one at a time
-  within the class. Every self-test case exercised is fully managed, so runs may overlap freely;
-  there is no harness gate and no single-instance application to serialize.
+- **Concurrency**: the three `--validate` runs share a class fixture, so xUnit runs them one at a time
+  within the class. The class captures the console, so it belongs to the `Console` collection, which
+  runs with parallelization disabled. Every self-test case exercised is fully managed; there is no
+  harness gate and no single-instance application to serialize.
 
 ## Acceptance Criteria
 
@@ -83,6 +86,10 @@ Per IEC 62304 §5.7.2, a system-level test run passes when:
   and a `status:` line, with no capabilities line.
 - The standard version and help commands print their expected output, and an unrecognized argument
   exits non-zero with a message and no stack trace.
+- An option of the tool given where another option's value belongs is reported as a missing value
+  with an `Error:` message and exit code 1.
+- The log and results files are written into folders that did not exist, and a log or results folder
+  that cannot be created is reported with an `Error:` message and exit code 1.
 - The `help` command lists the topics with exit code 0, and exits with code 2 for an unknown topic.
 - Every command example in the help cards gives the exit code and output that its card states.
 - The tool project is configured to pack as a .NET tool with the command name `docdown`.
@@ -168,6 +175,41 @@ Prove the standard DEMA version and help output. Evidence for `DocDownTool-Stand
 
 Proves an unrecognized argument makes `Program.Main` return 1 with an error message and no stack
 trace. Evidence for `DocDownTool-ExpectedErrors`.
+
+### An option name is not taken as an option value
+
+**Test**: `DocDownTool_LogFlag_FollowedByOption_ReportsMissingValue`
+
+Proves `docdown --log --silent`, run through `Program.Main`, prints
+`Error: --log requires a filename argument` on standard error (with no parameter-name suffix, and
+even though `--silent` is present, because argument errors are found before the context exists),
+writes nothing to standard output, and returns 1. Evidence for `DocDownTool-ExpectedErrors`.
+
+### Output files are written into folders that did not exist
+
+**Test**: `DocDownTool_OutputFiles_MissingFolder_CreatesFolders`
+
+Proves `docdown --silent --log <missing>/nested/docdown.log --version`, run through `Program.Main`,
+creates the log folder and writes the version into the log, and that the shared JUnit validation run
+wrote its results file into a folder that did not exist before the run. Evidence for
+`DocDownTool-OutputFolder`.
+
+### A log folder that cannot be created is an error
+
+**Test**: `DocDownTool_LogFlag_FolderCannotBeCreated_ReportsError`
+
+Proves a log path whose parent is an existing file makes `Program.Main` print
+`Error: Failed to open log file ...` on standard error and return 1, with no stack trace. Evidence for
+`DocDownTool-OutputFolder` and `DocDownTool-ExpectedErrors`.
+
+### A results folder that cannot be created is an error
+
+**Test**: `DocDownTool_ResultsFlag_FolderCannotBeCreated_ReportsError`
+
+Proves a `--validate --results` path whose parent is an existing file, run through `Program.Run`
+with `--silent --log`, records `Error: Failed to write results file:` in the log, writes no results
+file, and exits 1 — an error found after the context exists, so `--log` records it. Evidence for
+`DocDownTool-OutputFolder`.
 
 ### The help command lists the help topics
 

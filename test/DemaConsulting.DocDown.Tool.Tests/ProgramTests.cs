@@ -1,3 +1,4 @@
+using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.TestSupport;
 using DemaConsulting.DocDown.Tool.Cli;
 using DemaConsulting.DocDown.Tool.Tests.TestData;
@@ -150,14 +151,96 @@ public class ProgramTests
     [Fact]
     public void Program_Main_LogOpenFailure_ReturnsOneWithoutStackTrace()
     {
-        var missingDir = Path.Join(Path.GetTempPath(), $"docdown-missing-{Guid.NewGuid():N}");
-        var logPath = Path.Join(missingDir, "out.log");
+        // Arrange: an existing file stands where the folder of the log file must be, so the folder
+        // cannot be created (a missing folder alone is now created)
+        using var temp = new TempScratch();
+        var blocker = temp.CreateFile("blocker.txt", "not a folder");
+        var logPath = Path.Join(blocker, "sub", "out.log");
 
+        // Act: run Main with the blocked log path
         var (exit, error) = RunMainCapturingError("--log", logPath, "--version");
 
+        // Assert: exit 1 and an "Error:" message naming the log file, with no stack trace
         Assert.Equal(1, exit);
-        Assert.Contains("Error:", error, StringComparison.Ordinal);
+        Assert.Contains("Error: Failed to open log file", error, StringComparison.Ordinal);
         Assert.DoesNotContain("   at ", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>Proves an argument error is printed through Main without a parameter-name suffix.</summary>
+    [Fact]
+    public void Program_Main_UnknownArgument_ReportsErrorWithoutParameterName()
+    {
+        // Act: run Main with an unknown argument
+        var (exit, error) = RunMainCapturingError("--bogus-argument");
+
+        // Assert: exit 1 and the plain message, without "(Parameter 'args')"
+        Assert.Equal(1, exit);
+        Assert.Contains("Error: Unsupported argument '--bogus-argument'", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("(Parameter", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a scratch folder the engine refuses while writing the output layout (a path too long
+    ///     for the manifest and summary file names) is reported through Main as an error with exit 1.
+    /// </summary>
+    [Fact]
+    public void Program_Main_ScratchPathTooLongForOutput_ReportsErrorAndReturnsOne()
+    {
+        // Arrange: a scratch path short enough to be prepared but too long for the files written into it
+        using var temp = new TempScratch();
+        var basePath = Path.GetFullPath(temp.Path);
+        var scratchLength = ScratchFolder.MaxTotalPathLength - 5;
+        var scratch = Path.Join(basePath, new string('s', scratchLength - basePath.Length - 1));
+        var input = Path.Join(temp.Path, "missing.pdf");
+
+        // Act: run Main with the over-long scratch path
+        var (exit, error) = RunMainCapturingError("--input", input, "--scratch", scratch);
+
+        // Assert: exit 1 and an "Error:" message naming the limit, not an unexpected error with a stack trace
+        Assert.Equal(1, exit);
+        Assert.Contains("Error: The allocated path exceeds", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("Unexpected error", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("   at ", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>Proves the failures that come from arguments, files, folders, or data are classified as expected.</summary>
+    [Fact]
+    public void Program_IsExpectedError_ExpectedFailure_ReturnsTrue()
+    {
+        // Arrange: one instance of every expected failure type, including subclasses
+        Exception[] expected =
+        [
+            new ArgumentException("bad argument"),
+            new InvalidOperationException("bad operation"),
+            new IOException("io"),
+            new FileNotFoundException("missing"),
+            new DirectoryNotFoundException("missing folder"),
+            new PathTooLongException("too long"),
+            new UnauthorizedAccessException("denied"),
+            new FormatException("bad format"),
+            new InvalidDataException("bad data"),
+            new ScratchFolderException("pathTooLong", "too long")
+        ];
+
+        // Act / Assert: every one is an expected failure
+        Assert.All(expected, ex => Assert.True(ToolProgram.IsExpectedError(ex), ex.GetType().Name));
+    }
+
+    /// <summary>Proves other failures are not classified as expected, so they keep the unexpected-error path.</summary>
+    [Fact]
+    public void Program_IsExpectedError_UnexpectedFailure_ReturnsFalse()
+    {
+        // Arrange: failures that indicate a defect rather than a user error
+        Exception[] unexpected =
+        [
+            new NullReferenceException("defect"),
+            new NotSupportedException("not supported"),
+            new KeyNotFoundException("missing key"),
+            new OperationCanceledException("canceled")
+        ];
+
+        // Act / Assert: none is an expected failure
+        Assert.All(unexpected, ex => Assert.False(ToolProgram.IsExpectedError(ex), ex.GetType().Name));
     }
 
     /// <summary>Proves <c>--list-backends</c> reports the PDF backend.</summary>

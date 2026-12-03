@@ -1,5 +1,6 @@
 package DocDownOffice_WordRevisionScanner {
     private import SoftwareItemMetadata::*;
+    private import OtsDependencies::*;
 
     part def WordRevisionScanner {
         doc /* Scans a Word document for tracked changes across the body, headers, footers, and footnotes, recording each change's kind, author, date, location, and a short snippet so the count, authors, and date range can be reported truthfully. */
@@ -12,4 +13,7 @@ package DocDownOffice_WordRevisionScanner {
             requirementFiles = ("docs/reqstream/docdown-office/word/open-xml/word-revision-scanner.yaml");
         }
     }
+
+    // Walks the body, header, footer, and footnote parts for tracked-change elements through the Open XML SDK
+    dependency WordRevisionScanner to OpenXml;
 }

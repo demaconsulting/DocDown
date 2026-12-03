@@ -84,5 +84,7 @@ sections:
                   what Excel itself emits, and a skipped
                   page-rendering case keeps a non-applicable request from being reported as a pass or a
                   failure.
+                children:
+                  - DocDown-OTS-OpenXml-Spreadsheets
                 tests:
                   - ExcelOpenXmlExtractor_SelfTestCases_RoundTripPassesAndRenderingSkipped

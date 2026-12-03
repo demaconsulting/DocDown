@@ -42,6 +42,8 @@ input-files:
   - docs/verification/docdown-tool/self-test.md
   - docs/verification/docdown-tool/self-test/validation.md
   - docs/verification/docdown-tool/self-test/self-test-adapter.md
+  - docs/verification/docdown-tool/utilities.md
+  - docs/verification/docdown-tool/utilities/path-helpers.md
   - docs/verification/docdown-office.md
   - docs/verification/docdown-office/word.md
   - docs/verification/docdown-office/word/word-doc-down-builder-extensions.md
@@ -93,28 +95,33 @@ input-files:
   - docs/verification/docdown-visio-rendering/page-renderer.md
   - docs/verification/docdown-visio-rendering/visio-rendering-doc-down-builder-extensions.md
   - docs/verification/ots.md
-  - docs/verification/ots/apimark.md
-  - docs/verification/ots/buildmark.md
   - docs/verification/ots/canvasnet.md
+  - docs/verification/ots/canvasnetcharts.md
   - docs/verification/ots/canvasnetpdf.md
   - docs/verification/ots/canvasnetpptx.md
-  - docs/verification/ots/canvasnetcharts.md
   - docs/verification/ots/canvasnetvsdx.md
-  - docs/verification/ots/fileassert.md
   - docs/verification/ots/help-cards.md
   - docs/verification/ots/openxml.md
-  - docs/verification/ots/pandoc.md
   - docs/verification/ots/pdfpig.md
-  - docs/verification/ots/reqstream.md
-  - docs/verification/ots/reviewmark.md
-  - docs/verification/ots/sarifmark.md
-  - docs/verification/ots/sonarmark.md
-  - docs/verification/ots/sysml2tools.md
   - docs/verification/ots/systemiopackaging.md
   - docs/verification/ots/testresults.md
-  - docs/verification/ots/versionmark.md
-  - docs/verification/ots/weasyprint.md
-  - docs/verification/ots/xunit.md
+  - docs/verification/ots/tools/apimark.md
+  - docs/verification/ots/tools/buildmark.md
+  - docs/verification/ots/tools/canvasnet.md
+  - docs/verification/ots/tools/fileassert.md
+  - docs/verification/ots/tools/lintmark.md
+  - docs/verification/ots/tools/pandoc.md
+  - docs/verification/ots/tools/reqstream.md
+  - docs/verification/ots/tools/reviewmark.md
+  - docs/verification/ots/tools/sarifmark.md
+  - docs/verification/ots/tools/sonarmark.md
+  - docs/verification/ots/tools/sonarscanner.md
+  - docs/verification/ots/tools/sysml2tools.md
+  - docs/verification/ots/tools/textlint.md
+  - docs/verification/ots/tools/versionmark.md
+  - docs/verification/ots/tools/weasyprint.md
+  - docs/verification/ots/tools/xunit.md
+  - docs/verification/ots/tools/yamllint.md
 template: template.html
 table-of-contents: true
 number-sections: true

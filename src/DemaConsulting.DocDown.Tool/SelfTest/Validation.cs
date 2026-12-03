@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.Tool.Cli;
+using DemaConsulting.DocDown.Tool.Utilities;
 using DemaConsulting.TestResults.IO;
 using TestResultsModel = DemaConsulting.TestResults;
 
@@ -89,6 +90,24 @@ internal static class Validation
         }
     }
 
+    /// <summary>
+    ///     Minimum width of the name column of the validation information table.
+    /// </summary>
+    /// <remarks>
+    ///     Keeps the established 19-character name column; a longer name or heading widens it, and the
+    ///     header, separator, and every row are all written at the same computed width.
+    /// </remarks>
+    private const int MinimumNameWidth = 19;
+
+    /// <summary>
+    ///     Minimum width of the value column of the validation information table.
+    /// </summary>
+    /// <remarks>
+    ///     Typical values fit in 50 characters; a longer value (for example a long Linux OS
+    ///     description) widens the whole column so every row of the table keeps the same width.
+    /// </remarks>
+    private const int MinimumValueWidth = 50;
+
     /// <summary>Prints the markdown header with environment facts, honoring the requested heading depth.</summary>
     /// <param name="context">The context for output.</param>
     private static void PrintValidationHeader(Context context)
@@ -96,13 +115,29 @@ internal static class Validation
         var heading = new string('#', context.HeadingDepth);
         context.WriteLine($"{heading} DEMA Consulting DocDown Tool");
         context.WriteLine("");
-        context.WriteLine("| Information         | Value                                              |");
-        context.WriteLine("| :------------------ | :------------------------------------------------- |");
-        context.WriteLine($"| Tool Version        | {Program.Version,-50} |");
-        context.WriteLine($"| Machine Name        | {Environment.MachineName,-50} |");
-        context.WriteLine($"| OS Version          | {RuntimeInformation.OSDescription,-50} |");
-        context.WriteLine($"| DotNet Runtime      | {RuntimeInformation.FrameworkDescription,-50} |");
-        context.WriteLine($"| Time Stamp          | {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC{"",-29} |");
+
+        // Collect the rows first so each column can be as wide as its longest entry
+        const string NameHeading = "Information";
+        const string ValueHeading = "Value";
+        (string Name, string Value)[] rows =
+        [
+            ("Tool Version", Program.Version),
+            ("Machine Name", Environment.MachineName),
+            ("OS Version", RuntimeInformation.OSDescription),
+            ("DotNet Runtime", RuntimeInformation.FrameworkDescription),
+            ("Time Stamp", $"{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC")
+        ];
+        var nameWidth = Math.Max(Math.Max(MinimumNameWidth, NameHeading.Length), rows.Max(row => row.Name.Length));
+        var valueWidth = Math.Max(Math.Max(MinimumValueWidth, ValueHeading.Length), rows.Max(row => row.Value.Length));
+
+        // Write the header, separator, and rows from the same two widths so every line has one length
+        context.WriteLine($"| {NameHeading.PadRight(nameWidth)} | {ValueHeading.PadRight(valueWidth)} |");
+        context.WriteLine($"| :{new string('-', nameWidth - 1)} | :{new string('-', valueWidth - 1)} |");
+        foreach (var (name, value) in rows)
+        {
+            context.WriteLine($"| {name.PadRight(nameWidth)} | {value.PadRight(valueWidth)} |");
+        }
+
         context.WriteLine("");
     }
 
@@ -257,10 +292,14 @@ internal static class Validation
                 return;
             }
 
+            // Create the folder of the results file when it does not exist, then write the file
+            PathHelpers.CreateParentDirectory(context.ResultsFile);
             File.WriteAllText(context.ResultsFile, content);
             context.WriteLine($"Results written to {context.ResultsFile}");
         }
-        // Generic catch is justified as a top-level handler to log a results-file write failure.
+        // Generic catch is justified as a top-level handler to log a results-file write failure,
+        // including a folder that cannot be created (IOException, UnauthorizedAccessException,
+        // NotSupportedException) and a malformed path (ArgumentException).
         catch (Exception ex)
         {
             context.WriteError($"Error: Failed to write results file: {ex.Message}");

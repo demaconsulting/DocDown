@@ -20,6 +20,8 @@ sections:
                   Omitting generated contents from content.md is only honest if the omitted paragraphs
                   are identified precisely and counted, so that nothing else is dropped and the
                   omission can be reported.
+                children:
+                  - DocDown-OTS-OpenXml
                 tests:
                   - WordOpenXmlReader_Read_TrackedTableOfContents_IsOmittedButItsRevisionsAreCounted
                   - WordOpenXmlReader_Read_StyleOnlyTocAndContentControl_OmitsTocAndKeepsControlText

@@ -67,6 +67,9 @@ usual causes are:
   on the command line; use that only for a folder you mean to empty.
 - **An argument is wrong** ([[#no-input]]): the message starts with
   `Error:` and is printed even with `--silent`. See [[command-line]].
+- **An output file cannot be written**: the `--log` or `--results`
+  folder cannot be created, for example because a file has its name.
+  The message starts with `Error:`.
 
 **Exit code 0 with notes.** Output was written, but a line such as
 `1 note(s) recorded` means that something was left out. Read *Could not

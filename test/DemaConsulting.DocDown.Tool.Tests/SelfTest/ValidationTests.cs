@@ -142,6 +142,63 @@ public class ValidationTests
         Assert.Contains("Unsupported results file format", log, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    ///     Proves the information table is written at one width: the header, the separator, and every
+    ///     row have the same length.
+    /// </summary>
+    [Fact]
+    public void Validation_Run_InformationTable_AllRowsHaveSameWidth()
+    {
+        // Act: run a self-validation and take the lines of the information table
+        var (exit, log) = CliHarness.RunSelfValidation(CliHarness.BuildManagedEngine());
+        var tableLines = log
+            .Split('\n')
+            .Select(static line => line.TrimEnd('\r'))
+            .SkipWhile(static line => !line.StartsWith("| Information", StringComparison.Ordinal))
+            .TakeWhile(static line => line.StartsWith('|'))
+            .ToList();
+
+        // Assert: header, separator, and the five rows are all the same width
+        Assert.True(exit == 0, log);
+        Assert.Equal(7, tableLines.Count);
+        Assert.Single(tableLines.Select(static line => line.Length).Distinct());
+    }
+
+    /// <summary>Proves the results file is written into a folder that did not exist, which is created.</summary>
+    [Fact]
+    public void Validation_Run_ResultsFileInMissingFolder_WritesFile()
+    {
+        // Arrange: a results path two folder levels below a folder that does not exist
+        using var temp = new TempScratch();
+        var trx = Path.Join(temp.Path, "reports", "nested", "results.trx");
+
+        // Act: run a self-validation that writes the results file
+        var (exit, log) = CliHarness.RunSelfValidation(CliHarness.BuildManagedEngine(), "--results", trx);
+
+        // Assert: the folder was created and the file written
+        Assert.True(exit == 0, log);
+        Assert.True(File.Exists(trx));
+        Assert.Contains("Results written to", log, StringComparison.Ordinal);
+    }
+
+    /// <summary>Proves a results folder that cannot be created is reported as an error with a non-zero exit.</summary>
+    [Fact]
+    public void Validation_Run_ResultsFolderCannotBeCreated_WritesError()
+    {
+        // Arrange: an existing file stands where the folder of the results file must be
+        using var temp = new TempScratch();
+        var blocker = temp.CreateFile("blocker.txt", "not a folder");
+        var trx = Path.Join(blocker, "sub", "results.trx");
+
+        // Act: run a self-validation that tries to write the results file
+        var (exit, log) = CliHarness.RunSelfValidation(CliHarness.BuildManagedEngine(), "--results", trx);
+
+        // Assert: exit 1 and a single "Error:" prefix on the reported failure
+        Assert.Equal(1, exit);
+        Assert.Contains("Error: Failed to write results file:", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("Error: Error:", log, StringComparison.Ordinal);
+    }
+
     /// <summary>Proves an all-pass run (with only benign skips) exits zero.</summary>
     [Fact]
     public void Validation_Run_AllPass_ExitCodeZero()

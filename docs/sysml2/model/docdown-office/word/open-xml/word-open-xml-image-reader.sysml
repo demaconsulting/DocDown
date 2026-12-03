@@ -1,5 +1,6 @@
 package DocDownOffice_WordOpenXmlImageReader {
     private import SoftwareItemMetadata::*;
+    private import OtsDependencies::*;
 
     part def WordOpenXmlImageReader {
         doc /* Resolves a document's embedded image parts and yields each one's bytes with an honest hint: a passthrough transform, unstated pixel dimensions because the stored extent is a display size, and the part's own media type. */
@@ -12,4 +13,7 @@ package DocDownOffice_WordOpenXmlImageReader {
             requirementFiles = ("docs/reqstream/docdown-office/word/open-xml/word-open-xml-image-reader.yaml");
         }
     }
+
+    // Resolves image relationships to their image parts through the Open XML SDK
+    dependency WordOpenXmlImageReader to OpenXml;
 }

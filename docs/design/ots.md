@@ -45,34 +45,56 @@ runtime-identifier agnostic. HelpCards is, like TestResults, a fully managed run
 `DemaConsulting.DocDown.Tool` only: it serves the built-in `help` command from the help cards embedded in
 the tool assembly, and the tool's help tests verify it on every run.
 
-## OTS Items
+## OTS Categories
 
-| OTS Item | Purpose |
+OTS items fall into two categories:
+
+- **Runtime OTS items** are linked into a package and ship with it. They are modeled in
+  `docs/sysml2/model/ots.sysml` as parts of the system that ships them, with a `dependency` from each unit
+  that uses them, and their documents are in `ots/`.
+- **OTS tools** build, test, document, and check the repository but never ship. They are the parts of the
+  `Toolchain` in `docs/sysml2/model/tools.sysml`, and their documents are in `ots/tools/`:
+
+![OTS Tools](ToolchainView.svg)
+
+## Runtime OTS Items
+
+| OTS Item | System | Purpose |
+| :--- | :--- | :--- |
+| CanvasNet | Pdf, PowerPoint, Visio rendering | Fully-managed 2D canvas/codec library for PNG encoding |
+| CanvasNet.Charts | PowerPoint rendering | Chart library CanvasNet.Pptx uses internally; never called |
+| CanvasNet.Pdf | Pdf rendering | Fully-managed PDF rasterization API |
+| CanvasNet.Pptx | PowerPoint rendering | Fully-managed PowerPoint rasterization API |
+| CanvasNet.Vsdx | Visio rendering | Fully-managed Visio rasterization API |
+| HelpCards | Tool | Built-in help library: serves `docdown help` from embedded cards |
+| Open XML SDK | Office | Reads Word, Excel, and PowerPoint documents |
+| PdfPig | Pdf | Parses PDF documents |
+| System.IO.Packaging | Office | Opens an Office document's OPC container |
+| TestResults | Tool | Serializes docdown self-validation results to TRX and JUnit |
+
+## OTS Tools
+
+| OTS Tool | Purpose |
 | :--- | :--- |
 | ApiMark | Generates the packaged gradual-disclosure Markdown API reference |
 | BuildMark | Generates build-notes documentation from GitHub Actions metadata |
-| CanvasNet | Fully-managed 2D canvas/codec library used for PNG encoding |
-| CanvasNet.Charts | Chart-rendering library CanvasNet.Pptx uses internally; resolved, never called |
-| CanvasNet.Pdf | Fully-managed PDF rasterization API for the DemaConsulting.DocDown.Pdf.Rendering package |
-| CanvasNet.Pptx | Fully-managed PowerPoint rasterization API for DemaConsulting.DocDown.PowerPoint.Rendering |
-| CanvasNet.Vsdx | Fully-managed Visio rasterization API for the DemaConsulting.DocDown.Visio.Rendering package |
-| FileAssert | Validates generated documents (HTML/PDF) against acceptance criteria |
-| HelpCards | Built-in help library: serves `docdown help` from embedded cards (runtime, tool only) |
-| Open XML SDK | Reads Office documents for the DemaConsulting.DocDown.Office extraction package |
+| CanvasNet Tool | Renders document diagrams through the Pandoc filter; draws the hero image |
+| FileAssert | Validates generated documents and packages against acceptance criteria |
+| LintMark | Lints and auto-fixes Markdown files |
 | Pandoc | Converts Markdown documentation to HTML |
-| PdfPig | Parses PDF documents for the DemaConsulting.DocDown.Pdf extraction package |
 | ReqStream | Enforces requirements-to-test traceability |
 | ReviewMark | Enforces file review coverage and currency |
 | SarifMark | Converts CodeQL SARIF results into a markdown report |
 | SonarMark | Generates a SonarCloud quality report |
+| SonarScanner | Submits the static analysis and coverage of the build to SonarCloud |
 | SysML2Tools | Validates the SysML2 architecture model and renders its views to SVG |
-| System.IO.Packaging | Opens an Office document's OPC container for DemaConsulting.DocDown.Office |
-| TestResults | Serializes docdown self-validation results to TRX and JUnit |
+| TextLint | Spell-checks documentation, configuration, and source files |
 | VersionMark | Captures and publishes tool-version information |
 | WeasyPrint | Converts HTML documentation to PDF |
 | xUnit | Discovers and executes unit and integration tests |
+| YamlLint | Lints and auto-fixes YAML files |
 
-Each item's individual design document (`docs/design/ots/{ots-name}.md`) records its Purpose,
-Features Used, and Integration Pattern. Each item's requirements and verification evidence are
-recorded in `docs/reqstream/ots/{ots-name}.yaml` and `docs/verification/ots/{ots-name}.md`
-respectively.
+Each runtime item's design document (`docs/design/ots/{ots-name}.md`) and each tool's design document
+(`docs/design/ots/tools/{tool-name}.md`) records its Purpose, Features Used, and Integration Pattern. Their
+requirements and verification evidence are recorded in the matching `docs/reqstream/ots/` and
+`docs/verification/ots/` files (under `tools/` for the tools).

@@ -57,6 +57,8 @@ sections:
               Most embedded images are compressed sample buffers, not image files; writing those bytes
               out would produce something no consumer can open. Converting them is the only way the
               image reaches the consumer at all.
+            children:
+              - DocDown-OTS-PdfPig-ImageExtraction
             tests:
               - PdfImageExtractor_AddImage_FlateImage_SetsDecodedToPngTransformHint
 
