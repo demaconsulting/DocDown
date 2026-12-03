@@ -25,6 +25,7 @@ sections:
               - DocDownTool-Validation-Header
               - DocDownTool-Validation-RunsUnion
               - DocDownTool-Validation-WritesResults
+              - DocDownTool-Validation-ResultsFolder
               - DocDownTool-Validation-Outcome
               - DocDownTool-Validation-FailureExitCode
             tests:

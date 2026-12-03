@@ -9,13 +9,14 @@ distributed as a RID-agnostic .NET tool invoked by the command name `docdown`.
 
 ## Architecture
 
-The system has two subsystems and one direct unit, following the DEMA tool house pattern:
+The system has three subsystems and one direct unit, following the DEMA tool house pattern:
 
 - **Program** *(direct unit)* is the entry point. It first offers the arguments to the built-in
   `help` command, then reads the parsed context, dispatches in a fixed priority order, prints the
   banner and help, builds the engine through explicit backend registration, runs an extraction and
   reports its outcome, exposes the auxiliary `--list-backends` command, and translates expected
-  argument and operation faults into a clean, message-only, non-zero exit.
+  failures (argument, operation, file-system, bad-data, and scratch-folder errors, listed in one
+  predicate, `Program.IsExpectedError`) into a clean, message-only exit code 1.
 - **Cli** *(subsystem)* owns the command line. **Context** parses and validates the arguments,
   projects the extraction flags onto the engine's options, and routes every line the tool emits to
   the console and an optional `--log` file, suppressing the console under `--silent` while always
@@ -25,6 +26,10 @@ The system has two subsystems and one direct unit, following the DEMA tool house
   the tool's own functionality in-process and the union of self-test cases every registered backend
   contributes, and writes the outcome as TRX or JUnit. **SelfTestAdapter** maps Core's
   dependency-free self-test records into the `DemaConsulting.TestResults` object model.
+- **Utilities** *(subsystem)* holds the helpers shared by the other subsystems. **PathHelpers**
+  creates the missing folder of an output file; `Context` calls it before opening the `--log` file
+  and `Validation` before writing the `--results` file, so every output file of the tool gets its
+  folder the same way.
 
 ### Why registration is explicit
 
@@ -53,9 +58,9 @@ here, on the tool side of the boundary. Neither Core nor the extraction backends
 | --- | --- | --- | --- |
 | Command line | Inbound, from a user or pipeline | Arguments | DEMA vocabulary plus DocDown extraction flags |
 | Help command | Inbound, from a user or pipeline | Arguments | `docdown help [topic]`; see *Help Command* |
-| Standard output / error | Outbound | Text | Suppressed by `--silent`; an error still sets the exit code |
-| `--log` file | Outbound | Text | Opened with immediate flushing |
-| `--results` file | Outbound | TRX or JUnit XML | Extension selects the serializer |
+| Standard output / error | Outbound | Text | See *Error reporting and `--silent`/`--log`*; an error sets exit code 1 |
+| `--log` file | Outbound | Text | Opened with immediate flushing; a missing folder is created |
+| `--results` file | Outbound | TRX or JUnit XML | Extension selects the serializer; a missing folder is created |
 | `DocDownEngine` | Inbound, from Core | .NET API | Extraction, backend inventory, and self-test surfaces |
 | `DocDownBuilder` chain | Inbound, from Core and backends | .NET API | Explicit registration only; no discovery |
 | `DemaConsulting.TestResults` | Outbound, from the tool | .NET API | Referenced only here; MIT, zero deps |
@@ -68,8 +73,25 @@ examples; HelpCards adds `--example`, `--search`, and `--json`. The command retu
 success, 2 for a wrong help argument or an unknown topic, and 70 for a defective card catalog.
 `help` must be the first argument: it is answered before the options are parsed, so `--silent` and
 `--log` do not apply and no banner is printed, and a file named `help` is still extracted with
-`--input help`. Errors in the options themselves are also found before `--silent` and `--log` take
-effect: an argument or operation fault is always written to standard error and never logged.
+`--input help`.
+
+### Error reporting and `--silent`/`--log`
+
+This is the one statement of how errors meet `--silent` and `--log`; the help cards and the user
+guide repeat it. Argument errors (an unknown option, an option without its value or with another
+option of the tool in its place, a malformed value, and a missing `--input` or `--scratch`) and a
+`--log` file that cannot be opened are found before the context exists, or outside it, so they are
+always printed to standard error as `Error: {message}` and never logged. Every error found after the
+context exists — an unreadable document, a failed self-test, a results file that cannot be written —
+is reported through `Context.WriteError`: `--silent` hides it from the console, `--log` records it,
+and the exit code is 1 either way. Any other expected failure that escapes to `Program.Main` (see
+`Program.IsExpectedError`, for example a scratch path too long for the files the engine writes) is
+printed to standard error like an argument error, with exit code 1.
+
+Each output file the tool writes itself — the `--log` file and the `--results` file — has its
+folder created first through `PathHelpers.CreateParentDirectory`. A folder that cannot be created is
+reported like any other failure to open or write that file: the log file as an argument-time error,
+the results file through `Context.WriteError`.
 
 ## Dependencies
 
@@ -125,9 +147,10 @@ metadata.
 - **The summary path is printed only when output exists.** `summary.txt` is printed only for a
   produced extraction, which keeps the success handle aligned with an output layout that was actually
   written.
-- **Expected faults do not surface as defects.** Argument and operation faults are caught and reduced
-  to a message and a non-zero exit; any other exception is re-thrown after being written to standard
-  error, so a genuine defect is still recorded by the runtime.
+- **Expected faults do not surface as defects.** Argument, operation, file-system, bad-data, and
+  scratch-folder failures (`Program.IsExpectedError`) are caught and reduced to an `Error:` message
+  and exit code 1; any other exception is re-thrown after being written to standard error, so a
+  genuine defect is still recorded by the runtime.
 - **The dependency boundary is one-directional.** `DemaConsulting.TestResults` is referenced only by
   this tool, keeping Core and the extraction backends free of it.
 
@@ -137,8 +160,10 @@ metadata.
    the help command builds the card catalog, writes its answer to the console, and `Main` returns
    its exit code without creating a `Context`.
 2. Otherwise `Main` builds a `Context` from the arguments — which parses and validates them and
-   opens the log — then calls `Run` and returns the context's exit code, catching argument and
-   operation faults as expected errors.
+   opens the log, creating its folder when missing — then calls `Run` and returns the context's exit
+   code. An expected failure that escapes (see `Program.IsExpectedError`) is written to standard
+   error as `Error: {message}` with exit code 1; any other exception is written as
+   `Unexpected error: {message}` and re-thrown.
 3. `Run` dispatches in priority order: version, then the banner and help, then `--list-backends`,
    then `--validate`, then extraction — executing only the highest-priority match.
 4. For `--list-backends`, `Program` builds the engine, reads `GetBackends()`, and prints each
@@ -151,7 +176,8 @@ metadata.
 6. For `--validate`, `Program` builds the engine and passes it to `Validation.Run(context, engine)`,
    which prints the header, runs the tool's own version and help checks
    in-process against a captured log, runs the engine's self-test union, maps each result through
-   `SelfTestAdapter`, prints per-test lines, and writes the TRX or JUnit file when requested.
+   `SelfTestAdapter`, prints per-test lines, and writes the TRX or JUnit file when requested,
+   creating its folder when missing.
 
 ## Design Constraints
 
@@ -169,3 +195,9 @@ metadata.
   provide.
 - **The scratch-folder surface is intentionally narrow.** `--overwrite` accepts only `clean` and
   `overwrite`, matching the two scratch-folder policies the engine now exposes.
+- **Output folders are created in one place.** Every output file path the tool writes itself is
+  passed to `PathHelpers.CreateParentDirectory` before the file is written, so a missing folder is
+  created the same way for every output. The scratch folder is prepared by the engine, not the tool.
+- **Option names are never option values.** An option that takes a value rejects any of the tool's
+  own option names in its place, so `--log --silent` reports a missing value instead of creating a
+  file named `--silent`; other values that start with `-` are still accepted.

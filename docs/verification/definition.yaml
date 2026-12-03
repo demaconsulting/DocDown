@@ -42,6 +42,8 @@ input-files:
   - docs/verification/docdown-tool/self-test.md
   - docs/verification/docdown-tool/self-test/validation.md
   - docs/verification/docdown-tool/self-test/self-test-adapter.md
+  - docs/verification/docdown-tool/utilities.md
+  - docs/verification/docdown-tool/utilities/path-helpers.md
   - docs/verification/docdown-office.md
   - docs/verification/docdown-office/word.md
   - docs/verification/docdown-office/word/word-doc-down-builder-extensions.md

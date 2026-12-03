@@ -61,8 +61,8 @@ examples:
 {{tool}} {{version}} turns PDF, Word, Excel, PowerPoint, and Visio files
 into Markdown text, images, and page images that people and AI agents can
 read. It reads only the `--input` document and writes only below the
-`--scratch` folder, apart from the `--log` and `--results` files and a
-temporary folder that `--validate` uses.
+`--scratch` folder, apart from the `--log` and `--results` files (creating
+their folders) and a temporary folder that `--validate` uses.
 
 1. **Install it.** The tool needs the .NET 10 SDK or later. For a
    repository or CI, install it as a local tool. Run the commands

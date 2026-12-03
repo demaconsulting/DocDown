@@ -1,4 +1,5 @@
 using DemaConsulting.DocDown.Core;
+using DemaConsulting.DocDown.TestSupport;
 using DemaConsulting.DocDown.Tool.Cli;
 
 namespace DemaConsulting.DocDown.Tool.Tests.Cli;
@@ -94,14 +95,96 @@ public class ContextTests
         Assert.Equal(0, context.ExitCode);
     }
 
-    /// <summary>Proves an argument error message ends with the parameter-name suffix.</summary>
-    [Fact]
-    public void Context_Create_UnknownArgument_MessageEndsWithParameterArgsSuffix()
+    /// <summary>
+    ///     Proves an argument fault carries a message that names the problem and no parameter-name suffix,
+    ///     for the unknown-argument, missing-value, range, page-range, and scratch-policy faults.
+    /// </summary>
+    /// <param name="args">The arguments that cause the fault.</param>
+    [Theory]
+    [InlineData("--bogus")]
+    [InlineData("--log")]
+    [InlineData("--depth", "7")]
+    [InlineData("--page-range", "5-2")]
+    [InlineData("--overwrite", "unique")]
+    public void Context_Create_ArgumentFault_MessageHasNoParameterName(params string[] args)
     {
-        var exception = Assert.Throws<ArgumentException>(() => Context.Create(["--bogus"]));
+        // Act: parse the faulty arguments
+        var exception = Assert.Throws<ArgumentException>(() => Context.Create(args));
 
-        Assert.EndsWith("(Parameter 'args')", exception.Message, StringComparison.Ordinal);
+        // Assert: the message has no "(Parameter '...')" suffix and no parameter name
+        Assert.DoesNotContain("(Parameter", exception.Message, StringComparison.Ordinal);
+        Assert.Null(exception.ParamName);
     }
+
+    /// <summary>
+    ///     Proves an option that takes a value rejects one of the tool's own option names in place of
+    ///     that value, reporting the value as missing.
+    /// </summary>
+    /// <param name="option">The option that takes a value.</param>
+    /// <param name="next">The option name given where the value belongs.</param>
+    /// <param name="expected">The expected error message.</param>
+    [Theory]
+    [InlineData("--log", "--silent", "--log requires a filename argument")]
+    [InlineData("--results", "--validate", "--results requires a results filename argument")]
+    [InlineData("--input", "--scratch", "--input requires a document path argument")]
+    [InlineData("--scratch", "-v", "--scratch requires a folder argument")]
+    [InlineData("--depth", "--help", "--depth requires a heading depth argument")]
+    public void Context_Create_OptionFollowedByOption_ThrowsArgumentException(string option, string next, string expected)
+    {
+        // Act: give another option of the tool where the value belongs
+        var exception = Assert.Throws<ArgumentException>(() => Context.Create([option, next, "out"]));
+
+        // Assert: the value is reported as missing
+        Assert.Equal(expected, exception.Message);
+    }
+
+    /// <summary>Proves a value that starts with a dash but is not an option of the tool is still accepted.</summary>
+    [Fact]
+    public void Context_Create_ResultsFlag_DashPrefixedValue_SetsResultsFile()
+    {
+        // Act: a results file name that begins with a dash
+        using var context = Context.Create(["--results", "-results.trx"]);
+
+        // Assert: the dash-prefixed name is taken as the value
+        Assert.Equal("-results.trx", context.ResultsFile);
+    }
+
+    /// <summary>Proves the log file is written into a folder that did not exist, which is created.</summary>
+    [Fact]
+    public void Context_Create_LogFlag_MissingFolder_CreatesLogFile()
+    {
+        // Arrange: a log path two folder levels below a folder that does not exist
+        using var temp = new TempScratch();
+        var logFile = Path.Join(temp.Path, "logs", "nested", "tool.log");
+
+        // Act: open the log, write a line, and close it
+        using (var context = Context.Create(["--silent", "--log", logFile]))
+        {
+            context.WriteLine("logged line");
+        }
+
+        // Assert: the folder was created and the log holds the line
+        Assert.True(File.Exists(logFile));
+        Assert.Contains("logged line", File.ReadAllText(logFile), StringComparison.Ordinal);
+    }
+
+    /// <summary>Proves a log folder that cannot be created is reported as an operation fault naming the log file.</summary>
+    [Fact]
+    public void Context_Create_LogFlag_FolderCannotBeCreated_ThrowsInvalidOperationException()
+    {
+        // Arrange: an existing file stands where the folder of the log file must be
+        using var temp = new TempScratch();
+        var blocker = Path.Join(temp.Path, "blocker.txt");
+        File.WriteAllText(blocker, "not a folder");
+        var logFile = Path.Join(blocker, "sub", "out.log");
+
+        // Act: try to open the log
+        var exception = Assert.Throws<InvalidOperationException>(() => Context.Create(["--log", logFile]));
+
+        // Assert: the message names the log file
+        Assert.StartsWith("Failed to open log file", exception.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>Proves a removed option is rejected as unsupported rather than silently ignored.</summary>
     [Fact]
     public void Context_Create_RemovedImagesOption_ThrowsArgumentException()

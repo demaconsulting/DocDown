@@ -999,11 +999,19 @@ the tool prints the failure explanation and exits `1`.
 ## Exit codes
 
 - `0` — the extraction produced the output layout, even if notes were recorded.
-- `1` — the extraction was unreadable, or an argument was invalid.
+- `1` — the extraction was unreadable, an argument was invalid, a self-test failed, or an output file
+  could not be written.
 - `2` — the `help` command was given a wrong argument or an unknown topic (see *Built-in help*).
 
 An invalid argument is found before `--silent` and `--log` take effect, so its `Error:` message is always
-printed on standard error, even with `--silent`, and is never written to the log.
+printed on standard error, even with `--silent`, and is never written to the log. The same holds for a
+`--log` file that cannot be opened. An option of the tool is never taken as the value of another option:
+`docdown --log --silent` reports `Error: --log requires a filename argument`. Errors found later, such as
+an unreadable document or a results file that cannot be written, follow `--silent` and `--log`: they are
+hidden from the console by `--silent`, written to the log file by `--log`, and still give exit code `1`.
+
+The folders of the `--log` and `--results` files are created when they do not exist, for example with
+`--log artifacts/logs/docdown.log`.
 
 ## Options
 

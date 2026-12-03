@@ -136,7 +136,7 @@ items, specifically:
     call and rasterizes one page to a PNG
   - **PdfRenderingDocDownBuilderExtensions (Unit)** — The reflection-free registration seam,
     carrying no CanvasNet type on its surface
-- **DemaConsulting.DocDown.Tool (System)** — The `docdown` command-line tool; two subsystems and one direct unit
+- **DemaConsulting.DocDown.Tool (System)** — The `docdown` command-line tool; three subsystems and one direct unit
   - **Program (Unit, direct)** — The entry point: priority-ordered dispatch, banner and help,
     explicit engine registration, extraction and reporting, and the auxiliary commands
   - **Cli (Subsystem)** — Command-line parsing, validation, option mapping, and output routing
@@ -147,6 +147,8 @@ items, specifically:
       the backend self-test union, and TRX/JUnit output
     - **SelfTestAdapter (Unit)** — Maps Core's dependency-free self-test records into the TestResults
       model
+  - **Utilities (Subsystem)** — Helpers shared by the other subsystems
+    - **PathHelpers (Unit)** — Creates the missing folder of an output file before it is written
 - **DemaConsulting.DocDown.Office (System)** — Word, Excel, PowerPoint, and Visio extraction; four format
   subsystems
   - **Word (Subsystem)** — Word text, real tables, embedded images, reviewer comments, footnotes,
@@ -285,8 +287,9 @@ the fully-managed CanvasNet.Pptx or CanvasNet.Vsdx OTS API (with CanvasNet for P
 rasterization seam. Each is chosen over its managed backend only when page rendering is requested.
 
 DemaConsulting.DocDown.Tool is the `docdown` command-line tool, a thin executable shell over
-DemaConsulting.DocDown.Core and the registered backends. It has two subsystems - Cli, which owns the command line,
-and SelfTest, which drives the `--validate` self-validation - plus Program, the entry point, as a
+DemaConsulting.DocDown.Core and the registered backends. It has three subsystems - Cli, which owns the command line,
+SelfTest, which drives the `--validate` self-validation, and Utilities, which creates the folders of its output
+files - plus Program, the entry point, as a
 direct unit. It registers its backends explicitly -
 `AddPdf().AddPdfRendering().AddOffice().AddPowerPointRendering().AddVisioRendering()`, which together
 register eight backends: PDF, PDF rendering, Word, Excel, PowerPoint, Visio, PowerPoint rendering, and Visio
@@ -451,6 +454,8 @@ DemaConsulting.DocDown.Tool/
 ├── SelfTest/
 │   ├── SelfTestAdapter.cs               — Unit: maps Core self-test records into the TestResults model
 │   ├── Validation.cs                    — Unit: the --validate driver: header, in-process checks, self-test union, TRX/JUnit
+├── Utilities/
+│   ├── PathHelpers.cs                   — Unit: creates the missing folder of an output file
 ```
 
 ## Code Coverage Policy

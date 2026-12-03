@@ -29,21 +29,25 @@ real, so the self-test union the driver runs is exactly the one the shipped tool
 ### Acceptance Criteria
 
 Per IEC 62304 §5.5.2, a `Validation` unit test run passes when the header honors the requested
-heading depth and reports the environment; when the run executes `core.layout-invariance` and
+heading depth, reports the environment, and writes its information table at one width; when the run
+executes `core.layout-invariance` and
 `core.manifest-schema` together with the backend cases as one union, showing the always-skipped
 page-rendering case as a skip; when a requested TRX or JUnit results file is written as well-formed
 XML carrying the named self-test cases with correct per-result outcomes and run-level counts
-consistent with those results, and an unsupported extension is reported as an error; and when an
+consistent with those results, and an unsupported extension is reported as an error; when a missing
+results folder is created and one that cannot be created is reported as an error; and when an
 all-pass run exits zero.
 
 ### Test Scenarios
 
 #### The header honors depth and reports the environment
 
-**Test**: `Validation_Run_Header_HonorsDepthAndReportsEnvironment`
+**Tests**: `Validation_Run_Header_HonorsDepthAndReportsEnvironment`,
+`Validation_Run_InformationTable_AllRowsHaveSameWidth`
 
-Proves the header is emitted at the requested heading depth and names the machine and a UTC
-timestamp. Evidence for `DocDownTool-Validation-Header`.
+Prove the header is emitted at the requested heading depth and names the machine and a UTC
+timestamp, and that the information table's header, separator, and five rows all have the same
+length. Evidence for `DocDownTool-Validation-Header`.
 
 #### The self-test union runs the current Core and PDF cases
 
@@ -65,6 +69,16 @@ always-skipped `pdf.pageRendering` case as not-executed and not as a failure, an
 counts in the file are consistent with the individual results; and that a `.json` results file is
 rejected as an unsupported format with a non-zero exit. Evidence for
 `DocDownTool-Validation-WritesResults`.
+
+#### The results folder is created, and a folder that cannot be created is an error
+
+**Tests**: `Validation_Run_ResultsFileInMissingFolder_WritesFile`,
+`Validation_Run_ResultsFolderCannotBeCreated_WritesError`
+
+Prove a results path two folder levels below a missing folder is created and written, and that a
+results path whose parent is an existing file is reported as `Error: Failed to write results file:`
+(with the `Error:` prefix exactly once) and makes the run exit 1. Evidence for
+`DocDownTool-Validation-ResultsFolder`.
 
 #### An all-pass run exits zero
 

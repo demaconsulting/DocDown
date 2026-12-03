@@ -81,7 +81,7 @@ constituent software items, specifically:
     and rasterizes one page to a PNG
   - **PdfRenderingDocDownBuilderExtensions (Unit)** — The reflection-free registration seam, free of
     any CanvasNet type
-- **DemaConsulting.DocDown.Tool (System)** — The `docdown` command-line tool; two subsystems and one direct unit
+- **DemaConsulting.DocDown.Tool (System)** — The `docdown` command-line tool; three subsystems and one direct unit
   - **Program (Unit, direct)** — The entry point: priority-ordered dispatch, banner and help,
     explicit engine registration, extraction and reporting, and the auxiliary commands
   - **Cli (Subsystem)** — Command-line parsing, validation, option mapping, and output routing
@@ -92,6 +92,8 @@ constituent software items, specifically:
       the backend self-test union, and TRX/JUnit output
     - **SelfTestAdapter (Unit)** — Maps Core's dependency-free self-test records into the TestResults
       model
+  - **Utilities (Subsystem)** — Helpers shared by the other subsystems
+    - **PathHelpers (Unit)** — Creates the missing folder of an output file before it is written
 - **DemaConsulting.DocDown.Office (System)** — Word, Excel, PowerPoint, and Visio extraction, registered together
   by `AddOffice()` or one format at a time; four format subsystems
   - **Word (Subsystem)** — Word text, real tables, embedded-image, reviewer-comment, document-control, and

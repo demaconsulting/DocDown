@@ -1,5 +1,6 @@
 package DocDownTool_Context {
     private import SoftwareItemMetadata::*;
+    private import DocDownTool_PathHelpers::*;
 
     part def Context {
         doc /* Owns the parsed command-line arguments and the tool's output channels: option mapping and silence-aware console and log routing. */
@@ -12,4 +13,7 @@ package DocDownTool_Context {
             requirementFiles = ("docs/reqstream/docdown-tool/cli/context.yaml");
         }
     }
+
+    // Creates the folder of the --log file before opening it
+    dependency Context to PathHelpers;
 }

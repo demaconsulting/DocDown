@@ -317,6 +317,81 @@ public class DocDownToolTests : IClassFixture<ValidationRuns>
     }
 
     /// <summary>
+    ///     Proves an option of the tool given where another option's value belongs is reported as a
+    ///     missing value, with an <c>Error:</c> message and exit code 1, even under <c>--silent</c>.
+    /// </summary>
+    [Fact]
+    public void DocDownTool_LogFlag_FollowedByOption_ReportsMissingValue()
+    {
+        // Act: run the real Main with --log followed by another option of the tool
+        var (exit, output, error) = RunMain("--log", "--silent");
+
+        // Assert: exit 1 and the missing-value message on standard error, and no file named --silent
+        Assert.Equal(1, exit);
+        Assert.Contains("Error: --log requires a filename argument", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("(Parameter", error, StringComparison.Ordinal);
+        Assert.Empty(output);
+    }
+
+    /// <summary>
+    ///     Proves the tool creates the missing folders of the log file and of the results file.
+    /// </summary>
+    [Fact]
+    public void DocDownTool_OutputFiles_MissingFolder_CreatesFolders()
+    {
+        // Arrange: a log path below folders that do not exist
+        using var temp = new TempScratch();
+        var logFile = Path.Join(temp.Path, "logs", "nested", "docdown.log");
+
+        // Act: run the real Main with the log in the missing folder; and the shared validation run
+        // that wrote its JUnit results into a folder that did not exist
+        var (exit, _, error) = RunMain("--silent", "--log", logFile, "--version");
+        var jUnit = _runs.JUnit;
+
+        // Assert: both files were written into their newly created folders
+        Assert.True(exit == 0, error);
+        Assert.Matches(@"\d+\.\d+\.\d+", File.ReadAllText(logFile));
+        Assert.True(jUnit.ExitCode == 0, jUnit.Log);
+        Assert.True(File.Exists(jUnit.ResultsPath));
+    }
+
+    /// <summary>
+    ///     Proves a log folder that cannot be created is reported with an <c>Error:</c> message and exit 1.
+    /// </summary>
+    [Fact]
+    public void DocDownTool_LogFlag_FolderCannotBeCreated_ReportsError()
+    {
+        // Arrange: an existing file stands where the folder of the log file must be
+        using var temp = new TempScratch();
+        var blocker = temp.CreateFile("blocker.txt", "not a folder");
+        var logFile = Path.Join(blocker, "sub", "out.log");
+
+        // Act: run the real Main with the blocked log path
+        var (exit, _, error) = RunMain("--log", logFile, "--version");
+
+        // Assert: exit 1 and a plain error, not a crash
+        Assert.Equal(1, exit);
+        Assert.Contains("Error: Failed to open log file", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("   at ", error, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a results folder that cannot be created is reported with an <c>Error:</c> message and
+    ///     exit 1, and that the error follows <c>--silent</c> and <c>--log</c>: it is recorded in the log.
+    /// </summary>
+    [Fact]
+    public void DocDownTool_ResultsFlag_FolderCannotBeCreated_ReportsError()
+    {
+        // Arrange / Act: the class's shared self-validation whose results path lies below an existing file
+        var run = _runs.BlockedResults;
+
+        // Assert: exit 1, the error recorded in the log, and no results file
+        Assert.Equal(1, run.ExitCode);
+        Assert.Contains("Error: Failed to write results file:", run.Log, StringComparison.Ordinal);
+        Assert.False(File.Exists(run.ResultsPath));
+    }
+
+    /// <summary>
     ///     Proves the <c>help</c> command lists the help topics of the built tool.
     /// </summary>
     [Fact]
@@ -395,6 +470,29 @@ public class DocDownToolTests : IClassFixture<ValidationRuns>
         var dllPath = Path.Join(AppContext.BaseDirectory, "DemaConsulting.DocDown.Tool.dll");
         Assert.True(File.Exists(dllPath), $"Could not find the DocDown Tool DLL at {dllPath}");
         return dllPath;
+    }
+
+    /// <summary>Runs the real <c>Program.Main</c> while capturing standard output and standard error.</summary>
+    /// <param name="args">The command-line arguments.</param>
+    /// <returns>The exit code and the captured standard output and standard error.</returns>
+    private static (int ExitCode, string Output, string Error) RunMain(params string[] args)
+    {
+        var originalOut = Console.Out;
+        var originalError = Console.Error;
+        using var capturedOut = new StringWriter();
+        using var capturedError = new StringWriter();
+        Console.SetOut(capturedOut);
+        Console.SetError(capturedError);
+        try
+        {
+            var exit = global::DemaConsulting.DocDown.Tool.Program.Main(args);
+            return (exit, capturedOut.ToString(), capturedError.ToString());
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+            Console.SetError(originalError);
+        }
     }
 
     /// <summary>Writes fixture bytes to a file under the temporary folder and returns its path.</summary>

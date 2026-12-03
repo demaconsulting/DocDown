@@ -16,10 +16,10 @@ namespace DemaConsulting.DocDown.Tool;
 /// </summary>
 /// <remarks>
 ///     <para>
-///         <see cref="Main"/> treats <see cref="ArgumentException"/> and
-///         <see cref="InvalidOperationException"/> as expected errors — their message goes to
-///         standard error and the process returns 1 without a stack trace — and re-throws anything
-///         else after writing it to standard error so the runtime can record it.
+///         <see cref="Main"/> treats the failures <see cref="IsExpectedError"/> lists (argument,
+///         operation, file-system, bad-data, and scratch-folder errors) as expected errors — their message goes to
+///         standard error as <c>Error: {message}</c> and the process returns 1 without a stack trace —
+///         and re-throws anything else after writing it to standard error so the runtime can record it.
 ///     </para>
 ///     <para>
 ///         Extractors are registered explicitly through
@@ -53,14 +53,23 @@ internal static class Program
     /// </summary>
     /// <param name="args">Command-line arguments.</param>
     /// <returns>
-    ///     0 when the output layout was produced, 1 when the document could not be read or an argument was bad;
+    ///     0 when the output layout was produced, 1 when the document could not be read, an argument was bad,
+    ///     or another expected failure occurred (see <see cref="IsExpectedError"/>);
     ///     for the <c>help</c> command, the exit code of <see cref="HelpCommand"/> (2 for a wrong help argument).
     /// </returns>
     /// <exception cref="Exception">Re-thrown after writing to standard error for any unexpected error.</exception>
     /// <remarks>
-    ///     The <c>help</c> command is answered first, by <see cref="HelpCommand"/>, before the command-line
-    ///     options are parsed: <c>help</c> is a command and not an option, so <see cref="Context.Create"/>
-    ///     would reject it. Its exit code is returned as is.
+    ///     <para>
+    ///         The <c>help</c> command is answered first, by <see cref="HelpCommand"/>, before the
+    ///         command-line options are parsed: <c>help</c> is a command and not an option, so
+    ///         <see cref="Context.Create"/> would reject it. Its exit code is returned as is.
+    ///     </para>
+    ///     <para>
+    ///         Expected failures (see <see cref="IsExpectedError"/>) have their messages written to
+    ///         standard error as <c>Error: {message}</c>, and exit code 1 is returned without a stack
+    ///         trace. Any other exception is written to standard error and then re-thrown so that the
+    ///         runtime can record it.
+    ///     </para>
     /// </remarks>
     public static int Main(string[] args)
     {
@@ -76,15 +85,9 @@ internal static class Program
             Run(context);
             return context.ExitCode;
         }
-        catch (ArgumentException ex)
+        catch (Exception ex) when (IsExpectedError(ex))
         {
-            // Expected argument fault: message only, no stack trace
-            Console.Error.WriteLine($"Error: {ex.Message}");
-            return 1;
-        }
-        catch (InvalidOperationException ex)
-        {
-            // Expected operation fault (for example a log file that cannot be opened)
+            // Expected failure (bad arguments, file or data problems): message only, no stack trace
             Console.Error.WriteLine($"Error: {ex.Message}");
             return 1;
         }
@@ -95,6 +98,35 @@ internal static class Program
             throw;
         }
     }
+
+    /// <summary>
+    ///     Determines whether an exception is an expected failure that is reported as a plain error.
+    /// </summary>
+    /// <param name="ex">The exception that reached <see cref="Main"/>. Must not be null.</param>
+    /// <returns>
+    ///     <see langword="true"/> for argument and operation errors, file-system errors
+    ///     (<see cref="IOException"/> and its subclasses, <see cref="UnauthorizedAccessException"/>),
+    ///     bad-data errors (<see cref="FormatException"/>, <see cref="InvalidDataException"/>), and a
+    ///     scratch folder that the engine refuses while writing the output layout
+    ///     (<see cref="ScratchFolderException"/>); otherwise <see langword="false"/>.
+    /// </returns>
+    /// <remarks>
+    ///     These failures come from what the user supplied (arguments, files, folders, data), so a
+    ///     one-line <c>Error:</c> message and exit code 1 serve the user better than a stack trace and a
+    ///     runtime crash code. The engine returns adverse extraction conditions as data, but a
+    ///     <see cref="ScratchFolderException"/> raised while the engine writes the manifest or summary
+    ///     (for example a scratch path too long for those file names) propagates to here. The tool
+    ///     parses no JSON or XML itself and uses no network, so no parser or HTTP exception is listed.
+    ///     Stateless and thread-safe.
+    /// </remarks>
+    internal static bool IsExpectedError(Exception ex) =>
+        ex is ArgumentException
+            or InvalidOperationException
+            or IOException
+            or UnauthorizedAccessException
+            or FormatException
+            or InvalidDataException
+            or ScratchFolderException;
 
     /// <summary>
     ///     Runs the tool logic for a parsed context.

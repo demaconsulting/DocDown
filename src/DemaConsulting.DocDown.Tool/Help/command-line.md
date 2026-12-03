@@ -39,6 +39,13 @@ examples:
     content: '{{tool}} --input report.pdf'
     exit: 1
     expect: 'Error: --scratch is required for extraction'
+  - name: option-as-value
+    kind: command
+    language: shell
+    description: An option is not taken as the value of another option. Exits 1.
+    content: '{{tool}} --log --silent'
+    exit: 1
+    expect: 'Error: --log requires a filename argument'
   - name: backends
     kind: command
     language: shell
@@ -66,9 +73,9 @@ any order. An option given twice keeps its last value.
 | `--overwrite <mode>` | Scratch folder policy, `clean` (default) or `overwrite`. |
 | `--list-backends` | List the backends and their availability. |
 | `--silent` | Hide console output. Errors still set exit code 1. |
-| `--log <file>` | Also write the output to a file. |
+| `--log <file>` | Also write the output to a file. A missing folder is created. |
 | `--validate` | Run the self-tests; see [[self-validation]]. |
-| `--results <file>` | Write self-test results as `.trx` or `.xml`. |
+| `--results <file>` | Write self-test results as `.trx` or `.xml`. A missing folder is created. |
 | `--depth <n>` | First heading level of the self-test report, 1 to 6. |
 
 `--result` is another name for `--results`. A skipped image is listed as
@@ -81,12 +88,15 @@ then handles the first of `--help`, `--list-backends`, `--validate`, or
 an extraction, which needs both `--input` and `--scratch`. The command
 that [[#silent-log]] prints writes everything to the log file only.
 
-**Errors.** An unknown option, an option without its value, a number out
-of range, a bad `--page-range` or `--overwrite` value, a missing
-`--input` or `--scratch`, and a `--log` file that cannot be opened print
+**Errors.** An unknown option, an option without its value (or with
+another option in its place, [[#option-as-value]]), a number out of
+range, a bad `--page-range` or `--overwrite` value, a missing `--input`
+or `--scratch`, and a `--log` file that cannot be opened print
 `Error: ...` and exit 1 ([[#unknown-option]]). These errors are found
 outside `--silent` and `--log`, so they are always printed and never
-logged.
+logged. Errors found later, such as a document that cannot be read or a
+results file that cannot be written, follow `--silent` and `--log`:
+`--silent` hides them, `--log` records them, and they exit 1 either way.
 
 **Exit codes.** 0 when the output layout was written, even when
 `summary.txt` lists notes on what could not be read. 1 when the document

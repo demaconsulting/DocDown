@@ -15,8 +15,9 @@ writer is still open, which is what proves the write reached disk immediately ra
 ### Test Environment
 
 - **Framework**: xUnit v3 under the .NET SDK, targeting net10.0 and net11.0, the frameworks the tool ships on
-- **Filesystem**: temporary log files; standard output redirected to a `StringWriter` for the silence
-  scenario
+- **Filesystem**: temporary log files, including a log path below a missing folder and one whose
+  parent is an existing file (never a fixed absolute path such as `/nonexistent/...`, which a
+  Windows run would create); standard output redirected to a `StringWriter` for the silence scenario
 - **Isolation**: each test owns its arguments and any temporary log, deleting it on completion
 
 ### Acceptance Criteria
@@ -27,7 +28,10 @@ the exit code even under silence and no error leaves it zero; when the supported
 project onto the options; when `--overwrite` maps `clean` and `overwrite` to the supported scratch
 modes and rejects the removed tokens; and when an unknown argument, a malformed page range, the
 removed `--images` and `--split` options, and an out-of-range heading depth are each rejected with
-an argument fault.
+an argument fault whose message has no parameter-name suffix; when one of the tool's option names
+given as an option value is rejected as a missing value while another dash-prefixed value is
+accepted; and when the log file's missing folder is created, while a folder that cannot be created
+is an operation fault.
 
 ### Test Scenarios
 
@@ -102,12 +106,33 @@ rejected with an argument fault at parse time. Evidence for `DocDownTool-Context
 Prove a range such as `5-2` is rejected at parse time while a single-page range such as `3-3` is
 accepted. Evidence for `DocDownTool-Context-PageRangeOrder`.
 
-#### An argument fault carries the parameter-name suffix
+#### An argument fault carries no parameter-name suffix
 
-**Test**: `Context_Create_UnknownArgument_MessageEndsWithParameterArgsSuffix`
+**Test**: `Context_Create_ArgumentFault_MessageHasNoParameterName`
 
-Proves the argument exception message for an unknown argument ends with the `(Parameter 'args')`
-suffix. Evidence for `DocDownTool-Context-ErrorMessageParameter`.
+Proves the argument exception for an unknown argument, a missing value, an out-of-range depth, a
+reversed page range, and a removed scratch-policy token has no parameter name and a message without
+the `(Parameter '...')` suffix. Evidence for `DocDownTool-Context-ErrorMessageParameter`.
+
+#### An option name is not taken as an option value
+
+**Tests**: `Context_Create_OptionFollowedByOption_ThrowsArgumentException`,
+`Context_Create_ResultsFlag_DashPrefixedValue_SetsResultsFile`
+
+Prove that `--log`, `--results`, `--input`, `--scratch`, and `--depth` each reject one of the tool's
+own option names in place of their value with the missing-value message (for example
+`--log requires a filename argument` for `--log --silent`), and that a value that starts with a dash
+but is not an option, `-results.trx`, is still accepted. Evidence for
+`DocDownTool-Context-OptionAsValue`.
+
+#### The log folder is created, and a folder that cannot be created is an operation fault
+
+**Tests**: `Context_Create_LogFlag_MissingFolder_CreatesLogFile`,
+`Context_Create_LogFlag_FolderCannotBeCreated_ThrowsInvalidOperationException`
+
+Prove a log path two folder levels below a missing folder is created and written, and that a log
+path whose parent is an existing file raises an `InvalidOperationException` whose message starts
+with `Failed to open log file`. Evidence for `DocDownTool-Context-LogFolder`.
 
 #### An out-of-range heading depth is rejected
 

@@ -12,19 +12,20 @@ error-handling paths — with `--silent --log` capturing the output the tests as
 the PDF backend are real, not mocked, so the extraction and list-backends paths exercise the same code
 the shipped tool runs.
 
-The `catch (Exception)` re-throw in `Main` is a defensive branch: the engine returns every adverse
-condition as data, so no ordinary input reaches it, and it carries no requirement of its own. It is
-documented here rather than tested, consistent with the standard's allowance for defensive code
-without a linked requirement.
+The `catch (Exception)` re-throw in `Main` is a defensive branch for exceptions `IsExpectedError`
+rejects: no ordinary input reaches it, and it carries no requirement of its own. It is documented
+here rather than tested, consistent with the standard's allowance for defensive code without a linked
+requirement; the classification that decides which path an exception takes is tested directly.
 
 ### Test Environment
 
 - **Framework**: xUnit v3 under the .NET SDK, targeting net10.0 and net11.0, the frameworks the tool ships on
 - **Inputs**: a PDF generated at test time; standard output and error captured with `StringWriter`
   for the `Main` paths
-- **Isolation**: each test owns its temporary folder and captured log. `ProgramTests` and `ContextTests`
-  replace the process-wide console output, so both belong to the `Console` test collection and never
-  run at the same time
+- **Isolation**: each test owns its temporary folder and captured log; a blocked log folder is made by
+  using an existing temporary file as the parent of the log path. `ProgramTests` and `ContextTests`
+  replace the process-wide console output, so both belong to the `Console` test collection, which
+  disables parallelization, and never run at the same time as any other test
 
 ### Acceptance Criteria
 
@@ -32,8 +33,10 @@ Per IEC 62304 §5.5.2, a `Program` unit test run passes when the version and hel
 expected output; when dispatch is priority-ordered so a higher-priority flag wins; when an extraction
 prints `Extraction produced the output layout.` and the absolute summary path; when an unreadable
 input writes the failure explanation; when a missing required option and an unrecognized argument are
-treated as expected errors with a non-zero exit and no stack trace; when a log file that cannot be
-opened is likewise an expected error; and when `--list-backends` reports the PDF backend as an
+treated as expected errors with exit code 1, an `Error:` message without a parameter-name suffix, and
+no stack trace; when a log file that cannot be opened and a scratch folder the engine refuses while
+writing its output are likewise expected errors; when `IsExpectedError` accepts exactly the expected
+failure types; and when `--list-backends` reports the PDF backend as an
 identifier and display name line followed by `formats:` and `status:` lines, with no capabilities
 line; and when `Main` answers the `help` command before the options are parsed and the usage
 information ends with the pointer to the help command.
@@ -108,11 +111,32 @@ from it. Evidence for
 #### Expected errors exit non-zero without a stack trace
 
 **Tests**: `Program_Main_UnknownArgument_WritesErrorAndReturnsOneWithoutStackTrace`,
-`Program_Main_LogOpenFailure_ReturnsOneWithoutStackTrace`
+`Program_Main_LogOpenFailure_ReturnsOneWithoutStackTrace`,
+`Program_Main_UnknownArgument_ReportsErrorWithoutParameterName`,
+`Program_Main_ScratchPathTooLongForOutput_ReportsErrorAndReturnsOne`
 
-Prove that an unrecognized argument and a log file that cannot be opened each make `Main` return 1
-with a message on standard error and no stack trace — the two expected error classes. Evidence for
+Prove end to end through `Program.Main` that an unrecognized argument (printed as
+`Error: Unsupported argument '...'` with no `(Parameter` suffix), a log path whose parent is an
+existing file (`Error: Failed to open log file ...`), and a scratch path short enough to be prepared
+but too long for the manifest and summary file names (a `ScratchFolderException` from Core, printed
+as `Error: The allocated path exceeds ...`) each make `Main` return 1 with an `Error:` message on
+standard error and no stack trace or `Unexpected error`. Evidence for
 `DocDownTool-Program-ExpectedErrors`.
+
+#### The expected-failure classification
+
+**Tests**: `Program_IsExpectedError_ExpectedFailure_ReturnsTrue`,
+`Program_IsExpectedError_UnexpectedFailure_ReturnsFalse`
+
+Prove `IsExpectedError` accepts `ArgumentException`, `InvalidOperationException`, `IOException` and
+its subclasses (`FileNotFoundException`, `DirectoryNotFoundException`, `PathTooLongException`),
+`UnauthorizedAccessException`, `FormatException`, `InvalidDataException`, and
+`ScratchFolderException`, and rejects `NullReferenceException`, `NotSupportedException`,
+`KeyNotFoundException`, and `OperationCanceledException`, which keep the unexpected-error path. The
+end-to-end tests above cover the argument, operation, and scratch-folder failures; no DocDown input
+raises a bare `IOException`, `UnauthorizedAccessException`, `FormatException`, or
+`InvalidDataException` at the entry point, so those types are verified by this classification only.
+Evidence for `DocDownTool-Program-ExpectedErrors`.
 
 #### Registered backends are listed
 

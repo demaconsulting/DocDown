@@ -30,7 +30,7 @@ knowing anything about the results model.
 | --- | --- | --- | --- |
 | `DocDownEngine.GetSelfTestCases` | Inbound, from Core | .NET API | The union of Core and registered-backend cases |
 | `Program.Run` | Inbound, in-process | .NET API | Driven with `--silent --log` to capture the tool's own output |
-| `--results` file | Outbound | TRX or JUnit XML | Extension selects the serializer; any other extension is an error |
+| `--results` file | Outbound | TRX or JUnit XML | Extension selects the serializer; any other is an error |
 | `DemaConsulting.TestResults` | Outbound | .NET API | The results model and the TRX/JUnit serializers |
 
 ## Design Constraints
@@ -53,3 +53,4 @@ knowing anything about the results model.
   `SelfTestStatus`, `SelfTestContext`). `Validation` takes its engine from `Program.BuildEngine`, so validation
   exercises the shipped configuration without referencing any backend package itself.
 - **DemaConsulting.TestResults** (OTS) — the results model and serializers, referenced only here.
+- **Utilities** — `Validation` calls `PathHelpers.CreateParentDirectory` before writing the results file.

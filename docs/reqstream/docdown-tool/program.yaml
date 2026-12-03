@@ -104,16 +104,26 @@ sections:
 
           - id: DocDownTool-Program-ExpectedErrors
             title: >-
-              Program shall treat an argument fault or an operation fault as an expected error: a
-              message to standard error, a non-zero exit, and no stack trace.
+              Program shall report a failure caused by arguments, files, folders, or input data as a
+              single `Error:` line on standard error and return exit code 1, without a stack trace.
             justification: |
-              A mistyped flag or a log file that cannot be opened is a user error, not a defect to
-              surface as a stack trace. Catching the argument and operation faults, printing only
-              their message, and returning a non-zero code keeps the tool's failures usable and easy
-              to script; any other exception is re-thrown so the runtime can record a genuine defect.
+              A mistyped flag, a log file that cannot be opened, or a scratch folder the engine
+              refuses while writing its output is a user error, not a defect to surface as a stack
+              trace and a runtime crash code. Listing the expected failures in one predicate and
+              printing only their message keeps the tool's failures usable and easy to script; any
+              other exception is re-thrown so the runtime can record a genuine defect. The
+              `Program_Main_*` tests verify the report and exit code end to end with an argument
+              failure, a log-folder failure, and a scratch-folder failure; the
+              `Program_IsExpectedError_*` tests verify which failure types take that same path,
+              since no DocDown input raises a bare IOException, FormatException, or
+              InvalidDataException at the entry point.
             tests:
               - Program_Main_UnknownArgument_WritesErrorAndReturnsOneWithoutStackTrace
               - Program_Main_LogOpenFailure_ReturnsOneWithoutStackTrace
+              - Program_Main_UnknownArgument_ReportsErrorWithoutParameterName
+              - Program_Main_ScratchPathTooLongForOutput_ReportsErrorAndReturnsOne
+              - Program_IsExpectedError_ExpectedFailure_ReturnsTrue
+              - Program_IsExpectedError_UnexpectedFailure_ReturnsFalse
 
           - id: DocDownTool-Program-RequiredOptions
             title: >-

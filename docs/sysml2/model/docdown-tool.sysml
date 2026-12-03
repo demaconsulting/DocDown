@@ -2,6 +2,7 @@ package DocDownTool {
     public import DocDownTool_CliSubsystem::*;
     public import DocDownTool_Program::*;
     public import DocDownTool_SelfTestSubsystem::*;
+    public import DocDownTool_UtilitiesSubsystem::*;
     private import SoftwareItemMetadata::*;
     private import OtsDependencies::*;
 
@@ -25,6 +26,7 @@ package DocDownTool {
         part program : Program;
         part cli : Cli;
         part selfTest : SelfTest;
+        part utilities : Utilities;
 
         // Runtime OTS packages shipped with this system
         part helpCards : HelpCards;

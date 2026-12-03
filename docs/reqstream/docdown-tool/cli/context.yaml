@@ -107,14 +107,41 @@ sections:
 
               - id: DocDownTool-Context-ErrorMessageParameter
                 title: >-
-                  Context shall report an argument fault as an argument exception whose message ends
-                  with the parameter-name suffix.
+                  Context shall report an argument fault as an argument exception whose message names
+                  the problem and carries no parameter-name suffix.
                 justification: |
                   The argument exception message is shown to the user verbatim by the entry point, so
-                  its shape is part of the observable interface. Documenting the standard suffix keeps
-                  scripts and tests that match on it stable.
+                  its shape is part of the observable interface. A framework suffix such as
+                  "(Parameter 'args')" names an implementation detail the user cannot act on, so the
+                  faults are thrown without a parameter name.
                 tests:
-                  - Context_Create_UnknownArgument_MessageEndsWithParameterArgsSuffix
+                  - Context_Create_ArgumentFault_MessageHasNoParameterName
+
+              - id: DocDownTool-Context-OptionAsValue
+                title: >-
+                  Context shall reject one of the tool's own option names given where an option value
+                  belongs as a missing value, and shall accept any other value that starts with a dash.
+                justification: |
+                  Taking `--silent` as the file name of `--log` would silently drop the option and
+                  create a file named after it. Checking the value against the exact list of the
+                  tool's options catches that mistake without forbidding legitimate values, such as a
+                  file name that starts with a dash.
+                tests:
+                  - Context_Create_OptionFollowedByOption_ThrowsArgumentException
+                  - Context_Create_ResultsFlag_DashPrefixedValue_SetsResultsFile
+
+              - id: DocDownTool-Context-LogFolder
+                title: >-
+                  Context shall create the missing folder of the log file before opening it, and shall
+                  report an operation fault naming the log file when the folder cannot be created or
+                  the file cannot be opened.
+                justification: |
+                  A log is often directed into a folder a later CI step collects, which may not exist
+                  yet. Creating it is what users expect; a folder that cannot be created must still be
+                  a clean, named error rather than an unhandled exception.
+                tests:
+                  - Context_Create_LogFlag_MissingFolder_CreatesLogFile
+                  - Context_Create_LogFlag_FolderCannotBeCreated_ThrowsInvalidOperationException
 
               - id: DocDownTool-Context-Depth
                 title: Context shall reject a heading depth outside the supported range with an argument fault.

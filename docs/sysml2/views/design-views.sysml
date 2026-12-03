@@ -71,8 +71,8 @@ package DocDownDesignViews {
         expose DocDownVisioRenderingSystem::**;
     }
 
-    // DocDownTool is the command-line tool system. It has two subsystems (Cli, SelfTest)
-    // and one direct unit (Program), so it carries a system view plus a view per subsystem.
+    // DocDownTool is the command-line tool system. It has three subsystems (Cli, SelfTest,
+    // Utilities) and one direct unit (Program), so it carries a system view plus a view per subsystem.
     view DocDownToolView : InterconnectionView {
         expose DocDownToolSystem::**;
     }
@@ -83,6 +83,10 @@ package DocDownDesignViews {
 
     view SelfTestView : InterconnectionView {
         expose SelfTest::**;
+    }
+
+    view UtilitiesView : InterconnectionView {
+        expose Utilities::**;
     }
 
     // DocDownOffice is the Microsoft Office extraction system. It has four format subsystems

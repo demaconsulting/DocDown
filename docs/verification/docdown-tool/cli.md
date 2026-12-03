@@ -24,9 +24,10 @@ help command with `HelpCommand.Create` so that it writes to in-memory writers in
 ### Acceptance Criteria
 
 Per IEC 62304 §5.5.2, a Cli subsystem test run passes when output is suppressed on the console under
-silence but still written to the log; when an error sets the exit code even under silence and a run
-with no error reports success; when the supported extraction flags project onto the engine's options;
-when `--overwrite` accepts only `clean` and `overwrite`; and when an unrecognized argument, a
+silence but still written to the log, and the log is written into a folder that did not exist; when
+an error sets the exit code even under silence and a run with no error reports success; when the
+supported extraction flags project onto the engine's options; when `--overwrite` accepts only `clean`
+and `overwrite`; and when an unrecognized argument, an option name given as an option value, a
 removed scratch-policy token, a malformed option value, and an out-of-range heading depth are each
 rejected with an argument fault; and when the `help` command prints a requested topic from the
 built-in help cards.
@@ -41,6 +42,13 @@ The subsystem's behavior is verified by the `Context` and `HelpCommand` unit sce
 
 Proves silence suppresses the console write while the log write still happens. Evidence for
 `DocDownTool-Cli-Output`.
+
+#### The log file is written into a folder that did not exist
+
+**Test**: `Context_Create_LogFlag_MissingFolder_CreatesLogFile`
+
+Proves the missing folder of the log file is created and the log receives the written line.
+Evidence for `DocDownTool-Cli-Output`.
 
 #### An error sets the exit code even under silence
 
@@ -68,9 +76,11 @@ rejects the removed tokens. Evidence for `DocDownTool-Cli-OptionMapping`.
 
 #### Argument validation
 
-**Test**: `Context_Create_UnknownArgument_ThrowsArgumentException`
+**Tests**: `Context_Create_UnknownArgument_ThrowsArgumentException`,
+`Context_Create_OptionFollowedByOption_ThrowsArgumentException`
 
-Proves an unrecognized argument is rejected with an argument fault. Evidence for
+Prove an unrecognized argument is rejected with an argument fault, and that one of the tool's own
+option names given where an option value belongs is rejected as a missing value. Evidence for
 `DocDownTool-Cli-ArgumentValidation`.
 
 #### The help command prints a requested topic

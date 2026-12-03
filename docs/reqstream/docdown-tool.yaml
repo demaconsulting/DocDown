@@ -4,8 +4,8 @@
 # These requirements describe the externally visible behavior of the docdown command-line
 # tool from the perspective of someone invoking it, without specifying implementation
 # details. Each decomposes into subsystem and unit requirements linked below via children,
-# and is proven by system-level tests. DemaConsulting.DocDown.Tool has two subsystems (Cli, SelfTest) and
-# one direct unit (Program).
+# and is proven by system-level tests. DemaConsulting.DocDown.Tool has three subsystems (Cli, SelfTest,
+# Utilities) and one direct unit (Program).
 #
 # SUPERSEDED REQUIREMENT: DocDownTool-ListBackends required the backend inventory to include
 # capabilities. The CLI surface was reduced so the tool now reports only each backend's
@@ -185,19 +185,44 @@ sections:
 
       - id: DocDownTool-ExpectedErrors
         title: >-
-          The tool shall report an argument or operation fault as a message on standard error with a
-          non-zero exit code and no stack trace.
+          The tool shall report an expected failure — an invalid argument, including another option
+          of the tool given where a value belongs, or a file, folder, or data problem — as an `Error:`
+          message with exit code 1 and no stack trace.
         tags: [system]
         justification: |
-          A person who mistypes a flag needs to be told what was wrong, not shown an implementation
-          stack trace. Treating an argument or operation fault as an expected error — a plain message
-          and a non-zero exit — keeps the tool usable and its failures easy to script.
+          A person who mistypes a flag, or points an output at a folder that cannot be created, needs
+          to be told what was wrong, not shown an implementation stack trace or a runtime crash code.
+          Treating these failures as expected errors — a plain message naming the problem and exit
+          code 1 — keeps the tool usable and its failures easy to script. Taking another option as a
+          value would silently create a file named after the option, so it is reported as a missing
+          value instead.
         children:
           - DocDownTool-Program-ExpectedErrors
           - DocDownTool-Program-RequiredOptions
           - DocDownTool-Cli-ArgumentValidation
         tests:
           - DocDownTool_BadArgument_WritesErrorAndExitsNonZero
+          - DocDownTool_LogFlag_FollowedByOption_ReportsMissingValue
+          - DocDownTool_LogFlag_FolderCannotBeCreated_ReportsError
+          - Program_Main_ScratchPathTooLongForOutput_ReportsErrorAndReturnsOne
+
+      - id: DocDownTool-OutputFolder
+        title: >-
+          The tool shall create the missing folder of a log or results file before writing it, and
+          report an error with exit code 1 when the folder cannot be created.
+        tags: [system]
+        justification: |
+          Users and CI pipelines commonly direct output into a folder that a later step collects,
+          such as `artifacts/logs/`. Creating the folder is the conventional behavior of command-line
+          tools; failing with an unhandled exception would lose the run's evidence.
+        children:
+          - DocDownTool-Utilities-OutputFolder
+          - DocDownTool-Cli-Output
+          - DocDownTool-SelfTest-Validation
+        tests:
+          - DocDownTool_OutputFiles_MissingFolder_CreatesFolders
+          - DocDownTool_LogFlag_FolderCannotBeCreated_ReportsError
+          - DocDownTool_ResultsFlag_FolderCannotBeCreated_ReportsError
 
       - id: DocDownTool-BackendInventory
         title: >-

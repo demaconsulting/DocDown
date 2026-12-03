@@ -24,8 +24,9 @@ distinct from a failure.
 
 Per IEC 62304 §5.5.2, a SelfTest subsystem test run passes when the validation driver prints an
 environment header at the requested depth, runs `core.layout-invariance` and `core.manifest-schema`
-together with the registered backend cases as one union, writes a TRX or JUnit results file, reports
-an error for an unsupported extension, and exits zero when no case failed; and when the adapter maps
+together with the registered backend cases as one union, writes a TRX or JUnit results file (creating
+its missing folder), reports an error for an unsupported extension, and exits zero when no case
+failed; and when the adapter maps
 each executed status to its outcome, maps a skip to not-executed, and preserves the case name,
 category, duration, and message.
 
