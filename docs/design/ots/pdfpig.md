@@ -49,9 +49,9 @@ document is opened from a buffered byte array, read, and disposed within a singl
 call. There is no global initialization, no configuration object retained between calls, and no
 process-level state.
 
-**Version pinning.** The package reference is pinned to an exact version rather than a floating
-minimum, because PdfPig is pre-1.0 and its own documentation states that the public API may change on
-a minor version. A floating reference would let a restore silently substitute an incompatible API.
+**Version pinning.** The package reference is pinned to an exact version rather than a floating minimum, because PdfPig
+has not yet reached a stable major release and its own documentation states that the public API may change on a minor
+version. A floating reference would let a restore silently substitute an incompatible API.
 
 **Framework resolution.** PdfPig publishes library assets for `net462`, `net471`, `net6.0`, `net8.0`,
 `net9.0`, `netstandard2.0`, and `netstandard2.1`. There is **no `net10.0` or `net11.0` asset**: net10.0 and
@@ -63,7 +63,7 @@ Constraints, because it is a fact a reader of either document needs.
 `PdfDocumentExtractor.cs`, `PdfTextExtractor.cs`, and `PdfImageExtractor.cs` — and in no public
 signature of the package. A reflection test over the package's exported types fails the build if any
 PdfPig type reaches the public surface. This bounds the review surface of a parser upgrade and keeps
-the parser's pre-1.0 API churn from becoming a breaking change for consumers of `DemaConsulting.DocDown.Pdf`.
+the parser's API churn from becoming a breaking change for consumers of `DemaConsulting.DocDown.Pdf`.
 
 **Native assets.** PdfPig's package contains no `runtimes/` folder and no unmanaged binary. The
 absence is asserted by a test over the `DemaConsulting.DocDown.Pdf` build output rather than assumed from the
