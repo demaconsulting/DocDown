@@ -29,7 +29,7 @@ rules:
   truthy:
     allowed-values: ['true', 'false', 'on', 'off']
 
-  # No YAML line-length limit in DEMA repositories (yamlfix uses line_length = 10000 for the same reason)
+  # No YAML line-length limit in DEMA repositories
   line-length: disable
 
   # Ensure proper indentation
