@@ -55,3 +55,11 @@ purpose tag, and that every command example parses as a command line of the tool
 Every card of the shipped catalog is printed with its links and tokens expanded and a fixed, long
 prerelease version in place of the build's version; each is answered with exit code 0 and has no line
 longer than 120 characters. Evidence for `DocDownTool-HelpCommand-LineWidth`.
+
+#### Every card's prose fits the terminal width
+
+**Test**: `HelpCommand_TryRun_EveryCardAtTerminalWidth_ProseFitsTerminalWidth`
+
+Every card of the shipped catalog is printed in text format with `--width 80` and the same fixed
+version; each is answered with exit code 0 and has no line outside a fenced code block longer than 80
+characters. Evidence for `DocDownTool-HelpCommand-TerminalWidth`.

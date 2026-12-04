@@ -81,5 +81,6 @@ sections:
               - DocDownTool-HelpCommand-HelpVerb
               - DocDownTool-HelpCommand-ValidCards
               - DocDownTool-HelpCommand-LineWidth
+              - DocDownTool-HelpCommand-TerminalWidth
             tests:
               - HelpCommand_TryRun_TopicRequested_PrintsTopic
