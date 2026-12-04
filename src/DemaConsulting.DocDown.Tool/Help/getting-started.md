@@ -112,9 +112,11 @@ PNG (more in [[page-images]]).
 - PowerPoint: .pptx, .pptm, .potx, .potm, .ppsx, .ppsm (more in [[powerpoint]]).
 - Visio: .vsdx, .vsdm, .vstx, .vstm (more in [[visio]]).
 
-The format is detected by the file extension. The macro-enabled, template,
-and slide-show variants are read like the base format, and macros are never
-run. Convert legacy .doc, .xls, .ppt, and .vsd files first. Plain text,
+The format is detected by the file extension. When the extension is missing
+or unknown, the leading bytes are checked instead: a PDF is still read, and
+HTML is recognized but has no extractor in this tool. The macro-enabled,
+template, and slide-show variants are read like the base format, and macros
+are never run. Convert legacy .doc, .xls, .ppt, and .vsd files first. Plain text,
 Markdown, and CSV files need no tool.
 
 ## CI and global installs

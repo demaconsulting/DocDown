@@ -50,7 +50,10 @@ to save the evidence:
 {{tool}} --validate --results validation.trx
 ```
 
-The exit code is 0 when no test failed; a skipped test is not a failure.
+The exit code is 0 when no test failed and, with --results, the results
+file was written; a skipped test is not a failure. A results file with
+another extension than .trx or .xml, or one that cannot be written, gives
+exit code 1 even when every test passed.
 
 ## Report
 

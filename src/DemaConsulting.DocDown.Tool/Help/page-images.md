@@ -37,9 +37,9 @@ examples:
 ---
 Text extraction misses what is drawn: diagrams, charts, scanned pages, the
 layout of a slide, and complex tables. Page images show it. They are off
-by default; add --pages to write one PNG file per page to pages/ as
-page0001.png, page0002.png, and so on, numbered by the page of the
-document:
+by default; add --pages to write one PNG file per page of a PDF, slide of
+a presentation, or page of a drawing to pages/ as page0001.png,
+page0002.png, and so on, numbered by the page of the document:
 
 ```shell
 {{tool}} --input report.pdf --scratch report-pages --pages

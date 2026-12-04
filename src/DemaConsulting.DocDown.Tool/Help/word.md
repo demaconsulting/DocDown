@@ -32,8 +32,9 @@ examples:
     expect: '1 note(s) recorded'
 ---
 A .docx file, or a .docm, .dotx, or .dotm variant, is read by the managed
-`word-openxml` backend (Open XML SDK). It extracts the text, tables,
-comments, and tracked changes, which it shows inline:
+`word-openxml` backend (Open XML SDK). It writes the text and tables to
+content.md, with tracked changes marked inline, and the comments to
+review-comments.md:
 
 ```shell
 {{tool}} --input memo.docx --scratch memo

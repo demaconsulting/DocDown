@@ -53,8 +53,8 @@ examples:
     content: '{{tool}} --list-backends'
     expect: 'visio-rendering - Visio pages (CanvasNet.Vsdx)'
 ---
-Every operation is an option, and a run extracts one document into a
-scratch folder. The only command is `{{tool}} help`. Common runs:
+Every operation is an option, and the usual run extracts one document into
+a scratch folder. The only command is `{{tool}} help`. Common runs:
 
 ```shell
 {{tool}} --input report.pdf --scratch report
