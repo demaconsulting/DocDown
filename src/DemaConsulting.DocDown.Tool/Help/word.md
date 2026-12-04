@@ -31,32 +31,40 @@ examples:
     content: '{{tool}} --input memo.docx --scratch memo-pages --pages'
     expect: '1 note(s) recorded'
 ---
-A `.docx` file is read by the managed `word-openxml` backend (Open XML
-SDK).
+A .docx file, or a .docm, .dotx, or .dotm variant, is read by the managed
+`word-openxml` backend (Open XML SDK). It extracts the text, tables,
+comments, and tracked changes, which it shows inline:
 
-**Extracted.**
+```shell
+{{tool}} --input memo.docx --scratch memo
+{{tool}} --input memo.docx --scratch memo-accepted --accept-changes
+```
 
-- **Text** with headings, lists, emphasis, and links in `content.md`.
-- **Tables** as Markdown tables. Merged or nested cells are flattened,
-  and a note says how many.
-- **Headers and footers** in a `## Document Control` section after the
-  title.
-- **Footnotes** as `[^n]` references and a `## Footnotes` section.
-- **Embedded images** in `images/`, linked from the text.
-- **Comments** in `review-comments.md`, one entry each with its author
-  and location.
-- **Tracked changes** inline as `{++inserted++}` and `{--deleted--}`,
-  counted in `summary.txt` and listed in `review-comments.md`. Add
-  `--accept-changes` to read the text as if every change was accepted,
-  as in the command that [[#accepted]] prints. A change of formatting
-  only is listed but not marked in the text.
-- **Metadata**: title, author, dates, and similar document properties.
+## Extracted
 
-**Left out on purpose.** A table of contents repeats the headings, so it
-is omitted from `content.md` and counted in `summary.txt` instead.
+- Text: With headings, lists, emphasis, and links, in content.md.
+- Tables: As Markdown tables. Merged or nested cells are flattened, and a note says how many.
+- Headers and footers: In a `## Document Control` section after the title.
+- Footnotes: As `[^n]` references and a `## Footnotes` section.
+- Embedded images: In images/, linked from the text.
+- Comments: In review-comments.md, one entry each with its author and location.
+- Tracked changes: Inline as `{++inserted++}` and `{--deleted--}`, counted in summary.txt and listed in
+  review-comments.md. A change of formatting only is listed but not marked in the text.
+- Metadata: Title, author, dates, and similar document properties.
 
-**Limitations.** There are no page images for Word documents: `--pages`
-records a note instead, as the command that [[#no-pages]] prints shows.
-Convert the document to PDF to render its pages. Embedded charts are not
-read; a note says how many there are. `--page-range` does not apply to
-Word documents, which have no fixed pages.
+## Tracked changes
+
+Add --accept-changes to read the text as if every change was accepted
+(example: [[#accepted]]).
+
+## Left out on purpose
+
+A table of contents repeats the headings, so it is omitted from content.md
+and counted in summary.txt instead.
+
+## Limitations
+
+There are no page images for Word documents: --pages records a note
+instead (example: [[#no-pages]]). Convert the document to PDF to render
+its pages. Embedded charts are not read; a note says how many there are.
+--page-range does not apply to Word documents, which have no fixed pages.

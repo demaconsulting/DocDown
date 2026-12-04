@@ -26,29 +26,35 @@ examples:
     content: '{{tool}} --input deck.pptx --scratch deck-p2 --pages --page-range 2-2'
     expect: 'Extraction produced the output layout.'
 ---
-A `.pptx` file is read by the managed `powerpoint-openxml` backend (Open
-XML SDK).
+A .pptx file, or a .pptm, .potx, .potm, .ppsx, or .ppsm variant, is read
+by the managed `powerpoint-openxml` backend (Open XML SDK). It extracts the
+slides with their speaker notes, and renders slide images on request:
 
-**Extracted.**
+```shell
+{{tool}} --input deck.pptx --scratch deck
+{{tool}} --input deck.pptx --scratch deck-pages --pages
+```
 
-- **Slides** in order in `content.md`, one section per slide with its
-  title and the text of every shape, grouped shape, SmartArt diagram,
-  and table (one line per table row).
-- **Speaker notes** with their slide; `summary.txt` counts the sets of
-  notes.
-- **Embedded images** in `images/`, linked from the slide that shows
-  them. An image that several slides share is written once.
-- **Comments** (classic comments) in `review-comments.md`, located by
-  slide.
-- **Metadata**: title, author, dates, and similar document properties.
-- **Slide images** with `--pages`, from the `powerpoint-rendering`
-  backend, as `pages/page0001.png` for slide 1; see [[page-images]].
+## Extracted
 
-**Slide range.** `--page-range a-b` limits only the rendered slides, as
-the command that [[#slide-two]] prints shows; `content.md` still holds
-every slide.
+- Slides: In order in content.md, one section per slide with its title and the text of every shape, grouped shape,
+  SmartArt diagram, and table (one line per table row).
+- Speaker notes: With their slide; summary.txt counts the sets of notes.
+- Embedded images: In images/, linked from the slide that shows them. An image that several slides share is written
+  once.
+- Comments: Classic comments, in review-comments.md, located by slide.
+- Metadata: Title, author, dates, and similar document properties.
+- Slide images: With --pages, from the `powerpoint-rendering` backend, as pages/page0001.png for slide 1 (more in
+  [[page-images]]).
 
-**Limitations.** Modern comments, which newer versions of PowerPoint
-store in the cloud-synced format, are not read; a note says how many
-there are. The data of a chart is not extracted; view the chart in a
-slide image. Legacy `.ppt` files must be converted to `.pptx` first.
+## Slide range
+
+--page-range A-B limits only the rendered slides (example: [[#slide-two]]);
+content.md still holds every slide.
+
+## Limitations
+
+Modern comments, which newer versions of PowerPoint store in the
+cloud-synced format, are not read; a note says how many there are. The
+data of a chart is not extracted; view the chart in a slide image. Legacy
+.ppt files must be converted to .pptx first.

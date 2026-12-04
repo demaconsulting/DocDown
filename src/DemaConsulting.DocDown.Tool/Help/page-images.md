@@ -35,25 +35,38 @@ examples:
     exit: 1
     expect: 'Error: --dpi requires an integer between 36 and 1200'
 ---
-Text extraction misses what is drawn: diagrams, charts, scanned pages,
-the layout of a slide, and complex tables. Page images show it. They are
-off by default; add `--pages` to write one PNG file per page to `pages/`
-as `page0001.png`, `page0002.png`, and so on, numbered by the page of the
-document.
+Text extraction misses what is drawn: diagrams, charts, scanned pages, the
+layout of a slide, and complex tables. Page images show it. They are off
+by default; add --pages to write one PNG file per page to pages/ as
+page0001.png, page0002.png, and so on, numbered by the page of the
+document:
 
-**Formats.** PDF pages, PowerPoint slides, and Visio pages are rendered,
-by the `pdf-rendering`, `powerpoint-rendering`, and `visio-rendering`
-backends that `{{tool}} --list-backends` shows. Word documents have no
-fixed pages: `--pages` records a note instead. Excel workbooks have no
-pages, so `--pages` writes nothing for them.
+```shell
+{{tool}} --input report.pdf --scratch report-pages --pages
+{{tool}} --input deck.pptx --scratch deck-hires --pages --dpi 200
+```
 
-**Resolution.** `--dpi <n>` sets the resolution, from 36 to 1200; the
-default is 150. Raise it for small print, as in the command that
-[[#high-dpi]] prints; larger images cost more to read.
+## Formats
 
-**Page range.** `--page-range a-b`, with 1 <= a <= b, renders only those
-pages. For a PDF it also limits the text; for PowerPoint and Visio the
-text still covers every page. Pages beyond the end are ignored.
+- PDF pages: Rendered by the `pdf-rendering` backend.
+- PowerPoint slides: Rendered by the `powerpoint-rendering` backend.
+- Visio pages: Rendered by the `visio-rendering` backend.
+- Word documents: No fixed pages; --pages records a note instead.
+- Excel workbooks: No pages; --pages writes nothing for them.
 
-A page that cannot be rendered is listed as a note in `summary.txt`, and
-the other pages are still written.
+`{{tool}} --list-backends` shows the rendering backends.
+
+## Resolution
+
+--dpi N sets the resolution, from 36 to 1200; the default is 150. Raise it
+for small print (example: [[#high-dpi]]); larger images cost more to read.
+A value outside that range is an error (example: [[#dpi-out-of-range]]).
+
+## Page range
+
+--page-range A-B, with 1 <= A <= B, renders only those pages. For a PDF it
+also limits the text; for PowerPoint and Visio the text still covers every
+page. Pages beyond the end are ignored.
+
+A page that cannot be rendered is listed as a note in summary.txt, and the
+other pages are still written.

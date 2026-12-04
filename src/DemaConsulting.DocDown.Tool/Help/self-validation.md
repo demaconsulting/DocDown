@@ -40,29 +40,39 @@ examples:
     exit: 1
     expect: 'Unsupported results file format'
 ---
-`--validate` runs a short set of tests of the tool and of every backend
-in a temporary folder, so a regulated project can show that the installed
-version works on its build machine. It takes a few seconds.
+--validate runs a short set of tests of the tool and of every backend in a
+temporary folder, so a regulated project can show that the installed
+version works on its build machine. It takes a few seconds. Add --results
+to save the evidence:
 
-**Report.** The output is Markdown. It starts with a heading and a table
-of the tool version, machine name, operating system, .NET runtime, and
-time stamp. Each test prints one line marked `[PASS]`, `[SKIP]` with a
-reason, or `[FAIL]` with a reason. The report ends with `Total`,
-`Passed`, `Skipped`, and `Failed` lines. `--depth` sets the level of the
-first heading, as [[#depth]] shows.
+```shell
+{{tool}} --validate
+{{tool}} --validate --results validation.trx
+```
 
-**Tests.** `DocDownTool_Version` and `DocDownTool_Help` check the command
-line. The `core.` tests check the output layout and the manifest. Each
-backend extracts its own sample document (for example
-`pdf.parseRoundTrip`) or renders one (`pdf-rendering.renderRoundTrip`).
-The `pageRendering` test of a backend that only reads, such as
-`pdf.pageRendering`, is always skipped with its reason; a separate
-rendering backend tests the rendering where one exists.
+The exit code is 0 when no test failed; a skipped test is not a failure.
 
-**Exit code.** 0 when no test failed; a skipped test is not a failure.
+## Report
 
-**Results files.** `--results <file>` also writes the outcome; the
-extension chooses the format. `.trx` writes a Visual Studio TRX file and
-`.xml` writes JUnit XML, both readable by CI test-report tasks. Any other
-extension is an error after the tests ran ([[#bad-extension]]). A
-missing folder of the file is created.
+The output is Markdown. It starts with a heading and a table of the tool
+version, machine name, operating system, .NET runtime, and time stamp. Each
+test prints one line marked `[PASS]`, `[SKIP]` with a reason, or `[FAIL]`
+with a reason. The report ends with `Total`, `Passed`, `Skipped`, and
+`Failed` lines. --depth N sets the level of the first heading (example:
+[[#depth]]).
+
+## Tests
+
+- `DocDownTool_Version` and `DocDownTool_Help`: Check the command line.
+- The `core.` tests: Check the output layout and the manifest.
+- A `parseRoundTrip` or `renderRoundTrip` test: Each backend extracts its own sample document (for example
+  `pdf.parseRoundTrip`) or renders one (`pdf-rendering.renderRoundTrip`).
+- A `pageRendering` test: Always skipped with its reason for a backend that only reads, such as `pdf.pageRendering`; a
+  separate rendering backend tests the rendering where one exists.
+
+## Results files
+
+The extension of --results FILE chooses the format: .trx writes a Visual
+Studio TRX file and .xml writes JUnit XML, both readable by CI test-report
+tasks. Any other extension is an error after the tests ran (example:
+[[#bad-extension]]). A missing folder of the file is created.

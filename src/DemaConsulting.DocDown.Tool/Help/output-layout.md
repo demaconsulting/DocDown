@@ -36,52 +36,59 @@ examples:
     content: '{{tool}} --input report.pdf --scratch memo --overwrite overwrite'
     expect: 'Extraction produced the output layout.'
 ---
-Every extraction writes the same layout below `--scratch`, whatever the
-format. All paths in it are relative to the scratch folder.
+Every extraction writes the same layout below --scratch, whatever the
+format. All paths in it are relative to the scratch folder, and summary.txt
+is the file to read first:
 
-**summary.txt** is the file to read first. It opens with one line on the
-document, then names the scratch folder, the source, the detected format,
-the status, the backend that ran, and the environment. *Document
-metadata* shows what the document says about itself. *Layout* states for
-each file and folder whether it is present. *What WAS extracted* counts
-what each artifact holds, such as pages, headings, tables, and comments.
-*Could not read* lists every note on what was not extracted, with the
-reason, or says that nothing was left incomplete.
+```shell
+{{tool}} --input memo.docx --scratch memo
+```
 
-**manifest.json** is the machine-readable twin of `summary.txt`
-(schema version 3.2). **metadata.json** holds the metadata that the
-document asserts about itself, such as author and dates, with the source
-of each value.
+## Files
 
-**content.md** is the text as Markdown, in reading order, with links to
-the files in `images/`. An Excel workbook keeps one part per worksheet in
-`parts/`, linked from `content.md`.
+- summary.txt: What was extracted and what could not be read; read it first.
+- manifest.json: The machine-readable twin of summary.txt (schema version 3.2).
+- metadata.json: The metadata that the document asserts about itself, such as author and dates, with the source of each
+  value.
+- content.md: The text as Markdown, in reading order, with links to the files in images/. An Excel workbook keeps one
+  part per worksheet in parts/, linked from content.md.
+- review-comments.md: Written only when the document has reviewer comments, annotations, or tracked changes.
+- images/: The embedded images.
+- pages/: The rendered page images, page0001.png and up.
 
-**review-comments.md** is written only when the document has reviewer
-comments, annotations, or tracked changes.
-
-**images/** holds the embedded images and **pages/** the rendered page
-images (`page0001.png` and up). Each folder is created only when
-something is written to it; otherwise *Layout* says
+The images/ and pages/ folders are created only when something is written
+to them; otherwise the Layout section of summary.txt says
 `not present - none were written`.
 
-**Reusing a folder.** A new or empty folder is always used. For a
-folder that holds files, `--overwrite` takes one of two modes:
+## summary.txt
 
-- `--overwrite clean`, the default, deletes only the files that the
-  `manifest.json` of an earlier extraction in that folder lists, as
-  [[#reuse]] shows. It refuses the folder, with exit code 1, when the
-  folder holds any other file or when its `manifest.json` was written
-  for another folder.
-- `--overwrite overwrite` deletes everything in the folder first, as
-  [[#regenerate]] shows. Use it only for a folder that you mean to
-  empty.
+It opens with one line on the document, then names the scratch folder, the
+source, the detected format, the status, the backend that ran, and the
+environment. Its sections:
 
-**Committed or moved output.** `manifest.json` records the absolute
-path of the folder that it was written in. When the output is
-committed and later extracted again from another checkout or path,
-such as in CI, or when the folder was moved or renamed, the default
-`--overwrite clean` refuses it: the message says that the manifest
-`was written for` another folder. Use `--overwrite overwrite` for that
-folder, or delete the folder first. Otherwise, prefer a new folder for
-each document.
+- Document metadata: What the document says about itself.
+- Layout: For each file and folder, whether it is present.
+- What WAS extracted: What each artifact holds, such as pages, headings, tables, and comments.
+- Could not read: Every note on what was not extracted, with the reason, or that nothing was left incomplete.
+
+## Reusing a folder
+
+A new or empty folder is always used. For a folder that holds files,
+--overwrite takes one of two modes:
+
+- --overwrite clean: The default. Deletes only the files that the manifest.json of an earlier extraction in that folder
+  lists (example: [[#reuse]]). It refuses the folder, with exit code 1, when the folder holds any other file or when its
+  manifest.json was written for another folder.
+- --overwrite overwrite: Deletes everything in the folder first (example: [[#regenerate]]). Use it only for a folder
+  that you mean to empty.
+
+Prefer a new folder for each document.
+
+## Committed or moved output
+
+manifest.json records the absolute path of the folder that it was written
+in. When the output is committed and later extracted again from another
+checkout or path, such as in CI, or when the folder was moved or renamed,
+the default --overwrite clean refuses it: the message says that the
+manifest `was written for` another folder. Use --overwrite overwrite for
+that folder, or delete the folder first.

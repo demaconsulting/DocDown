@@ -53,57 +53,76 @@ examples:
     content: '{{tool}} --list-backends'
     expect: 'visio-rendering - Visio pages (CanvasNet.Vsdx)'
 ---
+Every operation is an option, and a run extracts one document into a
+scratch folder. The only command is `{{tool}} help`. Common runs:
+
+```shell
+{{tool}} --input report.pdf --scratch report
+{{tool}} --input deck.pptx --scratch deck --pages
+{{tool}} --list-backends
+```
+
 Options start with `--` (or one character after `-`) and may be given in
 any order. An option given twice keeps its last value.
 
-| Option | Meaning |
-| --- | --- |
-| `-v`, `--version` | Print only the version. |
-| `-?`, `-h`, `--help` | Print the short usage text. |
-| `--input <file>` | The document to extract. |
-| `--scratch <dir>` | The folder to write the extraction into. |
-| `--pages` | Also render page images as PNG files. |
-| `--no-pages` | Do not render page images (the default). |
-| `--page-range <a-b>` | Only pages a to b, with 1 <= a <= b. |
-| `--dpi <n>` | Page image resolution, 36 to 1200; default 150. |
-| `--no-images` | Do not write the embedded images. |
-| `--max-image-dim <n>` | Skip images wider or taller than n pixels. |
-| `--max-image-bytes <n>` | Skip images larger than n bytes. |
-| `--accept-changes` | Show Word tracked changes as accepted text. |
-| `--overwrite <mode>` | Scratch folder policy, `clean` (default) or `overwrite`. |
-| `--list-backends` | List the backends and their availability. |
-| `--silent` | Hide console output. Errors still set exit code 1. |
-| `--log <file>` | Also write the output to a file. A missing folder is created. |
-| `--validate` | Run the self-tests; see [[self-validation]]. |
-| `--results <file>` | Write self-test results as `.trx` or `.xml`. A missing folder is created. |
-| `--depth <n>` | First heading level of the self-test report, 1 to 6. |
+## Options
 
-`--result` is another name for `--results`. A skipped image is listed as
-a note in `summary.txt`. See [[page-images]] for `--pages` and
-[[output-layout]] for `--overwrite`.
+- --input FILE: The document to extract.
+- --scratch DIR: The folder to write the extraction into (more in [[output-layout]]).
+- --pages: Also render page images as PNG files (more in [[page-images]]).
+- --no-pages: Do not render page images (the default).
+- --page-range A-B: Only pages A to B, with 1 <= A <= B.
+- --dpi N: Page image resolution, 36 to 1200; default 150.
+- --no-images: Do not write the embedded images.
+- --max-image-dim N: Skip images wider or taller than N pixels.
+- --max-image-bytes N: Skip images larger than N bytes.
+- --accept-changes: Show Word tracked changes as accepted text.
+- --overwrite MODE: Scratch folder policy, clean (default) or overwrite.
+- --list-backends: List the backends and their availability.
+- -v, --version: Print only the version.
+- -?, -h, --help: Print the short usage text.
+- --silent: Hide console output. Errors still set exit code 1.
+- --log FILE: Also write the output to a file. A missing folder is created.
+- --validate: Run the self-tests (more in [[self-validation]]).
+- --results FILE: Write self-test results as .trx or .xml. A missing folder is created.
+- --depth N: First heading level of the self-test report, 1 to 6.
 
-**Order.** `--version`, when all arguments are valid, prints only the
-version and skips everything else. Otherwise the tool prints a banner and
-then handles the first of `--help`, `--list-backends`, `--validate`, or
-an extraction, which needs both `--input` and `--scratch`. The command
-that [[#silent-log]] prints writes everything to the log file only.
+--result is another name for --results. A skipped image is listed as a note
+in summary.txt.
 
-**Errors.** An unknown option, an option without its value (or with
-another option in its place, [[#option-as-value]]), a number out of
-range, a bad `--page-range` or `--overwrite` value, a missing `--input`
-or `--scratch`, and a `--log` file that cannot be opened print
-`Error: ...` and exit 1 ([[#unknown-option]]). These errors are found
-outside `--silent` and `--log`, so they are always printed and never
-logged. Errors found later, such as a document that cannot be read or a
-results file that cannot be written, follow `--silent` and `--log`:
-`--silent` hides them, `--log` records them, and they exit 1 either way.
+## Order
 
-**Exit codes.** 0 when the output layout was written, even when
-`summary.txt` lists notes on what could not be read. 1 when the document
-could not be read, the scratch folder was refused, an argument was wrong,
-a self-test failed, or the results file could not be written.
-2 for a wrong `help` argument or an unknown help topic.
+--version, when all arguments are valid, prints only the version and skips
+everything else. Otherwise the tool prints a banner and then handles the
+first of --help, --list-backends, --validate, or an extraction, which needs
+both --input and --scratch. An extraction with --silent and --log writes
+everything to the log file only (example: [[#silent-log]]).
 
-**Help.** `help` is a command, not an option, and must be the first
-argument. `--silent` and `--log` do not apply to it. A file named `help`
-is still extracted with `--input help`.
+## Errors
+
+These print `Error: ...` and exit 1:
+
+- An unknown option (example: [[#unknown-option]]).
+- An option without its value, or with another option in its place (example: [[#option-as-value]]).
+- A number out of range, or a bad --page-range or --overwrite value.
+- A missing --input or --scratch (example: [[#missing-scratch]]).
+- A --log file that cannot be opened.
+
+These errors are found outside --silent and --log, so they are always
+printed and never logged. Errors found later, such as a document that
+cannot be read or a results file that cannot be written, follow --silent
+and --log: --silent hides them, --log records them, and they exit 1 either
+way.
+
+## Exit codes
+
+- 0: The output layout was written, even when summary.txt lists notes on what could not be read.
+- 1: The document could not be read, the scratch folder was refused, an argument was wrong, a self-test failed, or the
+  results file could not be written.
+- 2: A wrong `help` argument or an unknown help topic.
+
+## Help
+
+`help` is a command, not an option, and must be the first argument.
+--silent and --log do not apply to it. A file named help is still
+extracted with `--input help`.

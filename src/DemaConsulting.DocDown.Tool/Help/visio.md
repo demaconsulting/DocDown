@@ -26,22 +26,26 @@ examples:
     content: '{{tool}} --input drawing.vsdx --scratch drawing-pages --pages --dpi 96'
     expect: 'Extraction produced the output layout.'
 ---
-A `.vsdx` drawing, or a macro-enabled `.vsdm` drawing, is read by the
+A .vsdx drawing, or a .vsdm, .vstx, or .vstm variant, is read by the
 managed `visio-openxml` backend (Open Packaging). Macros are not run.
+content.md has one section per page, named as in the drawing:
 
-**Extracted.** `content.md` has one section per page, named as in the
-drawing:
+```shell
+{{tool}} --input drawing.vsdx --scratch drawing
+```
 
-- **Shapes**: the text of every labeled shape.
-- **Connections**: each connector as a directed edge between two
-  shapes, such as `Inlet Tank → Transfer Pump`. A shape without text is
-  named after its master shape, or by its number, and never by a guess.
-- **Embedded images** (pictures placed in the drawing) in `images/`.
-- **Metadata**: title, author, dates, and similar document properties.
-- **Page images** with `--pages`, from the `visio-rendering` backend;
-  see [[page-images]]. Render the pages to see the layout, which the text
-  does not describe.
+## Extracted
 
-**Limitations.** Comments in a drawing are not read, so
-`review-comments.md` is never written for it. Legacy `.vsd` files must
-be converted to `.vsdx` first.
+- Shapes: The text of every labeled shape.
+- Connections: Each connector as a directed edge between two shapes, such as `Inlet Tank → Transfer Pump`. A shape
+  without text is named after its master shape, or by its number, and never by a guess.
+- Embedded images: Pictures placed in the drawing, in images/.
+- Metadata: Title, author, dates, and similar document properties.
+- Page images: With --pages, from the `visio-rendering` backend (more in [[page-images]]). Render the pages to see the
+  layout, which the text does not describe.
+
+## Limitations
+
+Comments in a drawing are not read, so review-comments.md is never written
+for it. Stencils (.vssx, .vssm) are not supported. Legacy .vsd files must
+be converted to .vsdx first.
