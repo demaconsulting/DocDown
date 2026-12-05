@@ -139,9 +139,8 @@ internal static class PdfTextExtractor
             return new PageTextCounts(headingCount, paragraphCount);
         }
 
-        foreach (var block in blocks)
+        foreach (var text in blocks.Select(block => Normalize(block.Text)))
         {
-            var text = Normalize(block.Text);
             if (text.Length == 0)
             {
                 continue;

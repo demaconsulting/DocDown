@@ -111,10 +111,8 @@ public static class MarkdownImageLinks
         var text = File.ReadAllText(documentPath);
         var resolved = 0;
 
-        foreach (Match match in LinkPattern.Matches(text))
+        foreach (var target in LinkPattern.Matches(text).Select(match => match.Groups["target"].Value))
         {
-            var target = match.Groups["target"].Value;
-
             // Skip anything that does not name a local file: external URLs and in-document anchors
             if (IsExternalOrAnchor(target))
             {

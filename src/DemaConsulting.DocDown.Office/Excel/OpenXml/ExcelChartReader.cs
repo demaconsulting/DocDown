@@ -78,13 +78,12 @@ internal static class ExcelChartReader
         // Walk the drawing's graphic frames first so charts come out in the order they are laid out
         var charts = new List<ExcelChartModel>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var relationshipId in FramedChartRelationshipIds(drawingsPart))
+        foreach (var part in FramedChartRelationshipIds(drawingsPart)
+            .Select(relationshipId => TryGetPart(drawingsPart, relationshipId))
+            .OfType<OpenXmlPart>()
+            .Where(part => seen.Add(part.Uri.ToString())))
         {
-            var part = TryGetPart(drawingsPart, relationshipId);
-            if (part is not null && seen.Add(part.Uri.ToString()))
-            {
-                charts.Add(BuildChart(part, sheetName));
-            }
+            charts.Add(BuildChart(part, sheetName));
         }
 
         // Collect any chart part no frame referenced, so an orphaned chart is reported rather than dropped
