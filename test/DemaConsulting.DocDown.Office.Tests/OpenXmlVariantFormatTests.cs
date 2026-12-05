@@ -115,7 +115,8 @@ public class OpenXmlVariantFormatTests
                     continue;
                 }
 
-                var xml = new StreamReader(reader, Encoding.UTF8).ReadToEnd();
+                using var textReader = new StreamReader(reader, Encoding.UTF8);
+                var xml = textReader.ReadToEnd();
                 var retyped = xml.Replace(baseContentType, contentType, StringComparison.Ordinal);
                 Assert.NotEqual(xml, retyped);
                 writer.Write(Encoding.UTF8.GetBytes(retyped));

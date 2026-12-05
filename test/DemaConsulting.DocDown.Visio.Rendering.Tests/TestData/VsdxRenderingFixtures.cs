@@ -61,7 +61,8 @@ public static class VsdxRenderingFixtures
                     continue;
                 }
 
-                var xml = new StreamReader(reader, Encoding.UTF8).ReadToEnd();
+                using var textReader = new StreamReader(reader, Encoding.UTF8);
+                var xml = textReader.ReadToEnd();
                 if (!xml.Contains(baseContentType, StringComparison.Ordinal))
                 {
                     throw new InvalidOperationException("The probe's main-part content type was not found.");

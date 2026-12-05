@@ -30,6 +30,11 @@ namespace DemaConsulting.DocDown.Core;
 public static class ExtractorSelector
 {
     /// <summary>
+    ///     The package that provides the Word, Excel, PowerPoint, and Visio extractors named in the table below.
+    /// </summary>
+    private const string OfficePackage = "DemaConsulting.DocDown.Office";
+
+    /// <summary>
     ///     Maps a well-known format identifier to the DocDown package that provides its extractor.
     /// </summary>
     /// <remarks>
@@ -45,24 +50,24 @@ public static class ExtractorSelector
     private static readonly Dictionary<string, string> WellKnownPackages = new(StringComparer.Ordinal)
     {
         ["pdf"] = "DemaConsulting.DocDown.Pdf",
-        ["docx"] = "DemaConsulting.DocDown.Office",
-        ["xlsx"] = "DemaConsulting.DocDown.Office",
-        ["pptx"] = "DemaConsulting.DocDown.Office",
-        ["vsdx"] = "DemaConsulting.DocDown.Office",
-        ["vsdm"] = "DemaConsulting.DocDown.Office",
-        ["docm"] = "DemaConsulting.DocDown.Office",
-        ["dotx"] = "DemaConsulting.DocDown.Office",
-        ["dotm"] = "DemaConsulting.DocDown.Office",
-        ["xlsm"] = "DemaConsulting.DocDown.Office",
-        ["xltx"] = "DemaConsulting.DocDown.Office",
-        ["xltm"] = "DemaConsulting.DocDown.Office",
-        ["pptm"] = "DemaConsulting.DocDown.Office",
-        ["potx"] = "DemaConsulting.DocDown.Office",
-        ["potm"] = "DemaConsulting.DocDown.Office",
-        ["ppsx"] = "DemaConsulting.DocDown.Office",
-        ["ppsm"] = "DemaConsulting.DocDown.Office",
-        ["vstx"] = "DemaConsulting.DocDown.Office",
-        ["vstm"] = "DemaConsulting.DocDown.Office",
+        ["docx"] = OfficePackage,
+        ["xlsx"] = OfficePackage,
+        ["pptx"] = OfficePackage,
+        ["vsdx"] = OfficePackage,
+        ["vsdm"] = OfficePackage,
+        ["docm"] = OfficePackage,
+        ["dotx"] = OfficePackage,
+        ["dotm"] = OfficePackage,
+        ["xlsm"] = OfficePackage,
+        ["xltx"] = OfficePackage,
+        ["xltm"] = OfficePackage,
+        ["pptm"] = OfficePackage,
+        ["potx"] = OfficePackage,
+        ["potm"] = OfficePackage,
+        ["ppsx"] = OfficePackage,
+        ["ppsm"] = OfficePackage,
+        ["vstx"] = OfficePackage,
+        ["vstm"] = OfficePackage,
         ["html"] = "DemaConsulting.DocDown.Html"
     };
 

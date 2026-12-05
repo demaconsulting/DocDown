@@ -66,9 +66,8 @@ internal static class ExcelDrawingTextReader
         }
 
         var builder = new StringBuilder();
-        foreach (var paragraph in body.Elements<D.Paragraph>())
+        foreach (var line in body.Elements<D.Paragraph>().Select(LineOf))
         {
-            var line = LineOf(paragraph);
             if (line.Length == 0)
             {
                 continue;
