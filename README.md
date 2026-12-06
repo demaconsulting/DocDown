@@ -9,7 +9,8 @@
 [![Security](https://sonarcloud.io/api/project_badges/measure?project=demaconsulting_DocDown&metric=security_rating)](https://sonarcloud.io/dashboard?id=demaconsulting_DocDown)
 [![NuGet](https://img.shields.io/nuget/v/DemaConsulting.DocDown.Core?style=plastic)](https://www.nuget.org/packages/DemaConsulting.DocDown.Core)
 
-## Overview
+<!-- IMPORTANT: All links in this file must be absolute URLs.
+     This file is distributed in packages and relative links will not resolve. -->
 
 DocDown is a family of .NET libraries and a command-line tool that extract useful information from
 documents (PDF, Word, Excel, PowerPoint, Visio) into a scratch folder, in a predictable layout
@@ -21,69 +22,58 @@ content is acceptable.
 
 ## Features
 
-- 📄 **Many Formats** - PDF, Word, Excel, PowerPoint, and Visio
-- 📦 **Invariant Output Layout** - `summary.txt`, `manifest.json`, `metadata.json`, `content.md`,
-  `images/`, and `pages/` for every document
-- 🖼️ **Page Images** - Optional fully managed rendering of PDF pages, slides, and Visio pages
-- 💬 **Review Comments** - `review-comments.md` written when the document carries reviewer comments
-- 📝 **Tracked Changes** - Word redlines kept as `{++inserted++}` / `{--deleted--}` markup, with a count in the
-  summary (`--accept-changes` shows the accepted view)
-- 📝 **Honest Reporting** - Anything that could not be extracted is reported with a reason, never
-  silently omitted
-- 🧩 **Pluggable Backends** - Explicit, reflection-free registration; write your own backend on the
-  Core abstractions
-- 🌐 **Cross-Platform** - Fully managed libraries for .NET 10 and 11; the tool runs on .NET 10 and 11
-- ✅ **Self-Validation** - Built-in qualification tests for regulated environments
-- 📚 **Built-in Help** - `docdown help` topics with runnable examples, for people and AI agents
+DocDown provides:
+
+- 📄 **Many Formats**: Reads PDF, Word, Excel, PowerPoint, and Visio documents
+- 📦 **Invariant Layout**: Every document gives `summary.txt`, `manifest.json`, `content.md`, and more
+- 🤖 **Agent-Ready Summary**: `summary.txt` tells a model what was extracted and where
+- 🖼️ **Page Images**: Renders PDF pages, slides, and Visio pages on request, through add-on packages
+- 💬 **Review Comments**: Writes `review-comments.md` only when the document has reviewer comments
+- 📝 **Tracked Changes**: Keeps Word redlines as markup; `--accept-changes` shows the accepted view
+- 🔍 **Honest Reporting**: Reports what it could not extract, with a reason, instead of omitting it
+- 🔒 **Macro-Safe**: Reads macro-enabled Office files without running their macros
+- 🧩 **Pluggable Backends**: Explicit, reflection-free registration; write your own on Core
+- 💡 **Built-in Help**: `docdown help` topics with runnable examples, for people and AI agents
+- 📖 **API Reference Included**: Each library package ships a Markdown API reference in its `api/` folder
+- ✅ **Self-Validation**: `docdown --validate` runs qualification tests; `--results` saves TRX or JUnit
+- 🖥️ **Cross-Platform**: Fully managed; runs on Windows, Linux, and macOS
+- 🛡️ **Continuous Compliance**: CI generates evidence using [Continuous Compliance][link-continuous-compliance]
 
 ## Installation
 
-### Libraries
-
-Install one format package per format you read; each brings `DemaConsulting.DocDown.Core` with it.
-
-```bash
-dotnet add package DemaConsulting.DocDown.Pdf      # .pdf
-dotnet add package DemaConsulting.DocDown.Office   # .docx/.docm/.dotx/.dotm, .xlsx/.xlsm/.xltx/.xltm, .pptx/.pptm/.potx/.potm/.ppsx/.ppsm, .vsdx/.vsdm/.vstx/.vstm
-```
-
-Page images come from optional add-on packages: `DemaConsulting.DocDown.Pdf.Rendering`,
-`DemaConsulting.DocDown.PowerPoint.Rendering`, and `DemaConsulting.DocDown.Visio.Rendering`.
-
-### Command-Line Tool
-
-Requires the [.NET 10 or .NET 11 SDK or runtime](https://dotnet.microsoft.com/download).
+Requires .NET 10 or later.
 
 ```bash
 dotnet tool install --global DemaConsulting.DocDown.Tool
-docdown --version
 ```
 
-Or install into a local tool manifest so the version travels with the repository:
+To extract documents from your own application, add the format packages you read instead. Each brings
+`DemaConsulting.DocDown.Core` with it; page images come from the optional `.Pdf.Rendering`,
+`.PowerPoint.Rendering`, and `.Visio.Rendering` add-on packages:
 
 ```bash
-dotnet new tool-manifest  # if you don't have a tool manifest already
-dotnet tool install DemaConsulting.DocDown.Tool
-dotnet docdown --version
+dotnet add package DemaConsulting.DocDown.Pdf      # PDF
+dotnet add package DemaConsulting.DocDown.Office   # Word, Excel, PowerPoint, and Visio
 ```
 
-## Usage
-
-### Command Line
+## Getting Started
 
 ```bash
+# Extract a document into a scratch folder; the last line printed is the path to summary.txt
 docdown --input report.pdf --scratch ./out
-docdown help          # list the help topics
-docdown help pdf      # print one topic, with examples
+
+# Also render page images
+docdown --input slides.pptx --scratch ./slides --pages
+
+# List the help topics, then print one, with examples
+docdown help
+docdown help pdf
 ```
 
-The last line of output is the absolute path to the produced `summary.txt`, ready to hand to an
-agent. The tool exits `0` when the output layout was written (even if notes were recorded), `1`
-when the document was unreadable or an argument was bad, and `2` for a wrong `help` argument or an
-unknown help topic. Run `docdown --help` for all options, `docdown help` for topics with runnable
-examples, and `docdown --validate` to run self-validation.
+The tool exits `0` when the output layout was written, even if notes were recorded, and `1` when the
+document was unreadable or an argument was bad.
 
-### Library
+## Library Quick Start
 
 ```csharp
 using System;
@@ -111,68 +101,73 @@ Console.WriteLine(result.SummaryPath);
 return 0;
 ```
 
-### Output Layout
+## API Reference
 
-```text
-out/
-├── summary.txt         # what was extracted and where - paste this into the model context window
-├── manifest.json       # machine-readable twin of summary.txt
-├── metadata.json       # what the document asserts about itself, with provenance
-├── content.md          # textual content as markdown, linking into images/
-├── review-comments.md  # reviewer comments - only when the document has any
-├── images/             # extracted embedded images
-└── pages/              # rendered page images, when requested and available
-```
+Each library NuGet package includes a Markdown API reference, generated by [ApiMark][link-apimark] from the XML
+documentation comments; the `DemaConsulting.DocDown.Tool` package has no public API, so it has none. It is in
+the `api/` folder at the root of the package: start at `api/api.md` (the index), open a namespace page for an
+overview and a usage example, then follow the links to the type and member pages you need. After a restore,
+the files are in the NuGet global-packages folder, for example
+`~/.nuget/packages/<package-id>/<version>/api/api.md` (the package id in lowercase; run
+`dotnet nuget locals global-packages --list` to find the folder), so an IDE or a coding agent can read them
+without network access.
 
-## User Guide
+## Learn More
 
-The DocDown User Guide, covering every format, the output contract, backend selection, and the tool
-options, is available on the
-[DocDown releases page](https://github.com/demaconsulting/DocDown/releases).
+The [User Guide][link-guide] covers everything else:
+
+- [Quick start for library and command-line users][link-guide-quick-start]
+- [The output contract and scratch-folder layout][link-guide-output]
+- [Installation and supported formats][link-guide-installation]
+- [Extracting each format, and how a backend is chosen][link-guide-usage]
+- [The command-line tool: options, exit codes, help, and self-validation][link-guide-tool]
+- [Continuous compliance][link-guide-compliance]
+- [Acknowledgments][link-guide-acknowledgments]
+
+## Documentation
+
+Generated documentation, attached to each release on the [DocDown releases page][link-releases], includes:
+
+- **Build Notes**: Release information and changes
+- **User Guide**: Comprehensive usage documentation
+- **Code Quality Report**: CodeQL and SonarCloud analysis results
+- **Requirements**: Functional and non-functional requirements
+- **Verification**: Requirement-to-test mapping and verification evidence design
 
 ## Contributing
 
-Contributions are welcome! Please see our
-[Contributing Guide](https://github.com/demaconsulting/DocDown/blob/main/CONTRIBUTING.md) for
-development setup, coding standards, and submission guidelines. Also review our
-[Code of Conduct](https://github.com/demaconsulting/DocDown/blob/main/CODE_OF_CONDUCT.md).
-
-For bug reports, feature requests, and questions, please use
-[GitHub Issues](https://github.com/demaconsulting/DocDown/issues).
-
-## License
-
-This project is licensed under the MIT License — see the
-[LICENSE](https://github.com/demaconsulting/DocDown/blob/main/LICENSE) file for details.
-
-## Support
-
-- 🐛 **Report Bugs**: [GitHub Issues](https://github.com/demaconsulting/DocDown/issues)
-- 💡 **Request Features**: [GitHub Issues](https://github.com/demaconsulting/DocDown/issues)
-- 🤝 **Contributing**: [Contributing Guide](https://github.com/demaconsulting/DocDown/blob/main/CONTRIBUTING.md)
-
-## Project Practices
-
-- 🔍 **Linting Enforcement** - LintMark, TextLint, and YamlLint enforced on every CI run
-- 📋 **Continuous Compliance** - Compliance evidence generated automatically on every CI run,
-  following the [Continuous Compliance](https://github.com/demaconsulting/ContinuousCompliance) methodology
-- ☁️ **SonarCloud Integration** - Quality gate and security analysis on every build
-- 🔗 **Requirements Traceability** - Requirements linked to passing tests with auto-generated trace matrix
+Contributions are welcome. See [CONTRIBUTING.md][link-contributing] for development setup, coding
+standards, and the pull request process, and review our [Code of Conduct][link-code-of-conduct]. For bug
+reports, feature requests, and questions, use [GitHub Issues][link-issues].
 
 ## Security
 
-For security concerns and vulnerability reporting, please see our
-[Security Policy](https://github.com/demaconsulting/DocDown/blob/main/SECURITY.md).
+For security concerns and vulnerability reporting, see our [Security Policy][link-security-policy].
 
-## Acknowledgments
+## License
 
-DocDown is built with the following open-source projects:
+Copyright (c) DEMA Consulting. Licensed under the MIT License. See
+[LICENSE](https://github.com/demaconsulting/DocDown/blob/main/LICENSE) for details.
 
-- [.NET](https://dotnet.microsoft.com/) - Cross-platform framework for building applications
-- [DocumentFormat.OpenXml](https://github.com/dotnet/Open-XML-SDK) - Office Open XML parsing
-- [PdfPig](https://github.com/UglyToad/PdfPig) - Managed PDF parsing
-- [CanvasNet](https://github.com/demaconsulting/CanvasNet) - Managed page rendering
-- [DemaConsulting.TestResults](https://github.com/demaconsulting/TestResults) - TRX and JUnit XML test results library
+By contributing to this project, you agree that your contributions will be licensed under the MIT License.
 
+<!-- Image References -->
 [hero]: https://raw.githubusercontent.com/demaconsulting/DocDown/main/docs/images/hero.png
 [architecture]: https://raw.githubusercontent.com/demaconsulting/DocDown/main/docs/images/architecture.png
+
+<!-- Link References -->
+[link-continuous-compliance]: https://github.com/demaconsulting/ContinuousCompliance
+[link-apimark]: https://github.com/demaconsulting/ApiMark
+[link-releases]: https://github.com/demaconsulting/DocDown/releases
+[link-contributing]: https://github.com/demaconsulting/DocDown/blob/main/CONTRIBUTING.md
+[link-code-of-conduct]: https://github.com/demaconsulting/DocDown/blob/main/CODE_OF_CONDUCT.md
+[link-issues]: https://github.com/demaconsulting/DocDown/issues
+[link-security-policy]: https://github.com/demaconsulting/DocDown/blob/main/SECURITY.md
+[link-guide]: https://github.com/demaconsulting/DocDown/blob/main/docs/user_guide/introduction.md
+[link-guide-quick-start]: https://github.com/demaconsulting/DocDown/blob/main/docs/user_guide/introduction.md#quick-start
+[link-guide-output]: https://github.com/demaconsulting/DocDown/blob/main/docs/user_guide/introduction.md#the-output-contract
+[link-guide-installation]: https://github.com/demaconsulting/DocDown/blob/main/docs/user_guide/introduction.md#installation
+[link-guide-usage]: https://github.com/demaconsulting/DocDown/blob/main/docs/user_guide/introduction.md#usage
+[link-guide-tool]: https://github.com/demaconsulting/DocDown/blob/main/docs/user_guide/introduction.md#the-command-line-tool
+[link-guide-compliance]: https://github.com/demaconsulting/DocDown/blob/main/docs/user_guide/introduction.md#continuous-compliance
+[link-guide-acknowledgments]: https://github.com/demaconsulting/DocDown/blob/main/docs/user_guide/introduction.md#acknowledgments
