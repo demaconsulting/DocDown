@@ -156,6 +156,17 @@ outcomes.
 When DocDown produces an extraction, it writes the same five artifacts under the scratch folder,
 plus a sixth that appears only when the document carries reviewer comments:
 
+```text
+out/
+├── summary.txt         # what was extracted and where - paste this into the model context window
+├── manifest.json       # machine-readable twin of summary.txt
+├── metadata.json       # what the document asserts about itself, with provenance
+├── content.md          # textual content as markdown, linking into images/
+├── review-comments.md  # reviewer comments - only when the document has any
+├── images/             # extracted embedded images
+└── pages/              # rendered page images, when requested and available
+```
+
 - **`summary.txt`** — the short human- and agent-readable summary of what was extracted and where,
   including the absolute scratch path. It opens with a plain-English gist and then records Scratch,
   Source, Detected, Extracted, Status, Backend, Environment, Document metadata, Layout, What WAS
@@ -1098,3 +1109,13 @@ Every case reads a document embedded in the package and authored in the applicat
 exercises, rather than one DocDown wrote for itself to read: a backend that synthesized its own
 document could only prove a library agreed with itself, never that it can read what the application
 emits.
+
+# Acknowledgments
+
+DocDown is built with the following open-source projects:
+
+- [.NET](https://dotnet.microsoft.com/) - Cross-platform framework for building applications
+- [DocumentFormat.OpenXml](https://github.com/dotnet/Open-XML-SDK) - Office Open XML parsing
+- [PdfPig](https://github.com/UglyToad/PdfPig) - Managed PDF parsing
+- [CanvasNet](https://github.com/demaconsulting/CanvasNet) - Managed page rendering
+- [DemaConsulting.TestResults](https://github.com/demaconsulting/TestResults) - TRX and JUnit XML test results library
