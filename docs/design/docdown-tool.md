@@ -55,7 +55,7 @@ here, on the tool side of the boundary. Neither Core nor the extraction backends
 ## External Interfaces
 
 | Interface | Direction | Format | Constraints |
-| --- | --- | --- | --- |
+| --------- | --------- | ------ | ----------- |
 | Command line | Inbound, from a user or pipeline | Arguments | DEMA vocabulary plus DocDown extraction flags |
 | Help command | Inbound, from a user or pipeline | Arguments | `docdown help [topic]`; see *Help Command* |
 | Standard output / error | Outbound | Text | See *Error reporting and `--silent`/`--log`*; an error sets exit code 1 |

@@ -29,7 +29,7 @@ answered before a `Context` exists.
 ## External Interfaces
 
 | Interface | Direction | Format | Constraints |
-| --- | --- | --- | --- |
+| --------- | --------- | ------ | ----------- |
 | Argument vector | Inbound, from the process | `string[]` | Parsed at `Create`; a bad argument is an argument fault |
 | Standard output / error | Outbound | Text | Console suppressed under `--silent`; the log is not |
 | `--log` file | Outbound | Text | Folder created when missing; open failure is an operation fault |

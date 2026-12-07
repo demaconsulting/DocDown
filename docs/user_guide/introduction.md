@@ -936,7 +936,7 @@ extracts the text, and `summary.txt` records that pages were not rendered.
 Across all the format packages, `docdown --list-backends` reports eight registered backends:
 
 | Backend id | Formats | Role |
-| --- | --- | --- |
+| ---------- | ------- | ---- |
 | `pdf` | `pdf` | Managed PDF backend |
 | `pdf-rendering` | `pdf` | PDF backend with page rendering |
 | `word-openxml` | `docx` | Managed Word backend |
