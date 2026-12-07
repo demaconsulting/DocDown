@@ -30,7 +30,9 @@ the built tool as a separate process; the example runner works in its own scratc
 **Tests**: `HelpCommand_TryRun_HelpVerb_PrintsTopicIndexAndReturnsZero`,
 `DocDownTool_HelpTopics_HelpVerb_ListsTopics`
 
-The `help` command is answered from the embedded cards, in-process and by the built tool. Evidence for
+The `help` command is answered from the embedded cards, in-process and by the built tool; the topic
+index is checked for its `Help topics (docdown help <topic>):` header and one `id  description` row per
+root topic. Evidence for
 `DocDown-OTS-HelpCards-Cli`.
 
 #### Test helpers

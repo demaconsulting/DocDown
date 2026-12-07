@@ -68,7 +68,8 @@ here, on the tool side of the boundary. Neither Core nor the extraction backends
 
 ### Help Command
 
-`docdown help` prints the topic index and `docdown help <topic>` prints a topic card with its
+`docdown help` prints the topic index, a `Help topics (docdown help <topic>):` header followed by one
+`id  description` row per topic, and `docdown help <topic>` prints a topic card with its
 examples; HelpCards adds `--example`, `--search`, and `--json`. The command returns exit code 0 for
 success, 2 for a wrong help argument or an unknown topic, and 70 for a defective card catalog.
 `help` must be the first argument: it is answered before the options are parsed, so `--silent` and
