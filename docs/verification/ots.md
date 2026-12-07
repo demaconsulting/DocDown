@@ -36,7 +36,7 @@ test scenarios. OTS tools are verified by the evidence they produce in CI: their
 ## Runtime OTS Items
 
 | OTS Item | Verification Approach |
-| :--- | :--- |
+| :------------------ | :-------------------------------------------------------------------------------------- |
 | CanvasNet | Transitive evidence from the Pdf, PowerPoint, and Visio rendering test suites |
 | CanvasNet.Charts | Transitive evidence from the DemaConsulting.DocDown.PowerPoint.Rendering render tests |
 | CanvasNet.Pdf | Transitive evidence from the DemaConsulting.DocDown.Pdf.Rendering render tests |
