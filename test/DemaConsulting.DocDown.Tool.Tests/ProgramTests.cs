@@ -54,7 +54,7 @@ public class ProgramTests
             // Assert: the topic index is printed without the banner, and the exit code is success
             var output = outWriter.ToString();
             Assert.Equal(0, result);
-            Assert.Contains($"{HelpCommand.ToolName} help {HelpCommand.RootCardIds[0]}", output, StringComparison.Ordinal);
+            CliHarness.AssertHelpIndex(output);
             Assert.DoesNotContain("Copyright", output, StringComparison.Ordinal);
         }
         finally

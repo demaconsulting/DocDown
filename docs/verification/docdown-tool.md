@@ -215,9 +215,9 @@ file, and exits 1 — an error found after the context exists, so `--log` record
 
 **Test**: `DocDownTool_HelpTopics_HelpVerb_ListsTopics`
 
-Proves the `help` command, passed as the sole argument to the built tool, lists every root topic with
-its command, prints no banner, and exits with code 0. Evidence for `DocDownTool-HelpTopics` and the
-HelpCards OTS item.
+Proves the `help` command, passed as the sole argument to the built tool, prints the `Help topics
+(docdown help <topic>):` header followed by one `id  description` row for every root topic, prints no
+banner, and exits with code 0. Evidence for `DocDownTool-HelpTopics` and the HelpCards OTS item.
 
 ### An unknown help topic is a usage error
 

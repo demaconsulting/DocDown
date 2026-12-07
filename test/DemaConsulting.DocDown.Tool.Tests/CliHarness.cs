@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.Pdf;
 using DemaConsulting.DocDown.Pdf.Rendering;
@@ -108,6 +109,38 @@ internal static class CliHarness
     /// </remarks>
     public static DocDownEngine BuildManagedEngine() =>
         new DocDownBuilder().AddPdf().AddPdfRendering().Build();
+
+    /// <summary>
+    ///     Asserts that <paramref name="output"/> holds the help topic index: the
+    ///     <c>Help topics (docdown help &lt;topic&gt;):</c> header, followed by one row per root topic.
+    /// </summary>
+    /// <param name="output">The text printed by <c>docdown help</c>.</param>
+    /// <remarks>
+    ///     A row is the topic id at the start of a line, then two or more horizontal whitespace
+    ///     characters, then its description. The check is limited to the index section (the text between
+    ///     the header and the next blank line) because the preamble, the usage lines, and card content
+    ///     also name topic ids. Horizontal whitespace is matched explicitly, because <c>\s</c> also
+    ///     matches the line break.
+    /// </remarks>
+    public static void AssertHelpIndex(string output)
+    {
+        var header = $"Help topics ({HelpCommand.ToolName} help <topic>):";
+        var headerIndex = output.IndexOf(header, StringComparison.Ordinal);
+        Assert.True(headerIndex >= 0, $"The help output has no '{header}' header.");
+
+        // The index section runs from the header to the next blank line (or the end of the output)
+        var sectionStart = headerIndex + header.Length;
+        var normalized = output[sectionStart..].Replace("\r\n", "\n", StringComparison.Ordinal);
+        var blankLine = normalized.IndexOf("\n\n", StringComparison.Ordinal);
+        var indexSection = blankLine >= 0 ? normalized[..blankLine] : normalized;
+
+        foreach (var topic in HelpCommand.RootCardIds)
+        {
+            Assert.True(
+                Regex.IsMatch(indexSection, $"(?m)^[ \\t]*{Regex.Escape(topic)}[ \\t]{{2,}}\\S"),
+                $"The help topic index has no row for '{topic}'.");
+        }
+    }
 
     /// <summary>
     ///     Finds the repository root by walking up from the test assembly until the solution file is found.

@@ -29,8 +29,9 @@ treated as errors, and when every card prints in lines of at most 120 characters
 
 **Test**: `HelpCommand_TryRun_HelpVerb_PrintsTopicIndexAndReturnsZero`
 
-`TryRun` is called with `["help"]`; it answers with exit code 0 and the output lists the command of
-every root topic. Evidence for `DocDownTool-HelpCommand-HelpVerb` and the HelpCards OTS item.
+`TryRun` is called with `["help"]`; it answers with exit code 0 and the output holds the `Help topics
+(docdown help <topic>):` header followed by one `id  description` row for every root topic. Evidence
+for `DocDownTool-HelpCommand-HelpVerb` and the HelpCards OTS item.
 
 #### A requested topic is printed
 

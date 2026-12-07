@@ -403,13 +403,9 @@ public class DocDownToolTests : IClassFixture<ValidationRuns>
         // Act: run the tool with the help verb
         var exitCode = Runner.Run(out var output, "dotnet", dllPath, "help");
 
-        // Assert: every topic is listed with its command, without the banner
+        // Assert: the topic index lists every topic in its own row, without the banner
         Assert.Equal(0, exitCode);
-        foreach (var topic in HelpCommand.RootCardIds)
-        {
-            Assert.Contains($"{HelpCommand.ToolName} help {topic}", output, StringComparison.Ordinal);
-        }
-
+        CliHarness.AssertHelpIndex(output);
         Assert.DoesNotContain("Copyright", output, StringComparison.Ordinal);
     }
 

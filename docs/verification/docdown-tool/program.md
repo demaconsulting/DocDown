@@ -64,7 +64,8 @@ interface and the help topics are discoverable. Evidence for `DocDownTool-Progra
 **Test**: `Program_Main_HelpVerb_PrintsHelpIndex`
 
 Proves `Program.Main`, invoked with `["help"]`, which is not an option, prints the help topic index
-and no banner to the captured console output and returns 0. Evidence for
+(the `Help topics (docdown help <topic>):` header and one `id  description` row per root topic) and
+no banner to the captured console output and returns 0. Evidence for
 `DocDownTool-Program-HelpCommand`.
 
 #### Dispatch is priority-ordered
