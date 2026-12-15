@@ -409,6 +409,115 @@ public class PdfDocumentExtractorTests
     }
 
     /// <summary>
+    ///     Proves a document protected by a password the caller did not supply surfaces as an
+    ///     encryption fault for Core to convert.
+    /// </summary>
+    /// <remarks>
+    ///     The standard security handler is one PdfKit implements, so this is the ordinary
+    ///     password-protected PDF: PdfKit tries the empty password, finds it wrong, and refuses. The
+    ///     fault must name encryption whatever the parser's own wording, and keep the parser's
+    ///     exception as its cause.
+    /// </remarks>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_PasswordProtectedDocument_PropagatesEncryptionFaultForCore()
+    {
+        // Arrange: a document behind the standard handler with an unknown user password
+        var sink = new RecordingSink();
+
+        // Act + Assert: the fault surfaces with an explanation naming encryption
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(
+            async () => await ExtractAsync(PdfFixtures.PasswordProtected(), sink));
+        Assert.Contains("encrypted", exception.Message, StringComparison.OrdinalIgnoreCase);
+
+        // Assert: the parser's password exception is kept as the cause
+        Assert.IsType<global::DemaConsulting.PdfKit.PdfPasswordException>(exception.InnerException);
+    }
+
+    /// <summary>
+    ///     Proves a damaged document the parser repairs is extracted as far as it was recovered, with a
+    ///     note saying it was repaired.
+    /// </summary>
+    /// <remarks>
+    ///     The fixture is a two-page file cut off after its first page. PdfKit rebuilds its structure
+    ///     and recovers that page, so the extraction is produced from it; the note is what stops the
+    ///     one-page result from looking like the whole document.
+    /// </remarks>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_RepairedDocumentWithPages_ExtractsRecoveredPagesWithRepairNote()
+    {
+        // Arrange: a two-page document truncated after its first page
+        var sink = new RecordingSink();
+
+        // Act: extract it
+        var outcome = await ExtractAsync(PdfFixtures.TruncatedAfterFirstPage(), sink);
+
+        // Assert: the recovered page is extracted and the lost one is not invented
+        Assert.Equal(ExtractionOutcome.Produced, outcome);
+        Assert.Equal(1, Assert.Single(sink.DocumentInfos).PageCount);
+        var markdown = Assert.Single(sink.ContentWrites);
+        Assert.Contains("Recovered page one.", markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("Lost page two.", markdown, StringComparison.Ordinal);
+
+        // Assert: and one note states the repair, the pages recovered, and the parser's account of the damage
+        var note = Assert.Single(sink.Notes, candidate => candidate.Message.Contains("repaired", StringComparison.Ordinal));
+        Assert.Contains("damaged", note.Message, StringComparison.Ordinal);
+        Assert.Contains("1 pages were recovered", note.Message, StringComparison.Ordinal);
+        Assert.Contains("page tree", note.Message, StringComparison.Ordinal);
+        Assert.EndsWith(").", note.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves an intact document records no repair note.
+    /// </summary>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_IntactDocument_RecordsNoRepairNote()
+    {
+        // Arrange: an ordinary, undamaged document
+        var sink = new RecordingSink();
+
+        // Act: extract it
+        await ExtractAsync(PdfFixtures.MultiPage(2), sink);
+
+        // Assert: nothing claims a repair that did not happen
+        Assert.DoesNotContain(sink.Notes, note => note.Message.Contains("repaired", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Proves an unreadable document information dictionary costs only the metadata, with a note.
+    /// </summary>
+    /// <remarks>
+    ///     The information dictionary is the document's account of itself, not its content. A damaged
+    ///     one must leave the extraction produced, the text intact, and every declared property
+    ///     reported as absent rather than guessed.
+    /// </remarks>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_UnreadableInformation_ReportsMetadataAbsentWithNote()
+    {
+        // Arrange: a readable page behind an information dictionary that cannot be parsed
+        var sink = new RecordingSink();
+
+        // Act: extract it
+        var outcome = await ExtractAsync(PdfFixtures.WithUnreadableInformation(), sink);
+
+        // Assert: the extraction is produced and the text is delivered
+        Assert.Equal(ExtractionOutcome.Produced, outcome);
+        Assert.Contains("Readable body text.", Assert.Single(sink.ContentWrites), StringComparison.Ordinal);
+
+        // Assert: no title or author is claimed, and the metadata lists its fields as absent
+        var info = Assert.Single(sink.DocumentInfos);
+        Assert.Null(info.Title);
+        Assert.Null(info.Author);
+        Assert.Equal(1, info.PageCount);
+        var metadata = Assert.Single(sink.DocumentMetadata);
+        Assert.Empty(metadata.Fields);
+        Assert.Equal(["title", "author", "subject", "keywords"], metadata.AbsentInteresting);
+
+        // Assert: and a note says why
+        var note = Assert.Single(sink.Notes);
+        Assert.Contains("document information dictionary could not be read", note.Message, StringComparison.Ordinal);
+        Assert.Contains("reported as absent", note.Message, StringComparison.Ordinal);
+    }
+    /// <summary>
     ///     Proves the extractor contributes the documented self-test cases.
     /// </summary>
     [Fact]

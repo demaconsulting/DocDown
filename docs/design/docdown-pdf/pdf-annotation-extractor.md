@@ -19,8 +19,12 @@ collected results live for the duration of one call, so the unit is safe for con
 
 - **`CommentaryAnnotationTypes`** (private `static readonly HashSet<string>`, ordinal) - the
   annotation subtype names whose text counts as a reviewer's remark. See *Annotation-type inclusion* below.
-- **`MaxNamedPages`** (private `const int`) - bounds how many page numbers the unreadable-annotations
+- **`MaxNamedPages`** (private `const int`) - bounds how many page numbers each damaged-annotations
   note names; the count it states is exact even when the list is truncated.
+- **`AnnotationDamage`** (private `enum`) - how reading one page's annotations went for reviewer
+  commentary: `None`, `NonCommentaryOnly` (every damaged annotation is of a type outside the
+  commentary table), or `MayAffectCommentary` (a damaged annotation could have carried a comment, its
+  type could not be read, or reading the page faulted).
 - **`PdfReviewAnnotation`** (`internal sealed record`) - one remark: its 1-based `PageNumber`, its
   `Author` (null when the document names none), and its `Body` (verbatim as the document records it,
   and never blank).
@@ -31,8 +35,8 @@ caller rather than to this unit.
 
 ### Key Methods
 
-- **`static IReadOnlyList<PdfReviewAnnotation> Extract(IReadOnlyList<PdfPage> pages, IExtractionSink
-  sink, CancellationToken)`** - walks the selected pages in order, reads each page's annotations,
+- **`static IReadOnlyList<PdfReviewAnnotation> Extract(PdfDocument document, IReadOnlyList<PdfPage>
+  pages, IExtractionSink sink, CancellationToken)`** - walks the selected pages in order, reads each page's annotations,
   keeps those that are reviewer commentary, and returns them in page order and, within a page, in
   the order the document lists its annotations. Document order is preserved because
   `review-comments.md` renders comments as reported and a reader scanning it expects to travel
@@ -41,17 +45,28 @@ caller rather than to this unit.
   `PdfPage.GetAnnotations(out issues)` inside a single guard, reporting failure as data rather than
   as an exception. PdfKit never throws for malformed annotation data: an entry it cannot read (no
   valid `/Rect`, a dangling reference, a value that is not a dictionary) is skipped and reported as
-  an issue. A page with an issue keeps the comments that were read and is reported as incomplete;
-  any other fault while reading or converting drops that page's comments and is reported the same
-  way, so a failure stays attributable to a single page rather than escaping past it.
+  an issue. A page with an issue keeps the comments that were read and is classified by
+  `IsKnownNonCommentary`; any other fault while reading or converting drops that page's comments and
+  is classified `MayAffectCommentary`, so a failure stays attributable to a single page rather than
+  escaping past it.
+- **`IsKnownNonCommentary`** (private) - decides whether a damaged entry is of a type known to carry
+  no commentary. The type comes from the annotation PdfKit returned at the issue's `/Annots` position
+  (a partly read annotation), or else from the raw entry through `ReadRawSubtype`. Only a readable
+  type outside the commentary table counts; an unknown type, or an issue about the `/Annots` array
+  itself, is treated as possible commentary, because claiming that no comment was lost must never be
+  a guess.
+- **`ReadRawSubtype`** (private) - follows the page's `/Annots` entry through the document and reads
+  its `/Subtype` name, yielding `null` when the entry or its type cannot be read.
 - **`ToReviewComment`** (private) - judges and converts in one step, so a returned comment's body is
   non-blank by construction. The body is checked for blankness but never trimmed: `manifest.json`
   promises the text as the document records it, the same promise every other backend keeps.
 - **`ReadAuthor`** (private) - resolves the author from the annotation's `Title`. See *Author
   resolution* below.
-- **`ReportUnreadableAnnotationsNote`** (private) - emits one plain note naming the pages with an
-  annotation that could not be read; its text says the reviewer comments in the unreadable
-  annotations are not included.
+- **`ReportDamagedAnnotationsNotes`** (private) - emits up to two plain notes. Pages classified
+  `MayAffectCommentary` are named in a note saying annotations could not be read and the reviewer
+  comments in them are not included; pages classified `NonCommentaryOnly` are named in a separate
+  note saying annotations that carry no reviewer commentary (such as links) could not be fully read
+  and no reviewer comment was affected, so a broken link is never reported as a lost comment.
 
 ### Annotation-type inclusion
 
@@ -115,7 +130,9 @@ per page and propagates.
 
 Annotation reading and conversion are contained per page. A page with an annotation entry PdfKit
 skipped as unreadable, or whose reading or conversion faults, is counted and named in a plain
-`ExtractionNote`, and the walk continues; it never aborts an extraction whose text and images
+`ExtractionNote` — the note that says comments may be missing when the damaged entry could have
+carried one, the note that says no comment was affected when it could not — and the walk continues;
+readable comments on the same page are kept. It never aborts an extraction whose text and images
 were perfectly readable, because losing a whole document on account of one damaged comment would cost
 far more than the comment was worth. Containing the loss silently would be worse than failing, so the
 note is what keeps the loss visible.
@@ -127,7 +144,9 @@ facts about the document, not shortfalls.
 ### Dependencies
 
 - **PdfKit.Core** (OTS) - `PdfPage.Index`, `PdfPage.GetAnnotations(out IReadOnlyList<PdfAnnotationIssue>)`,
-  `PdfAnnotation.Subtype`, `PdfAnnotation.Contents`, and `PdfAnnotation.Title`.
+  `PdfAnnotation.Subtype`, `PdfAnnotation.Contents`, `PdfAnnotation.Title`, and `PdfAnnotation.Index`;
+  `PdfPage.Dictionary`, `PdfArray`, `PdfDictionary`, and `PdfName` to read a damaged entry's type,
+  with the open `PdfDocument` resolving references.
 - **DemaConsulting.DocDown.Core** - `IExtractionSink` and `ExtractionNote`.
 
 ### Callers

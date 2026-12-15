@@ -32,8 +32,9 @@ pages on request:
 ## Extracted
 
 - Text: Every page in reading order, as Markdown paragraphs and headings in content.md.
-- Embedded images: In images/, linked from the text. A JPEG image is copied unchanged (.jpg); JPEG 2000 and other
-  images are decoded to PNG. An image that cannot be decoded is listed as a note.
+- Embedded images: In images/, linked from the text. A JPEG image is copied unchanged (.jpg) when the
+  file shows exactly what the page draws; JPEG 2000, other images, and a JPEG the page changes (for
+  example inverts) are decoded to PNG. An image that cannot be decoded is listed as a note.
 - Annotations: Reviewer comments, in review-comments.md, located by page, such as `Page 12`.
 - Metadata: Title, author, dates, and the page count.
 - Page images: With --pages, from the `pdf-rendering` backend (more in [[page-images]]).
@@ -47,5 +48,12 @@ keeps the pages that exist.
 ## Limitations
 
 There is no OCR. A scanned page has no text layer, so its text is missing
-from content.md; render the page and view the PNG instead. An encrypted or
-damaged file cannot be read: the tool prints why and exits 1.
+from content.md; render the page and view the PNG instead.
+
+An encrypted file, or one so damaged that no page can be recovered, cannot
+be read: the tool prints why and exits 1. A damaged file that can be
+repaired is extracted from the pages recovered, with a note saying so.
+
+The image-decoding library decodes at most 8192 pixels on a side. A larger
+embedded image is not written and is listed as a note; --max-image-dim
+cannot raise this ceiling. A JPEG copied unchanged is not affected.

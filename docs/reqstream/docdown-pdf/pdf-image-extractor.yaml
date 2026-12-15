@@ -45,15 +45,31 @@ sections:
         requirements:
           - id: DocDownPdf-PdfImageExtractor-JpegPassthrough
             title: >-
-              PdfImageExtractor shall write an image already stored as a complete JPEG file without
-              altering its bytes.
+              PdfImageExtractor shall write an image stored as a complete JPEG file that faithfully
+              represents the image the page draws without altering its bytes.
             justification: |
-              A JPEG stored inside a document is already the file a consumer wants. Decoding and
-              re-encoding it would cost quality and time for no gain, and would make any claim that
-              the output is the document's own image untrue.
+              A JPEG stored inside a document is usually already the file a consumer wants. Decoding
+              and re-encoding it would cost quality and time for no gain, and would make any claim
+              that the output is the document's own image untrue.
+            children:
+              - DocDown-OTS-CanvasNetPdf-ImageDecoding
             tests:
               - PdfImageExtractor_AddImage_DctImage_SetsPassthroughTransformHint
               - PdfImageExtractor_Extract_JpegImage_WritesSourceEncodingWithoutNote
+
+          - id: DocDownPdf-PdfImageExtractor-DecodesNonFaithfulJpegToPng
+            title: >-
+              PdfImageExtractor shall decode to a PNG, and report as decoded, a JPEG image whose stored
+              file does not on its own represent the image the page draws.
+            justification: |
+              A page can change a JPEG as it draws it, for example by inverting its colors with a
+              decode array or reinterpreting its color space. Passing the stored file through would
+              deliver a picture the document never showed, so such an image is decoded as the page
+              draws it and labeled as the re-encoding it is.
+            children:
+              - DocDown-OTS-CanvasNetPdf-ImageDecoding
+            tests:
+              - PdfImageExtractor_Extract_JpegWithDecodeInversion_DecodesToPngInsteadOfPassthrough
 
           - id: DocDownPdf-PdfImageExtractor-DecodesToPng
             title: >-
@@ -68,6 +84,7 @@ sections:
               - DocDown-OTS-CanvasNetPdf-ImageDecoding
             tests:
               - PdfImageExtractor_AddImage_FlateImage_SetsDecodedToPngTransformHint
+              - PdfImageExtractor_Extract_InlineImage_ListsAndDecodesToPng
 
           - id: DocDownPdf-PdfImageExtractor-DecodesJpeg2000ToPng
             title: >-
@@ -85,15 +102,24 @@ sections:
 
           - id: DocDownPdf-PdfImageExtractor-PassesUnsupportedJpegThrough
             title: >-
-              PdfImageExtractor shall write a JPEG image the decoder does not support as its original
-              JPEG bytes, report it as a passthrough, and record a note naming the decoder's reason.
+              PdfImageExtractor shall write a JPEG image the decoder reports as unsupported as the
+              original JPEG file its stream holds, report it as a passthrough, and record a note naming
+              the decoder's reason; and shall report it as undecodable when no JPEG file can be read out
+              of its stream.
             justification: |
-              The stored stream of a JPEG image is a complete JPEG file even when the decoder cannot
-              decode its color model, so writing it unchanged loses nothing and keeps the image
-              available. The note is what keeps the record honest: the image reached the consumer
-              without any decoder having checked it.
+              The stored stream of a JPEG image holds a complete JPEG file even when the decoder cannot
+              decode it (for example CMYK data, or a JPEG coding the decoder lacks), so writing that
+              file unchanged loses nothing and keeps the image available. The note is what keeps the
+              record honest: the image reached the consumer without any decoder having checked it.
+              When a transport layer in front of the JPEG cannot be undone, the bytes are not a JPEG
+              file, so writing them would mislabel them; the image is reported as lost instead.
+            children:
+              - DocDown-OTS-PdfKitCore-ImageListing
+              - DocDown-OTS-CanvasNetPdf-ImageDecoding
             tests:
               - PdfImageExtractor_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote
+              - PdfImageExtractor_Extract_FlateWrappedUnsupportedJpeg_WritesUnwrappedJpegWithNote
+              - PdfImageExtractor_Extract_UnsupportedJpegThatCannotBeRead_ReportsUndecodable
 
           - id: DocDownPdf-PdfImageExtractor-RecordsTransformProvenance
             title: PdfImageExtractor shall report, for every image it writes, how it produced the bytes.
@@ -159,6 +185,8 @@ sections:
             tests:
               - PdfImageExtractor_Extract_ImageOverByteLimit_ReportsSizeNoteDistinctFromDecodeFailure
               - PdfImageExtractor_Extract_ImageOverDimensionLimit_ReportsCountedSizeNote
+              - PdfImageExtractor_Extract_ImageLargerThanDeclaredUnderCallerLimit_ReportsSizeSkip
+              - PdfImageExtractor_Extract_UnsupportedJpegOverByteLimit_ReportsSizeSkipOnly
               - PdfImageExtractor_Extract_ImageBeyondDecoderCeilingWithinCallerLimit_ReportsUndecodableNotSizeSkip
 
           - id: DocDownPdf-PdfImageExtractor-RejectsNullSink

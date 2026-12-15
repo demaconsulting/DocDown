@@ -17,16 +17,17 @@ used to generate test fixtures.
 - `PdfDocument.Open(byte[], string?)`, `PdfDocument.Dispose`, `IsRepaired`, `Issues`, `PageCount`, and `Pages`
 - `PdfDocument.Info` (`Title`, `Author`, `Subject`, `Keywords`, `Creator`, `Producer`, and `Dictionary` for the raw
   `CreationDate` and `ModDate` strings, read with `PdfDictionary.Get<PdfString>` and `PdfString.ToText`)
-- `PdfPage.Index` and `PdfPage.GetAnnotations(out IReadOnlyList<PdfAnnotationIssue>)`; `PdfAnnotation.Subtype`,
-  `Contents`, and `Title`
+- `PdfPage.Index`, `PdfPage.Dictionary`, and `PdfPage.GetAnnotations(out IReadOnlyList<PdfAnnotationIssue>)`;
+  `PdfAnnotation.Subtype`, `Contents`, `Title`, and `Index`; `PdfAnnotationIssue.Index`; and `PdfArray`,
+  `PdfDictionary`, and `PdfName` to read a damaged annotation entry's `/Subtype`
 - `PdfImageExtractor.Extract(PdfPage, PdfImageExtractionOptions?, CancellationToken)`, and on each
   `PdfPageImage`: `Width`, `Height`, `Filters`, and `Decode()` (`PdfStreamDecodeResult.Data` and `RemainingFilters`,
   used only for the JPEG fallback)
 - `PdfTextExtractor.Extract(PdfPage, PdfTextExtractionOptions?, CancellationToken)` — used only by the self-test to
   count the letters of the probe document's first page
 - The exceptions `PdfException`, `PdfFormatException`, `PdfPasswordException`, and `PdfUnsupportedFeatureException`
-- `PdfDocument.Create`, `AddPage`, `PdfContentBuilder`, `PdfImage.FromJpeg`/`FromPng`, `StructureBuilder`, and
-  `ToArray` — used only to generate test fixtures, never on an extraction path
+- `PdfDocument.Create`, `AddPage`, `PdfPage.MediaBox`/`CropBox`, `PdfContentBuilder`, `PdfImage.FromJpeg`/`FromPng`,
+  `StructureBuilder`, and `ToArray` — used only to generate test fixtures, never on an extraction path
 
 ### Integration Pattern
 
@@ -43,17 +44,21 @@ version `CanvasNet.Pdf` 0.3.0-beta.1 depends on, so a restore sees one version.
 **Failure mapping.** `PdfDocumentExtractor` maps the outcomes that mean "this PDF cannot be read" onto exceptions Core
 turns into an unreadable result: a password or unsupported-encryption exception is wrapped in an
 `InvalidDataException` whose message names encryption, and a document that had to be repaired and yielded no page is
-rejected as damaged. Annotation reading never throws for malformed data; the skipped entries are reported as issues
-and become a plain note.
+rejected as damaged. A repaired document that yielded pages is extracted, and `IsRepaired`, `PageCount`, and `Issues`
+become a plain note stating the repair. A `PdfFormatException` from `PdfDocument.Info` (an information dictionary
+that cannot be loaded) costs only the metadata and becomes a plain note. Annotation reading never throws for
+malformed data; the skipped entries are reported as issues and become a plain note.
 
 **Containment as a risk control.** PdfKit types appear only in `PdfDocumentExtractor.cs`, `PdfTextExtractor.cs`,
 `PdfImageExtractor.cs`, `PdfAnnotationExtractor.cs`, and `PageRenderer.cs`, and in no public signature of either
 package. Reflection tests over the packages' exported types fail the build if any PdfKit type reaches the public
 surface.
 
-**Native assets.** None. `PdfKit.Core`'s package contains no `runtimes/` folder and no unmanaged binary, and the
-absence is asserted by a test over the `DemaConsulting.DocDown.Pdf` build output rather than assumed. The optional
-`DemaConsulting.PdfKit.CJK` package is not referenced.
+**Native assets.** None. `PdfKit.Core`'s package contains no `runtimes/` folder and no unmanaged binary. A library's
+own build output does not contain its NuGet dependencies, so the absence is asserted against the shipped tool
+package instead (`DocDownTool_Package_CarriesNoNativeAssets`), which carries `DemaConsulting.PdfKit.Core.dll` in each
+framework folder and is checked to carry nothing under `runtimes/`. The optional `DemaConsulting.PdfKit.CJK` package
+is not referenced.
 
 ### Licensing
 

@@ -20,7 +20,9 @@ payloads, so the tests exercise the actual parser output the production code con
 
 - **Framework**: xUnit v3 under the .NET SDK, targeting net10.0 and net11.0
 - **Inputs**: pages from PDFs generated at test time, including fixtures carrying a lossless JPEG 2000
-  codestream with known pixels, a CMYK JPEG, a JBIG2 image, and a one-row image wider than the
+  codestream with known pixels, a CMYK JPEG (stored plainly, inside a Flate layer, and behind an
+  unknown transport filter), a JPEG with an inverting `/Decode` array, a JPEG 2000 image that
+  understates its size, an inline image, a JBIG2 image, and a one-row image wider than the
   decoder's 8192-pixel ceiling
 - **Assertions on PNG output**: by media type, transform, dimensions, and decoded pixels — never by
   PNG bytes, which may differ between .NET runtimes
@@ -31,14 +33,18 @@ payloads, so the tests exercise the actual parser output the production code con
 
 ### Acceptance Criteria
 
-Per IEC 62304 Section 5.5.2, a `PdfImageExtractor` unit test run passes when a stored JPEG is
-handed to the sink unchanged and labeled as a passthrough; when a compressed-sample image is
-handed over as PNG and labeled as decoded to PNG; when a JPEG 2000 codestream is decoded to a PNG with
-the codestream's size and pixels and no note; when a JPEG the decoder does not support is written as
-its exact source bytes, labeled as a passthrough, with a note saying it was not decoded and why; when
+Per IEC 62304 Section 5.5.2, a `PdfImageExtractor` unit test run passes when a stored JPEG that is
+faithful to the drawn image is handed to the sink unchanged and labeled as a passthrough; when a JPEG
+the page modifies when drawing it is decoded to PNG instead; when a compressed-sample image, and an
+inline image, is handed over as PNG and labeled as decoded to PNG; when a JPEG 2000 codestream is
+decoded to a PNG with the codestream's size and pixels and no note; when a JPEG the decoder does not
+support is written as the exact JPEG file its stream holds (with any transport layer undone),
+labeled as a passthrough, with a note saying it was not decoded and why, and is reported as
+undecodable when no JPEG file can be read out of its stream; when
 each written image records truthful provenance fields; when an undecodable encoding produces a plain
 note naming the encoding, the decoder's reason, and the count; when size-based skips
-produce their own note; when an image beyond the decoder's size ceiling is reported as undecodable
+produce their own note, including a decoder refusal caused by the caller's limit for an image larger
+than it declares; when an image beyond the decoder's size ceiling is reported as undecodable
 rather than as a size skip; when disabled image extraction attempts nothing; and
 when an image-free document returns zero counts without a note. Any mismatched media type,
 misreported transform, silent image loss, or conflation of note categories is a failure.
@@ -87,6 +93,43 @@ the count, says the JPEG was written undecoded, gives the decoder's CMYK reason,
 without claiming it was not written. Evidence for
 `DocDownPdf-PdfImageExtractor-PassesUnsupportedJpegThrough`.
 
+#### An unsupported JPEG inside a Flate layer is written as the unwrapped JPEG
+
+**Test**: `PdfImageExtractor_Extract_FlateWrappedUnsupportedJpeg_WritesUnwrappedJpegWithNote`
+
+The CMYK JPEG is stored with the filter chain `[/FlateDecode /DCTDecode]`. Proves the bytes handed to
+the sink are the source JPEG file itself — the Flate layer undone — typed `image/jpeg`, labeled a
+passthrough, with the undecoded note naming the image. Evidence for
+`DocDownPdf-PdfImageExtractor-PassesUnsupportedJpegThrough` and `DocDown-OTS-PdfKitCore-ImageListing`.
+
+#### An unsupported JPEG that cannot be read out of its stream is undecodable
+
+**Test**: `PdfImageExtractor_Extract_UnsupportedJpegThatCannotBeRead_ReportsUndecodable`
+
+The JPEG sits behind `/UnknownDecode`, a transport filter nothing implements, so the decoder reports
+it unsupported but no JPEG file can be read out of the stream. Proves nothing is written for it and
+the note is the decoding note naming `DCTDecode` and the decoder's reason (which names the unknown
+filter), never the undecoded-JPEG note. Evidence for
+`DocDownPdf-PdfImageExtractor-PassesUnsupportedJpegThrough`.
+
+#### A JPEG the page draws differently from its stored file is decoded to PNG
+
+**Test**: `PdfImageExtractor_Extract_JpegWithDecodeInversion_DecodesToPngInsteadOfPassthrough`
+
+The JPEG's image dictionary declares `/Decode [1 0 1 0 1 0]`, inverting every component. Proves the
+image is handed over as an 8-by-8 `image/png` labeled as decoded to PNG, not as the stored JPEG
+bytes, with no note. Evidence for `DocDownPdf-PdfImageExtractor-DecodesNonFaithfulJpegToPng` and
+`DocDown-OTS-CanvasNetPdf-ImageDecoding`.
+
+#### An inline image is listed and decoded
+
+**Test**: `PdfImageExtractor_Extract_InlineImage_ListsAndDecodesToPng`
+
+The page's only image is a 2-by-2 grayscale checkerboard written inline in the content stream (`BI`
+... `ID` ... `EI`). Proves it is found, written as an `image/png` labeled as decoded, and decodes to
+the checkerboard's pixels. Evidence for `DocDownPdf-PdfImageExtractor-DecodesToPng` and
+`DocDown-OTS-PdfKitCore-ImageListing`.
+
 #### An undecodable encoding is counted and named in a note
 
 **Test**: `PdfImageExtractor_Extract_UndecodableEncoding_ReportsPlainNoteAndWritesNothingForIt`
@@ -102,6 +145,23 @@ the encoding (`JBIG2Decode`), the decoder's reason, the count, and the consequen
 
 Proves byte and dimension limits each produce a size-oriented note rather than a decode-failure
 note. Evidence for `DocDownPdf-PdfImageExtractor-HonorsSizeLimits`.
+
+#### A decoder refusal caused by the caller's limit is a size skip
+
+**Test**: `PdfImageExtractor_Extract_ImageLargerThanDeclaredUnderCallerLimit_ReportsSizeSkip`
+
+The JPEG 2000 image declares 2 by 2 pixels but holds 8 by 8. Under a four-pixel caller limit the
+declared size is admitted, and the decoder then refuses the real size against the pixel limit derived
+from the caller's limit. Proves the image is not written and the note is the size-limit note naming
+the image, not a decoding note. Evidence for `DocDownPdf-PdfImageExtractor-HonorsSizeLimits`.
+
+#### The byte limit applies to an unsupported JPEG's fallback bytes
+
+**Test**: `PdfImageExtractor_Extract_UnsupportedJpegOverByteLimit_ReportsSizeSkipOnly`
+
+Under an eight-byte limit, the CMYK JPEG the fallback would write is over budget. Proves nothing is
+written and the only note is the size-limit note, never the undecoded-JPEG note, because the image was
+not written. Evidence for `DocDownPdf-PdfImageExtractor-HonorsSizeLimits`.
 
 #### An image beyond the decoder's ceiling is undecodable, not a size skip
 

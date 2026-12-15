@@ -16,8 +16,8 @@ rasterization stack into its reachable extraction paths.
 ### Data Model
 
 `PdfRenderingDocDownBuilderExtensions` is a `public static class` with no state. It references no
-CanvasNet.Pdf or CanvasNet type at all, so a host can reference the surface it configures without
-the rasterizer's types entering its own compilation.
+CanvasNet.Pdf, CanvasNet, or PdfKit type at all, so a host can reference the surface it configures
+without the rasterizer's or the parser's types entering its own compilation.
 
 ### Key Methods
 

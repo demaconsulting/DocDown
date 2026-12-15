@@ -18,6 +18,7 @@ sections:
             tags: [ots]
             tests:
               - DocDownPdf_Extract_SimpleTextPdf_ProducesContractLayout
+              - DocDownTool_Package_CarriesNoNativeAssets
 
           - id: DocDown-OTS-PdfKitLayout-ReadingOrder
             title: >-
@@ -30,7 +31,22 @@ sections:
             tags: [ots]
             tests:
               - PdfTextExtractor_Extract_SingleTextPage_RendersParagraphsInReadingOrder
+              - PdfTextExtractor_Extract_TwoColumnsDrawnOutOfOrder_RendersColumnsInReadingOrder
               - PdfTextExtractor_Extract_AnyPage_ProducesStructureRawPageTextDoesNot
+              - DocDownPdf_Extract_TwoColumnPdfDrawnOutOfOrder_WritesColumnsInReadingOrder
+
+          - id: DocDown-OTS-PdfKitLayout-ReportsTruncation
+            title: >-
+              PdfKit.Layout shall bound the letters it analyzes per page, keep the text found before the
+              bound, and flag each page it cut short.
+            justification: |
+              The bound protects the host from a pathological page, and the flag is the only way this
+              package can know a page's text is incomplete; without it a cut-short page would pass as
+              complete.
+            tags: [ots]
+            tests:
+              - PdfTextExtractor_Extract_PageBeyondLetterLimit_WritesTextFoundAndNotesTruncatedPage
+              - DocDownPdf_Extract_PageBeyondLetterLimit_ReportsTruncatedPageNote
 
           - id: DocDown-OTS-PdfKitLayout-TaggedHeadings
             title: >-

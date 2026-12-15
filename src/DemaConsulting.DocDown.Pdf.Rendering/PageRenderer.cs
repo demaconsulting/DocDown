@@ -21,7 +21,8 @@ namespace DemaConsulting.DocDown.Pdf.Rendering;
 ///         Each call opens the PDF with PdfKit — the same parser the base PDF backend reads it with
 ///         — and hands that document to CanvasNet.Pdf through its non-owning
 ///         <c>PdfDocument.Open(PdfKit.PdfDocument)</c> wrapper, so the page count and the pages
-///         rendered come from one parse of the file. CanvasNet.Pdf 0.3 sizes a page by its crop box
+///         rendered are read by the same parser, though each call parses the file afresh.
+///         CanvasNet.Pdf 0.3 sizes a page by its crop box
 ///         clipped to its media box, parses damaged files leniently, and fails closed (throws) for a
 ///         document it cannot open, a wrong or missing password, an exhausted resource limit, or a
 ///         document with no usable page.
@@ -81,7 +82,8 @@ internal static class PageRenderer
     /// <returns>The page count of the document the renderer opens.</returns>
     /// <remarks>
     ///     Kept here rather than in the caller so this type stays the package's single rasterization
-    ///     seam: the count comes from the same PdfKit parse that <see cref="Render"/> rasterizes from.
+    ///     seam: the count is read by the same parser, PdfKit, that <see cref="Render"/> opens the
+    ///     document with, though each call opens and parses the document on its own.
     ///     The count is read from PdfKit rather than from CanvasNet.Pdf because CanvasNet.Pdf 0.3
     ///     refuses a document with no page, whereas a valid zero-page document is an ordinary input
     ///     whose honest page count is zero. Any parsing fault surfaces here as a thrown exception; the

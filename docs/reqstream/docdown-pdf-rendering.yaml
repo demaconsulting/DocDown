@@ -5,8 +5,9 @@
 # page-rendering package from the perspective of a host that registers it, without
 # specifying implementation details. Each decomposes into unit requirements linked
 # below via children, and is proven by system-level tests. The OTS requirements for
-# the rasterization stack (CanvasNet.Pdf, CanvasNet) are linked as children so the
-# package's dependence on them is traced rather than assumed.
+# the rasterization stack (CanvasNet.Pdf, CanvasNet, PdfKit.Core, and
+# System.Numerics.Tensors) are linked as children so the package's dependence on them
+# is traced rather than assumed.
 #
 # SUPERSEDED REQUIREMENT: DocDownPdfRendering-RenderedPagesCapability
 # required the system to declare a superset of capabilities. It is superseded (not
@@ -205,6 +206,20 @@ sections:
           unpredictable.
         tests:
           - DocDownPdfRendering_Render_HigherDpi_ProducesLargerPage
+
+      - id: DocDownPdfRendering-RendersVisiblePageArea
+        title: >-
+          The system shall render each page's visible area, its crop box limited to its media box.
+        tags: [system]
+        justification: |
+          A PDF page can declare a physical sheet larger than the area meant to be seen, for example
+          to carry printer's marks or bleed. A rendered page should show what a reader of the document
+          sees, so its extent is the crop box, which itself never extends beyond the physical media.
+        children:
+          - DocDownPdfRendering-PageRenderer-SizesToVisibleArea
+          - DocDown-OTS-CanvasNetPdf
+        tests:
+          - DocDownPdfRendering_Render_CroppedPage_RendersVisibleAreaOnly
 
       - id: DocDownPdfRendering-HonorsPageRange
         title: The system shall rasterize only the pages within a requested page range.

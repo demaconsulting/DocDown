@@ -3,7 +3,7 @@
 #
 # PdfRenderingDocDownBuilderExtensions is the one visible edge from a host to this package:
 # the explicit, reflection-free call that adds the rendering backend to a DocDown builder,
-# carrying no CanvasNet type on its public surface.
+# carrying no CanvasNet or PdfKit type on its public surface.
 
 sections:
   - title: DocDownPdfRendering Requirements
@@ -51,10 +51,12 @@ sections:
           - id: DocDownPdfRendering-PdfRenderingDocDownBuilderExtensions-NoCanvasNetTypeOnSurface
             title: >-
               PdfRenderingDocDownBuilderExtensions and the package's public types shall expose no
-              CanvasNet.Pdf or CanvasNet type on their public API surface.
+              CanvasNet.Pdf, CanvasNet, or PdfKit type on their public API surface.
             justification: |
-              Keeping the rasterizer's types off the public surface lets a host reference the
-              registration seam without dragging CanvasNet's types into its own compilation,
-              which is the whole reason this is a separate, opt-in package.
+              Keeping the rasterizer's and the parser's types off the public surface lets a host
+              reference the registration seam without dragging CanvasNet's or PdfKit's types into its
+              own compilation, which is the whole reason this is a separate, opt-in package. Both are
+              pre-1.0 libraries whose APIs may change in any pre-release, so a leaked type would turn
+              each of their changes into a breaking change for every host.
             tests:
               - PublicApi_AllPublicMembers_ExposeNoCanvasNetTypes

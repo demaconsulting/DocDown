@@ -2,8 +2,8 @@
 # Software Unit Requirements for PdfTextExtractor
 #
 # PdfTextExtractor turns a page's positioned glyphs into markdown paragraphs in reading order,
-# places the links to that page's images, marks page boundaries, and reports text structure counts
-# from the same rendering pass.
+# places the links to that page's images, marks page boundaries, reports text structure counts
+# from the same rendering pass, and names any page whose text a limit cut short.
 #
 # SUPERSEDED REQUIREMENT: DocDownPdf-PdfTextExtractor-ReportsNoTextLayer
 # required the unit to report a separate no-text-layer condition. It is superseded, not satisfied,
@@ -26,6 +26,21 @@ sections:
               - DocDown-OTS-PdfKitLayout-ReadingOrder
             tests:
               - PdfTextExtractor_Extract_SingleTextPage_RendersParagraphsInReadingOrder
+              - PdfTextExtractor_Extract_TwoColumnsDrawnOutOfOrder_RendersColumnsInReadingOrder
+
+          - id: DocDownPdf-PdfTextExtractor-NotesTruncatedPages
+            title: >-
+              PdfTextExtractor shall write the text found on a page before a text-extraction limit
+              stopped it and record a plain note naming every page whose text was cut short.
+            justification: |
+              The layout analysis reads a bounded number of letters per page, so a pathologically
+              dense page can be read only in part. Keeping the text that was read preserves real
+              content, and naming the page is what stops the partial page from passing as complete.
+            children:
+              - DocDown-OTS-PdfKitLayout-ReportsTruncation
+            tests:
+              - PdfTextExtractor_Extract_PageBeyondLetterLimit_WritesTextFoundAndNotesTruncatedPage
+              - PdfTextExtractor_Extract_TwoColumnsDrawnOutOfOrder_RendersColumnsInReadingOrder
 
           - id: DocDownPdf-PdfTextExtractor-RendersTaggedHeadings
             title: >-

@@ -67,15 +67,26 @@ lives for the duration of one call.
 | -------------- | -------- |
 | `Decoded` | write the PNG; report `image/png`, `DecodedToPng` |
 | `Passthrough` | write the original JPEG; report `image/jpeg`, `Passthrough` |
-| `Unsupported`, `DCTDecode` image | write the stored JPEG unchanged as `Passthrough`; note it |
+| `Unsupported`, `DCTDecode` image, JPEG file readable | write the stored JPEG unchanged as `Passthrough`; note it |
 | `TooLarge` under a caller limit, declared size within the ceiling | record a size skip |
 | any other failure | not written; note the encoding and the reason |
 
 - **Decoded.** JPEG 2000, Flate, LZW, run-length, CCITT Group 4, and uncompressed images take this
-  route.
-- **Unsupported `DCTDecode` image.** The interim behavior while CMYK, YCCK, and RGB-component JPEG
-  data cannot be decoded: the stored JPEG bytes are written unchanged, reported `image/jpeg` and
-  `Passthrough`, and a note says the JPEG was written undecoded, with the decoder's reason.
+  route, and so does a JPEG the decoder does not judge faithful on its own: one whose `/Decode` array
+  inverts it, whose color space is Indexed, Lab, a calibrated space, Separation, or DeviceN, whose
+  frame size differs from the declared size, or whose `/ColorTransform` overrides the file's own.
+  Copying such a JPEG out would show an image the page does not draw.
+- **Passthrough.** A JPEG the decoder judges faithful: its stored file, alone, is the image the page
+  draws.
+- **Unsupported `DCTDecode` image.** Taken for every `Unsupported` result on an image whose last
+  filter is `DCTDecode`, whatever the decoder's reason: CMYK, YCCK, or RGB-component JPEG data, an
+  arithmetic-coded, 12-bit, or lossless JPEG (`unsupported-jpeg`), an unsupported color space or
+  feature, or a transport filter in front of the JPEG layer it does not implement. When
+  `TryReadJpegFile` can reduce the stream to exactly the JPEG file, those bytes are written
+  unchanged, reported `image/jpeg` and `Passthrough`, and a note says the JPEG was written undecoded,
+  with the decoder's reason; the bytes are still a JPEG file whatever the reason, so writing them is
+  never a mislabeling. When the stream cannot be reduced (for example a transport filter PdfKit
+  cannot undo), the image is handled as any other failure.
 - **Too large under a caller limit.** A `TooLarge` result with reason code `image-too-large`, when the
   caller set a dimension limit and the image's declared width and height are within the decoder's
   8192-pixel ceiling, is that limit at work and is recorded as a size skip.

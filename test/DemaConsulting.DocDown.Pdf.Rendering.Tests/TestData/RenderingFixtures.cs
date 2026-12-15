@@ -61,6 +61,48 @@ public static class RenderingFixtures
         return document.ToArray();
     }
 
+    /// <summary>The width, in points, of the visible area of the <see cref="CroppedPage"/> page.</summary>
+    /// <remarks>The crop box spans x 200 to 1000, which the 600-point-wide media box limits to 200 to 600.</remarks>
+    public const int CroppedVisibleWidth = 400;
+
+    /// <summary>The height, in points, of the visible area of the <see cref="CroppedPage"/> page.</summary>
+    /// <remarks>The crop box spans y 300 to 1000, which the 800-point-tall media box limits to 300 to 800.</remarks>
+    public const int CroppedVisibleHeight = 500;
+
+    /// <summary>
+    ///     Builds a valid PDF that declares no pages.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>A document with no pages parses cleanly; its honest page count is zero.</remarks>
+    public static byte[] ZeroPage()
+    {
+        using var document = NewDocument("DocDown Rendering Empty", "DocDown Test Suite");
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Builds a one-page PDF whose crop box is smaller than its media box and partly outside it.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The media box is 600 by 800 points and the crop box spans (200, 300) to (1000, 1000) — 800
+    ///     by 700 points as written. The page a viewer shows is the overlap of the two,
+    ///     <see cref="CroppedVisibleWidth"/> by <see cref="CroppedVisibleHeight"/> points, which
+    ///     differs from the media box and from the crop box as written in both dimensions, so a
+    ///     rendered size can only match it when the page is sized by its crop box limited to its
+    ///     media box.
+    /// </remarks>
+    public static byte[] CroppedPage()
+    {
+        using var document = NewDocument("DocDown Rendering Cropped", "DocDown Test Suite");
+        var page = document.AddPage(PdfPageSize.A4);
+        page.MediaBox = new PdfRectangle(0, 0, 600, 800);
+        page.CropBox = new PdfRectangle(200, 300, 1000, 1000);
+        var content = page.BeginContent();
+        ShowText(content, "Cropped page text", 12, 500);
+        content.Finish();
+        return document.ToArray();
+    }
     /// <summary>
     ///     Draws one line of Helvetica text at the left margin.
     /// </summary>

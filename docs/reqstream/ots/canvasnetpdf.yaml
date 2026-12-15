@@ -18,14 +18,18 @@ sections:
               through a fully managed API.
             justification: |
               DemaConsulting.DocDown.Pdf.Rendering's rendered-pages capability is delivered entirely through
-              CanvasNet.Pdf's managed `PdfDocument.Open`/`GetPageInfo`/`Render` surface, with no
+              CanvasNet.Pdf's managed `PdfDocument.Open(PdfKit.PdfDocument)`/`Render` surface, with no
               native asset anywhere in its dependency graph. The capability is only as truthful as
-              CanvasNet.Pdf's ability to turn a page and a DPI into pixel data.
+              CanvasNet.Pdf's ability to turn a page and a DPI into pixel data covering the page's
+              visible area.
             tags: [ots]
             tests:
               - PageRenderer_Render_SinglePage_ReturnsValidPng
+              - PageRenderer_Render_CropBoxPartlyOutsideMediaBox_SizesToVisibleArea
               - PdfPageRenderingExtractor_ExtractAsync_RenderRequested_WritesPagePngs
               - DocDownPdfRendering_Render_GeneratedPdf_ProducesValidPngPages
+              - DocDownPdfRendering_Render_CroppedPage_RendersVisibleAreaOnly
+              - DocDownTool_Package_CarriesNoNativeAssets
 
           - id: DocDown-OTS-CanvasNetPdf-ImageDecoding
             title: >-
@@ -42,5 +46,11 @@ sections:
               - PdfImageExtractor_AddImage_DctImage_SetsPassthroughTransformHint
               - PdfImageExtractor_AddImage_FlateImage_SetsDecodedToPngTransformHint
               - PdfImageExtractor_AddImage_JpxImage_SetsDecodedToPngTransformHint
+              - PdfImageExtractor_Extract_JpegWithDecodeInversion_DecodesToPngInsteadOfPassthrough
+              - PdfImageExtractor_Extract_InlineImage_ListsAndDecodesToPng
               - PdfImageExtractor_Extract_UndecodableEncoding_ReportsPlainNoteAndWritesNothingForIt
               - PdfImageExtractor_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote
+              - PdfImageExtractor_Extract_UnsupportedJpegThatCannotBeRead_ReportsUndecodable
+              - PdfImageExtractor_Extract_ImageLargerThanDeclaredUnderCallerLimit_ReportsSizeSkip
+              - PdfImageExtractor_Extract_ImageBeyondDecoderCeilingWithoutLimit_ReportsUndecodableWithReason
+              - DocDownPdf_Extract_NonFaithfulJpeg_IsDecodedToPng

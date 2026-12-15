@@ -1,6 +1,7 @@
 using System.Globalization;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.PdfKit;
+using DemaConsulting.PdfKit.Objects;
 
 namespace DemaConsulting.DocDown.Pdf;
 
@@ -56,7 +57,10 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         Annotation reading is contained per page. PdfKit skips an annotation entry it cannot read
 ///         and reports it as an issue; a page with such an issue keeps the comments that were read
 ///         and is named in a plain note, and any other fault while reading a page drops only that
-///         page's comments and is named in the same note. Neither is allowed to abort an extraction
+///         page's comments and is named in the same note. The note only claims reviewer comments may
+///         be missing when the damaged annotation could have carried one: a damaged annotation whose
+///         type is known to carry no commentary, such as a <c>Link</c>, is named in a separate note
+///         that says no reviewer comment was affected. Neither is allowed to abort an extraction
 ///         whose text and images were perfectly readable. Stateless and thread-safe; the collected
 ///         results live for the duration of a single call.
 ///     </para>
@@ -142,6 +146,10 @@ internal static class PdfAnnotationExtractor
     /// <summary>
     ///     Collects the reviewer comments carried by the selected pages' annotations.
     /// </summary>
+    /// <param name="document">
+    ///     The open document the pages belong to, used to resolve a damaged annotation entry's type.
+    ///     Must not be null.
+    /// </param>
     /// <param name="pages">
     ///     The pages to read, already restricted to any requested page range. Must not be null.
     /// </param>
@@ -152,7 +160,8 @@ internal static class PdfAnnotationExtractor
     ///     annotations. Empty when the selected pages carry no commentary annotation with text.
     /// </returns>
     /// <exception cref="ArgumentNullException">
-    ///     Thrown when <paramref name="pages"/> or <paramref name="sink"/> is <see langword="null"/>.
+    ///     Thrown when <paramref name="document"/>, <paramref name="pages"/>, or <paramref name="sink"/>
+    ///     is <see langword="null"/>.
     /// </exception>
     /// <exception cref="OperationCanceledException">
     ///     Thrown when <paramref name="cancellationToken"/> is canceled between pages.
@@ -164,28 +173,35 @@ internal static class PdfAnnotationExtractor
     ///     annotations could not be read; otherwise reads only.
     /// </remarks>
     internal static IReadOnlyList<PdfReviewAnnotation> Extract(
-        IReadOnlyList<PdfPage> pages, IExtractionSink sink, CancellationToken cancellationToken)
+        PdfDocument document, IReadOnlyList<PdfPage> pages, IExtractionSink sink, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(pages);
         ArgumentNullException.ThrowIfNull(sink);
 
         var comments = new List<PdfReviewAnnotation>();
-        var unreadablePages = new List<int>();
+        var commentaryDamagedPages = new List<int>();
+        var otherDamagedPages = new List<int>();
 
         // Walk the selected pages in order so comments arrive in document order
         foreach (var page in pages)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var complete = TryReadPageComments(page, out var pageComments);
+            var damage = TryReadPageComments(document, page, out var pageComments);
             comments.AddRange(pageComments);
-            if (!complete)
+            switch (damage)
             {
-                unreadablePages.Add(page.Index + 1);
+                case AnnotationDamage.MayAffectCommentary:
+                    commentaryDamagedPages.Add(page.Index + 1);
+                    break;
+                case AnnotationDamage.NonCommentaryOnly:
+                    otherDamagedPages.Add(page.Index + 1);
+                    break;
             }
         }
 
-        ReportUnreadableAnnotationsNote(sink, unreadablePages, pages.Count);
+        ReportDamagedAnnotationsNotes(sink, commentaryDamagedPages, otherDamagedPages, pages.Count);
         return comments;
     }
 
@@ -193,14 +209,17 @@ internal static class PdfAnnotationExtractor
     ///     Reads and converts one page's annotations, reporting failure as data rather than as an
     ///     exception.
     /// </summary>
+    /// <param name="document">The open document, used to resolve a damaged entry's type.</param>
     /// <param name="page">The page to read.</param>
     /// <param name="comments">
     ///     The reviewer comments read from the page: every comment PdfKit could read, or empty when
     ///     reading the page faulted.
     /// </param>
     /// <returns>
-    ///     <see langword="true"/> when every annotation on the page was read; <see langword="false"/>
-    ///     when PdfKit skipped an unreadable annotation entry or reading the page faulted.
+    ///     <see cref="AnnotationDamage.None"/> when every annotation on the page was read;
+    ///     <see cref="AnnotationDamage.NonCommentaryOnly"/> when every annotation PdfKit reported as
+    ///     damaged is of a type that carries no reviewer commentary; otherwise
+    ///     <see cref="AnnotationDamage.MayAffectCommentary"/>, including when reading the page faulted.
     /// </returns>
     /// <remarks>
     ///     PdfKit never throws for malformed annotation data; it skips an entry it cannot read (no
@@ -211,23 +230,96 @@ internal static class PdfAnnotationExtractor
     ///     PDF whose text and images extracted perfectly into an unreadable document on account of a
     ///     single damaged comment — losing far more than the comment was worth. Reads only.
     /// </remarks>
-    private static bool TryReadPageComments(PdfPage page, out IReadOnlyList<PdfReviewAnnotation> comments)
+    private static AnnotationDamage TryReadPageComments(
+        PdfDocument document, PdfPage page, out IReadOnlyList<PdfReviewAnnotation> comments)
     {
         try
         {
             var pageNumber = page.Index + 1;
-            comments = page.GetAnnotations(out var issues)
+            var annotations = page.GetAnnotations(out var issues);
+            comments = annotations
                 .Select(annotation => ToReviewComment(annotation, pageNumber))
                 .OfType<PdfReviewAnnotation>()
                 .ToList();
-            return issues.Count == 0;
+
+            if (issues.Count == 0)
+            {
+                return AnnotationDamage.None;
+            }
+
+            // A damaged annotation of a type that never carries commentary cost no reviewer comment
+            return issues.All(issue => IsKnownNonCommentary(document, page, annotations, issue))
+                ? AnnotationDamage.NonCommentaryOnly
+                : AnnotationDamage.MayAffectCommentary;
         }
 #pragma warning disable CA1031 // Any parser fault here is reported as a note, never allowed to abort an otherwise good extraction
         catch (Exception)
 #pragma warning restore CA1031
         {
             comments = [];
+            return AnnotationDamage.MayAffectCommentary;
+        }
+    }
+
+    /// <summary>
+    ///     Decides whether a damaged annotation entry is known to be of a type that carries no
+    ///     reviewer commentary.
+    /// </summary>
+    /// <param name="document">The open document, used to resolve the entry.</param>
+    /// <param name="page">The page whose <c>/Annots</c> array holds the entry.</param>
+    /// <param name="annotations">The annotations PdfKit could read from the page.</param>
+    /// <param name="issue">The defect PdfKit reported.</param>
+    /// <returns>
+    ///     <see langword="true"/> only when the entry's <c>/Subtype</c> can be read and is outside the
+    ///     commentary table; <see langword="false"/> when the entry could carry commentary or its type
+    ///     cannot be determined.
+    /// </returns>
+    /// <remarks>
+    ///     The entry's type comes from the annotation PdfKit returned at the same <c>/Annots</c>
+    ///     position when it read the annotation in part, and otherwise from the raw entry itself. An
+    ///     entry whose type cannot be read is treated as possible commentary, because claiming that no
+    ///     comment was lost must never be a guess. Reads only; a fault while resolving the entry is
+    ///     treated as an unknown type.
+    /// </remarks>
+    private static bool IsKnownNonCommentary(
+        PdfDocument document, PdfPage page, IReadOnlyList<PdfAnnotation> annotations, PdfAnnotationIssue issue)
+    {
+        if (issue.Index < 0)
+        {
             return false;
+        }
+
+        var subtype = annotations.FirstOrDefault(annotation => annotation.Index == issue.Index)?.Subtype?.Value
+                      ?? ReadRawSubtype(document, page, issue.Index);
+        return subtype is not null && !CommentaryAnnotationTypes.Contains(subtype);
+    }
+
+    /// <summary>
+    ///     Reads the <c>/Subtype</c> of a raw <c>/Annots</c> entry PdfKit could not turn into an annotation.
+    /// </summary>
+    /// <param name="document">The open document, used to follow references.</param>
+    /// <param name="page">The page whose <c>/Annots</c> array holds the entry.</param>
+    /// <param name="index">The zero-based position of the entry.</param>
+    /// <returns>The subtype name, or <see langword="null"/> when the entry or its type cannot be read.</returns>
+    /// <remarks>
+    ///     A skipped entry (for example a <c>Link</c> with no valid <c>/Rect</c>) is still usually a
+    ///     dictionary that names its type. Any fault while following a damaged reference means the
+    ///     type is unknown. Reads only.
+    /// </remarks>
+    private static string? ReadRawSubtype(PdfDocument document, PdfPage page, int index)
+    {
+        try
+        {
+            var entries = page.Dictionary.Get<PdfArray>("Annots", document);
+            return entries is not null && index < entries.Count
+                ? entries.Get<PdfDictionary>(index, document)?.Get<PdfName>("Subtype", document)?.Value
+                : null;
+        }
+#pragma warning disable CA1031 // An unreadable entry is an unknown type, never a fault that escapes
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return null;
         }
     }
 
@@ -281,35 +373,76 @@ internal static class PdfAnnotationExtractor
     }
 
     /// <summary>
-    ///     Reports a plain note naming the pages whose annotations could not be read.
+    ///     Reports plain notes naming the pages whose annotations could not be fully read.
     /// </summary>
     /// <param name="sink">The sink to report through.</param>
-    /// <param name="unreadablePages">The 1-based numbers of the pages with an annotation that could not be read.</param>
+    /// <param name="commentaryDamagedPages">
+    ///     The 1-based numbers of the pages with a damaged annotation that could have carried a reviewer comment.
+    /// </param>
+    /// <param name="otherDamagedPages">
+    ///     The 1-based numbers of the pages whose only damaged annotations are of types that carry no commentary.
+    /// </param>
     /// <param name="selectedPages">The number of pages the extraction walked.</param>
     /// <remarks>
     ///     An attempted step that could not complete is exactly what an
     ///     <see cref="ExtractionNote"/> exists to carry, and comments lost in silence would leave the
-    ///     output looking complete while missing a reviewer's words. Nothing is reported when every
-    ///     page was read, because a document that simply carries no annotations has nothing
-    ///     incomplete about it. Side effect: records a note on the sink.
+    ///     output looking complete while missing a reviewer's words. The two kinds of damage get
+    ///     separate notes so a broken link is never reported as a lost comment. Nothing is reported
+    ///     when every page was read, because a document that simply carries no annotations has
+    ///     nothing incomplete about it. Side effect: records up to two notes on the sink.
     /// </remarks>
-    private static void ReportUnreadableAnnotationsNote(
-        IExtractionSink sink, List<int> unreadablePages, int selectedPages)
+    private static void ReportDamagedAnnotationsNotes(
+        IExtractionSink sink, List<int> commentaryDamagedPages, List<int> otherDamagedPages, int selectedPages)
     {
-        if (unreadablePages.Count == 0)
+        if (commentaryDamagedPages.Count > 0)
         {
-            return;
+            sink.ReportNote(new ExtractionNote(
+                $"Annotations could not be read on {DescribePages(commentaryDamagedPages, selectedPages)}; "
+                + "reviewer comments in the unreadable annotations are not included."));
         }
 
+        if (otherDamagedPages.Count > 0)
+        {
+            sink.ReportNote(new ExtractionNote(
+                $"Annotations that carry no reviewer commentary (such as links) could not be fully read on "
+                + $"{DescribePages(otherDamagedPages, selectedPages)}; no reviewer comment was affected."));
+        }
+    }
+
+    /// <summary>
+    ///     Formats a bounded "n of m selected pages (pages ...)" phrase.
+    /// </summary>
+    /// <param name="pageNumbers">The 1-based page numbers to name, in page order.</param>
+    /// <param name="selectedPages">The number of pages the extraction walked.</param>
+    /// <returns>A phrase such as <c>1 of 2 selected pages (pages 1)</c>.</returns>
+    /// <remarks>Invariant formatting keeps the note text byte-identical across locales. Pure.</remarks>
+    private static string DescribePages(List<int> pageNumbers, int selectedPages)
+    {
         var named = string.Join(
             ", ",
-            unreadablePages.Take(MaxNamedPages).Select(number => number.ToString(CultureInfo.InvariantCulture)));
-        var pageList = unreadablePages.Count > MaxNamedPages ? $"{named}, and others" : named;
+            pageNumbers.Take(MaxNamedPages).Select(number => number.ToString(CultureInfo.InvariantCulture)));
+        var pageList = pageNumbers.Count > MaxNamedPages ? $"{named}, and others" : named;
+        return $"{pageNumbers.Count.ToString(CultureInfo.InvariantCulture)} of "
+               + $"{selectedPages.ToString(CultureInfo.InvariantCulture)} selected pages (pages {pageList})";
+    }
 
-        sink.ReportNote(new ExtractionNote(
-            $"Annotations could not be read on {unreadablePages.Count.ToString(CultureInfo.InvariantCulture)} of "
-            + $"{selectedPages.ToString(CultureInfo.InvariantCulture)} selected pages (pages {pageList}); "
-            + "reviewer comments in the unreadable annotations are not included."));
+    /// <summary>
+    ///     How badly reading one page's annotations went, as far as reviewer commentary is concerned.
+    /// </summary>
+    /// <remarks>
+    ///     Kept as three states rather than a flag so the note can tell a possibly lost comment from a
+    ///     damaged link, which matter differently to a reader.
+    /// </remarks>
+    private enum AnnotationDamage
+    {
+        /// <summary>Every annotation on the page was read.</summary>
+        None,
+
+        /// <summary>Only annotations of types that never carry commentary were damaged.</summary>
+        NonCommentaryOnly,
+
+        /// <summary>A damaged annotation could have carried a reviewer comment, or the page faulted.</summary>
+        MayAffectCommentary
     }
 }
 

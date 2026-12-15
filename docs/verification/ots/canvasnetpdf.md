@@ -6,63 +6,77 @@ Requirements for this OTS item are defined in the CanvasNet.Pdf OTS Software Req
 ### Required Functionality
 
 CanvasNet.Pdf is the managed rasterization API `DemaConsulting.DocDown.Pdf.Rendering` is built on, and the
-single-image decoder `DemaConsulting.DocDown.Pdf` decodes embedded images with. It must rasterize a PDF page to
-an in-memory surface at a requested DPI through a fully managed API, with no native asset and no
-runtime-identifier-specific resolution, and it must decode one embedded image listed by PdfKit to a
-PNG, pass a faithful JPEG through unchanged, and report a stable reason for an image it cannot deliver.
+single-image decoder `DemaConsulting.DocDown.Pdf` decodes embedded images with. It must rasterize a PDF page's visible
+area to an in-memory surface at a requested DPI through a fully managed API, with no native asset and no
+runtime-identifier-specific resolution, and it must decode one embedded image listed by PdfKit to a PNG, pass a JPEG
+through unchanged only when its stored file is faithful to the drawn image, and report a stable reason for an image it
+cannot deliver.
 
 ### Verification Approach
 
-**CanvasNet.Pdf is verified by transitive evidence from the `DemaConsulting.DocDown.Pdf.Rendering` and
-`DemaConsulting.DocDown.Pdf` test suites.** This
-is stated explicitly because it is a deliberate choice rather than an omission. Per the
-software-items standard, a dedicated OTS test project is required only *if no other verification
-evidence is available*. That is not the case here: unlike the repository's build-time tools,
-CanvasNet.Pdf is a runtime library on the critical path of every rendered page, and the tests named
-below each drive its managed rasterization API end to end, on four target frameworks, across the
-full CI operating-system matrix, since it carries no runtime-identifier-specific asset to limit where
-it runs.
+**CanvasNet.Pdf is verified by the DocDown tests that exercise the functionality DocDown uses, in the
+`DemaConsulting.DocDown.Pdf.Rendering` and `DemaConsulting.DocDown.Pdf` test suites.** CanvasNet.Pdf is a runtime
+library on the critical path of every rendered page and every decoded embedded image, and the tests named below each
+drive its managed API end to end, on net10.0 and net11.0, across the full CI operating-system matrix, since it carries
+no runtime-identifier-specific asset to limit where it runs. No OTS-specific test is written: the DocDown tests
+already drive the exact paths DocDown uses.
 
-To avoid overclaiming, the evidence is the specific tests that actually call CanvasNet.Pdf's
-rasterization path — no broader set is cited. Tests that only register the backend, assert the
-descriptor, or inspect the public surface are not claimed here, because they execute none of
-CanvasNet.Pdf's code. No `test/OtsSoftwareTests/` project is created, because it would re-test the
-same library path the rendering suite already exercises against real documents.
+To avoid overclaiming, the evidence is the specific tests that actually call CanvasNet.Pdf — no broader set is cited.
+Tests that only register the backend, assert the descriptor, or inspect the public surface are not claimed here,
+because they execute none of CanvasNet.Pdf's code. The no-native-asset property is evidenced by the inspection of the
+shipped tool package.
 
 ### Test Environment
 
 The evidence is produced by the standard `DemaConsulting.DocDown.Pdf.Rendering` and `DemaConsulting.DocDown.Pdf`
-test runs: xUnit v3 under the .NET
-SDK, targeting net10.0 and net11.0, across the full CI operating-system matrix, since
-CanvasNet.Pdf is fully managed and runs identically on every platform in the matrix.
+test runs — xUnit v3 under the .NET SDK, targeting net10.0 and net11.0, across the full CI operating-system matrix —
+and by the FileAssert package checks run against the packed tool package.
 
 ### Test Scenarios
 
 #### Managed rasterization of a page at a requested DPI
 
 **Tests**: `PageRenderer_Render_SinglePage_ReturnsValidPng`,
+`PageRenderer_Render_CropBoxPartlyOutsideMediaBox_SizesToVisibleArea`,
 `PdfPageRenderingExtractor_ExtractAsync_RenderRequested_WritesPagePngs`,
-`DocDownPdfRendering_Render_GeneratedPdf_ProducesValidPngPages`
+`DocDownPdfRendering_Render_GeneratedPdf_ProducesValidPngPages`,
+`DocDownPdfRendering_Render_CroppedPage_RendersVisibleAreaOnly`
 
-The first calls CanvasNet.Pdf's `PdfDocument.Render` directly through `PageRenderer` and proves it rasterizes a valid
-surface for a single page of a document `PageRenderer` opened with PdfKit and wrapped, which `PngCodec.Save` then
-encodes to a valid PNG. The second proves the same call path inside a real extraction writes a page PNG. The third
-proves it end to end through the engine, producing a valid PNG of plausible dimensions for the requested DPI. Together
-they are direct evidence that CanvasNet.Pdf rasterizes a page at a requested DPI through its managed API, without
-DocDown naming any CanvasNet.Pdf type outside `PageRenderer.cs`. Evidence for `DocDown-OTS-CanvasNetPdf`.
+The first calls CanvasNet.Pdf's `PdfDocument.Render` through `PageRenderer` and proves it rasterizes a valid surface
+for a single page of a document `PageRenderer` opened with PdfKit and wrapped. The second and fifth prove a page whose
+crop box is smaller than, and partly outside, its media box is rendered at exactly the size of their overlap, at the
+unit and system level. The third proves the call path inside a real extraction writes a page PNG, and the fourth
+proves it end to end through the engine. Within `DemaConsulting.DocDown.Pdf.Rendering`, no CanvasNet.Pdf type is
+named outside `PageRenderer.cs`. Evidence for `DocDown-OTS-CanvasNetPdf`.
 
 #### Single-image decoding
 
 **Tests**: `PdfImageExtractor_AddImage_DctImage_SetsPassthroughTransformHint`,
 `PdfImageExtractor_AddImage_FlateImage_SetsDecodedToPngTransformHint`,
 `PdfImageExtractor_AddImage_JpxImage_SetsDecodedToPngTransformHint`,
+`PdfImageExtractor_Extract_JpegWithDecodeInversion_DecodesToPngInsteadOfPassthrough`,
+`PdfImageExtractor_Extract_InlineImage_ListsAndDecodesToPng`,
 `PdfImageExtractor_Extract_UndecodableEncoding_ReportsPlainNoteAndWritesNothingForIt`,
-`PdfImageExtractor_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote`
+`PdfImageExtractor_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote`,
+`PdfImageExtractor_Extract_UnsupportedJpegThatCannotBeRead_ReportsUndecodable`,
+`PdfImageExtractor_Extract_ImageLargerThanDeclaredUnderCallerLimit_ReportsSizeSkip`,
+`PdfImageExtractor_Extract_ImageBeyondDecoderCeilingWithoutLimit_ReportsUndecodableWithReason`,
+`DocDownPdf_Extract_NonFaithfulJpeg_IsDecodedToPng`
 
-The first proves a faithful JPEG is returned as its exact source bytes. The second and third prove a
-Flate sample buffer and a lossless JPEG 2000 codestream are decoded to PNG files of the image's size;
-the third also checks decoded pixels against the codestream's known gradient, because PNG bytes can
-differ between .NET runtimes. The fourth proves a JBIG2 image is reported with the decoder's reason
-("JBIG2Decode is not supported") rather than thrown. The fifth proves a CMYK JPEG is reported as
-unsupported with a reason naming CMYK, which the extractor carries into its note. Evidence for
+These prove, in order of the list: a faithful JPEG is returned as its exact source bytes; a Flate sample buffer and a
+lossless JPEG 2000 codestream are decoded to PNG files of the image's size (the JPEG 2000 one checked pixel by pixel,
+because PNG bytes can differ between .NET runtimes); a JPEG with a `/Decode` inversion is decoded rather than passed
+through; an inline image is decoded to its known pixels; a JBIG2 image is reported with the decoder's reason rather
+than thrown; a CMYK JPEG is reported as unsupported with a reason naming CMYK; a transport filter the decoder does not
+implement is reported as unsupported with a reason naming it; an image larger than it declares is refused as too
+large under the pixel limit derived from the caller's limit; an image beyond the 8192-pixel ceiling is refused with
+the decoder's reason; and a non-faithful JPEG is decoded end to end through the engine. Within
+`DemaConsulting.DocDown.Pdf`, no CanvasNet.Pdf type is named outside `PdfImageExtractor.cs`. Evidence for
 `DocDown-OTS-CanvasNetPdf-ImageDecoding`.
+
+#### The shipped package carries no native asset
+
+**Test**: `DocDownTool_Package_CarriesNoNativeAssets` (FileAssert, `packages` tag)
+
+Checks the packed tool package, which carries CanvasNet.Pdf and its dependencies, has nothing under `runtimes/`.
+Evidence for `DocDown-OTS-CanvasNetPdf`.

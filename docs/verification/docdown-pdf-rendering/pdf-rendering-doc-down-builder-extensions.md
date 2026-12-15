@@ -10,12 +10,12 @@ builder.
 `PdfRenderingDocDownBuilderExtensionsTests.cs` in `DemaConsulting.DocDown.Pdf.Rendering.Tests`.
 
 Nothing is mocked: a real builder is used and a real engine is built from it, because the observable
-behavior under test is exactly what a host observes. The no-CanvasNet-type property is verified
+behavior under test is exactly what a host observes. The no-dependency-type property is verified
 **structurally** by reflecting over every exported type's public members and failing if any signature
-type belongs to the CanvasNet.Pdf or CanvasNet assembly. The check inspects the declared parameter,
-return, property, and field types of each member; it does not expand generic type arguments, so a
-CanvasNet type that appears only as a generic argument (for example inside a collection) is not
-detected by this test.
+type belongs to the CanvasNet.Pdf, CanvasNet, or PdfKit assemblies. The check inspects the declared
+parameter, return, property, and field types of each member; it does not expand generic type
+arguments, so a CanvasNet or PdfKit type that appears only as a generic argument (for example inside
+a collection) is not detected by this test.
 
 ### Test Environment
 
@@ -29,7 +29,7 @@ detected by this test.
 
 Per IEC 62304 §5.5.2, a `PdfRenderingDocDownBuilderExtensions` unit test run passes when the call
 registers exactly one rendering extractor; when it returns the same builder instance; when a missing
-builder is rejected at the call; and when no CanvasNet.Pdf or CanvasNet type appears on any
+builder is rejected at the call; and when no CanvasNet.Pdf, CanvasNet, or PdfKit type appears on any
 public member of the package's exported types.
 
 ### Test Scenarios
@@ -57,11 +57,11 @@ for `DocDownPdfRendering-PdfRenderingDocDownBuilderExtensions-ReturnsBuilderForC
 Proves the failure happens where the mistake was made. Evidence for
 `DocDownPdfRendering-PdfRenderingDocDownBuilderExtensions-RejectsNullBuilder`.
 
-#### No CanvasNet type reaches the public surface
+#### No CanvasNet or PdfKit type reaches the public surface
 
 **Test**: `PublicApi_AllPublicMembers_ExposeNoCanvasNetTypes`
 
-Proves, by reflection over every exported type's members, that no CanvasNet.Pdf or CanvasNet type
+Proves, by reflection over every exported type's members, that no CanvasNet.Pdf, CanvasNet, or PdfKit type
 appears on the public surface, so a host can reference the seam without those types entering its
 compilation. Evidence for
 `DocDownPdfRendering-PdfRenderingDocDownBuilderExtensions-NoCanvasNetTypeOnSurface`.

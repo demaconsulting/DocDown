@@ -15,7 +15,9 @@ it is the layout companion of `PdfKit.Core`, is fully managed with no dependency
 - `PdfLayoutOptions` with `PageIndexes`, `HiddenText` (`Include`), `AnnotationAppearances` (`None`),
   `RegionDetection` (`Tagged`), `HonorArtifacts` (`false`), `IncludeImages` (`false`), and `Text` (`null`, so no
   Unicode normalization or ligature expansion)
-- `PdfLayoutDocument.Pages`; `PdfLayoutPage.PageIndex`, `Blocks`, and `Decorations`
+- `PdfLayoutDocument.Pages`; `PdfLayoutPage.PageIndex`, `Blocks`, `Decorations`, and `IsTruncated` (a page whose
+  letters the analysis cut short at its 250 000-letter bound or a limit of `PdfKit.Core`'s text extraction, which
+  `PdfTextExtractor` names in a plain note)
 - `PdfLayoutBlock.Text`, `HeadingLevel`, and `StructureType`; `PdfLayoutDecoration.Kind` and `Text`
 
 The options are pinned explicitly so that DocDown's content contract is stated in DocDown's code rather than inherited
@@ -34,7 +36,9 @@ once per extraction, over the selected pages of the already-open `PdfKit.Core` d
 **Containment as a risk control.** `PdfKit.Layout` types appear only in `PdfTextExtractor.cs` and in no public
 signature; the same reflection test that guards `PdfKit.Core` covers it.
 
-**Native assets.** None. `PdfKit.Layout` is fully managed, and its only dependency is `PdfKit.Core`.
+**Native assets.** None. `PdfKit.Layout` is fully managed, and its only dependency is `PdfKit.Core`. The inspection of
+the shipped tool package (`DocDownTool_Package_CarriesNoNativeAssets`), which carries it, checks nothing is under
+`runtimes/`.
 
 ### Licensing
 

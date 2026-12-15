@@ -6,14 +6,17 @@ for this OTS item are defined in the PdfKit.Layout OTS Software Requirements doc
 ### Required Functionality
 
 PdfKit.Layout is the managed layout analysis `DemaConsulting.DocDown.Pdf` renders page text from. It must analyze
-pages through a fully managed API, group letters into words and blocks in reading order, and report the heading
-levels and structure types a tagged document declares — and none for a page laid out from geometry.
+pages through a fully managed API, group letters into words and blocks in reading order, flag a page whose letters it
+cut short, and report the heading levels and structure types a tagged document declares — and none for a page laid
+out from geometry.
 
 ### Verification Approach
 
-**PdfKit.Layout is verified by transitive evidence from the `DemaConsulting.DocDown.Pdf` test suite**, for the same
-reason as PdfKit.Core: it is on the critical path of every text extraction, and the tests named below drive it end
-to end on real PDFs. No `test/OtsSoftwareTests/` project is created.
+**PdfKit.Layout is verified by the DocDown tests that exercise the functionality DocDown uses, in the
+`DemaConsulting.DocDown.Pdf` test suite**, for the same reason as PdfKit.Core: it is on the critical path of every
+text extraction, and the tests named below drive it end to end on real PDFs. No OTS-specific test is written. The
+no-native-asset property is evidenced by the inspection of the shipped tool package
+(`DocDownTool_Package_CarriesNoNativeAssets`, FileAssert, `packages` tag), which carries it.
 
 ### Test Environment
 
@@ -31,11 +34,24 @@ Proves a full extraction renders page text through the analysis. Evidence for `D
 #### Words, blocks, and reading order
 
 **Tests**: `PdfTextExtractor_Extract_SingleTextPage_RendersParagraphsInReadingOrder`,
-`PdfTextExtractor_Extract_AnyPage_ProducesStructureRawPageTextDoesNot`
+`PdfTextExtractor_Extract_TwoColumnsDrawnOutOfOrder_RendersColumnsInReadingOrder`,
+`PdfTextExtractor_Extract_AnyPage_ProducesStructureRawPageTextDoesNot`,
+`DocDownPdf_Extract_TwoColumnPdfDrawnOutOfOrder_WritesColumnsInReadingOrder`
 
 A rendering that comes out in reading order, with word separation, and that demonstrably differs from the page's
-raw content-order letters is direct evidence the analysis grouped and ordered the text. Evidence for
+raw content-order letters is direct evidence the analysis grouped and ordered the text. The two-column fixture paints
+each right-column line before the left-column line beside it, so only an analysis that recovers reading order emits
+the whole left column before the right one, at the unit and system level. Evidence for
 `DocDown-OTS-PdfKitLayout-ReadingOrder`.
+
+#### A page cut short is flagged
+
+**Tests**: `PdfTextExtractor_Extract_PageBeyondLetterLimit_WritesTextFoundAndNotesTruncatedPage`,
+`DocDownPdf_Extract_PageBeyondLetterLimit_ReportsTruncatedPageNote`
+
+A page carrying 260 000 letters, more than the analysis reads, is flagged truncated while the text before the bound is
+still laid out, so the extractor writes that text and names the page in a note. Evidence for
+`DocDown-OTS-PdfKitLayout-ReportsTruncation`.
 
 #### Tagged headings
 

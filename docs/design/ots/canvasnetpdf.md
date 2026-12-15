@@ -47,9 +47,12 @@ parses damaged files leniently, and fails closed — throws — for a document i
 missing password, an exhausted resource limit, or a document with no usable page. `PageRenderer`'s
 caller isolates each such fault as a plain note. The image decoder never throws for content; every
 image it cannot deliver is reported with a stable reason code and a plain-language reason, which
-`PdfImageExtractor` carries into its note. CMYK, YCCK, and RGB-component JPEG data is not yet decodable
-(CanvasNet issue #248); for such an image `PdfImageExtractor` writes the stored JPEG bytes unchanged and
-says so in a note.
+`PdfImageExtractor` carries into its note. The decoder passes a JPEG through only when it judges the
+stored file faithful to the drawn image, and decodes any other JPEG it can (for example one with a
+`/Decode` inversion) to PNG. Some JPEG data is not yet decodable — CMYK, YCCK, and RGB-component data
+(CanvasNet issue #248), and arithmetic-coded, 12-bit, or lossless JPEG; for any `DCTDecode` image the
+decoder reports as `Unsupported`, `PdfImageExtractor` writes the stored JPEG file unchanged and says
+so in a note.
 
 **Version pinning.** The package reference is pinned to an exact version rather than a floating
 minimum, for the same reason `DemaConsulting.DocDown.Pdf` pins PdfKit — a floating reference could pick up a
@@ -72,7 +75,9 @@ seam without those types entering its own compilation.
 **Native assets.** None. Unlike the native-carrying package this one replaces, `CanvasNet.Pdf` and its dependencies —
 `CanvasNet`, `PdfKit.Core`, and `System.Numerics.Tensors` — are fully managed. `DemaConsulting.DocDown.Pdf.Rendering`'s
 published output contains no `runtimes/` folder and no `.dll`, `.so`, or `.dylib` native binary, and the package
-declares no `<RuntimeIdentifier>`.
+declares no `<RuntimeIdentifier>`. The inspection of the shipped tool package
+(`DocDownTool_Package_CarriesNoNativeAssets`), which carries `CanvasNet.Pdf` and its dependencies, checks it carries
+nothing under `runtimes/`.
 
 ### Licensing
 

@@ -34,12 +34,14 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         in nothing, which is the exact failure this unit exists to prevent.
 ///     </para>
 ///     <para>
-///         The single exception is a JPEG the decoder does not yet support (for example CMYK or
-///         YCCK data). Its stored <c>DCTDecode</c> stream is still a complete JPEG file, so it is
-///         written unchanged as <c>.jpg</c>, labeled a passthrough — which is exactly what happened to
-///         it — and named in a note that says it was passed through undecoded and why. That fallback
-///         is taken only when the stream decodes to nothing but its JPEG layer, so the bytes on disk
-///         are always the JPEG file itself.
+///         The single exception is a <c>DCTDecode</c> image the decoder reports as unsupported for
+///         any reason (for example CMYK or YCCK data, an arithmetic-coded, 12-bit, or lossless JPEG,
+///         or a filter in front of the JPEG layer it cannot undo). Its stored stream still ends in a
+///         complete JPEG file, so that file is written unchanged as <c>.jpg</c>, labeled a
+///         passthrough — which is exactly what happened to it — and named in a note that says it was
+///         passed through undecoded and why. That fallback is taken only when PdfKit can reduce the
+///         stream to nothing but its JPEG layer, so the bytes on disk are always the JPEG file
+///         itself; otherwise the image is reported as undecodable like any other.
 ///     </para>
 ///     <para>
 ///         Images that cannot be delivered are counted, grouped by encoding and the decoder's
@@ -456,8 +458,8 @@ internal static class PdfImageExtractor
     /// <param name="accounting">The completed accounting supplying the counts and reasons.</param>
     /// <remarks>
     ///     The images are on disk, so this is not a loss; but they were never checked by a decoder,
-    ///     and a consumer deserves to know that a JPEG in a color model many viewers mishandle reached
-    ///     it unchanged. Side effect: records a note on the sink.
+    ///     and a consumer deserves to know that a JPEG reached it unchanged and unverified, with the
+    ///     decoder's reason for not decoding it. Side effect: records a note on the sink.
     /// </remarks>
     private static void ReportUndecodedPassthroughNote(IExtractionSink sink, ImageAccounting accounting)
     {

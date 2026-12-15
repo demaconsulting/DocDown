@@ -8,8 +8,9 @@ and adds the one thing that backend cannot: raster images of the pages themselve
 separately distributed, opt-in NuGet package that a host registers explicitly alongside
 `DemaConsulting.DocDown.Core` and `DemaConsulting.DocDown.Pdf`.
 
-It rasterizes through `DemaConsulting.CanvasNet.Pdf`/`DemaConsulting.CanvasNet`, a fully-managed PDF
-rendering stack with no native binaries. Page rendering is still a separate package from
+It opens each document with `DemaConsulting.PdfKit.Core` and rasterizes it through
+`DemaConsulting.CanvasNet.Pdf`/`DemaConsulting.CanvasNet`, a fully-managed PDF rendering stack with no
+native binaries. Page rendering is still a separate package from
 `DemaConsulting.DocDown.Pdf` because it is a distinct architectural concern — rasterization versus parsing — and an
 additional dependency a consumer who only needs text and metadata should not have to carry, not
 because of any native-binary consequence; both packages are fully managed and
@@ -26,11 +27,14 @@ rasterization — rather than several. Three units divide the work.
   could be absent; delegates the managed aspects to the base PDF backend; drives the rasterization of
   the requested pages; reports a plain note when a page it attempted could not be rasterized; and
   returns `Produced` unless the delegated managed extraction reports `Unreadable`.
-- **PageRenderer** is the single rasterization seam. It opens a `CanvasNet.Pdf.PdfDocument` per call,
-  rasterizes one page to a `Surface`, and encodes it to PNG bytes with `PngCodec`. It is the only
-  place a CanvasNet.Pdf or CanvasNet type appears; no other DocDown type names either package.
+- **PageRenderer** is the single rasterization seam. On every call it opens the document with PdfKit,
+  wraps that document for CanvasNet.Pdf (`PdfDocument.Open(PdfKit.PdfDocument)`), rasterizes one page
+  to a `Surface`, and encodes it to PNG bytes with `PngCodec`; it also reads the page count from
+  PdfKit. It is the only place in this package a CanvasNet.Pdf, CanvasNet, or PdfKit type appears.
+  (The delegated `DemaConsulting.DocDown.Pdf` package names PdfKit and CanvasNet.Pdf types inside its
+  own units, behind its own public surface.)
 - **PdfRenderingDocDownBuilderExtensions** is the one visible edge from a host to this package: the
-  single `AddPdfRendering` call that registers the backend. It carries no CanvasNet type on
+  single `AddPdfRendering` call that registers the backend. It carries no CanvasNet or PdfKit type on
   its surface, so a host can reference it without those types entering its own compilation.
 
 ### The single-backend selection problem, and its resolution
@@ -133,15 +137,13 @@ machine-enforced by a reflection test over the package's exported types.
   restore time, with nothing to probe for at run time, so `ProbeAvailability()` always reports page
   rendering as available; a plain extraction that does not request rendering still pays nothing,
   because the backend is only selected and only opens a document when rendering is requested.
-- **Independent per-call document instances.** `PageRenderer` opens and disposes its own
-  `PdfDocument` per call rather than sharing mutable state across calls, so concurrent renders do not
-  corrupt each other's state. The one shared mutable state in the dependency graph — CanvasNet's
-  lazily-built system font catalog and its bundled-fallback font cache — is confirmed safe for
-  concurrent use by design, not merely assumed: the catalog build is a one-time `Lazy<T>` in
-  execution-and-publication mode, so concurrent callers block on a single build and share its
-  published result, and the fallback cache is a dictionary guarded by a dedicated lock around both
-  lookup and population. The concurrent-render test in this package's test suite is the regression
-  guard for this behavior.
+- **Independent per-call document instances.** `PageRenderer` opens and disposes its own PdfKit document and
+  CanvasNet.Pdf wrapper per call rather than sharing mutable state across calls, so concurrent renders do not corrupt
+  each other's state. The one shared mutable state in the dependency graph — CanvasNet's lazily-built system font
+  catalog and its bundled-fallback font cache — is confirmed safe for concurrent use by design, not merely assumed: the
+  catalog build is a one-time `Lazy<T>` in execution-and-publication mode, so concurrent callers block on a single build
+  and share its published result, and the fallback cache is a dictionary guarded by a dedicated lock around both lookup
+  and population. The concurrent-render test in this package's test suite is the regression guard for this behavior.
 
 ## Data Flow
 
@@ -168,18 +170,23 @@ machine-enforced by a reflection test over the package's exported types.
 ## Design Constraints
 
 - **CanvasNet.Pdf replaces the previously used PDFtoImage (PDFium/SkiaSharp) backend.** CanvasNet.Pdf
-  is fully managed, with its only transitive dependency being `System.Numerics.Tensors`, confirmed
-  to carry no native binaries. Adopting it removes the per-runtime-identifier native asset, the
+  is fully managed. Its dependencies are CanvasNet and PdfKit.Core, both fully managed, and through
+  CanvasNet the managed `System.Numerics.Tensors`; the shipped tool package is inspected to confirm
+  none carries a native binary. Adopting it removes the per-runtime-identifier native asset, the
   publish-matrix and single-file-extraction concerns, and the process-wide rasterization lock that a
   native rasterizer required.
 - **No `<RuntimeIdentifier>` in the library project, and nothing RID-specific to resolve.** The
   package is RID-agnostic end to end: a framework-dependent reference and a self-contained
   single-file publish behave the same way on every supported platform, because there is no
   per-runtime-identifier native asset to select at publish or run time.
-- **Thread-safety is not documented by CanvasNet.Pdf either way.** This package does not rely on any
-  shared mutable rasterization state: `PageRenderer` opens, uses, and disposes its own
-  `PdfDocument` per call. See the font-catalog residual risk recorded under Risk Control Measures
-  above.
+- **Thread-safety is not documented by CanvasNet.Pdf or PdfKit either way.** This package does not
+  rely on any shared mutable parsing or rasterization state: `PageRenderer` opens, uses, and disposes
+  its own PdfKit document and CanvasNet.Pdf wrapper per call, and PdfKit documents one document per
+  thread, which this satisfies. See the font-catalog residual risk recorded under Risk Control
+  Measures above.
+- **The rendered extent is the visible page area.** CanvasNet.Pdf sizes a rendered page by its crop
+  box limited to its media box, so a page that declares printer's marks or bleed outside its crop box
+  renders as a reader sees it.
 - **Trim and AOT compatibility are unverified for this stack.** They are not claimed. `PublishTrimmed`
   and AOT are left off, and this constraint is recorded rather than worked around; explicit,
   reflection-free registration keeps single-file publish viable regardless.

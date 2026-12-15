@@ -30,7 +30,9 @@ markdown formatting.
 Per IEC 62304 Section 5.5.2, a `PdfTextExtractor` unit test run passes when a page's text is emitted
 in reading order; when the output is not the page's raw content-order text; when every selected page
 produces its boundary marker; when a declared document title heads the output; when image links appear
-under the page they came from; when text-free or empty inputs yield zero heading and paragraph counts;
+under the page they came from; when two columns painted interleaved are emitted column by column;
+when a page cut short by a text-extraction limit keeps its text so far and is named in a note, while
+an ordinary page records no note; when text-free or empty inputs yield zero heading and paragraph counts;
 when headings a tagged PDF declares are written at their declared level; when untagged PDFs do not
 acquire invented headings; and when page text set apart as an artifact or a decoration is still
 written to the page content. Any raw-page-text output, misplaced image link, invented heading, or
@@ -43,7 +45,28 @@ dropped header or footer text is a failure.
 **Test**: `PdfTextExtractor_Extract_SingleTextPage_RendersParagraphsInReadingOrder`
 
 Proves the upper line of a simple page precedes the lower line in the emitted markdown. Evidence for
-`DocDownPdf-PdfTextExtractor-ReadingOrder`.
+`DocDownPdf-PdfTextExtractor-ReadingOrder`. This fixture paints its lines in reading order, so on
+its own it does not distinguish reading order from paint order; the next scenario does.
+
+#### Two columns drawn out of order are emitted in reading order
+
+**Test**: `PdfTextExtractor_Extract_TwoColumnsDrawnOutOfOrder_RendersColumnsInReadingOrder`
+
+The fixture paints each right-column line before the left-column line beside it, and the test first
+confirms that the parser's raw letters start with the right column. Proves the emitted markdown
+holds every left-column line before every right-column line, each column top to bottom, and that no
+note is recorded for an ordinary page. Paint-order output would fail it. Evidence for
+`DocDownPdf-PdfTextExtractor-ReadingOrder`, `DocDownPdf-PdfTextExtractor-NotesTruncatedPages` (no
+note when nothing was cut short), and `DocDown-OTS-PdfKitLayout-ReadingOrder`.
+
+#### A page cut short by a text-extraction limit is named in a note
+
+**Test**: `PdfTextExtractor_Extract_PageBeyondLetterLimit_WritesTextFoundAndNotesTruncatedPage`
+
+The fixture draws 260 000 letters on one page, more than the 250 000 the layout analysis reads.
+Proves the marker line drawn before the limit is still written and that one note names page 1 and
+says its text was cut short. Evidence for `DocDownPdf-PdfTextExtractor-NotesTruncatedPages` and
+`DocDown-OTS-PdfKitLayout-ReportsTruncation`.
 
 #### The output is not the parser's raw page text
 
@@ -126,3 +149,10 @@ placement, with no linked requirement.
 **Test**: `PdfTextExtractor_Extract_NullPages_ThrowsArgumentNullException`
 
 Proves the page list is mandatory. This is a defensive test with no linked requirement.
+
+#### A null sink is rejected
+
+**Test**: `PdfTextExtractor_Extract_NullSink_ThrowsArgumentNullException`
+
+Proves a missing sink, which carries the truncated-pages note, is refused at the boundary with
+`ArgumentNullException`.

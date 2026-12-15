@@ -1,4 +1,5 @@
 using DemaConsulting.DocDown.Pdf.Tests.TestData;
+using DemaConsulting.DocDown.TestSupport;
 using DemaConsulting.PdfKit;
 using DemaConsulting.PdfKit.Layout;
 
@@ -30,13 +31,71 @@ public class PdfTextExtractorTests
         var pages = document.Pages;
 
         // Act: render the page
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, "Simple", [], Ct);
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, "Simple", [], new RecordingSink(), Ct);
 
         // Assert: both lines are present and the upper one comes first, as a reader would read them
         Assert.True(result.ParagraphCount > 0);
         var heading = result.Markdown.IndexOf("Introduction", StringComparison.Ordinal);
         var body = result.Markdown.IndexOf("quick brown fox", StringComparison.Ordinal);
         Assert.True(heading >= 0 && body > heading, "the page text is missing or out of reading order");
+    }
+
+    /// <summary>
+    ///     Proves two columns drawn interleaved and out of order are rendered column by column, in
+    ///     the order a reader reads them.
+    /// </summary>
+    /// <remarks>
+    ///     The fixture paints each right-column line before the left-column line beside it, so text
+    ///     emitted in paint order would start with the right column and alternate between the two.
+    ///     The fixture is first confirmed to be drawn that way, so the assertion on the output order
+    ///     can only pass when reading order is recovered from the page geometry.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_TwoColumnsDrawnOutOfOrder_RendersColumnsInReadingOrder()
+    {
+        // Arrange: a page whose paint order interleaves the columns, right column first
+        using var document = PdfFixtures.Open(PdfFixtures.TwoColumnsDrawnOutOfOrder());
+        var pages = document.Pages;
+        var paintOrder = string.Concat(
+            global::DemaConsulting.PdfKit.PdfTextExtractor.Extract(pages[0], null, Ct).Letters.Select(letter => letter.Text));
+        Assert.StartsWith("Right", paintOrder, StringComparison.Ordinal);
+
+        // Act: render the page
+        var sink = new RecordingSink();
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], sink, Ct);
+
+        // Assert: every left-column line precedes every right-column line, each column top to bottom
+        var lines = PdfFixtures.TwoColumnLeftLines.Concat(PdfFixtures.TwoColumnRightLines).ToList();
+        var positions = lines.Select(line => result.Markdown.IndexOf(line, StringComparison.Ordinal)).ToList();
+        Assert.All(positions, position => Assert.True(position >= 0, "a column line is missing from the output"));
+        Assert.Equal(positions.Order().ToList(), positions);
+
+        // Assert: and an ordinary page needs no note
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves a page whose text a limit cut short keeps the text before the limit and is named in a note.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_PageBeyondLetterLimit_WritesTextFoundAndNotesTruncatedPage()
+    {
+        // Arrange: a page with more letters than layout analysis reads
+        using var document = PdfFixtures.Open(PdfFixtures.WithTruncatedPageText());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(
+            document, document.Pages, null, [], sink, Ct);
+
+        // Assert: the text found before the limit is still delivered
+        Assert.Contains("Marker text before the limit", result.Markdown, StringComparison.Ordinal);
+
+        // Assert: and one note names the truncated page and says the rest is missing
+        var note = Assert.Single(sink.Notes).Message;
+        Assert.Contains("1 of 1 selected pages", note, StringComparison.Ordinal);
+        Assert.Contains("(pages 1)", note, StringComparison.Ordinal);
+        Assert.Contains("cut short", note, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -58,7 +117,7 @@ public class PdfTextExtractorTests
             global::DemaConsulting.PdfKit.PdfTextExtractor.Extract(pages[0], null, Ct).Letters.Select(letter => letter.Text));
 
         // Act: render the page through the structured pipeline
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], Ct);
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], new RecordingSink(), Ct);
 
         // Assert: the output is not the raw concatenation, yet carries the same words
         Assert.NotEqual(rawPageText, result.Markdown);
@@ -81,7 +140,7 @@ public class PdfTextExtractorTests
         var pages = document.Pages;
 
         // Act: render every page
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], Ct);
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], new RecordingSink(), Ct);
 
         // Assert: each page contributes its own marker, in order
         Assert.Contains("<!-- docdown:page 1 -->", result.Markdown, StringComparison.Ordinal);
@@ -102,7 +161,7 @@ public class PdfTextExtractorTests
         var pages = document.Pages;
 
         // Act: render with the title supplied
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, "Quarterly Report", [], Ct);
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, "Quarterly Report", [], new RecordingSink(), Ct);
 
         // Assert: the title is the document's first heading, so content.md is self-identifying
         Assert.StartsWith("# Quarterly Report", result.Markdown, StringComparison.Ordinal);
@@ -120,7 +179,7 @@ public class PdfTextExtractorTests
         var images = new[] { new global::DemaConsulting.DocDown.Pdf.PdfExtractedImage(2, "images/0001-figure.png", "page 2 image 1") };
 
         // Act: render with the image supplied
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, images, Ct);
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, images, new RecordingSink(), Ct);
 
         // Assert: the link uses the path the sink allocated, and sits after its own page's marker
         Assert.Contains("![page 2 image 1](images/0001-figure.png)", result.Markdown, StringComparison.Ordinal);
@@ -140,7 +199,7 @@ public class PdfTextExtractorTests
         var pages = document.Pages;
 
         // Act: render the page
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], Ct);
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], new RecordingSink(), Ct);
 
         // Assert: the absence of a text layer becomes empty text output with zero counts
         Assert.Equal(0, result.HeadingCount);
@@ -167,7 +226,7 @@ public class PdfTextExtractorTests
         Assert.Equal(PdfLayoutSource.Geometry, layout.Pages[0].Source);
 
         // Act: render without a document title, so any heading present must have been inferred
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], Ct);
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], new RecordingSink(), Ct);
 
         // Assert: the text is present but no heading was invented for it
         Assert.Contains("Introduction", result.Markdown, StringComparison.Ordinal);
@@ -185,7 +244,7 @@ public class PdfTextExtractorTests
         var pages = Array.Empty<PdfPage>();
 
         // Act: render nothing
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], Ct);
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], new RecordingSink(), Ct);
 
         // Assert: the result is empty and honest rather than an exception
         Assert.Equal(0, result.HeadingCount);
@@ -209,7 +268,7 @@ public class PdfTextExtractorTests
         var pages = document.Pages;
 
         // Act: render without a document title, so every heading present came from the tags
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], Ct);
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], new RecordingSink(), Ct);
 
         // Assert: both declared headings are written at their level, and the paragraph is not a heading
         Assert.Contains("# Introduction\n", result.Markdown, StringComparison.Ordinal);
@@ -241,7 +300,7 @@ public class PdfTextExtractorTests
             block => block.Text.Contains("Acme Confidential Draft", StringComparison.Ordinal));
 
         // Act: render the page
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], Ct);
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], new RecordingSink(), Ct);
 
         // Assert: the artifact header and footer are in the markdown with the body, in page order
         var header = result.Markdown.IndexOf("Acme Confidential Draft", StringComparison.Ordinal);
@@ -271,7 +330,7 @@ public class PdfTextExtractorTests
         Assert.Contains(layout.Pages, page => page.Decorations.Count > 0);
 
         // Act: render every page
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], Ct);
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], new RecordingSink(), Ct);
 
         // Assert: each page's header precedes its body, its footer follows, and neither is a heading
         var markdown = result.Markdown;
@@ -288,6 +347,20 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
+    ///     Proves a null sink is rejected as a caller error.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_NullSink_ThrowsArgumentNullException()
+    {
+        // Arrange: a valid document but no sink
+        using var document = PdfFixtures.Open(PdfFixtures.SimpleText());
+
+        // Act + Assert: the sink carries the truncation note and is mandatory
+        Assert.Throws<ArgumentNullException>(
+            () => global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, document.Pages, null, [], null!, Ct));
+    }
+
+    /// <summary>
     ///     Proves a null page list is rejected as a caller error.
     /// </summary>
     [Fact]
@@ -298,6 +371,6 @@ public class PdfTextExtractorTests
 
         // Act + Assert: the pages are the unit's input and are mandatory
         Assert.Throws<ArgumentNullException>(
-            () => global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, null!, null, [], Ct));
+            () => global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, null!, null, [], new RecordingSink(), Ct));
     }
 }

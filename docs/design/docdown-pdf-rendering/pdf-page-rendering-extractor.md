@@ -66,7 +66,7 @@ were produced.", rather than relying on Core to infer it: Core cannot tell this 
 explanation apart from an unrelated note the delegated managed backend may already have recorded
 during its earlier content phase, so this unit records the note from its own selected-page count
 instead. During rendering, cancellation propagates; every other per-page rasterization fault
-(including an `OutOfMemoryException`, caught in its own clause) is caught in place, reported as
+(including an `OutOfMemoryException`, which the general exception clause catches) is caught in place, reported as
 `Page N could not be rasterized.`, and the run continues. No render fault reaches the caller as an
 exception.
 

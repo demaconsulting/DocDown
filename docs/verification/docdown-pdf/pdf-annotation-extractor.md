@@ -30,9 +30,12 @@ string is only meaningfully proved against values the parser really decoded.
 - **Mocking**: the sink is a test double; the parser is real
 - **Isolation**: each test opens its own document and constructs its own sink
 
-The annotated fixtures are assembled byte by byte rather than written by PdfKit's document writer,
-because that writer cannot attach review annotations to a page. No binary PDF is committed, so the exact
-content of every annotation is readable in the same file the assertions live beside.
+The annotated fixtures are assembled byte by byte rather than written by PdfKit's document writer.
+That writer has typed builders only for link annotations (upstream demaconsulting/PdfKit#47); review
+annotations could be written through its object model, but assembling them by hand states the exact
+dictionary entries each case depends on, including deliberately damaged ones. No binary PDF is
+committed, so the exact content of every annotation is readable in the same file the assertions live
+beside.
 
 ### Acceptance Criteria
 
@@ -43,9 +46,12 @@ records no author yields no author rather than a placeholder; when an annotation
 outside the documented commentary list is excluded even though it carries text; when an annotation
 inside that list is excluded if its text is empty and included if it is not; when comments arrive in
 page order; when a document carrying no annotations yields neither comments nor a note; when damage
-to one page's annotation structures costs only that page's comments; and when null arguments are
-rejected. Any fabricated author, any comment emitted for an excluded type, any empty comment, and
-any misattributed page is a failure.
+to one page's annotation structures costs only the damaged annotation, so readable comments on the
+same and other pages are kept; when a damaged annotation that could carry a comment is named in a
+note saying comments may be missing, while a damaged annotation of a type that carries none is named
+in a note saying no comment was affected; and when null arguments are rejected. Any fabricated
+author, any comment emitted for an excluded type, any empty comment, any misattributed page, and any
+note claiming a lost comment for a damaged link is a failure.
 
 ### Test Scenarios
 
@@ -163,10 +169,28 @@ skips and reports as an issue) yields no invented comment and records exactly on
 be read and which. Together with the scenario above, this covers both the containment and the note halves of
 `DocDownPdf-PdfAnnotationExtractor-ContainsUnreadableAnnotations`.
 
+#### A readable comment survives on the same page as a damaged annotation
+
+**Test**: `PdfAnnotationExtractor_Extract_DamagedAndReadableAnnotationsOnOnePage_KeepsReadableComment`
+
+Proves a page whose `/Annots` array lists a dangling reference and then an ordinary sticky note
+keeps that note's body, author, and page, and is still named in the note because the skipped entry
+could have been a comment. Evidence for `DocDownPdf-PdfAnnotationExtractor-ContainsUnreadableAnnotations`.
+
+#### A damaged link is not reported as a lost comment
+
+**Test**: `PdfAnnotationExtractor_Extract_DamagedLinkAnnotation_NotesItWithoutClaimingLostComments`
+
+Proves a `Link` annotation with no rectangle, which PdfKit skips, yields no comment and exactly one
+note that names the page, says annotations carrying no reviewer commentary could not be fully read,
+and says no reviewer comment was affected — never that comments are missing. Evidence for
+`DocDownPdf-PdfAnnotationExtractor-ContainsUnreadableAnnotations`.
+
 #### Null arguments are rejected
 
-**Tests**: `PdfAnnotationExtractor_Extract_NullPages_ThrowsArgumentNullException`,
+**Tests**: `PdfAnnotationExtractor_Extract_NullDocument_ThrowsArgumentNullException`,
+`PdfAnnotationExtractor_Extract_NullPages_ThrowsArgumentNullException`,
 `PdfAnnotationExtractor_Extract_NullSink_ThrowsArgumentNullException`
 
-Prove a missing page list or sink is refused at the boundary rather than reported as an empty
-result. Evidence for `DocDownPdf-PdfAnnotationExtractor-RejectsNullArguments`.
+Prove a missing document, page list, or sink is refused at the boundary rather than reported as an
+empty result. Evidence for `DocDownPdf-PdfAnnotationExtractor-RejectsNullArguments`.

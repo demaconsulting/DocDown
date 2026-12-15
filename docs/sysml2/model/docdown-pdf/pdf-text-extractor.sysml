@@ -3,7 +3,7 @@ package DocDownPdf_PdfTextExtractor {
     private import OtsDependencies::*;
 
     part def PdfTextExtractor {
-        doc /* Renders a PDF page's glyphs into markdown paragraphs in reading order, with image links and page markers. */
+        doc /* Renders a PDF page's glyphs into markdown paragraphs in reading order, with image links and page markers, and notes pages a layout limit cut short. */
 
         metadata info : SoftwareInfo {
             sourceFiles = ("src/DemaConsulting.DocDown.Pdf/PdfTextExtractor.cs");

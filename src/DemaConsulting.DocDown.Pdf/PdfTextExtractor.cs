@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using DemaConsulting.DocDown.Core;
 using DemaConsulting.PdfKit;
 using DemaConsulting.PdfKit.Layout;
 
@@ -49,6 +50,13 @@ internal static class PdfTextExtractor
     /// <remarks>A deeper tagged level is clamped here rather than dropped.</remarks>
     private const int DeepestHeadingLevel = 6;
 
+    /// <summary>The maximum number of page numbers named in the truncated-pages note.</summary>
+    /// <remarks>
+    ///     Bounds the note text for a pathological document while still naming enough pages to be
+    ///     actionable; the count stated in the note is always exact.
+    /// </remarks>
+    private const int MaxNamedPages = 20;
+
     /// <summary>
     ///     The layout options every analysis starts from; the page selection is applied per call.
     /// </summary>
@@ -77,22 +85,27 @@ internal static class PdfTextExtractor
     /// <param name="pages">The pages to render, already restricted to any requested range. Must not be null.</param>
     /// <param name="documentTitle">The document title to head the output with, or <see langword="null"/> when unknown.</param>
     /// <param name="images">The images extracted from the same pages, linked under the page they came from. Must not be null.</param>
+    /// <param name="sink">The sink a note about pages whose text was cut short is recorded on. Must not be null.</param>
     /// <param name="cancellationToken">A token to observe for cancellation; it is passed into the layout analysis.</param>
     /// <returns>The rendered markdown together with the heading and paragraph counts it emitted.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="document"/>, <paramref name="pages"/>, or <paramref name="images"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="document"/>, <paramref name="pages"/>, <paramref name="images"/>, or <paramref name="sink"/> is <see langword="null"/>.</exception>
     /// <remarks>
     ///     Emits a <c>&lt;!-- docdown:page N --&gt;</c> marker before each page's content, matching the
     ///     marker convention Core passes through untouched, so a consumer can map any passage back to
     ///     its source page. The selected pages are analyzed in one call, which lets PdfKit recognize
-    ///     the headers and footers that repeat across them. Pure apart from reading the document.
+    ///     the headers and footers that repeat across them. PdfKit analyzes at most a bounded number
+    ///     of letters per page and flags a page it cut short as truncated; the text found before the
+    ///     limit is still written, and the truncated pages are named in a plain note so the missing
+    ///     remainder is never silent. Side effect: records that note on the sink; otherwise reads only.
     /// </remarks>
     internal static PdfTextResult Extract(
         PdfDocument document, IReadOnlyList<PdfPage> pages, string? documentTitle,
-        IReadOnlyList<PdfExtractedImage> images, CancellationToken cancellationToken)
+        IReadOnlyList<PdfExtractedImage> images, IExtractionSink sink, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(pages);
         ArgumentNullException.ThrowIfNull(images);
+        ArgumentNullException.ThrowIfNull(sink);
 
         var markdown = new StringBuilder();
         var headingCount = 0;
@@ -115,10 +128,15 @@ internal static class PdfTextExtractor
             LayoutOptions with { PageIndexes = pages.Select(page => page.Index).ToArray() },
             cancellationToken);
 
+        var truncatedPages = new List<int>();
         foreach (var page in layout.Pages)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var pageNumber = page.PageIndex + 1;
+            if (page.IsTruncated)
+            {
+                truncatedPages.Add(pageNumber);
+            }
 
             // Mark the page boundary before its content so passages remain traceable to a source page
             markdown.Append("<!-- docdown:page ")
@@ -131,7 +149,39 @@ internal static class PdfTextExtractor
             AppendPageImages(markdown, pageNumber, images);
         }
 
+        ReportTruncatedPagesNote(sink, truncatedPages, pages.Count);
         return new PdfTextResult(markdown.ToString(), headingCount, paragraphCount);
+    }
+
+    /// <summary>
+    ///     Reports a plain note naming the pages whose text a limit cut short.
+    /// </summary>
+    /// <param name="sink">The sink to report through.</param>
+    /// <param name="truncatedPages">The 1-based numbers of the pages PdfKit flagged as truncated, in page order.</param>
+    /// <param name="selectedPages">The number of pages the extraction walked.</param>
+    /// <remarks>
+    ///     A page the layout analysis could not read to the end still contributes the text found
+    ///     before the limit, so the output looks complete while missing the rest of the page. An
+    ///     attempted step that could not complete is exactly what an <see cref="ExtractionNote"/>
+    ///     exists to carry. Nothing is reported when no page was truncated. Side effect: records a
+    ///     note on the sink.
+    /// </remarks>
+    private static void ReportTruncatedPagesNote(IExtractionSink sink, List<int> truncatedPages, int selectedPages)
+    {
+        if (truncatedPages.Count == 0)
+        {
+            return;
+        }
+
+        var named = string.Join(
+            ", ",
+            truncatedPages.Take(MaxNamedPages).Select(number => number.ToString(CultureInfo.InvariantCulture)));
+        var pageList = truncatedPages.Count > MaxNamedPages ? $"{named}, and others" : named;
+
+        sink.ReportNote(new ExtractionNote(
+            $"The text of {truncatedPages.Count.ToString(CultureInfo.InvariantCulture)} of "
+            + $"{selectedPages.ToString(CultureInfo.InvariantCulture)} selected pages was cut short by a "
+            + $"text-extraction limit (pages {pageList}); only the text found before the limit is included."));
     }
 
     /// <summary>

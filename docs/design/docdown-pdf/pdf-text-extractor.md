@@ -6,8 +6,8 @@
 
 `PdfTextExtractor` turns a PDF page's positioned glyphs into markdown. Its single responsibility is
 to render page text in human reading order, write the headings a tagged document declares, preserve
-page boundaries, place image links under the page they came from, and count the headings and
-paragraphs it emitted.
+page boundaries, place image links under the page they came from, count the headings and
+paragraphs it emitted, and say which pages a layout limit cut short.
 
 ### Data Model
 
@@ -25,21 +25,31 @@ builder and counters live only for the duration of one call.
   for one page.
 - **`PdfTextResult`** (`internal sealed record`) - the rendered markdown together with the total
   heading and paragraph counts for the selected pages.
+- **`MaxNamedPages`** (private `const int`, 20) - bounds how many page numbers the truncated-pages
+  note names; the count it states is exact even when the list is cut short.
 
 ### Key Methods
 
 - **`static PdfTextResult Extract(PdfDocument document, IReadOnlyList<PdfPage> pages,
-  string? documentTitle, IReadOnlyList<PdfExtractedImage> images, CancellationToken)`** - writes the
-  document title when present, analyzes the selected pages in one `PdfLayoutAnalyzer.Analyze` call
-  (passing the cancellation token), emits a `<!-- docdown:page N -->` marker for each page, renders
-  page text, places that page's image links, and returns the total heading and paragraph counts. An
-  empty page selection is not analyzed at all, because a null `PageIndexes` would mean every page.
-  Preconditions: `document`, `pages`, and `images` non-null.
+  string? documentTitle, IReadOnlyList<PdfExtractedImage> images, IExtractionSink sink,
+  CancellationToken)`** - writes the document title when present, analyzes the selected pages in one
+  `PdfLayoutAnalyzer.Analyze` call (passing the cancellation token), emits a `<!-- docdown:page N -->`
+  marker for each page, renders page text, places that page's image links, and returns the total
+  heading and paragraph counts. Every analyzed page PdfKit flags as truncated (`IsTruncated`: more
+  letters than the analysis reads, 250 000 by default, or a limit of PdfKit.Core's text extraction)
+  still contributes the text found before the limit, and is named through `ReportTruncatedPagesNote`.
+  An empty page selection is not analyzed at all, because a null `PageIndexes` would mean every page.
+  Preconditions: `document`, `pages`, `images`, and `sink` non-null.
+- **`ReportTruncatedPagesNote`** (private) - records one plain note stating how many of the selected
+  pages were cut short, naming them, and saying only the text before the limit is included. Nothing
+  is recorded when no page was truncated.
 - **`AppendPageText`** (private) - renders one analyzed page: its header decorations first, then its
   body blocks in reading order, then every other decoration (footer, page number, margin). PdfKit
-  recognizes decorations only across three or more pages that repeat text; writing them as ordinary
-  paragraphs keeps the page text complete, as it was before decorations were recognized. A page with
-  no blocks and no decorations contributes zero counts.
+  takes a block repeating at the page edges for a decoration only when at least three pages are
+  analyzed together (two for a page number); content marked as an `/Artifact` stays in the body
+  because `HonorArtifacts` is off. Writing decorations as ordinary paragraphs keeps the page text
+  complete, as it was before decorations were recognized. A page with no blocks and no decorations
+  contributes zero counts.
 - **`HeadingLevelOf`** (private) - the heading rule. A block's `HeadingLevel` (set by PdfKit for a
   numbered heading tag on a page laid out from structure) is used as the markdown level, clamped to
   six; otherwise a block whose `StructureType` is `H` is level two and one whose type is `Title` is
@@ -53,8 +63,10 @@ builder and counters live only for the duration of one call.
 
 ### Error Handling
 
-Null `document`, `pages`, or `images` are rejected with `ArgumentNullException` as caller errors. A
-page with no text contributes no text and zero counts rather than throwing. A `PdfFormatException`
+Null `document`, `pages`, `images`, or `sink` are rejected with `ArgumentNullException` as caller
+errors. A page with no text contributes no text and zero counts rather than throwing. A page cut
+short by a layout limit is handled locally: its text so far is written and the page is named in a
+note. A `PdfFormatException`
 from the layout analysis (an unreadable catalog or page tree) propagates to Core. Cancellation is
 observed by the layout analysis and per page, and propagates.
 
@@ -65,6 +77,7 @@ observed by the layout analysis and per page, and propagates.
   heading levels, structure types, and decorations.
 - **PdfExtractedImage** - the image links supplied by `PdfImageExtractor`. See
   *PdfImageExtractor Design*.
+- **DemaConsulting.DocDown.Core** - `IExtractionSink` and `ExtractionNote`, for the truncated-pages note.
 
 ### Callers
 

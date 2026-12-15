@@ -322,18 +322,89 @@ public class PdfAnnotationExtractorTests
         var note = Assert.Single(sink.Notes);
         Assert.Contains("Annotations could not be read on 1 of 1", note.Message, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    ///     Proves a readable comment survives on the same page as a damaged annotation entry.
+    /// </summary>
+    /// <remarks>
+    ///     PdfKit skips only the entry it cannot read, so the readable sticky note beside it must be
+    ///     reported, and the page is still named in the note because the skipped entry could have
+    ///     been a comment.
+    /// </remarks>
+    [Fact]
+    public void PdfAnnotationExtractor_Extract_DamagedAndReadableAnnotationsOnOnePage_KeepsReadableComment()
+    {
+        // Arrange: one page listing a dangling annotation reference and then a readable note
+        var sink = new RecordingSink();
+
+        // Act: read its annotations
+        var comments = Extract(PdfFixtures.WithDamagedAndReadableAnnotationsOnOnePage(), sink);
+
+        // Assert: the readable comment on the damaged page is kept
+        var survivor = Assert.Single(comments);
+        Assert.Equal("This comment shares a page with damage.", survivor.Body);
+        Assert.Equal("Fay Survivor", survivor.Author);
+        Assert.Equal(1, survivor.PageNumber);
+
+        // Assert: and the page is named, because the skipped entry could have carried a comment
+        var note = Assert.Single(sink.Notes);
+        Assert.Contains("Annotations could not be read on 1 of 1 selected pages (pages 1)", note.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a damaged annotation of a type that carries no commentary is not reported as a lost comment.
+    /// </summary>
+    /// <remarks>
+    ///     A <c>Link</c> with no valid rectangle is skipped by PdfKit, but a link is navigation, not
+    ///     a reviewer's remark. The note must still say an annotation could not be fully read, without
+    ///     claiming that any reviewer comment is missing.
+    /// </remarks>
+    [Fact]
+    public void PdfAnnotationExtractor_Extract_DamagedLinkAnnotation_NotesItWithoutClaimingLostComments()
+    {
+        // Arrange: a one-page document whose only annotation is a link with no rectangle
+        var sink = new RecordingSink();
+        var bytes = PdfFixtures.WithRawAnnotation("<< /Type /Annot /Subtype /Link /Contents (Jump) >>");
+
+        // Act: read its annotations
+        var comments = Extract(bytes, sink);
+
+        // Assert: no comment, and one note that says no reviewer comment was affected
+        Assert.Empty(comments);
+        var note = Assert.Single(sink.Notes).Message;
+        Assert.Contains("carry no reviewer commentary", note, StringComparison.Ordinal);
+        Assert.Contains("1 of 1 selected pages (pages 1)", note, StringComparison.Ordinal);
+        Assert.Contains("no reviewer comment was affected", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("are not included", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves the extractor rejects a missing document rather than failing later when damage must be judged.
+    /// </summary>
+    [Fact]
+    public void PdfAnnotationExtractor_Extract_NullDocument_ThrowsArgumentNullException()
+    {
+        // Arrange: a usable sink and page list but no document
+        var sink = new RecordingSink();
+
+        // Act and assert: the mistake is refused at the boundary
+        Assert.Throws<ArgumentNullException>(() =>
+            global::DemaConsulting.DocDown.Pdf.PdfAnnotationExtractor.Extract(null!, [], sink, Ct));
+    }
+
     /// <summary>
     ///     Proves the extractor rejects a missing page list rather than reporting an empty result.
     /// </summary>
     [Fact]
     public void PdfAnnotationExtractor_Extract_NullPages_ThrowsArgumentNullException()
     {
-        // Arrange: a usable sink but no pages
+        // Arrange: a usable sink and document but no pages
         var sink = new RecordingSink();
+        using var document = PdfFixtures.Open(PdfFixtures.SimpleText());
 
         // Act and assert: the mistake is refused at the boundary
         Assert.Throws<ArgumentNullException>(() =>
-            global::DemaConsulting.DocDown.Pdf.PdfAnnotationExtractor.Extract(null!, sink, Ct));
+            global::DemaConsulting.DocDown.Pdf.PdfAnnotationExtractor.Extract(document, null!, sink, Ct));
     }
 
     /// <summary>
@@ -342,9 +413,12 @@ public class PdfAnnotationExtractorTests
     [Fact]
     public void PdfAnnotationExtractor_Extract_NullSink_ThrowsArgumentNullException()
     {
+        // Arrange: a usable document but no sink
+        using var document = PdfFixtures.Open(PdfFixtures.SimpleText());
+
         // Act and assert: the mistake is refused at the boundary
         Assert.Throws<ArgumentNullException>(() =>
-            global::DemaConsulting.DocDown.Pdf.PdfAnnotationExtractor.Extract([], null!, Ct));
+            global::DemaConsulting.DocDown.Pdf.PdfAnnotationExtractor.Extract(document, [], null!, Ct));
     }
 
     /// <summary>
@@ -360,6 +434,6 @@ public class PdfAnnotationExtractorTests
     private static IReadOnlyList<global::DemaConsulting.DocDown.Pdf.PdfReviewAnnotation> Extract(byte[] bytes, RecordingSink sink)
     {
         using var document = PdfFixtures.Open(bytes);
-        return global::DemaConsulting.DocDown.Pdf.PdfAnnotationExtractor.Extract(document.Pages, sink, Ct);
+        return global::DemaConsulting.DocDown.Pdf.PdfAnnotationExtractor.Extract(document, document.Pages, sink, Ct);
     }
 }

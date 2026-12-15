@@ -24,7 +24,8 @@ all of them before returning.
   `PdfKit.PdfDocument.Open`, wraps that document with CanvasNet.Pdf's non-owning
   `PdfDocument.Open(PdfKit.PdfDocument)`, renders the requested page at the requested DPI through the
   `Render(pageIndex, dpi)` overload (which computes pixel width/height from the page's crop-box size,
-  clipped to its media box, using the standard `pixels = points * dpi / 72` conversion), and encodes
+  clipped to its media box, using the standard `pixels = points * dpi / 72` conversion, so the
+  raster is the page's visible area), and encodes
   the resulting `Surface` to PNG bytes with `PngCodec.Save`. Rejects a null document up front. Any
   fault during open, render, or encode surfaces as a thrown exception the caller isolates per page.
 - **`GetPageCount(byte[] pdf)`** — opens the bytes with `PdfKit.PdfDocument.Open` and returns its
@@ -33,7 +34,8 @@ all of them before returning.
   whose page count is zero. Rejects a null document up front.
 
 The renderer still opens the document once per call rather than sharing the document the delegated
-`DemaConsulting.DocDown.Pdf` extraction opened: the shared Core page-rendering pipeline passes document
+`DemaConsulting.DocDown.Pdf` extraction opened: the shared page-rendering pipeline (the
+`src/Shared/PageRendering/PageRenderingPipeline.cs` source linked into each rendering package) passes document
 bytes, not parsed documents, and it serves the PowerPoint and Visio renderers too. Sharing the open
 document would be a change to that pipeline, not to this unit.
 

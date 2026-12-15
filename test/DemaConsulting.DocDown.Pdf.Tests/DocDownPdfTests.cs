@@ -21,7 +21,8 @@ namespace DemaConsulting.DocDown.Pdf.Tests;
 ///     <para>
 ///         An incomplete step is treated as the common case, not the exception. A PDF extractor that
 ///         ships no renderer records a note on every page-rendering request; a scanned document has
-///         no text to find; a JPEG 2000 image cannot be decoded here. Most rows below therefore
+///         no text to find; a JBIG2 image cannot be decoded, and a CMYK JPEG is written undecoded; a
+///         truncated file yields only the pages its repair recovered. Most rows below therefore
 ///         assert an honest, explained outcome rather than a clean success — which is what the
 ///         library promises.
 ///     </para>
@@ -90,6 +91,130 @@ public class DocDownPdfTests
         ContractAssert.LayoutPresent(scratch);
     }
 
+    /// <summary>
+    ///     Proves a page whose two columns are drawn interleaved, right column first, is written
+    ///     column by column in reading order.
+    /// </summary>
+    /// <remarks>
+    ///     Text emitted in the order the page paints it would start with the right column and
+    ///     alternate between the two, so this assertion can only pass when reading order is recovered.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_TwoColumnPdfDrawnOutOfOrder_WritesColumnsInReadingOrder()
+    {
+        // Arrange: a page painting its two columns interleaved, right column first
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "columns.pdf", PdfFixtures.TwoColumnsDrawnOutOfOrder());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the whole left column precedes the whole right column, each top to bottom
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        var positions = PdfFixtures.TwoColumnLeftLines.Concat(PdfFixtures.TwoColumnRightLines)
+            .Select(line => content.IndexOf(line, StringComparison.Ordinal))
+            .ToList();
+        Assert.All(positions, position => Assert.True(position >= 0, "a column line is missing from content.md"));
+        Assert.Equal(positions.Order().ToList(), positions);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a truncated PDF the parser can repair is extracted from the pages it recovered, with
+    ///     a plain note saying it was repaired.
+    /// </summary>
+    /// <remarks>
+    ///     The fixture is a two-page document cut off after its first page, the shape an interrupted
+    ///     download leaves. The recovered page is real content, so the run is produced; the note is
+    ///     what tells the consumer the output is not the whole document.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_TruncatedPdf_ExtractsRecoveredPagesWithRepairNote()
+    {
+        // Arrange: a two-page document truncated after its first page
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "truncated.pdf", PdfFixtures.TruncatedAfterFirstPage());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the damaged document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the recovered page is extracted and nothing is invented for the lost one
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Null(result.Failure);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains("Recovered page one.", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("Lost page two.", content, StringComparison.Ordinal);
+
+        // Assert: and a plain note states the repair and the parser's account of the damage
+        var note = Assert.Single(result.Notes, candidate => candidate.Message.Contains("repaired", StringComparison.Ordinal)).Message;
+        Assert.Contains("1 pages were recovered", note, StringComparison.Ordinal);
+        Assert.Contains("page tree", note, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+    /// <summary>
+    ///     Proves a page whose text a layout limit cut short still delivers the text found before the
+    ///     limit and is named in a plain note.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_PageBeyondLetterLimit_ReportsTruncatedPageNote()
+    {
+        // Arrange: a page with more letters than layout analysis reads
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "dense.pdf", PdfFixtures.WithTruncatedPageText());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the run is produced and the text before the limit is delivered
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains("Marker text before the limit", content, StringComparison.Ordinal);
+
+        // Assert: and a plain note names the page whose text was cut short
+        var note = Assert.Single(result.Notes).Message;
+        Assert.Contains("cut short", note, StringComparison.Ordinal);
+        Assert.Contains("(pages 1)", note, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves an unreadable document information dictionary costs only the metadata: the content
+    ///     is extracted, the declared properties are absent, and a plain note says why.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_UnreadableInformation_ExtractsContentWithMetadataAbsent()
+    {
+        // Arrange: a readable page behind an information dictionary that cannot be parsed
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "info.pdf", PdfFixtures.WithUnreadableInformation());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the content is extracted
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains("Readable body text.", content, StringComparison.Ordinal);
+
+        // Assert: no title is claimed, and the note explains the missing metadata
+        using var manifest = await ReadManifestAsync(scratch);
+        var document = manifest.RootElement.GetProperty("document");
+        Assert.True(
+            !document.TryGetProperty("title", out var title) || title.ValueKind == JsonValueKind.Null,
+            "a title was reported from an unreadable information dictionary");
+        var note = Assert.Single(result.Notes).Message;
+        Assert.Contains("document information dictionary could not be read", note, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
     /// <summary>
     ///     Proves a DCTDecode image round-trips byte-identically and is labeled a passthrough.
     /// </summary>
@@ -304,6 +429,40 @@ public class DocDownPdfTests
         ContractAssert.LayoutPresent(scratch);
     }
 
+    /// <summary>
+    ///     Proves a JPEG whose stored bytes do not faithfully represent the drawn image is delivered as
+    ///     a decoded PNG, truthfully typed, rather than as the stored JPEG.
+    /// </summary>
+    /// <remarks>
+    ///     The image dictionary inverts the JPEG's colors through a <c>/Decode</c> array, so the
+    ///     stored file is not the image the page shows. Keeping the source encoding applies only to a
+    ///     JPEG that is faithful on its own.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_NonFaithfulJpeg_IsDecodedToPng()
+    {
+        // Arrange: a document whose JPEG image declares an inverting /Decode array
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "inverted.pdf", PdfFixtures.WithInvertedJpeg());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract with the default image policy
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the image on disk is a PNG, and the manifest says it was decoded
+        var written = Assert.Single(Directory.GetFiles(Path.Join(scratch, "images")));
+        Assert.EndsWith(".png", written, StringComparison.Ordinal);
+        using var manifest = await ReadManifestAsync(scratch);
+        var entry = Assert.Single(manifest.RootElement.GetProperty("images").EnumerateArray().ToList());
+        Assert.Equal("image/png", entry.GetProperty("mediaType").GetString());
+        Assert.Equal("decodedToPng", entry.GetProperty("transform").GetString());
+
+        // Assert: decoding is ordinary delivery, so there is nothing to explain
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Empty(result.Notes);
+        ContractAssert.LayoutPresent(scratch);
+    }
     /// <summary>
     ///     Proves an image over a caller's size limit is reported as its own explanatory note.
     /// </summary>

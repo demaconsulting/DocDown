@@ -7,14 +7,14 @@ namespace DemaConsulting.DocDown.Pdf.Rendering.Tests;
 /// <summary>
 ///     Unit tests for <see cref="PdfRenderingDocDownBuilderExtensions"/>: that it registers the
 ///     rendering extractor, returns the builder for chaining, rejects a null builder, and exposes no
-///     CanvasNet rasterizer type on its public surface.
+///     CanvasNet rasterizer or PdfKit parser type on its public surface.
 /// </summary>
 /// <remarks>
 ///     The registration seam is the one visible edge from a host to this assembly and,
 ///     transitively, to the rasterization stack. These tests hold that edge to the same standard as
 ///     the managed PDF package's seam: explicit, chainable, null-rejecting, and free of any
-///     DemaConsulting.CanvasNet/DemaConsulting.CanvasNet.Pdf type on the surface a host compiles
-///     against.
+///     DemaConsulting.CanvasNet, DemaConsulting.CanvasNet.Pdf, or DemaConsulting.PdfKit type on the
+///     surface a host compiles against.
 /// </remarks>
 public class PdfRenderingDocDownBuilderExtensionsTests
 {

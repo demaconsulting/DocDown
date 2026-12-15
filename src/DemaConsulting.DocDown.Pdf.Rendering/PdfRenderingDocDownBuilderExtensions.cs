@@ -13,8 +13,8 @@ namespace DemaConsulting.DocDown.Pdf.Rendering;
 ///         assembly and, transitively, to the rasterization stack it carries.
 ///     </para>
 ///     <para>
-///         Deliberately free of any CanvasNet.Pdf or CanvasNet type, so a host can reference
-///         the registration surface without those types entering its compilation.
+///         Deliberately free of any CanvasNet.Pdf, CanvasNet, or PdfKit type, so a host can
+///         reference the registration surface without those types entering its compilation.
 ///         All members are static and thread-safe; the builder they mutate is not.
 ///     </para>
 /// </remarks>

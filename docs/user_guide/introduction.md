@@ -260,8 +260,9 @@ to images; and `DemaConsulting.DocDown.Tool`, the
 `DemaConsulting.PdfKit.Core`/`DemaConsulting.PdfKit.Layout` packages and decodes embedded images through
 `DemaConsulting.CanvasNet.Pdf`/`DemaConsulting.CanvasNet`, all of them fully managed.
 `DemaConsulting.DocDown.Pdf.Rendering` is also fully
-managed, depending on the `DemaConsulting.CanvasNet.Pdf`/`DemaConsulting.CanvasNet` packages for
-rasterization, so it carries no native assets either and is runtime-identifier agnostic.
+managed, depending on the `DemaConsulting.PdfKit.Core` package to open documents and the
+`DemaConsulting.CanvasNet.Pdf`/`DemaConsulting.CanvasNet` packages for rasterization, so it carries
+no native assets either and is runtime-identifier agnostic.
 
 The Word and Excel backends are fully managed and read `.docx` and `.xlsx` on every platform
 with no native dependency. The PowerPoint backend is fully managed on every platform and can also
@@ -348,8 +349,9 @@ dotnet add package DemaConsulting.DocDown.Pdf
 ```
 
 To also rasterize PDF pages to images, add the optional rendering package. It depends on the fully
-managed `DemaConsulting.CanvasNet.Pdf`/`DemaConsulting.CanvasNet` packages, so it carries no native
-assets and is runtime-identifier agnostic like the rest of the library:
+managed `DemaConsulting.PdfKit.Core` and `DemaConsulting.CanvasNet.Pdf`/`DemaConsulting.CanvasNet`
+packages, so it carries no native assets and is runtime-identifier agnostic like the rest of the
+library:
 
 ```bash
 dotnet add package DemaConsulting.DocDown.Pdf.Rendering
@@ -511,8 +513,11 @@ A few things are worth knowing:
   detailed page image and a larger file. The default is 150.
 - **Notes stay factual.** If a page cannot be rasterized, extraction still produces the layout and
   records a short note about what could not be completed.
+- **A page image shows the visible page.** A rendered page covers the page's crop box (the area a
+  PDF viewer shows), limited to its media box, so printer's marks or bleed outside it are not drawn.
 - **Fully managed, like the rest of the library.** `DemaConsulting.DocDown.Pdf.Rendering` depends on the
-  `DemaConsulting.CanvasNet.Pdf`/`DemaConsulting.CanvasNet` packages, which carry no native assets,
+  `DemaConsulting.PdfKit.Core` and `DemaConsulting.CanvasNet.Pdf`/`DemaConsulting.CanvasNet` packages,
+  which carry no native assets,
   so a reference works the same way on every supported platform and there is no RID-specific
   single-file publish concern.
 
@@ -520,28 +525,51 @@ A few things are worth knowing:
 
 The PDF backends still tell you what happened plainly:
 
-- **The PDF has no text layer.** A scan can still produce page images and embedded images, but a
-  note states that the pages carried no extractable text.
+- **The PDF has no text layer.** A scan can still produce page images and embedded images; the
+  content inventory reports zero headings and paragraphs, so the absence of text is visible without
+  a note.
 - **An image could not be decoded.** The remaining images are still extracted, and a note records
   the image-decoding failure.
+- **An image is too large to decode.** The image-decoding library decodes at most 8192 pixels on a
+  side. An embedded image wider or taller than that is not written, and a note names it with the
+  decoder's reason; `MaxImageDimensionPx` (`--max-image-dim`) cannot raise this ceiling, only set a
+  lower one. A JPEG passed through unchanged is not affected, because it is not decoded.
 - **You chose an image-size limit.** Images skipped because of `MaxImageBytes` or
   `MaxImageDimensionPx` are called out plainly, so a user-chosen limit is not confused with a read
   failure.
-- **The PDF is encrypted or corrupt.** The result is `Unreadable`, and the failure explanation says
-  the document could not be opened.
+- **The PDF is encrypted or damaged beyond repair.** The result is `Unreadable`, and the failure
+  explanation says why the document could not be opened: it is encrypted, or it is so damaged that no
+  page could be recovered.
+- **The PDF is damaged but repairable.** A truncated or partly corrupted file is repaired while it is
+  read. The pages that could be recovered are extracted as usual, and a note says the document was
+  repaired, how many pages were recovered, and what damage was found, so a partial extraction is never
+  mistaken for the whole document.
+- **A page's text was cut short.** Text extraction reads at most a bounded number of letters per page
+  (250 000) so a pathological page cannot exhaust the host. On a denser page the text read before the
+  limit is still written, and a note names the page.
+- **The document information could not be read.** When the PDF's own title, author, and other
+  properties cannot be parsed, they are reported as absent, a note says why, and the content is still
+  extracted.
+- **An annotation could not be read.** Readable comments are kept, and a note names the affected
+  pages. It says reviewer comments may be missing only when the damaged annotation could have carried
+  one; a damaged link, for example, is reported as not affecting any comment.
 
 ## Image provenance
 
 Every image `manifest.json` lists records how it was produced:
 
 - `passthrough` — the bytes are exactly what the document stored. A JPEG embedded in a PDF is
-  already a complete JPEG file, so it is copied out unchanged.
+  usually already a complete JPEG file that shows exactly what the page draws, so it is copied out
+  unchanged.
 - `decodedToPng` — the document stored compressed samples, or an image format many viewers cannot
-  open such as JPEG 2000, so the image was decoded and re-encoded as PNG.
+  open such as JPEG 2000, so the image was decoded and re-encoded as PNG. A PDF JPEG that the page
+  changes when drawing it (for example by inverting its colors) is decoded too, because copying the
+  stored file would show a picture the page does not.
 
-A PDF JPEG that the image decoder cannot decode (CMYK or YCCK color) is still copied out unchanged as
-a `passthrough`, and a note says it was written without being decoded. An image that cannot be
-decoded at all (for example JBIG2) is not written; a note names its encoding and the reason.
+A PDF JPEG that the image decoder cannot decode (for example CMYK or YCCK color) is still copied out
+unchanged as a `passthrough`, and a note says it was written without being decoded and why. An image
+that cannot be decoded at all (for example JBIG2) is not written; a note names its encoding and the
+reason.
 
 The distinction matters if you need an extracted image to stand for the original: only a
 `passthrough` image is byte-for-byte what the document contained.
@@ -1046,7 +1074,7 @@ The tool provides the standard DEMA command-line vocabulary plus DocDown's extra
 | `--page-range <a-b>` | Restrict extraction to a page range; `a` must not exceed `b` |
 | `--dpi <#>` | Page render DPI (range 36-1200) |
 | `--no-images` | Do not extract embedded images |
-| `--max-image-dim <#>` | Skip images exceeding this pixel dimension |
+| `--max-image-dim <#>` | Skip images exceeding this pixel dimension (cannot raise the 8192-pixel decode limit) |
 | `--max-image-bytes <#>` | Skip images exceeding this byte size |
 | `--accept-changes` | Word only: show the accepted view, not redline markup |
 | `--overwrite <clean\|overwrite>` | Scratch folder policy (`clean` is the default) |

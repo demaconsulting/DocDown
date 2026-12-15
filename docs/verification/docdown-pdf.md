@@ -26,9 +26,11 @@ an image skipped for a size limit.
 ### Test fixtures are generated; the self-test probe and golden summaries are committed
 
 Every PDF the suite's tests use is built at test time, either through PdfKit's document writer (text,
-JPEG, PNG, CMYK JPEG, and tagged-structure fixtures) or by assembling bytes in code for cases the
-writer cannot express, such as encrypted, review-annotated, JPEG 2000, and JBIG2 fixtures; the
-malformed fixture is a truncated writer output. No test input PDF is committed. Image payloads are
+two-column, dense-page, JPEG, PNG, CMYK JPEG, and tagged-structure fixtures) or by assembling bytes
+in code where the writer has no typed builder for a case or the case needs exact or deliberately
+broken PDF syntax, such as encrypted, password-protected, review-annotated, JPEG 2000, JBIG2,
+inline-image, inverted-JPEG, truncated, and broken-information-dictionary fixtures; the malformed
+fixture is a truncated writer output. No test input PDF is committed. Image payloads are
 held as base64 constants, and the JPEG 2000 payload is a lossless codestream whose pixels are known,
 so a decoded PNG is checked by size and pixels rather than by bytes (PNG bytes may differ between
 .NET runtimes).
@@ -60,12 +62,20 @@ annotated PDF against committed files after normalizing machine-specific lines.
 
 Per IEC 62304 Section 5.7.2, a system-level `DemaConsulting.DocDown.Pdf` test run passes when:
 
-- Normal extractions return `ExtractionOutcome.Produced`, parser faults return
-  `ExtractionOutcome.Unreadable`, and no unexpected exception reaches the caller.
+- Normal extractions return `ExtractionOutcome.Produced`, and no unexpected exception reaches the
+  caller. Encrypted documents and documents damaged beyond repair (no page recoverable) return
+  `ExtractionOutcome.Unreadable`; a damaged document PdfKit repairs with at least one page recovered
+  returns `ExtractionOutcome.Produced` from the recovered pages, with a note stating the repair.
+- Text drawn in an order other than reading order (two columns painted interleaved) is written in
+  reading order, and a page cut short by a text-extraction limit keeps its text so far and is named
+  in a note.
+- An unreadable document information dictionary leaves the content extracted, the metadata absent,
+  and a note explaining why.
 - Every extraction scenario writes the standard layout the consumer expects.
 - The content document preserves page order, page boundaries, and inline image links where images
   were written.
-- The manifest records truthful image media types and transform provenance for every written image.
+- The manifest records truthful image media types and transform provenance for every written image;
+  a JPEG whose stored file is not faithful to the drawn image is written as a decoded PNG.
 - A zero-page document reports zero counted content features rather than an explanatory note.
 - A scanned document with no glyphs still produces useful output and does not invent an extraction
   problem that did not occur.
@@ -97,6 +107,31 @@ for `DocDownPdf-Registration` and `DocDownPdf-TextContent`.
 
 Proves the manifest records the real page count and the content document carries every page's text in
 reading order. Evidence for `DocDownPdf-DocumentMetadata` and `DocDownPdf-TextContent`.
+
+### Two columns drawn out of order are written in reading order
+
+**Test**: `DocDownPdf_Extract_TwoColumnPdfDrawnOutOfOrder_WritesColumnsInReadingOrder`
+
+Proves a page whose content stream paints the two columns interleaved, right column first, is
+written as the whole left column then the whole right column, each top to bottom. Paint-order output
+would start with the right column and alternate, so this scenario can only pass when reading order
+is recovered. Evidence for `DocDownPdf-TextContent`.
+
+### A page cut short by a text-extraction limit is named in a note
+
+**Test**: `DocDownPdf_Extract_PageBeyondLetterLimit_ReportsTruncatedPageNote`
+
+Proves a page carrying more letters than the layout analysis reads still delivers the text found
+before the limit, and that a single note names the page and says its text was cut short. Evidence
+for `DocDownPdf-TruncatedPageTextUsesNote`.
+
+### An unreadable information dictionary costs only the metadata
+
+**Test**: `DocDownPdf_Extract_UnreadableInformation_ExtractsContentWithMetadataAbsent`
+
+Proves a document whose information dictionary cannot be parsed is still extracted, reports no title,
+and carries a note saying the dictionary could not be read. Evidence for
+`DocDownPdf-UnreadableMetadataUsesNote`.
 
 ### A stored JPEG round-trips byte-identically as a passthrough
 
@@ -147,6 +182,15 @@ Proves the written image remains truthfully typed, is written in the encoding th
 in, and needs no note because nothing was attempted that could not complete. Evidence for
 `DocDownPdf-ImagesKeepSourceEncoding`.
 
+### A JPEG the page draws differently from its stored file is decoded to PNG
+
+**Test**: `DocDownPdf_Extract_NonFaithfulJpeg_IsDecodedToPng`
+
+Proves a JPEG whose image dictionary inverts its colors through a `/Decode` array is written as a
+`.png`, labeled `decodedToPng` with media type `image/png`, with no note: the stored JPEG file is not
+the image the page shows, so passing it through would misrepresent it. Evidence for
+`DocDownPdf-ImagesKeepSourceEncoding`.
+
 ### A size-limit skip is reported as its own note
 
 **Test**: `DocDownPdf_Extract_ImageOverSizeLimit_ReportsSeparateSkipNote`
@@ -190,6 +234,15 @@ parser's own reason, and still writes the standard layout. Evidence for `DocDown
 
 Proves a malformed (truncated) PDF, which the parser repairs without recovering any page, becomes a
 structured unreadable result with explanatory text and the standard layout. Evidence for `DocDownPdf-MalformedDocument`.
+
+### A truncated document with a recoverable page is extracted with a repair note
+
+**Test**: `DocDownPdf_Extract_TruncatedPdf_ExtractsRecoveredPagesWithRepairNote`
+
+Proves a two-page PDF cut off after its first page is extracted from the page PdfKit's repair
+recovered — its text is present and the lost page's text is not — as a produced result carrying a
+note that says the document was repaired, states the number of pages recovered, and quotes PdfKit's
+page-tree issue. Evidence for `DocDownPdf-RepairedDocumentUsesNote`.
 
 ### A page-less document reports zero-count inventory
 

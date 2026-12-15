@@ -26,7 +26,10 @@ concurrent extractions.
 - **`InterestingPdfFields`** (`string[]`, private static readonly) - the document-information fields
   mapped into `metadata.json` when present or recorded as absent when blank.
 - **`PdfInfoFields`** (`internal sealed record`) - the title, author, subject, keywords, creator,
-  producer, and raw creation and modification date strings, as read from the document.
+  producer, and raw creation and modification date strings, as read from the document; `null` in
+  place of the record when the information dictionary cannot be read.
+- **`MaxQuotedIssues`** (private `const int`, 5) - bounds how many PdfKit issues a damaged-document
+  message or repair note quotes; the number of the rest is stated.
 
 The instance is immutable after construction. All run-specific facts live in local variables inside
 `ExtractAsync`.
@@ -40,7 +43,8 @@ The instance is immutable after construction. All run-specific facts live in loc
   - reports environment facts, buffers the source, opens the PDF through `OpenDocument`, selects the requested pages,
   reports document information and document metadata, delegates image extraction and then text
   rendering, writes the markdown, reports the content inventory, reports the reviewer comments the
-  selected pages carry, and returns `ExtractionOutcome.Produced`. Preconditions: both arguments
+  selected pages carry, records the repair note through `ReportRepairNote` as its last step (PdfKit
+  can discover damage while content is read), and returns `ExtractionOutcome.Produced`. Preconditions: both arguments
   non-null. Postcondition: every output artifact is routed through the sink.
 - **`IEnumerable<SelfTestCase> GetSelfTestCases()`** - returns two cheap-to-enumerate cases: a
   parse round trip that opens the embedded probe document with PdfKit and passes when its first page
@@ -54,15 +58,25 @@ The instance is immutable after construction. All run-specific facts live in loc
   document PdfKit had to repair (`IsRepaired`) and that has no page is disposed and rejected with an
   `InvalidDataException` naming the damage and PdfKit's issues, so a truncated file is unreadable
   rather than an empty extraction. A valid document that declares no pages is not repaired and is
-  unaffected; a repaired document with at least one page is extracted as far as it goes. A
-  `PdfFormatException` propagates unchanged.
+  unaffected; a repaired document with at least one page is returned and extracted as far as it was
+  recovered, with the note `ReportRepairNote` records. A `PdfFormatException` propagates unchanged.
+- **`ReportRepairNote`** (private) - when PdfKit reports `IsRepaired`, records one plain note: the PDF
+  is damaged and had to be repaired to be read, the number of pages recovered, that content the repair
+  could not recover is not included, and PdfKit's issues quoted in parentheses. The extraction stays
+  `Produced`, because the recovered content is real. Nothing is recorded for an intact document.
+- **`DescribeIssues`** (private) - quotes `PdfDocument.Issues` for the failure message and the repair
+  note: each message with its closing full stop dropped, joined with semicolons, bounded to
+  `MaxQuotedIssues` (five) with the remainder counted; empty when PdfKit recorded none.
 - **`ReadSourceAsync`** (private) - buffers the source into memory so stream-backed and file-backed
   sources behave the same way to the parser.
 - **`SelectPages`** (private) - filters the document's pages by the requested inclusive page range
   (page number = `PdfPage.Index + 1`). A range wider than the document yields the pages that exist.
 - **`ReadInfo`** (private) - reads the document-information fields into a `PdfInfoFields` record free
   of PdfKit types: the text fields from `PdfDocument.Info`, and the raw `CreationDate` and `ModDate`
-  strings from its dictionary, so `TryParsePdfDate` keeps deciding which dates are reported.
+  strings from its dictionary, so `TryParsePdfDate` keeps deciding which dates are reported. When
+  PdfKit cannot load the information dictionary (`PdfFormatException`), it records a plain note
+  quoting the reason and returns `null`, so the title, author, and every other declared property are
+  reported as absent and the extraction continues.
 - **`ReportDocumentInfo`** (private) - records title, author, total page count, and selected part
   count. Blank metadata values are normalized to absent rather than reported as empty strings.
 - **`BuildDocumentMetadata`** (internal static) - maps the `PdfInfoFields` read from the PDF document-information
@@ -101,7 +115,10 @@ The instance is immutable after construction. All run-specific facts live in loc
 Null `source` or `context` arguments are rejected with `ArgumentNullException` as caller errors.
 Parser faults, including encrypted and malformed documents, propagate for Core to convert into
 `ExtractionOutcome.Unreadable` with the standard layout still written; `OpenDocument` only rewords
-encryption faults and turns a repaired document with no page into one.
+encryption faults and turns a repaired document with no page into one. Two defects are handled
+locally rather than propagated, each with a plain note: a repaired document that yielded pages
+(`ReportRepairNote`), and an information dictionary PdfKit cannot load (`ReadInfo`), which costs
+only the metadata.
 `OperationCanceledException` also propagates, as the contract requires.
 
 The self-test cases are the exception to the throw-through rule. Each case converts faults into a

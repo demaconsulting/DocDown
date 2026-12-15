@@ -35,7 +35,10 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         an encrypted or malformed PDF surfaces as extraction data rather than as an exception
 ///         reaching the caller. PdfKit repairs damaged files where it can; the one repair outcome
 ///         that is not a readable document — a file rebuilt with no page at all — is turned into
-///         the same kind of failure here (see <see cref="OpenDocument"/>). Instances hold no
+///         the same kind of failure here (see <see cref="OpenDocument"/>). A repaired document that
+///         did yield pages is extracted as far as it was recovered, and a plain note says it was
+///         repaired, so a partial extraction never looks complete. A damaged document information
+///         dictionary costs only the metadata, never the extraction. Instances hold no
 ///         per-extraction state and are safe to register once and reuse.
 ///     </para>
 /// </remarks>
@@ -44,6 +47,13 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     /// <summary>The embedded PDF the self-test reads.</summary>
     /// <remarks>A real PDF exported from Microsoft Word, carrying headings, a paragraph, a bulleted list and a table.</remarks>
     private const string ProbeResourceName = "DemaConsulting.DocDown.Pdf.Resources.probe.pdf";
+
+    /// <summary>The maximum number of parser issues quoted in a damaged-document message or note.</summary>
+    /// <remarks>
+    ///     PdfKit can record up to a hundred issues for a badly damaged file; quoting every one would
+    ///     bury the message. The count of the remainder is always stated.
+    /// </remarks>
+    private const int MaxQuotedIssues = 5;
 
     /// <summary>
     ///     Creates a PDF extractor ready to register with a <see cref="DocDownBuilder"/>.
@@ -102,7 +112,7 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
         using var document = OpenDocument(bytes);
 
         var pages = SelectPages(document, options.Pages);
-        var information = ReadInfo(document);
+        var information = ReadInfo(document, sink);
         ReportDocumentInfo(sink, information, document.PageCount, pages.Count);
         sink.ReportDocumentMetadata(BuildDocumentMetadata(information));
 
@@ -111,19 +121,23 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
             .ExtractAsync(document, pages, sink, options, cancellationToken).ConfigureAwait(false);
 
         var textResult = PdfTextExtractor.Extract(
-            document, pages, information.Title, imageResult.Images, cancellationToken);
+            document, pages, information?.Title, imageResult.Images, sink, cancellationToken);
         await sink.WriteContentAsync(textResult.Markdown, cancellationToken).ConfigureAwait(false);
 
         // Reviewer commentary travels separately from the content: it describes the document rather
         // than belonging to it. The annotations are read once, here, so the inventory below and the
         // review comments reported after it describe the same walk rather than two of them.
-        var annotations = PdfAnnotationExtractor.Extract(pages, sink, cancellationToken);
+        var annotations = PdfAnnotationExtractor.Extract(document, pages, sink, cancellationToken);
 
         // Report the content inventory from the same facts used to render the output, so an empty
         // or text-free PDF is described by counts rather than by judgment-oriented machinery
         ReportContentFeatures(sink, options, pages, textResult, imageResult, annotations);
 
         ReportReviewComments(sink, annotations);
+
+        // Checked last: PdfKit can discover a damaged object while the content is being read, so
+        // only now does the repair flag describe everything this extraction touched
+        ReportRepairNote(sink, document);
         return ExtractionOutcome.Produced;
     }
 
@@ -185,7 +199,8 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     ///         truncated download. A repair that yields no page at all, however, is not a readable
     ///         document: reporting it as a produced extraction with nothing in it would hide the
     ///         damage. A valid document that genuinely declares no pages is not repaired and is
-    ///         unaffected. A repair that recovers at least one page is extracted as far as it goes.
+    ///         unaffected. A repair that recovers at least one page is extracted as far as it goes,
+    ///         and the extraction records a note saying so (see <see cref="ReportRepairNote"/>).
     ///         Pure apart from parsing.
     ///     </para>
     /// </remarks>
@@ -204,19 +219,70 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
 
         if (document.IsRepaired && document.PageCount == 0)
         {
-            // Each issue is quoted inside one sentence, so its own closing full stop is dropped
-            var issues = string.Join(
-                "; ",
-                document.Issues
-                    .Select(issue => issue.Message.Trim().TrimEnd('.').Trim())
-                    .Where(message => message.Length > 0));
+            var issues = DescribeIssues(document);
             document.Dispose();
             throw new InvalidDataException(
                 "The PDF is damaged: its cross-reference data had to be rebuilt and no page could be recovered"
-                + (issues.Length > 0 ? $" ({issues})." : "."));
+                + issues + ".");
         }
 
         return document;
+    }
+
+    /// <summary>
+    ///     Reports a plain note when the document had to be repaired to be read.
+    /// </summary>
+    /// <param name="sink">The sink to report through.</param>
+    /// <param name="document">The document after extraction; only its repair state and issues are read.</param>
+    /// <remarks>
+    ///     A truncated or damaged file that PdfKit repairs yields only the pages and objects the
+    ///     repair could find, so the output can be a fraction of the document while looking complete.
+    ///     The note states the repair, the number of pages recovered, and PdfKit's own account of the
+    ///     damage, which is the factual record an <see cref="ExtractionNote"/> exists to carry; the
+    ///     extraction itself stays produced, because the recovered content is real. Nothing is
+    ///     reported for a document that needed no repair. Side effect: records a note on the sink.
+    /// </remarks>
+    private static void ReportRepairNote(IExtractionSink sink, PdfDocument document)
+    {
+        if (!document.IsRepaired)
+        {
+            return;
+        }
+
+        sink.ReportNote(new ExtractionNote(
+            "The PDF is damaged and had to be repaired to be read; "
+            + $"{document.PageCount.ToString(CultureInfo.InvariantCulture)} pages were recovered, and content "
+            + $"the repair could not recover is not included{DescribeIssues(document)}."));
+    }
+
+    /// <summary>
+    ///     Quotes the issues PdfKit recorded while reading a damaged document, for a message or note.
+    /// </summary>
+    /// <param name="document">The document whose issues are quoted.</param>
+    /// <returns>
+    ///     A parenthesized, space-prefixed list such as <c> (issue one; issue two)</c>, bounded to
+    ///     <see cref="MaxQuotedIssues"/> issues with the remainder counted, or an empty string when
+    ///     PdfKit recorded none.
+    /// </returns>
+    /// <remarks>
+    ///     Each issue is quoted inside one sentence, so its own closing full stop is dropped. Pure
+    ///     apart from reading the document.
+    /// </remarks>
+    private static string DescribeIssues(PdfDocument document)
+    {
+        var messages = document.Issues
+            .Select(issue => issue.Message.Trim().TrimEnd('.').Trim())
+            .Where(message => message.Length > 0)
+            .ToList();
+        if (messages.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var quoted = string.Join("; ", messages.Take(MaxQuotedIssues));
+        return messages.Count > MaxQuotedIssues
+            ? $" ({quoted}; and {(messages.Count - MaxQuotedIssues).ToString(CultureInfo.InvariantCulture)} more)"
+            : $" ({quoted})";
     }
 
     /// <summary>
@@ -250,32 +316,50 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     ///     Reads the document-information fields this backend reports.
     /// </summary>
     /// <param name="document">The opened document.</param>
-    /// <returns>The fields, free of any PdfKit type; a field the document does not carry is <see langword="null"/>.</returns>
+    /// <param name="sink">The sink a note is recorded on when the information dictionary cannot be read.</param>
+    /// <returns>
+    ///     The fields, free of any PdfKit type, where a field the document does not carry is
+    ///     <see langword="null"/>; or <see langword="null"/> when the information dictionary cannot be read.
+    /// </returns>
     /// <remarks>
     ///     The dates are read as the raw PDF date strings rather than PdfKit's parsed values, so
     ///     <see cref="TryParsePdfDate"/> keeps deciding exactly which dates are well-formed enough to
     ///     report. PdfKit supplies an empty information dictionary when the document has none, so
-    ///     every field is simply absent then. Pure apart from reading the document.
+    ///     every field is simply absent then. A dictionary that exists but cannot be parsed is a
+    ///     defect in the document's account of itself, not in its content, so it costs the metadata
+    ///     and is named in a plain note rather than turning a readable document into an unreadable
+    ///     one. Side effect: records that note; otherwise reads only.
     /// </remarks>
-    private static PdfInfoFields ReadInfo(PdfDocument document)
+    private static PdfInfoFields? ReadInfo(PdfDocument document, IExtractionSink sink)
     {
-        var info = document.Info;
-        return new PdfInfoFields(
-            info.Title,
-            info.Author,
-            info.Subject,
-            info.Keywords,
-            info.Creator,
-            info.Producer,
-            info.Dictionary.Get<PdfString>("CreationDate", document)?.ToText(),
-            info.Dictionary.Get<PdfString>("ModDate", document)?.ToText());
+        try
+        {
+            var info = document.Info;
+            return new PdfInfoFields(
+                info.Title,
+                info.Author,
+                info.Subject,
+                info.Keywords,
+                info.Creator,
+                info.Producer,
+                info.Dictionary.Get<PdfString>("CreationDate", document)?.ToText(),
+                info.Dictionary.Get<PdfString>("ModDate", document)?.ToText());
+        }
+        catch (PdfFormatException exception)
+        {
+            sink.ReportNote(new ExtractionNote(
+                "The PDF's document information dictionary could not be read "
+                + $"({exception.Message.Trim().TrimEnd('.').Trim()}); its title, author, and other declared "
+                + "properties are reported as absent."));
+            return null;
+        }
     }
 
     /// <summary>
     ///     Reports the document-level metadata this backend can read.
     /// </summary>
     /// <param name="sink">The sink to report through.</param>
-    /// <param name="information">The document-information fields read from the document.</param>
+    /// <param name="information">The document-information fields read from the document, or <see langword="null"/> when they could not be read.</param>
     /// <param name="pageCount">The number of pages the document has.</param>
     /// <param name="selectedPages">The number of pages actually selected for extraction.</param>
     /// <remarks>
@@ -286,11 +370,11 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     ///     facts. Side effect: records on the sink.
     /// </remarks>
     private static void ReportDocumentInfo(
-        IExtractionSink sink, PdfInfoFields information, int pageCount, int selectedPages)
+        IExtractionSink sink, PdfInfoFields? information, int pageCount, int selectedPages)
     {
         sink.ReportDocumentInfo(new DocumentInfo(
-            Title: NullIfBlank(information.Title),
-            Author: NullIfBlank(information.Author),
+            Title: NullIfBlank(information?.Title),
+            Author: NullIfBlank(information?.Author),
             PageCount: pageCount,
             PartCount: selectedPages));
     }

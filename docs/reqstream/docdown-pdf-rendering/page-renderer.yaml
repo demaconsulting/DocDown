@@ -1,9 +1,9 @@
 ---
 # Software Unit Requirements for PageRenderer
 #
-# PageRenderer is the single rasterization seam: it opens a CanvasNet.Pdf document per call,
-# rasterizes one page to a PNG, and reads the page count, with no instance or shared mutable
-# state between calls.
+# PageRenderer is the single rasterization seam: it opens the document with PdfKit and wraps it
+# for CanvasNet.Pdf on every call, rasterizes one page to a PNG, and reads the page count, with no
+# instance or shared mutable state between calls.
 #
 # SUPERSEDED REQUIREMENT:
 # DocDownPdfRendering-PageRenderer-ProbeCheapAndNonThrowing required a cheap, non-throwing
@@ -20,7 +20,7 @@
 # DocDownPdfRendering-PageRenderer-SerializesNativeCalls required every native rasterization
 # call to be serialized process-wide behind a lock, because PDFium was not thread-safe. It is
 # superseded (not satisfied) by DocDownPdfRendering-PageRenderer-ConcurrentCallsDoNotInterfere
-# because this unit now opens an independent `PdfDocument` per call with no field or static
+# because this unit now opens independent PdfKit and CanvasNet.Pdf documents per call with no field or static
 # mutable state, so concurrent calls do not share anything a lock would need to protect; the one
 # shared mutable state in the dependency graph (CanvasNet's lazily-built system font catalog) is
 # confirmed safe for concurrent use by design — a one-time build behind a blocking `Lazy<T>` plus
@@ -46,23 +46,38 @@ sections:
             tests:
               - PageRenderer_Render_SinglePage_ReturnsValidPng
 
+          - id: DocDownPdfRendering-PageRenderer-SizesToVisibleArea
+            title: >-
+              PageRenderer shall size a rendered page to the page's crop box limited to its media box,
+              scaled by the requested DPI.
+            justification: |
+              The crop box is the part of the page a viewer shows; content outside it, or outside the
+              physical media, is not part of the page as read. Sizing the raster to that visible area
+              makes the rendered image match what a reader of the document sees.
+            children:
+              - DocDown-OTS-CanvasNetPdf
+              - DocDown-OTS-PdfKitCore
+            tests:
+              - PageRenderer_Render_CropBoxPartlyOutsideMediaBox_SizesToVisibleArea
+
           - id: DocDownPdfRendering-PageRenderer-GetsPageCount
             title: PageRenderer shall report the number of pages in a PDF document.
             justification: |
               The extractor needs the page count to honor a requested page range without rasterizing
               pages outside it, and this unit is the one place that opens the document, so it is the
-              natural place to answer the question. The count comes from the same PdfKit parse the
-              pages are rendered from, so a valid document with no pages counts zero.
+              natural place to answer the question. A valid document that declares no pages is an
+              ordinary input, so it counts zero rather than failing.
             children:
               - DocDown-OTS-PdfKitCore
             tests:
               - PageRenderer_GetPageCount_MultiPageDocument_ReturnsPageCount
+              - PageRenderer_GetPageCount_ZeroPageDocument_ReturnsZero
 
           - id: DocDownPdfRendering-PageRenderer-ConcurrentCallsDoNotInterfere
             title: PageRenderer shall produce correct output when called concurrently from multiple threads.
             justification: |
               Several pages, possibly from different documents, can be rendered in the same run. Each
-              call opens its own `PdfDocument` and `Surface` with no shared mutable state in this unit,
+              call opens its own documents and `Surface` with no shared mutable state in this unit,
               so concurrent calls must all succeed without corrupting one another's output.
             tests:
               - PageRenderer_Render_ConcurrentCalls_AllProduceValidPng
