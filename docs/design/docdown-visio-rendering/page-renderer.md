@@ -44,6 +44,9 @@ encoding propagate so the extractor can isolate it per page and turn it into a p
   page into a `Surface`. See *CanvasNet.Vsdx* under the OTS integration design.
 - **CanvasNet** (OTS) — `PngCodec.Save`, which encodes the rendered `Surface` to PNG bytes. See
   *CanvasNet* under the OTS integration design.
+- **System.Numerics.Tensors** (OTS, transitive) — used internally by CanvasNet's pixel processing and
+  shipped through CanvasNet; this unit names no type from it. See *System.Numerics.Tensors* under the
+  OTS integration design.
 
 Unlike `DemaConsulting.DocDown.PowerPoint.Rendering`'s `SlideRenderer`, this unit has no
 `CanvasNet.Charts`-equivalent dependency to carry, since CanvasNet.Vsdx has no chart-rasterization

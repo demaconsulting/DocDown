@@ -20,7 +20,8 @@ payloads, so the tests exercise the actual parser output the production code con
 
 - **Framework**: xUnit v3 under the .NET SDK, targeting net10.0 and net11.0
 - **Inputs**: pages from PDFs generated at test time, including fixtures carrying a lossless JPEG 2000
-  codestream with known pixels, a CMYK JPEG, and a JBIG2 image
+  codestream with known pixels, a CMYK JPEG, a JBIG2 image, and a one-row image wider than the
+  decoder's 8192-pixel ceiling
 - **Assertions on PNG output**: by media type, transform, dimensions, and decoded pixels — never by
   PNG bytes, which may differ between .NET runtimes
 - **Filesystem**: none; all writes go to the recording sink
@@ -37,7 +38,8 @@ the codestream's size and pixels and no note; when a JPEG the decoder does not s
 its exact source bytes, labeled as a passthrough, with a note saying it was not decoded and why; when
 each written image records truthful provenance fields; when an undecodable encoding produces a plain
 note naming the encoding, the decoder's reason, and the count; when size-based skips
-produce their own note; when disabled image extraction attempts nothing; and
+produce their own note; when an image beyond the decoder's size ceiling is reported as undecodable
+rather than as a size skip; when disabled image extraction attempts nothing; and
 when an image-free document returns zero counts without a note. Any mismatched media type,
 misreported transform, silent image loss, or conflation of note categories is a failure.
 
@@ -100,6 +102,18 @@ the encoding (`JBIG2Decode`), the decoder's reason, the count, and the consequen
 
 Proves byte and dimension limits each produce a size-oriented note rather than a decode-failure
 note. Evidence for `DocDownPdf-PdfImageExtractor-HonorsSizeLimits`.
+
+#### An image beyond the decoder's ceiling is undecodable, not a size skip
+
+**Tests**: `PdfImageExtractor_Extract_ImageBeyondDecoderCeilingWithoutLimit_ReportsUndecodableWithReason`,
+`PdfImageExtractor_Extract_ImageBeyondDecoderCeilingWithinCallerLimit_ReportsUndecodableNotSizeSkip`
+
+Prove that a 9000-by-1-pixel Flate image, beyond the decoder's 8192-pixel-per-side ceiling, is
+counted but not written. With no caller limit, the image gets an undecodable note naming
+`FlateDecode`, the decoder's reason, and the image. Under a caller dimension limit that admits it, the
+image also gets an undecodable note, never the caller's size-limit note. Evidence for
+`DocDownPdf-PdfImageExtractor-NotesUndecodableEncodings` and
+`DocDownPdf-PdfImageExtractor-HonorsSizeLimits`.
 
 #### A JPEG and a JPEG 2000 image are delivered with nothing to report
 

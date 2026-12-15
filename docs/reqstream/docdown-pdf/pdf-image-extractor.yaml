@@ -126,6 +126,7 @@ sections:
               and count tells a reader both how much was lost and what kind of image caused it.
             tests:
               - PdfImageExtractor_Extract_UndecodableEncoding_ReportsPlainNoteAndWritesNothingForIt
+              - PdfImageExtractor_Extract_ImageBeyondDecoderCeilingWithoutLimit_ReportsUndecodableWithReason
 
           - id: DocDownPdf-PdfImageExtractor-HonorsSuppression
             title: PdfImageExtractor shall attempt no image extraction when embedded images are disabled.
@@ -158,6 +159,7 @@ sections:
             tests:
               - PdfImageExtractor_Extract_ImageOverByteLimit_ReportsSizeNoteDistinctFromDecodeFailure
               - PdfImageExtractor_Extract_ImageOverDimensionLimit_ReportsCountedSizeNote
+              - PdfImageExtractor_Extract_ImageBeyondDecoderCeilingWithinCallerLimit_ReportsUndecodableNotSizeSkip
 
           - id: DocDownPdf-PdfImageExtractor-RejectsNullSink
             title: PdfImageExtractor shall reject a missing sink.

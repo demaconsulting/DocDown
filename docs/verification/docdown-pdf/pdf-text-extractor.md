@@ -31,9 +31,10 @@ Per IEC 62304 Section 5.5.2, a `PdfTextExtractor` unit test run passes when a pa
 in reading order; when the output is not the page's raw content-order text; when every selected page
 produces its boundary marker; when a declared document title heads the output; when image links appear
 under the page they came from; when text-free or empty inputs yield zero heading and paragraph counts;
-when headings a tagged PDF declares are written at their declared level; and when untagged PDFs do not
-acquire invented headings. Any raw-page-text output, misplaced image link,
-or invented heading is a failure.
+when headings a tagged PDF declares are written at their declared level; when untagged PDFs do not
+acquire invented headings; and when page text set apart as an artifact or a decoration is still
+written to the page content. Any raw-page-text output, misplaced image link, invented heading, or
+dropped header or footer text is a failure.
 
 ### Test Scenarios
 
@@ -101,6 +102,24 @@ one paragraph counted. Evidence for `DocDownPdf-PdfTextExtractor-RendersTaggedHe
 
 Proves the empty-page case returns empty markdown with zero heading and paragraph counts. Evidence
 for `DocDownPdf-PdfTextExtractor-ReportsZeroTextCounts`.
+
+#### Artifact-marked text stays in the page content
+
+**Test**: `PdfTextExtractor_Extract_ArtifactMarkedText_KeepsItInPageContent`
+
+Proves, on a page whose header and footer are written inside `/Artifact` marked-content sequences
+(confirmed by PdfKit's default analysis setting them apart from the body), that both lines still
+reach the markdown, in page order around the body text. This is a supporting scenario for the
+design's `HonorArtifacts = false` choice, with no linked requirement.
+
+#### Recognized decorations stay in the page content
+
+**Test**: `PdfTextExtractor_Extract_RunningHeaderAndFooter_KeepsDecorationsInPageContent`
+
+Proves, on a four-page document repeating an unmarked header and footer (confirmed by layout analysis
+to produce decorations), that each page's header is written before its body and its footer after it,
+once per page, and never as a heading. This is a supporting scenario for the design's decoration
+placement, with no linked requirement.
 
 #### A null page list is rejected
 

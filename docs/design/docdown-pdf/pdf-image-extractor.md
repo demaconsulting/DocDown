@@ -42,6 +42,8 @@ lives for the duration of one call.
 - **`DecodeOptionsFor`** (private) - the decoder options: JPEG passthrough allowed, masks not
   applied (an image is delivered as its own pixels, so a masked JPEG is still passed through
   unchanged), and, when the caller set a dimension limit, a pixel limit of that dimension squared.
+  With no caller limit the pixel limit is left unset, which is the decoder's largest allowance (see
+  *Decoder size ceiling*).
 - **`WriteImageAsync`** (private) - applies the dimension limit to the image's declared size,
   decodes, applies the byte limit to the chosen payload, and writes the image through the sink. An
   image the sink declines to store (it returns an empty path) is dropped silently: it is not linked
@@ -66,7 +68,7 @@ lives for the duration of one call.
 | `Decoded` | write the PNG; report `image/png`, `DecodedToPng` |
 | `Passthrough` | write the original JPEG; report `image/jpeg`, `Passthrough` |
 | `Unsupported`, `DCTDecode` image | write the stored JPEG unchanged as `Passthrough`; note it |
-| `TooLarge` under a caller limit | record a size skip |
+| `TooLarge` under a caller limit, declared size within the ceiling | record a size skip |
 | any other failure | not written; note the encoding and the reason |
 
 - **Decoded.** JPEG 2000, Flate, LZW, run-length, CCITT Group 4, and uncompressed images take this
@@ -75,12 +77,29 @@ lives for the duration of one call.
   data cannot be decoded: the stored JPEG bytes are written unchanged, reported `image/jpeg` and
   `Passthrough`, and a note says the JPEG was written undecoded, with the decoder's reason.
 - **Too large under a caller limit.** A `TooLarge` result with reason code `image-too-large`, when the
-  caller set a dimension limit, is that limit at work and is recorded as a size skip.
-- **Any other failure.** Any other `Unsupported`, `Invalid`, or `TooLarge` result (for example JBIG2
-  or CCITT Group 3) is not written; its encoding and the decoder's reason go in the undecodable note.
+  caller set a dimension limit and the image's declared width and height are within the decoder's
+  8192-pixel ceiling, is that limit at work and is recorded as a size skip.
+- **Any other failure.** Any other `Unsupported`, `Invalid`, or `TooLarge` result (for example JBIG2,
+  CCITT Group 3, or an image beyond the decoder's ceiling) is not written; its encoding and the
+  decoder's reason go in the undecodable note.
 
 The decoder never throws for content, so no image condition raises an exception after the walk
 starts.
+
+### Decoder size ceiling
+
+CanvasNet.Pdf decodes an image into its largest surface, 8192 by 8192 pixels. That is a hard ceiling
+of the decoder: `PdfImageDecodeOptions.MaxPixels` can lower the limit but no value raises it, and
+leaving it unset already selects the ceiling. DocDown therefore leaves `MaxPixels` unset when the
+caller set no dimension limit, so it asks for the most the decoder can give. An image declaring a
+width or height beyond 8192 pixels is still refused. It is counted, and the undecodable note names
+it with the decoder's reason. It is never reported as a size skip, because no caller limit excluded
+it. A JPEG passed through unchanged is not subject to the ceiling, because no pixels are decoded.
+
+This is a known gap against the parser used before PdfKit, which re-encoded such images with no size
+ceiling. The ceiling belongs to CanvasNet.Pdf and cannot be lifted from DocDown; lifting it is an
+upstream change. A very large image that is not a faithful JPEG is now reported rather than
+delivered.
 
 ### Notes
 
@@ -108,6 +127,10 @@ image listing and decoder, and propagates.
   `Height`, `Filters`, and `Decode()`.
 - **CanvasNet.Pdf** (OTS) - `PdfImageDecoder.Decode`, `PdfImageDecodeOptions`, and
   `PdfImageDecodeResult`.
+- **CanvasNet** (OTS) - the pixel and PNG codec foundation the image decoder builds on; this unit
+  names no type from it.
+- **System.Numerics.Tensors** (OTS, transitive) - used internally by CanvasNet's pixel processing and
+  shipped through CanvasNet; this unit names no type from it.
 - **DemaConsulting.DocDown.Core** - `IExtractionSink`, `ImageHint`, `ImageTransform`, `ExtractionOptions`,
   and `ExtractionNote`.
 

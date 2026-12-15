@@ -39,8 +39,14 @@ encoding propagate so the extractor can isolate it per slide and turn it into a 
 - **CanvasNet.Charts** (OTS) — used internally by CanvasNet.Pptx to rasterize embedded charts; this
   unit references it only so the dependency resolves, and names no type from it. See
   *CanvasNet.Charts* under the OTS integration design.
+- **CanvasNet.Svg** (OTS) — used internally by CanvasNet.Pptx for SVG content on a slide; this unit
+  references it only so the dependency resolves, and names no type from it. See *CanvasNet.Svg*
+  under the OTS integration design.
 - **CanvasNet** (OTS) — `PngCodec.Save`, which encodes the rendered `Surface` to PNG bytes. See
   *CanvasNet* under the OTS integration design.
+- **System.Numerics.Tensors** (OTS, transitive) — used internally by CanvasNet's pixel processing and
+  shipped through CanvasNet; this unit names no type from it. See *System.Numerics.Tensors* under the
+  OTS integration design.
 
 ### Callers
 

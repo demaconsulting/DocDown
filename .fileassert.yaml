@@ -716,10 +716,11 @@ tests:
         count: 1
         zip:
           files:
-            # Every backend reachable from the tool, including the PDF and PowerPoint
-            # page-rendering backends (CanvasNet.Pdf and CanvasNet.Pptx), is fully
-            # managed and runtime-identifier agnostic, so the published package must
-            # carry nothing under runtimes/.
+            # Every backend reachable from the tool, including the PDF parser and image decoder
+            # (PdfKit.Core, PdfKit.Layout, and CanvasNet.Pdf) and the PDF, PowerPoint, and Visio
+            # page-rendering backends (CanvasNet.Pdf, CanvasNet.Pptx with CanvasNet.Charts and
+            # CanvasNet.Svg, and CanvasNet.Vsdx), is fully managed and runtime-identifier
+            # agnostic, so the published package must carry nothing under runtimes/.
             - pattern: "**/runtimes/**"
               max: 0
 
@@ -728,7 +729,8 @@ tests:
     tags: [packages]
     files:
       # Matches both DemaConsulting.DocDown.Pdf and DemaConsulting.DocDown.Pdf.Rendering. Neither ships a native asset:
-      # the rendering package depends on CanvasNet.Pdf and CanvasNet, both fully managed
+      # the base package depends on PdfKit.Core, PdfKit.Layout, CanvasNet.Pdf, and CanvasNet, and
+      # the rendering package on CanvasNet.Pdf, CanvasNet, and PdfKit.Core, all fully managed
       # libraries with no native binaries. Asserting across both is therefore stronger
       # than naming the parser alone, and catches a native ever being vendored directly.
       - pattern: "packages/DemaConsulting.DocDown.Pdf*.nupkg"
@@ -751,7 +753,7 @@ tests:
     tags: [packages]
     files:
       # DemaConsulting.DocDown.PowerPoint.Rendering ships no native asset: it depends on CanvasNet.Pptx,
-      # CanvasNet, and CanvasNet.Charts, all fully managed libraries with no native
+      # CanvasNet, CanvasNet.Charts, and CanvasNet.Svg, all fully managed libraries with no native
       # binaries. This mirrors the equivalent Pdf.Rendering assertion above.
       - pattern: "packages/DemaConsulting.DocDown.PowerPoint.Rendering.*.nupkg"
         count: 1

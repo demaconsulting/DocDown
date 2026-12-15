@@ -55,9 +55,10 @@ project.
 ## Test Environment
 
 - **Framework**: xUnit v3 under the .NET SDK, targeting net10.0 and net11.0
-- **Rasterizer**: CanvasNet.Pptx, CanvasNet.Charts, and CanvasNet are fully managed and carry no
-  runtime-identifier-specific asset, so the render scenarios exercise the real rasterizer on every
-  operating system and framework in the CI matrix with no conditional skip path
+- **Rasterizer**: CanvasNet.Pptx, CanvasNet.Charts, CanvasNet.Svg, CanvasNet, and
+  System.Numerics.Tensors are fully managed and carry no runtime-identifier-specific asset, so the
+  render scenarios exercise the real rasterizer on every operating system and framework in the CI
+  matrix with no conditional skip path
 - **Filesystem**: a per-test `TempScratch` folder holds the extraction output
 - **Inputs**: the embedded `Resources/probe.pptx` the self-test reads, loaded through
   `SelfTestProbe.Load`; no other committed binary test fixtures and no network access
@@ -90,8 +91,9 @@ Per IEC 62304 §5.7.2, a system-level test run passes when:
 ## Test Scenarios
 
 Each scenario corresponds to one system requirement and names the real test method that evidences it.
-The CanvasNet.Pptx, CanvasNet.Charts, and CanvasNet OTS items are verified by transitive evidence from
-these same scenarios; the exact tests are named in their OTS verification documents.
+The CanvasNet.Pptx, CanvasNet.Charts, CanvasNet.Svg, CanvasNet, and System.Numerics.Tensors OTS items
+are verified by transitive evidence from these same scenarios; the exact tests are named in their OTS
+verification documents.
 
 ### The probe presentation renders to valid PNG slides
 
@@ -212,8 +214,8 @@ callers succeed without corrupting one another's output. Evidence for
 `AddPowerPointRendering_NullBuilder_Throws`, `PublicApi_AllPublicMembers_ExposeNoCanvasNetTypes`
 
 Prove the seam registers exactly the rendering extractor, returns the builder for chaining, rejects a
-null builder at the call site, and exposes no CanvasNet.Pptx, CanvasNet.Charts, or CanvasNet type on
-the public surface. Evidence for `DocDownPowerPointRendering-Registration`.
+null builder at the call site, and exposes no CanvasNet.Pptx, CanvasNet.Charts, CanvasNet.Svg, or
+CanvasNet type on the public surface. Evidence for `DocDownPowerPointRendering-Registration`.
 
 ### The self-test proves rendering genuinely rasterizes, unconditionally
 

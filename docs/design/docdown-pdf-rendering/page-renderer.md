@@ -53,6 +53,9 @@ password, an exhausted resource limit, or a document with no usable page.
   `GetPageInfo` itself). See *CanvasNet.Pdf* under the OTS integration design.
 - **CanvasNet** (OTS) — `PngCodec.Save`, which encodes the rendered `Surface` to PNG bytes. See
   *CanvasNet* under the OTS integration design.
+- **System.Numerics.Tensors** (OTS, transitive) — used internally by CanvasNet's pixel processing and
+  shipped through CanvasNet; this unit names no type from it. See *System.Numerics.Tensors* under the
+  OTS integration design.
 
 ### Callers
 
