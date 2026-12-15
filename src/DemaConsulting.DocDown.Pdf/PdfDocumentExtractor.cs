@@ -62,7 +62,7 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     public string Id => "pdf";
 
     /// <inheritdoc />
-    public string DisplayName => "PDF (PdfPig)";
+    public string DisplayName => "PDF (PdfKit)";
 
     /// <inheritdoc />
     public IReadOnlyCollection<DocumentFormat> SupportedFormats => [DocumentFormat.Pdf];
@@ -90,7 +90,7 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
 
         // Record what parsed this document, and state plainly that page rendering is not on offer
         // here, so the environment block explains the absence rather than omitting it
-        sink.ReportEnvironmentFact(new EnvironmentFact("DemaConsulting.DocDown.Pdf", "pdf.parser", "PdfPig (managed)", Available: true));
+        sink.ReportEnvironmentFact(new EnvironmentFact("DemaConsulting.DocDown.Pdf", "pdf.parser", "PdfKit (managed)", Available: true));
         sink.ReportEnvironmentFact(new EnvironmentFact(
             "DemaConsulting.DocDown.Pdf", "pdf.pageRendering", "not provided by this extractor", Available: false));
 

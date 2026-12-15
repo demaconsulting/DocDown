@@ -246,7 +246,7 @@ public class DocDownToolTests : IClassFixture<ValidationRuns>
         // Act
         var (exit, log) = CliHarness.Run("--list-backends");
         var lines = log.Split('\n').Select(static line => line.TrimEnd('\r')).ToList();
-        var pdfIndex = lines.FindIndex(static line => line == "  pdf - PDF (PdfPig)");
+        var pdfIndex = lines.FindIndex(static line => line == "  pdf - PDF (PdfKit)");
         var renderingIndex = lines.FindIndex(static line => line == "  pdf-rendering - PDF pages (CanvasNet.Pdf)");
 
         // Assert

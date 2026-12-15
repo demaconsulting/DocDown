@@ -32,7 +32,7 @@ public class PdfDocDownBuilderExtensionsTests
         // Assert: exactly one backend descriptor is registered, and it matches the PDF contract
         var descriptor = Assert.Single(engine.Extractors);
         Assert.Equal("pdf", descriptor.Id);
-        Assert.Equal("PDF (PdfPig)", descriptor.DisplayName);
+        Assert.Equal("PDF (PdfKit)", descriptor.DisplayName);
         Assert.Equal([DocumentFormat.Pdf], descriptor.SupportedFormats);
         Assert.Equal(0, descriptor.Priority);
         Assert.True(descriptor.PageRenderingApplicable);

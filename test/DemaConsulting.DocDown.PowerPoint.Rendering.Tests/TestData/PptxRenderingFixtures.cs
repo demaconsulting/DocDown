@@ -11,7 +11,7 @@ namespace DemaConsulting.DocDown.PowerPoint.Rendering.Tests.TestData;
 /// <remarks>
 ///     <para>
 ///         Unlike the PDF rendering suite — which synthesizes every fixture at test time through
-///         PdfPig's writer — this suite reads the same real, embedded <c>probe.pptx</c> the
+///         PdfKit's writer — this suite reads the same real, embedded <c>probe.pptx</c> the
 ///         production backend's own self-test reads. CanvasNet.Pptx renders the full theme, layout,
 ///         and master inheritance chain a genuine deck carries, and a deck a test synthesized with
 ///         only the handful of parts the Open XML reader needs would prove only that the rasterizer

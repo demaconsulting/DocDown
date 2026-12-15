@@ -1,7 +1,7 @@
 DocDown Extraction Summary
 ==========================
 
-A 1-page PDF document titled "DocDown Simple Text"; extracted 107 characters of text.
+A 1-page PDF document titled "DocDown Simple Text"; extracted 108 characters of text.
 
 Scratch folder  : <scratch-folder>
 Source document : <source-document>
@@ -13,7 +13,7 @@ All paths below are relative to the scratch folder shown above.
 
 Backend
 -------
-  Selected  : pdf - PDF (PdfPig)
+  Selected  : pdf - PDF (PdfKit)
 
 Environment
 -----------
@@ -21,7 +21,7 @@ Environment
   Runtime            : <runtime>
   Runtime identifier : <runtime-identifier>
   DemaConsulting.DocDown.Pdf:
-    pdf.parser        : PdfPig (managed) (available)
+    pdf.parser        : PdfKit (managed) (available)
     pdf.pageRendering : not provided by this extractor (NOT available)
 
 Document metadata
@@ -41,8 +41,8 @@ Layout
 
 What WAS extracted
 ------------------
-  content.md   107 characters of text.
-               Contains 1 page, 0 headings, 1 paragraph, 0 inline images, 0 comments, and 0 distinct comment
+  content.md   108 characters of text.
+               Contains 1 page, 0 headings, 2 paragraphs, 0 inline images, 0 comments, and 0 distinct comment
                authors.
 
 Could not read

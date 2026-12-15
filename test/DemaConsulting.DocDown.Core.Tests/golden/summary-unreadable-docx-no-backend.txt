@@ -26,7 +26,7 @@ Environment
   Runtime            : test-runtime 8.0
   Runtime identifier : test-rid
   DemaConsulting.DocDown.Pdf:
-    pdf.parser        : PdfPig (managed) (available)
+    pdf.parser        : PdfKit (managed) (available)
     pdf.pageRendering : not provided by this extractor (NOT available)
 
 Document metadata

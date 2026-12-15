@@ -213,7 +213,7 @@ public class SummaryWriterGoldenTests
     /// </summary>
     /// <returns>The selected PDF extractor descriptor.</returns>
     private static ExtractorDescriptor PdfExtractor() =>
-        new("pdf", "PDF (PdfPig)", [DocumentFormat.Pdf], 100);
+        new("pdf", "PDF (PdfKit)", [DocumentFormat.Pdf], 100);
 
     /// <summary>
     ///     Creates a fixed PDF-shaped environment for the golden scenarios.
@@ -228,11 +228,11 @@ public class SummaryWriterGoldenTests
             "test-rid",
             includeRenderer
                 ? [
-                    new EnvironmentFact("DemaConsulting.DocDown.Pdf", "pdf.parser", "PdfPig (managed)", true),
+                    new EnvironmentFact("DemaConsulting.DocDown.Pdf", "pdf.parser", "PdfKit (managed)", true),
                     new EnvironmentFact("DemaConsulting.DocDown.Pdf.Rendering", "pages.renderer", "CanvasNet.Pdf (managed)", true)
                 ]
                 : [
-                    new EnvironmentFact("DemaConsulting.DocDown.Pdf", "pdf.parser", "PdfPig (managed)", true),
+                    new EnvironmentFact("DemaConsulting.DocDown.Pdf", "pdf.parser", "PdfKit (managed)", true),
                     new EnvironmentFact("DemaConsulting.DocDown.Pdf", "pdf.pageRendering", "not provided by this extractor", false)
                 ]);
 

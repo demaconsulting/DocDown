@@ -32,7 +32,7 @@ public class PdfDocumentExtractorTests
 
         // Assert: identity, format, and priority are the documented values
         Assert.Equal("pdf", extractor.Id);
-        Assert.Equal("PDF (PdfPig)", extractor.DisplayName);
+        Assert.Equal("PDF (PdfKit)", extractor.DisplayName);
         Assert.Equal([DocumentFormat.Pdf], extractor.SupportedFormats);
         Assert.Equal(0, extractor.Priority);
     }
@@ -488,7 +488,7 @@ internal sealed class StubExtractionContext : IExtractionContext
         Sink = sink;
         CancellationToken = cancellationToken;
         DetectedFormat = new FormatDetection(DocumentFormat.Pdf, DetectionBasis.Extension);
-        SelectedExtractor = new ExtractorDescriptor("pdf", "PDF (PdfPig)", [DocumentFormat.Pdf], 0);
+        SelectedExtractor = new ExtractorDescriptor("pdf", "PDF (PdfKit)", [DocumentFormat.Pdf], 0);
         Environment = new ExtractionEnvironment("TestOS", "X64", "test-runtime", "test-rid", []);
     }
 

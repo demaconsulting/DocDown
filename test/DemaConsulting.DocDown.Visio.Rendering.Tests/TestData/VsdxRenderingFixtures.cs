@@ -11,7 +11,7 @@ namespace DemaConsulting.DocDown.Visio.Rendering.Tests.TestData;
 /// <remarks>
 ///     <para>
 ///         Unlike the PDF rendering suite — which synthesizes every fixture at test time through
-///         PdfPig's writer — this suite reads the same real, embedded <c>probe.vsdx</c> the
+///         PdfKit's writer — this suite reads the same real, embedded <c>probe.vsdx</c> the
 ///         production backend's own self-test reads. CanvasNet.Vsdx renders the full theme and
 ///         shape geometry a genuine drawing carries, and a drawing a test synthesized with only the
 ///         handful of parts the Open Packaging reader needs would prove only that the rasterizer

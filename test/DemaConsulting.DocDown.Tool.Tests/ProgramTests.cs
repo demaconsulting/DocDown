@@ -249,7 +249,7 @@ public class ProgramTests
     {
         var (exit, log) = CliHarness.Run("--list-backends");
         var lines = log.Split('\n').Select(static line => line.TrimEnd('\r')).ToList();
-        var pdfIndex = lines.FindIndex(static line => line == "  pdf - PDF (PdfPig)");
+        var pdfIndex = lines.FindIndex(static line => line == "  pdf - PDF (PdfKit)");
 
         Assert.Equal(0, exit);
         Assert.Contains("Registered backends:", log, StringComparison.Ordinal);
