@@ -9,12 +9,14 @@ self-validation CLI flags (where the tool provides a `--validate` or equivalent 
 and pipeline-evidence-based verification (where a passing CI pipeline run, having produced and
 validated the expected output at each stage, constitutes proof that the tool executed correctly).
 
-**PdfPig, the CanvasNet family, the Open XML SDK, TestResults, and HelpCards are verified differently,
-and deliberately so.** None is a pipeline stage. PdfPig is a runtime library on the critical path of every
-`DemaConsulting.DocDown.Pdf` extraction, so its evidence is transitive from the extraction test suite. CanvasNet.Pdf,
-CanvasNet.Pptx, CanvasNet.Vsdx, and CanvasNet are on the critical path of every rendered page, so their
-evidence is transitive from the Pdf, PowerPoint, and Visio rendering test suites, each of which names the
-exact tests that exercise them. The
+**PdfKit, the CanvasNet family, the Open XML SDK, TestResults, and HelpCards are verified differently,
+and deliberately so.** None is a pipeline stage. PdfKit.Core and PdfKit.Layout are runtime libraries on the
+critical path of every `DemaConsulting.DocDown.Pdf` extraction, so their evidence is transitive from the extraction
+test suite. CanvasNet.Pdf, CanvasNet.Pptx, CanvasNet.Vsdx, and CanvasNet are on the critical path of every rendered
+page (and CanvasNet.Pdf and CanvasNet of every decoded embedded image), so their evidence is transitive from the Pdf
+extraction and the Pdf, PowerPoint, and Visio rendering test suites, each of which names the exact tests that
+exercise them; CanvasNet.Charts, CanvasNet.Svg, and System.Numerics.Tensors are never called and are evidenced by
+the end-to-end tests of the packages that ship them. The
 Open XML SDK is on the critical path of every Word, Excel and PowerPoint extraction, so its evidence is
 transitive from those extraction tests, which name the
 exact tests that exercise it. `System.IO.Packaging` is referenced and called directly by
@@ -37,15 +39,18 @@ test scenarios. OTS tools are verified by the evidence they produce in CI: their
 
 | OTS Item | Verification Approach |
 | :------------------ | :-------------------------------------------------------------------------------------- |
-| CanvasNet | Transitive evidence from the Pdf, PowerPoint, and Visio rendering test suites |
-| CanvasNet.Charts | Transitive evidence from the DemaConsulting.DocDown.PowerPoint.Rendering render tests |
-| CanvasNet.Pdf | Transitive evidence from the DemaConsulting.DocDown.Pdf.Rendering render tests |
-| CanvasNet.Pptx | Transitive evidence from the DemaConsulting.DocDown.PowerPoint.Rendering render tests |
-| CanvasNet.Vsdx | Transitive evidence from the DemaConsulting.DocDown.Visio.Rendering render tests |
+| CanvasNet | Transitive: Pdf image tests; Pdf, PowerPoint, Visio rendering tests; tool package inspection |
+| CanvasNet.Charts | Transitive: PowerPoint tests of a chart slide's pixels; tool package inspection |
+| CanvasNet.Pdf | Transitive: Pdf.Rendering render tests and Pdf image tests; tool package inspection |
+| CanvasNet.Pptx | Transitive: PowerPoint rendering tests, with graphics slides; tool package inspection |
+| CanvasNet.Svg | Transitive: PowerPoint tests of an SVG-only picture's pixels; tool package inspection |
+| CanvasNet.Vsdx | Transitive: Visio rendering tests; tool package inspection |
 | HelpCards | Integration evidence from the DemaConsulting.DocDown.Tool help tests |
 | Open XML SDK | Transitive evidence from the Word, Excel and PowerPoint test suites |
-| PdfPig | Transitive evidence from the DemaConsulting.DocDown.Pdf extraction and unit test suites |
+| PdfKit.Core | Transitive: Pdf tests and Pdf.Rendering page-count tests; tool package inspection |
+| PdfKit.Layout | Transitive: Pdf text-extraction tests; tool package inspection |
 | System.IO.Packaging | Direct evidence from the Visio package-reader and Word extraction tests |
+| System.Numerics.Tensors | Transitive: CanvasNet decode and render tests; tool package inspection |
 | TestResults | Transitive evidence from the DemaConsulting.DocDown.Tool --validate tests |
 
 ## OTS Tools

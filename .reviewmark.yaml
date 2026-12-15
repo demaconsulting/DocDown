@@ -657,6 +657,7 @@ reviews:
       - "test/DemaConsulting.DocDown.PowerPoint.Rendering.Tests/PowerPointRenderingGoldenTests.cs"   # golden tests
       - "test/DemaConsulting.DocDown.PowerPoint.Rendering.Tests/TestData/PptxRenderingFixtures.cs"  # test fixtures
       - "test/DemaConsulting.DocDown.PowerPoint.Rendering.Tests/TestData/Png.cs"  # test PNG inspector
+      - "test/DemaConsulting.DocDown.PowerPoint.Rendering.Tests/TestData/RenderedImage.cs"  # test pixel reader
       - "src/DemaConsulting.DocDown.PowerPoint.Rendering/NamespaceDoc.cs"         # namespace documentation
 
   # DocDownPowerPointRendering-Design Review (one per system)
@@ -1890,13 +1891,21 @@ reviews:
       - "docs/design/ots/systemiopackaging.md"                             # OTS integration design
       - "docs/verification/ots/systemiopackaging.md"                       # OTS verification
 
-  # OTS-PdfPig Review (one per OTS item)
-  - id: OTS-PdfPig
-    title: Review that PdfPig Provides Required Functionality
+  # OTS-PdfKitCore Review (one per OTS item)
+  - id: OTS-PdfKitCore
+    title: Review that PdfKit.Core Provides Required Functionality
     paths:
-      - "docs/reqstream/ots/pdfpig.yaml"                                   # OTS requirements
-      - "docs/design/ots/pdfpig.md"                                       # OTS integration design
-      - "docs/verification/ots/pdfpig.md"                                 # OTS verification
+      - "docs/reqstream/ots/pdfkitcore.yaml"                               # OTS requirements
+      - "docs/design/ots/pdfkitcore.md"                                    # OTS integration design
+      - "docs/verification/ots/pdfkitcore.md"                              # OTS verification
+
+  # OTS-PdfKitLayout Review (one per OTS item)
+  - id: OTS-PdfKitLayout
+    title: Review that PdfKit.Layout Provides Required Functionality
+    paths:
+      - "docs/reqstream/ots/pdfkitlayout.yaml"                             # OTS requirements
+      - "docs/design/ots/pdfkitlayout.md"                                  # OTS integration design
+      - "docs/verification/ots/pdfkitlayout.md"                            # OTS verification
 
   # OTS-CanvasNetPdf Review (one per OTS item)
   - id: OTS-CanvasNetPdf
@@ -1929,6 +1938,22 @@ reviews:
       - "docs/reqstream/ots/canvasnetcharts.yaml"                          # OTS requirements
       - "docs/design/ots/canvasnetcharts.md"                               # OTS integration design
       - "docs/verification/ots/canvasnetcharts.md"                        # OTS verification
+
+  # OTS-CanvasNetSvg Review (one per OTS item)
+  - id: OTS-CanvasNetSvg
+    title: Review that CanvasNet.Svg Provides Required Functionality
+    paths:
+      - "docs/reqstream/ots/canvasnetsvg.yaml"                             # OTS requirements
+      - "docs/design/ots/canvasnetsvg.md"                                  # OTS integration design
+      - "docs/verification/ots/canvasnetsvg.md"                            # OTS verification
+
+  # OTS-SystemNumericsTensors Review (one per OTS item)
+  - id: OTS-SystemNumericsTensors
+    title: Review that System.Numerics.Tensors Provides Required Functionality
+    paths:
+      - "docs/reqstream/ots/systemnumericstensors.yaml"                    # OTS requirements
+      - "docs/design/ots/systemnumericstensors.md"                         # OTS integration design
+      - "docs/verification/ots/systemnumericstensors.md"                   # OTS verification
 
   # OTS-CanvasNet Review (one per OTS item)
   - id: OTS-CanvasNet

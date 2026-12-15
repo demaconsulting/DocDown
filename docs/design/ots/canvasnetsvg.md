@@ -1,0 +1,39 @@
+## CanvasNet.Svg
+
+### Purpose
+
+`DemaConsulting.CanvasNet.Svg` is the managed SVG rendering library `CanvasNet.Pptx` 0.3 uses to draw a slide picture
+that carries an SVG. Current PowerPoint inserts icons and diagrams as SVG pictures, so a rendered slide is complete
+only if such pictures can be drawn. `DemaConsulting.DocDown.PowerPoint.Rendering` does not call it directly or name
+any of its types; it is referenced so the dependency resolves at restore and publish time at the same version as the
+other CanvasNet packages. It was adopted — indirectly, as part of upgrading `CanvasNet.Pptx` — because it is fully
+managed with no native asset and MIT licensed, compatible with this repository's MIT license.
+
+### Features Used
+
+DocDown relies on one behavior, reached through `CanvasNet.Pptx`'s `Render`: drawing the SVG of a slide picture
+(`<p:pic>` whose `a:blip` carries an `svgBlip` extension) into the rendered slide. `CanvasNet.Pptx` draws a
+picture's raster fallback when the `a:blip` names one, as PowerPoint writes for an inserted SVG, and hands the SVG to
+`CanvasNet.Svg` when the picture carries no raster fallback. No member of `CanvasNet.Svg` is called from this
+package's code.
+
+### Integration Pattern
+
+`CanvasNet.Svg` is referenced as a real runtime dependency of the `DemaConsulting.DocDown.PowerPoint.Rendering`
+package so the CanvasNet packages resolve to the same pinned version at restore time, rather than letting NuGet pick
+the transitive version through `CanvasNet.Pptx` alone. This mirrors how `CanvasNet.Charts` is referenced.
+
+**Version pinning.** Pinned to the same exact version as `CanvasNet.Pptx` and `CanvasNet`, for the same
+reproducibility reason.
+
+**Containment as a risk control.** No `CanvasNet.Svg` type is named anywhere in this package's code; the reflection
+test that fails the build on a CanvasNet type reaching the public surface also covers it.
+
+**Native assets.** None. `CanvasNet.Svg` is fully managed, and its only dependency is `CanvasNet`. The inspection of
+the shipped tool package (`DocDownTool_Package_CarriesNoNativeAssets`) checks the package carries
+`DemaConsulting.CanvasNet.Svg.dll` and nothing under `runtimes/`.
+
+### Licensing
+
+`CanvasNet.Svg` is MIT, published by DEMA Consulting — the same license and maintainer as `CanvasNet.Pptx` and
+`CanvasNet`.

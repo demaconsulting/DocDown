@@ -11,8 +11,9 @@ package DocDownPdf {
     /*
      * DemaConsulting.DocDown.Pdf is a .NET library that extracts text, embedded images, document
      * metadata, and reviewer annotations from PDF documents into the DocDown output
-     * contract. It is 100% managed and ships no native assets, so it deliberately
-     * provides no page rendering.
+     * contract. It reads PDFs through DemaConsulting.PdfKit and decodes embedded images through
+     * DemaConsulting.CanvasNet.Pdf. It is 100% managed and ships no native assets, and page
+     * rendering is left to the separate DemaConsulting.DocDown.Pdf.Rendering package.
      */
 
     part def DocDownPdfSystem {
@@ -32,6 +33,10 @@ package DocDownPdf {
         part pdfDocDownBuilderExtensions : PdfDocDownBuilderExtensions;
 
         // Runtime OTS packages shipped with this system
-        part pdfPig : PdfPig;
+        part pdfKitCore : PdfKitCore;
+        part pdfKitLayout : PdfKitLayout;
+        part canvasNet : CanvasNet;
+        part canvasNetPdf : CanvasNetPdf;
+        part systemNumericsTensors : SystemNumericsTensors;
     }
 }

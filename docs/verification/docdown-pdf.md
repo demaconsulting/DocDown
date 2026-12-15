@@ -20,17 +20,21 @@ from internal calls, which keeps the system evidence at the same surface a consu
 The suite now treats ordinary document absences as inventory questions, not as failure signals. A
 zero-page PDF is expected to report zero counted features. A scanned page with no glyphs is expected
 to produce image-backed output without an extraction note. Plain notes are reserved for attempted
-steps that could not complete, such as an undecodable image or an image skipped for a size limit.
+steps that could not complete, such as an undecodable image, a JPEG written without being decoded, or
+an image skipped for a size limit.
 
 ### Test fixtures are generated; the self-test probe and golden summaries are committed
 
-Every PDF the suite's tests use is built at test time, either through PdfPig's document writer or by
-assembling bytes in code for adverse cases such as encrypted, malformed, JPEG 2000, and JBIG2
-fixtures. No test input PDF is committed.
-The committed binary is the backend's self-test probe: a real PDF exported from Microsoft Word,
-embedded in the package so the self-test parses a document PdfPig did not write. The suite also
-commits golden `summary.txt` files under `golden/` (see below), which are text expectations rather
-than inputs.
+Every PDF the suite's tests use is built at test time, either through PdfKit's document writer (text, two-column,
+dense-page, JPEG, PNG, CMYK JPEG, and tagged-structure fixtures) or by assembling bytes in code where the writer has no
+typed builder for a case or the case needs exact or deliberately broken PDF syntax, such as encrypted,
+password-protected, unsupported-filter, review-annotated, JPEG 2000, JBIG2, inline-image, inverted-JPEG,
+soft-masked-JPEG, truncated, and broken-information-dictionary fixtures; the malformed fixture is a truncated writer
+output. No test input PDF is committed. Image payloads are held as base64 constants, and the JPEG 2000 payload is a
+lossless codestream whose pixels are known, so a decoded PNG is checked by size and pixels rather than by bytes (PNG
+bytes may differ between .NET runtimes). The committed binary is the backend's self-test probe: a real PDF exported from
+Microsoft Word, embedded in the package so the self-test parses a document PdfKit did not write. The suite also commits
+golden `summary.txt` files under `golden/` (see below), which are text expectations rather than inputs.
 
 ### Text assertions are property-based; summaries are golden
 
@@ -55,17 +59,27 @@ annotated PDF against committed files after normalizing machine-specific lines.
 
 Per IEC 62304 Section 5.7.2, a system-level `DemaConsulting.DocDown.Pdf` test run passes when:
 
-- Normal extractions return `ExtractionOutcome.Produced`, parser faults return
-  `ExtractionOutcome.Unreadable`, and no unexpected exception reaches the caller.
+- Normal extractions return `ExtractionOutcome.Produced`, and no unexpected exception reaches the
+  caller. Encrypted documents, documents needing a feature the parser does not support (with that feature
+  named rather than encryption blamed), and documents damaged beyond repair (no page recoverable) return
+  `ExtractionOutcome.Unreadable`; a damaged document PdfKit repairs with at least one page recovered
+  returns `ExtractionOutcome.Produced` from the recovered pages, with a note stating the repair.
+- Text drawn in an order other than reading order (two columns painted interleaved) is written in
+  reading order, and a page cut short by a text-extraction limit keeps its text so far and is named
+  in a note.
+- An unreadable document information dictionary leaves the content extracted, the metadata absent,
+  and a note explaining why.
 - Every extraction scenario writes the standard layout the consumer expects.
 - The content document preserves page order, page boundaries, and inline image links where images
   were written.
-- The manifest records truthful image media types and transform provenance for every written image.
+- The manifest records truthful image media types and transform provenance for every written image;
+  a JPEG whose stored file is not faithful to the drawn image is written as a decoded PNG.
 - A zero-page document reports zero counted content features rather than an explanatory note.
 - A scanned document with no glyphs still produces useful output and does not invent an extraction
   problem that did not occur.
 - An undecodable image and a size-limited image each produce a plain factual note naming what
-  happened.
+  happened; a JPEG whose JPEG data the decoder does not support is written as its original bytes with a
+  note saying so.
 - A document carrying reviewer annotations writes `review-comments.md`; a document with none writes
   no such artifact.
 - The golden summaries for representative scenarios match the committed files after normalizing
@@ -93,6 +107,31 @@ for `DocDownPdf-Registration` and `DocDownPdf-TextContent`.
 Proves the manifest records the real page count and the content document carries every page's text in
 reading order. Evidence for `DocDownPdf-DocumentMetadata` and `DocDownPdf-TextContent`.
 
+### Two columns drawn out of order are written in reading order
+
+**Test**: `DocDownPdf_Extract_TwoColumnPdfDrawnOutOfOrder_WritesColumnsInReadingOrder`
+
+Proves a page whose content stream paints the two columns interleaved, right column first, is
+written as the whole left column then the whole right column, each top to bottom. Paint-order output
+would start with the right column and alternate, so this scenario can only pass when reading order
+is recovered. Evidence for `DocDownPdf-TextContent`.
+
+### A page cut short by a text-extraction limit is named in a note
+
+**Test**: `DocDownPdf_Extract_PageBeyondLetterLimit_ReportsTruncatedPageNote`
+
+Proves a page carrying more letters than the layout analysis reads still delivers the text found
+before the limit, and that a single note names the page and says its text was cut short. Evidence
+for `DocDownPdf-TruncatedPageTextUsesNote`.
+
+### An unreadable information dictionary costs only the metadata
+
+**Test**: `DocDownPdf_Extract_UnreadableInformation_ExtractsContentWithMetadataAbsent`
+
+Proves a document whose information dictionary cannot be parsed is still extracted, reports no title,
+and carries a note saying the dictionary could not be read. Evidence for
+`DocDownPdf-UnreadableMetadataUsesNote`.
+
 ### A stored JPEG round-trips byte-identically as a passthrough
 
 **Test**: `DocDownPdf_Extract_DctImage_RoundTripsByteIdenticalAsPassthrough`
@@ -113,17 +152,26 @@ a passthrough. Evidence for `DocDownPdf-EmbeddedImages` and `DocDownPdf-ImagePro
 **Test**: `DocDownPdf_Extract_UndecodableImage_ReportsPlainNoteNamingEncoding`
 
 Proves a mixed document still produces its decodable image, reports the undecodable image with a
-one-sentence note naming the encoding and the `n of m` count, and records the same note in the
-persisted artifacts. Evidence for `DocDownPdf-UndecodableImagesUseNotes`.
+one-sentence note naming the encoding, the decoder's reason, and the `n of m` count, and records the
+same note in the persisted artifacts. Evidence for `DocDownPdf-UndecodableImagesUseNotes`.
 
-### A JPEG 2000 image is written as `.jp2` with no extra note
+### A JPEG 2000 image is decoded to PNG with no note
 
-**Test**: `DocDownPdf_Extract_Jpeg2000Image_WritesJp2Passthrough`
+**Test**: `DocDownPdf_Extract_Jpeg2000Image_IsDecodedToPng`
 
-Proves the JPEG 2000 codestream is written unchanged under an extension describing its bytes,
-labeled as a passthrough, counted as extracted, and not accompanied by an explanatory note because
-that extraction step completed successfully. Evidence for `DocDownPdf-EmbeddedImages` and
-`DocDownPdf-ImageProvenance`.
+Proves the JPEG 2000 image is written as a `.png` (no `.jp2` is written), labeled `decodedToPng` with
+media type `image/png` in the manifest, counted as extracted, and not accompanied by a note because
+that extraction step completed successfully, while the JPEG beside it is still written as `.jpg`.
+Evidence for `DocDownPdf-EmbeddedImages` and `DocDownPdf-ImageProvenance`.
+
+### A JPEG whose JPEG data is unsupported is written as its original bytes with a note
+
+**Test**: `DocDownPdf_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote`
+
+Proves a CMYK JPEG, whose JPEG data the decoder does not support, is written as a `.jpg`
+byte-identical to the embedded source, labeled `passthrough` with media type `image/jpeg`, and
+accompanied by exactly one note — also persisted in the manifest — saying it was written undecoded and
+naming the decoder's CMYK reason. Evidence for `DocDownPdf-UnsupportedJpegUsesNote`.
 
 ### An embedded JPEG is written in the document's own encoding
 
@@ -131,6 +179,15 @@ that extraction step completed successfully. Evidence for `DocDownPdf-EmbeddedIm
 
 Proves the written image remains truthfully typed, is written in the encoding the document stored it
 in, and needs no note because nothing was attempted that could not complete. Evidence for
+`DocDownPdf-ImagesKeepSourceEncoding`.
+
+### A JPEG the page draws differently from its stored file is decoded to PNG
+
+**Test**: `DocDownPdf_Extract_NonFaithfulJpeg_IsDecodedToPng`
+
+Proves a JPEG whose image dictionary inverts its colors through a `/Decode` array is written as a
+`.png`, labeled `decodedToPng` with media type `image/png`, with no note: the stored JPEG file is not
+the image the page shows, so passing it through would misrepresent it. Evidence for
 `DocDownPdf-ImagesKeepSourceEncoding`.
 
 ### A size-limit skip is reported as its own note
@@ -167,15 +224,33 @@ note rather than with any judgment about the document. Evidence for
 
 **Test**: `DocDownPdf_Extract_EncryptedPdf_ReturnsUnreadableResultAndWritesFullLayout`
 
-Proves an encrypted PDF becomes a structured unreadable result, carries the parser's explanation,
-and still writes the standard layout. Evidence for `DocDownPdf-ProtectedDocument`.
+Proves an encrypted PDF becomes a structured unreadable result, carries an explanation naming encryption and the
+parser's own reason, and still writes the standard layout. Evidence for `DocDownPdf-ProtectedDocument`.
+
+### A document needing an unsupported feature returns an unreadable result naming it
+
+**Test**: `DocDownPdf_Extract_UnsupportedFeaturePdf_ReturnsUnreadableResultNamingFeature`
+
+Proves an unencrypted PDF whose catalog sits in an object stream compressed with a filter the parser
+does not implement becomes a structured unreadable result whose explanation says the feature is not
+supported and names the filter, does not claim the document is encrypted, and still writes the
+standard layout. Evidence for `DocDownPdf-UnsupportedFeatureDocument`.
 
 ### A malformed document returns an unreadable result with the full layout written
 
 **Test**: `DocDownPdf_Extract_MalformedPdf_ReturnsUnreadableResultAndWritesFullLayout`
 
-Proves a malformed PDF becomes a structured unreadable result with explanatory text and the standard
-layout. Evidence for `DocDownPdf-MalformedDocument`.
+Proves a malformed (truncated) PDF, which the parser repairs without recovering any page, becomes a
+structured unreadable result with explanatory text and the standard layout. Evidence for `DocDownPdf-MalformedDocument`.
+
+### A truncated document with a recoverable page is extracted with a repair note
+
+**Test**: `DocDownPdf_Extract_TruncatedPdf_ExtractsRecoveredPagesWithRepairNote`
+
+Proves a two-page PDF cut off after its first page is extracted from the page PdfKit's repair
+recovered — its text is present and the lost page's text is not — as a produced result carrying a
+note that says the document was repaired, states the number of pages recovered, and quotes PdfKit's
+page-tree issue. Evidence for `DocDownPdf-RepairedDocumentUsesNote`.
 
 ### A page-less document reports zero-count inventory
 
@@ -232,11 +307,11 @@ placeholders. These are supporting evidence; no requirement is linked to them.
 Proves the standard layout exists across clean, note-bearing, zero-page, and unreadable scenarios.
 This is supporting evidence for the system's persisted contract behavior.
 
-### No PDF-parser type reaches the public API
+### No PDF-parser or image-decoder type reaches the public API
 
-**Test**: `DocDownPdf_PublicApi_AllPublicMembers_ExposeNoPdfPigTypes`
+**Test**: `DocDownPdf_PublicApi_AllPublicMembers_ExposeNoPdfKitOrCanvasNetTypes`
 
-Proves PdfPig types do not leak onto the public API surface. Evidence for
+Proves no PdfKit or CanvasNet type, by assembly or namespace, leaks onto the public API surface. Evidence for
 `DocDownPdf-ContainedDependency`.
 
 ### The package ships no native assets

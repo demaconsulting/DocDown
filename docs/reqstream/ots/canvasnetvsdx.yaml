@@ -35,3 +35,4 @@ sections:
               - PageRenderer_Render_SinglePage_ReturnsValidPng
               - VisioPageRenderingExtractor_ExtractAsync_RenderRequested_WritesPagePng
               - DocDownVisioRendering_Render_ProbeDrawing_ProducesValidPngPages
+              - DocDownTool_Package_CarriesNoNativeAssets

@@ -16,7 +16,7 @@ opens its own document with no shared mutable state in this unit.
 ### Test Environment
 
 - **Framework**: xUnit v3 under the .NET SDK, targeting net10.0 and net11.0
-- **Rasterizer**: CanvasNet.Vsdx and CanvasNet are fully managed and carry no
+- **Rasterizer**: CanvasNet.Vsdx, CanvasNet, and System.Numerics.Tensors are fully managed and carry no
   runtime-identifier-specific asset, so the render scenarios exercise the real rasterizer on every
   host
 - **Filesystem**: none; the embedded `probe.vsdx` resource is loaded into memory and rendered to

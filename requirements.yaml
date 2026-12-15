@@ -109,11 +109,14 @@ includes:
   - docs/reqstream/docdown-visio-rendering/visio-rendering-doc-down-builder-extensions.yaml
   - docs/reqstream/ots/tools/apimark.yaml
   - docs/reqstream/ots/tools/xunit.yaml
-  - docs/reqstream/ots/pdfpig.yaml
+  - docs/reqstream/ots/pdfkitcore.yaml
+  - docs/reqstream/ots/pdfkitlayout.yaml
   - docs/reqstream/ots/canvasnetpdf.yaml
   - docs/reqstream/ots/canvasnetpptx.yaml
   - docs/reqstream/ots/canvasnetcharts.yaml
   - docs/reqstream/ots/canvasnetvsdx.yaml
+  - docs/reqstream/ots/canvasnetsvg.yaml
+  - docs/reqstream/ots/systemnumericstensors.yaml
   - docs/reqstream/ots/canvasnet.yaml
   - docs/reqstream/ots/testresults.yaml
   - docs/reqstream/ots/help-cards.yaml

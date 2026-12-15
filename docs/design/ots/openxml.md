@@ -29,8 +29,9 @@ component*, and the two packages fail every independence test that would make th
   each other.
 - Neither ships a native asset; both are `runtimes/`-free managed assemblies.
 
-Compare with `PdfPig` (its own item) under the OTS integration design: it is independently sourced
-under a different maintainer. Treating it as its own OTS item reflects genuine independence.
+Compare with `PdfKit.Core` and `PdfKit.Layout` under the OTS integration design: two packages that
+are each referenced directly, for genuinely different features, and are therefore recorded as two
+items even though one maintainer publishes them in lockstep.
 Treating OpenXml plus its Framework companion as one item reflects the equally genuine fact that
 they are one component with an implementation seam, not two components.
 

@@ -1,11 +1,11 @@
 ---
 # CanvasNet.Charts OTS Software Requirements
 #
-# Requirements for CanvasNet.Charts, the fully-managed chart-rendering library CanvasNet.Pptx
-# uses internally to rasterize embedded charts on a slide. DemaConsulting.DocDown.PowerPoint.Rendering
-# references it only so the dependency resolves at restore/publish time; no type from it is
-# named anywhere in DocDown's own code, so its evidence comes from the same end-to-end
-# rendering tests that exercise CanvasNet.Pptx.
+# Requirements for CanvasNet.Charts, the fully-managed chart-rendering library CanvasNet.Pptx uses to
+# draw the native charts on a slide. DemaConsulting.DocDown.PowerPoint.Rendering references it so the
+# dependency resolves at restore/publish time; no type from it is named anywhere in DocDown's own
+# code, so its evidence comes from the DocDown slide-rendering tests that render a slide carrying a
+# native chart, and from the inspection of the shipped tool package.
 
 sections:
   - title: OTS Software Requirements
@@ -14,16 +14,18 @@ sections:
         requirements:
           - id: DocDown-OTS-CanvasNetCharts
             title: >-
-              CanvasNet.Charts shall resolve as a fully managed dependency of CanvasNet.Pptx, with no
-              native asset in its dependency graph.
+              CanvasNet.Charts shall draw a slide's native chart from the data cached in its chart part
+              into the rendered slide, as a fully managed dependency of CanvasNet.Pptx with no native
+              asset.
             justification: |
-              A PowerPoint slide can embed a chart, and CanvasNet.Pptx delegates that rasterization to
-              CanvasNet.Charts. DemaConsulting.DocDown.PowerPoint.Rendering never calls CanvasNet.Charts directly and
-              carries no chart-bearing test fixture, so this item is scoped to what this package's own
-              test suite can actually evidence: that the dependency resolves, is fully managed, and the
-              package graph as a whole still produces a valid rendered page. Chart-rasterization
-              correctness itself is CanvasNet.Pptx/CanvasNet.Charts's own concern, verified in their own
-              repository, not re-proven here.
+              A PowerPoint slide often carries its numbers as a chart, and CanvasNet.Pptx delegates the
+              chart's drawing to CanvasNet.Charts, which draws it from the values cached in the chart
+              part. DemaConsulting.DocDown.PowerPoint.Rendering's rendered slide is only as complete as
+              that drawing. The tests read the rendered pixels and find one column per cached value,
+              rising as the values do, so they prove the chart was drawn from its data; the
+              shipped-package inspection proves the library carries no native asset.
             tags: [ots]
             tests:
-              - DocDownPowerPointRendering_Render_ProbePresentation_ProducesValidPngPages
+              - SlideRenderer_Render_ChartSlide_DrawsColumnsFromCachedData
+              - DocDownPowerPointRendering_Render_SvgAndChartSlides_RendersGraphicsAndExtractsContent
+              - DocDownTool_Package_CarriesNoNativeAssets

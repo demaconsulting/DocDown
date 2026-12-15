@@ -64,7 +64,7 @@ sections:
               document had declared one is a different claim from reporting that it declared none,
               and only the second is true of a document with an empty title key.
             children:
-              - DocDown-OTS-PdfPig-DocumentMetadata
+              - DocDown-OTS-PdfKitCore-DocumentMetadata
             tests:
               - PdfDocumentExtractor_ExtractAsync_DocumentWithMetadata_ReportsTitleAuthorAndPageCount
 
@@ -79,7 +79,7 @@ sections:
               date that cannot be parsed is omitted rather than guessed, because a wrong date is worse
               than a missing one.
             children:
-              - DocDown-OTS-PdfPig-DocumentMetadata
+              - DocDown-OTS-PdfKitCore-DocumentMetadata
             tests:
               - PdfDocumentExtractor_ExtractAsync_DocumentWithMetadata_ReportsDocumentMetadata
               - PdfDocumentExtractor_BuildDocumentMetadata_NoInformation_ReportsFieldsAbsent
@@ -142,17 +142,57 @@ sections:
 
           - id: DocDownPdf-PdfDocumentExtractor-MapsParserFailures
             title: >-
-              PdfDocumentExtractor shall surface a parser fault with its explanation rather than
-              suppressing it or returning a successful outcome.
+              PdfDocumentExtractor shall surface a parser fault with its explanation, including a
+              damaged document from which no page can be recovered, rather than suppressing it or
+              returning a successful outcome; and shall name encryption in that explanation only when
+              the parser refused the document's encryption, naming the unsupported feature instead
+              when the parser refused another feature it does not support.
             justification: |
               The engine converts a backend fault into an unreadable result that still writes the full
               output layout. Suppressing the fault here would discard the parser's own explanation and
-              report a success that did not happen.
+              report a success that did not happen. The parser repairs damaged files where it can; a
+              repair that recovers no page is not a readable document, so it is surfaced the same way
+              rather than reported as an empty extraction. The parser signals an unsupported security
+              handler and an unsupported stream filter with the same kind of fault, so the explanation
+              must follow the parser's stated cause: calling a filter problem encryption would send
+              the reader looking for a password that does not exist.
             children:
-              - DocDown-OTS-PdfPig-ProtectedDocuments
+              - DocDown-OTS-PdfKitCore-ProtectedDocuments
             tests:
               - PdfDocumentExtractor_ExtractAsync_MalformedDocument_PropagatesParserFaultForCore
               - PdfDocumentExtractor_ExtractAsync_EncryptedDocument_PropagatesParserFaultForCore
+              - PdfDocumentExtractor_ExtractAsync_PasswordProtectedDocument_PropagatesEncryptionFaultForCore
+              - PdfDocumentExtractor_ExtractAsync_UnsupportedFeatureDocument_PropagatesFeatureFaultForCore
+
+          - id: DocDownPdf-PdfDocumentExtractor-NotesRepairedDocument
+            title: >-
+              PdfDocumentExtractor shall extract a damaged document the parser repaired with at least one
+              page recovered, and record a plain note stating the repair, the number of pages recovered,
+              and the parser's account of the damage.
+            justification: |
+              The parser can rebuild a truncated or damaged file and recover some of its pages. Those
+              pages are real content and are extracted, but the result can be a fraction of the
+              document; without the note a consumer could not tell it from a complete extraction. An
+              intact document needs no repair and gets no note.
+            children:
+              - DocDown-OTS-PdfKitCore-ProtectedDocuments
+            tests:
+              - PdfDocumentExtractor_ExtractAsync_RepairedDocumentWithPages_ExtractsRecoveredPagesWithRepairNote
+              - PdfDocumentExtractor_ExtractAsync_IntactDocument_RecordsNoRepairNote
+
+          - id: DocDownPdf-PdfDocumentExtractor-ContainsUnreadableInformation
+            title: >-
+              PdfDocumentExtractor shall report the document's title, author, and other declared
+              properties as absent and record a plain note, and still extract the document, when the
+              document information dictionary cannot be read.
+            justification: |
+              A damaged information dictionary is a defect in the document's account of itself, not in
+              its content. Failing the whole extraction for it would withhold readable pages; reporting
+              the properties as absent never invents a value, and the note explains the absence.
+            children:
+              - DocDown-OTS-PdfKitCore-DocumentMetadata
+            tests:
+              - PdfDocumentExtractor_ExtractAsync_UnreadableInformation_ReportsMetadataAbsentWithNote
 
           - id: DocDownPdf-PdfDocumentExtractor-ContributesSelfTests
             title: >-

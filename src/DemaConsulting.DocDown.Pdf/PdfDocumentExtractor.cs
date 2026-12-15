@@ -1,7 +1,8 @@
 using System.Globalization;
 using DemaConsulting.DocDown.Core;
-using UglyToad.PdfPig;
-using UglyToad.PdfPig.Content;
+using DemaConsulting.PdfKit;
+using DemaConsulting.PdfKit.Objects;
+using PdfKitTextExtractor = DemaConsulting.PdfKit.PdfTextExtractor;
 
 namespace DemaConsulting.DocDown.Pdf;
 
@@ -13,11 +14,12 @@ namespace DemaConsulting.DocDown.Pdf;
 ///     <para>
 ///         This extractor is 100% managed and carries no native assets, which is both its strength
 ///         and the precise boundary of what it can promise. It reads the structure a PDF already
-///         contains — glyphs, embedded image XObjects, and the document information dictionary — and
-///         it cannot rasterize a page, because rasterization needs a renderer this package
-///         deliberately does not ship. Extraction therefore focuses on the document content this
-///         managed parser can honestly produce: markdown text, embedded-image files, and the PDF's
-///         own document metadata.
+///         contains — glyphs, embedded images, annotations, and the document information dictionary
+///         — through PdfKit, decodes individual embedded images through CanvasNet.Pdf's single-image
+///         decoder, and does not rasterize pages, because page rendering belongs to the separate
+///         Pdf.Rendering package. Extraction therefore focuses on the document content this managed
+///         stack can honestly produce: markdown text, embedded-image files, reviewer comments, and
+///         the PDF's own document metadata.
 ///     </para>
 ///     <para>
 ///         Because nothing about this backend is environment-dependent — no native binary to locate,
@@ -30,9 +32,14 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         Adverse documents are not translated into results here. Core catches any exception a
 ///         backend throws and converts it into an
 ///         <see cref="ExtractionOutcome.Unreadable"/> result carrying the parser's explanation, so
-///         an encrypted or malformed PDF surfaces as extraction data rather than as an exception
-///         reaching the caller. Instances hold no per-extraction state and are safe to register once
-///         and reuse.
+///         an encrypted, malformed, or unsupported PDF surfaces as extraction data rather than as an
+///         exception reaching the caller. PdfKit repairs damaged files where it can; the one repair outcome
+///         that is not a readable document — a file rebuilt with no page at all — is turned into
+///         the same kind of failure here (see <see cref="OpenDocument"/>). A repaired document that
+///         did yield pages is extracted as far as it was recovered, and a plain note says it was
+///         repaired, so a partial extraction never looks complete. A damaged document information
+///         dictionary costs only the metadata, never the extraction. Instances hold no
+///         per-extraction state and are safe to register once and reuse.
 ///     </para>
 /// </remarks>
 public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
@@ -40,6 +47,25 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     /// <summary>The embedded PDF the self-test reads.</summary>
     /// <remarks>A real PDF exported from Microsoft Word, carrying headings, a paragraph, a bulleted list and a table.</remarks>
     private const string ProbeResourceName = "DemaConsulting.DocDown.Pdf.Resources.probe.pdf";
+
+    /// <summary>The maximum number of parser issues quoted in a damaged-document message or note.</summary>
+    /// <remarks>
+    ///     PdfKit can record up to a hundred issues for a badly damaged file; quoting every one would
+    ///     bury the message. The count of the remainder is always stated.
+    /// </remarks>
+    private const int MaxQuotedIssues = 5;
+
+    /// <summary>The prefix of every PdfKit error code in the encryption family.</summary>
+    /// <remarks>
+    ///     PdfKit's codes are dot-separated, family first, and its documentation directs a consumer to
+    ///     match the family for codes it does not know. The family covers the unsupported security
+    ///     handler, algorithm version, and crypt filter method codes PdfKit throws today
+    ///     (<see cref="PdfErrorCodes.EncryptionUnsupportedHandler"/>,
+    ///     <see cref="PdfErrorCodes.EncryptionUnsupportedVersion"/>, and
+    ///     <see cref="PdfErrorCodes.EncryptionUnsupportedMethod"/>) and any finer encryption code a
+    ///     later version adds, while no code outside it can be mistaken for encryption.
+    /// </remarks>
+    private const string EncryptionCodeFamily = "encryption.";
 
     /// <summary>
     ///     Creates a PDF extractor ready to register with a <see cref="DocDownBuilder"/>.
@@ -58,7 +84,7 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     public string Id => "pdf";
 
     /// <inheritdoc />
-    public string DisplayName => "PDF (PdfPig)";
+    public string DisplayName => "PDF (PdfKit)";
 
     /// <inheritdoc />
     public IReadOnlyCollection<DocumentFormat> SupportedFormats => [DocumentFormat.Pdf];
@@ -86,39 +112,44 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
 
         // Record what parsed this document, and state plainly that page rendering is not on offer
         // here, so the environment block explains the absence rather than omitting it
-        sink.ReportEnvironmentFact(new EnvironmentFact("DemaConsulting.DocDown.Pdf", "pdf.parser", "PdfPig (managed)", Available: true));
+        sink.ReportEnvironmentFact(new EnvironmentFact("DemaConsulting.DocDown.Pdf", "pdf.parser", "PdfKit (managed)", Available: true));
         sink.ReportEnvironmentFact(new EnvironmentFact(
             "DemaConsulting.DocDown.Pdf", "pdf.pageRendering", "not provided by this extractor", Available: false));
 
         // Buffer the source: a stream source is not guaranteed seekable, and the parser needs to seek
         var bytes = await ReadSourceAsync(source, cancellationToken).ConfigureAwait(false);
 
-        // Any parser fault from here on — encrypted, malformed, truncated — propagates to Core, which
-        // converts it into a structured failure that still writes the full layout
-        using var document = PdfDocument.Open(bytes, new ParsingOptions { UseLenientParsing = true });
+        // Any parser fault from here on — encrypted, unsupported, malformed, truncated — propagates to
+        // Core, which converts it into a structured failure that still writes the full layout
+        using var document = OpenDocument(bytes);
 
         var pages = SelectPages(document, options.Pages);
-        ReportDocumentInfo(sink, document, pages.Count);
-        sink.ReportDocumentMetadata(BuildDocumentMetadata(document.Information));
+        var information = ReadInfo(document, sink);
+        ReportDocumentInfo(sink, information, document.PageCount, pages.Count);
+        sink.ReportDocumentMetadata(BuildDocumentMetadata(information));
 
         // Images first: the text renderer places the links the sink allocates for them
         var imageResult = await PdfImageExtractor
-            .ExtractAsync(pages, sink, options, cancellationToken).ConfigureAwait(false);
+            .ExtractAsync(document, pages, sink, options, cancellationToken).ConfigureAwait(false);
 
         var textResult = PdfTextExtractor.Extract(
-            pages, document.Information?.Title, imageResult.Images, cancellationToken);
+            document, pages, information?.Title, imageResult.Images, sink, cancellationToken);
         await sink.WriteContentAsync(textResult.Markdown, cancellationToken).ConfigureAwait(false);
 
         // Reviewer commentary travels separately from the content: it describes the document rather
         // than belonging to it. The annotations are read once, here, so the inventory below and the
         // review comments reported after it describe the same walk rather than two of them.
-        var annotations = PdfAnnotationExtractor.Extract(pages, sink, cancellationToken);
+        var annotations = PdfAnnotationExtractor.Extract(document, pages, sink, cancellationToken);
 
         // Report the content inventory from the same facts used to render the output, so an empty
         // or text-free PDF is described by counts rather than by judgment-oriented machinery
         ReportContentFeatures(sink, options, pages, textResult, imageResult, annotations);
 
         ReportReviewComments(sink, annotations);
+
+        // Checked last: PdfKit can discover a damaged object while the content is being read, so
+        // only now does the repair flag describe everything this extraction touched
+        ReportRepairNote(sink, document);
         return ExtractionOutcome.Produced;
     }
 
@@ -158,6 +189,178 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     }
 
     /// <summary>
+    ///     Opens the buffered document with PdfKit, mapping the outcomes that mean "this PDF cannot be
+    ///     read" onto exceptions Core turns into an unreadable result.
+    /// </summary>
+    /// <param name="bytes">The full document bytes.</param>
+    /// <returns>The opened document; the caller disposes it.</returns>
+    /// <exception cref="InvalidDataException">
+    ///     Thrown when the document is encrypted with a password or handler PdfKit cannot satisfy;
+    ///     when it uses another feature PdfKit does not support, with a message naming that feature;
+    ///     or when PdfKit had to rebuild the file's structure and recovered no page from it.
+    /// </exception>
+    /// <exception cref="PdfFormatException">Thrown when the bytes cannot be read as a PDF at all.</exception>
+    /// <remarks>
+    ///     <para>
+    ///         PdfKit tries the empty password itself, so a document protected only by an owner
+    ///         password opens as it always has. Its password exception, and an unsupported-feature
+    ///         exception whose code is in PdfKit's <c>encryption</c> family (an unsupported security
+    ///         handler, algorithm version, or crypt filter method), are wrapped so the explanation
+    ///         Core records always names encryption, whatever wording the parser uses for the specific
+    ///         handler. Any other unsupported-feature exception — a stream filter PdfKit cannot decode,
+    ///         for example — has nothing to do with encryption, so it is wrapped with an explanation
+    ///         naming the unsupported feature and PdfKit's code instead; calling it encryption would
+    ///         send the reader looking for a password that does not exist.
+    ///     </para>
+    ///     <para>
+    ///         PdfKit repairs a damaged cross-reference table by scanning the file, which can rescue a
+    ///         truncated download. A repair that yields no page at all, however, is not a readable
+    ///         document: reporting it as a produced extraction with nothing in it would hide the
+    ///         damage. A valid document that genuinely declares no pages is not repaired and is
+    ///         unaffected. A repair that recovers at least one page is extracted as far as it goes,
+    ///         and the extraction records a note saying so (see <see cref="ReportRepairNote"/>).
+    ///         Pure apart from parsing.
+    ///     </para>
+    /// </remarks>
+    internal static PdfDocument OpenDocument(byte[] bytes)
+    {
+        PdfDocument document;
+        try
+        {
+            document = PdfDocument.Open(bytes);
+        }
+        catch (PdfPasswordException exception)
+        {
+            throw EncryptionFault(exception);
+        }
+        catch (PdfUnsupportedFeatureException exception) when (IsEncryptionFeature(exception))
+        {
+            throw EncryptionFault(exception);
+        }
+        catch (PdfUnsupportedFeatureException exception)
+        {
+            throw UnsupportedFeatureFault(exception);
+        }
+
+        if (document.IsRepaired && document.PageCount == 0)
+        {
+            var issues = DescribeIssues(document);
+            document.Dispose();
+            throw new InvalidDataException(
+                "The PDF is damaged: its cross-reference data had to be rebuilt and no page could be recovered"
+                + issues + ".");
+        }
+
+        return document;
+    }
+
+    /// <summary>
+    ///     Decides whether an unsupported-feature exception is PdfKit refusing the document's encryption.
+    /// </summary>
+    /// <param name="exception">The exception PdfKit threw while opening the document.</param>
+    /// <returns><see langword="true"/> when its code is in PdfKit's encryption family.</returns>
+    /// <remarks>
+    ///     The exception type alone says only that a feature is unsupported; its stable code says
+    ///     which kind, whereas its message is prose that may change between releases. Pure.
+    /// </remarks>
+    private static bool IsEncryptionFeature(PdfUnsupportedFeatureException exception) =>
+        exception.Code.StartsWith(EncryptionCodeFamily, StringComparison.Ordinal);
+
+    /// <summary>
+    ///     Wraps a PdfKit encryption refusal in the fault Core records as an unreadable result.
+    /// </summary>
+    /// <param name="exception">The password or unsupported-encryption exception PdfKit threw.</param>
+    /// <returns>A fault whose message names encryption, with PdfKit's exception as its cause.</returns>
+    /// <remarks>
+    ///     The fixed opening words are what let a reader recognize encryption whatever handler-specific
+    ///     wording PdfKit uses; PdfKit's own message follows so the specific handler is not lost. Pure.
+    /// </remarks>
+    private static InvalidDataException EncryptionFault(PdfException exception) =>
+        new($"The PDF is encrypted and could not be opened: {exception.Message}", exception);
+
+    /// <summary>
+    ///     Wraps a PdfKit refusal of a feature other than encryption in the fault Core records as an
+    ///     unreadable result.
+    /// </summary>
+    /// <param name="exception">The unsupported-feature exception PdfKit threw.</param>
+    /// <returns>
+    ///     A fault whose message names the unsupported feature and PdfKit's code, with PdfKit's
+    ///     exception as its cause.
+    /// </returns>
+    /// <remarks>
+    ///     The feature (for example a stream filter name) comes from the file and is named first,
+    ///     with PdfKit's stable code beside it, so the explanation says exactly what the reader lacks
+    ///     even if PdfKit's prose changes; PdfKit's message follows. When PdfKit does not know the
+    ///     feature's name, the code alone identifies it. Pure.
+    /// </remarks>
+    private static InvalidDataException UnsupportedFeatureFault(PdfUnsupportedFeatureException exception)
+    {
+        var feature = string.IsNullOrWhiteSpace(exception.Feature)
+            ? exception.Code
+            : $"{exception.Feature.Trim()}, {exception.Code}";
+        return new InvalidDataException(
+            $"The PDF uses a feature the PDF reader does not support ({feature}) and could not be opened: "
+            + exception.Message,
+            exception);
+    }
+
+    /// <summary>
+    ///     Reports a plain note when the document had to be repaired to be read.
+    /// </summary>
+    /// <param name="sink">The sink to report through.</param>
+    /// <param name="document">The document after extraction; only its repair state and issues are read.</param>
+    /// <remarks>
+    ///     A truncated or damaged file that PdfKit repairs yields only the pages and objects the
+    ///     repair could find, so the output can be a fraction of the document while looking complete.
+    ///     The note states the repair, the number of pages recovered, and PdfKit's own account of the
+    ///     damage, which is the factual record an <see cref="ExtractionNote"/> exists to carry; the
+    ///     extraction itself stays produced, because the recovered content is real. Nothing is
+    ///     reported for a document that needed no repair. Side effect: records a note on the sink.
+    /// </remarks>
+    private static void ReportRepairNote(IExtractionSink sink, PdfDocument document)
+    {
+        if (!document.IsRepaired)
+        {
+            return;
+        }
+
+        sink.ReportNote(new ExtractionNote(
+            "The PDF is damaged and had to be repaired to be read; "
+            + $"{document.PageCount.ToString(CultureInfo.InvariantCulture)} pages were recovered, and content "
+            + $"the repair could not recover is not included{DescribeIssues(document)}."));
+    }
+
+    /// <summary>
+    ///     Quotes the issues PdfKit recorded while reading a damaged document, for a message or note.
+    /// </summary>
+    /// <param name="document">The document whose issues are quoted.</param>
+    /// <returns>
+    ///     A parenthesized, space-prefixed list such as <c> (issue one; issue two)</c>, bounded to
+    ///     <see cref="MaxQuotedIssues"/> issues with the remainder counted, or an empty string when
+    ///     PdfKit recorded none.
+    /// </returns>
+    /// <remarks>
+    ///     Each issue is quoted inside one sentence, so its own closing full stop is dropped. Pure
+    ///     apart from reading the document.
+    /// </remarks>
+    private static string DescribeIssues(PdfDocument document)
+    {
+        var messages = document.Issues
+            .Select(issue => issue.Message.Trim().TrimEnd('.').Trim())
+            .Where(message => message.Length > 0)
+            .ToList();
+        if (messages.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var quoted = string.Join("; ", messages.Take(MaxQuotedIssues));
+        return messages.Count > MaxQuotedIssues
+            ? $" ({quoted}; and {(messages.Count - MaxQuotedIssues).ToString(CultureInfo.InvariantCulture)} more)"
+            : $" ({quoted})";
+    }
+
+    /// <summary>
     ///     Selects the pages to extract, honoring a requested page range.
     /// </summary>
     /// <param name="document">The opened document.</param>
@@ -168,27 +371,71 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     ///     because an over-wide range is a reasonable caller request that should yield the pages that
     ///     do exist. Pure apart from reading the document.
     /// </remarks>
-    private static List<Page> SelectPages(PdfDocument document, PageRange? range)
+    private static List<PdfPage> SelectPages(PdfDocument document, PageRange? range)
     {
-        var pages = new List<Page>(document.NumberOfPages);
-        for (var number = 1; number <= document.NumberOfPages; number++)
+        var pages = new List<PdfPage>(document.PageCount);
+        foreach (var page in document.Pages)
         {
-            if (range is { } selected && !selected.Contains(number))
+            if (range is { } selected && !selected.Contains(page.Index + 1))
             {
                 continue;
             }
 
-            pages.Add(document.GetPage(number));
+            pages.Add(page);
         }
 
         return pages;
     }
 
     /// <summary>
+    ///     Reads the document-information fields this backend reports.
+    /// </summary>
+    /// <param name="document">The opened document.</param>
+    /// <param name="sink">The sink a note is recorded on when the information dictionary cannot be read.</param>
+    /// <returns>
+    ///     The fields, free of any PdfKit type, where a field the document does not carry is
+    ///     <see langword="null"/>; or <see langword="null"/> when the information dictionary cannot be read.
+    /// </returns>
+    /// <remarks>
+    ///     The dates are read as the raw PDF date strings rather than PdfKit's parsed values, so
+    ///     <see cref="TryParsePdfDate"/> keeps deciding exactly which dates are well-formed enough to
+    ///     report. PdfKit supplies an empty information dictionary when the document has none, so
+    ///     every field is simply absent then. A dictionary that exists but cannot be parsed is a
+    ///     defect in the document's account of itself, not in its content, so it costs the metadata
+    ///     and is named in a plain note rather than turning a readable document into an unreadable
+    ///     one. Side effect: records that note; otherwise reads only.
+    /// </remarks>
+    private static PdfInfoFields? ReadInfo(PdfDocument document, IExtractionSink sink)
+    {
+        try
+        {
+            var info = document.Info;
+            return new PdfInfoFields(
+                info.Title,
+                info.Author,
+                info.Subject,
+                info.Keywords,
+                info.Creator,
+                info.Producer,
+                info.Dictionary.Get<PdfString>("CreationDate", document)?.ToText(),
+                info.Dictionary.Get<PdfString>("ModDate", document)?.ToText());
+        }
+        catch (PdfFormatException exception)
+        {
+            sink.ReportNote(new ExtractionNote(
+                "The PDF's document information dictionary could not be read "
+                + $"({exception.Message.Trim().TrimEnd('.').Trim()}); its title, author, and other declared "
+                + "properties are reported as absent."));
+            return null;
+        }
+    }
+
+    /// <summary>
     ///     Reports the document-level metadata this backend can read.
     /// </summary>
     /// <param name="sink">The sink to report through.</param>
-    /// <param name="document">The opened document.</param>
+    /// <param name="information">The document-information fields read from the document, or <see langword="null"/> when they could not be read.</param>
+    /// <param name="pageCount">The number of pages the document has.</param>
     /// <param name="selectedPages">The number of pages actually selected for extraction.</param>
     /// <remarks>
     ///     Reports the document's own page count rather than the selected count, because the metadata
@@ -197,13 +444,13 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     ///     reported as absent rather than as empty strings, because unknown and empty are different
     ///     facts. Side effect: records on the sink.
     /// </remarks>
-    private static void ReportDocumentInfo(IExtractionSink sink, PdfDocument document, int selectedPages)
+    private static void ReportDocumentInfo(
+        IExtractionSink sink, PdfInfoFields? information, int pageCount, int selectedPages)
     {
-        var information = document.Information;
         sink.ReportDocumentInfo(new DocumentInfo(
             Title: NullIfBlank(information?.Title),
             Author: NullIfBlank(information?.Author),
-            PageCount: document.NumberOfPages,
+            PageCount: pageCount,
             PartCount: selectedPages));
     }
 
@@ -225,7 +472,7 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     ///     falsely claiming the document had no images. Side effect: records on the sink.
     /// </remarks>
     private static void ReportContentFeatures(
-        IExtractionSink sink, ExtractionOptions options, List<Page> pages,
+        IExtractionSink sink, ExtractionOptions options, List<PdfPage> pages,
         PdfTextResult text, PdfImageResult images, IReadOnlyList<PdfReviewAnnotation> annotations)
     {
         sink.ReportContentFeature(new ContentFeature("pages", pages.Count, "page", LookedFor: true));
@@ -282,9 +529,10 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     /// <param name="context">The self-test context supplying cancellation.</param>
     /// <returns>The result of the case.</returns>
     /// <remarks>
-    ///     Reads the glyphs of the embedded PDF exported from Microsoft Word, which proves the parser is
-    ///     genuinely functional in this deployment rather than merely present. Uses no filesystem
-    ///     location of its own because the whole round trip fits in memory.
+    ///     Reads the glyphs of the first page of the embedded PDF exported from Microsoft Word through
+    ///     PdfKit, which proves the parser is genuinely functional in this deployment rather than
+    ///     merely present. Uses no filesystem location of its own because the whole round trip fits in
+    ///     memory.
     /// </remarks>
     private static SelfTestResult RunParseRoundTrip(SelfTestContext context)
     {
@@ -294,9 +542,11 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
         try
         {
             var bytes = SelfTestProbe.Load(typeof(PdfDocumentExtractor).Assembly, ProbeResourceName);
-            using var document = PdfDocument.Open(bytes, new ParsingOptions { UseLenientParsing = true });
-            var page = document.GetPage(1);
-            return page.Letters.Count > 0
+            using var document = PdfDocument.Open(bytes);
+            var letters = document.PageCount > 0
+                ? PdfKitTextExtractor.Extract(document.Pages[0], null, context.CancellationToken).Letters.Count
+                : 0;
+            return letters > 0
                 ? SelfTestResult.Passed(DateTimeOffset.UtcNow - started)
                 : SelfTestResult.Failed(
                     "The PDF parser read the embedded document but found no glyphs on its first page.",
@@ -339,7 +589,7 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     ///     Maps a PDF's document-information dictionary to a <see cref="DocumentMetadata"/> for
     ///     <c>metadata.json</c>, with provenance <see cref="MetadataProvenance.PdfDocumentInformation"/>.
     /// </summary>
-    /// <param name="information">The document information, or <see langword="null"/> when the PDF carries none.</param>
+    /// <param name="information">The document-information fields, or <see langword="null"/> when the PDF carries none.</param>
     /// <returns>
     ///     The self-reported metadata: only populated fields (verbatim, dates normalized to ISO-8601
     ///     UTC) and the interesting fields that were blank. A date that cannot be parsed is omitted,
@@ -351,7 +601,7 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     ///     and a value that cannot be parsed is dropped rather than surfaced as a wrong or blank date.
     ///     Pure and side-effect free. Exposed as <see langword="internal"/> so the mapping is unit-tested directly.
     /// </remarks>
-    internal static DocumentMetadata BuildDocumentMetadata(DocumentInformation? information)
+    internal static DocumentMetadata BuildDocumentMetadata(PdfInfoFields? information)
     {
         var fields = new List<DocumentMetadataField>();
 
@@ -361,8 +611,8 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
         AddText(fields, "keywords", information?.Keywords);
         AddText(fields, "creator", information?.Creator);
         AddText(fields, "producer", information?.Producer);
-        AddDate(fields, "created", information?.CreationDate);
-        AddDate(fields, "modified", information?.ModifiedDate);
+        AddDate(fields, "created", information?.CreationDateRaw);
+        AddDate(fields, "modified", information?.ModifiedDateRaw);
 
         // An interesting field is absent only when it produced no populated field above
         var present = new HashSet<string>(fields.Select(field => field.Name), StringComparer.Ordinal);
@@ -531,3 +781,30 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
         return true;
     }
 }
+
+/// <summary>
+///     The document-information fields a PDF declares about itself, as read from its information
+///     dictionary.
+/// </summary>
+/// <param name="Title">The declared title, or <see langword="null"/>.</param>
+/// <param name="Author">The declared author, or <see langword="null"/>.</param>
+/// <param name="Subject">The declared subject, or <see langword="null"/>.</param>
+/// <param name="Keywords">The declared keywords, or <see langword="null"/>.</param>
+/// <param name="Creator">The application that created the original document, or <see langword="null"/>.</param>
+/// <param name="Producer">The application that produced the PDF, or <see langword="null"/>.</param>
+/// <param name="CreationDateRaw">The raw PDF <c>D:</c> creation date string, or <see langword="null"/>.</param>
+/// <param name="ModifiedDateRaw">The raw PDF <c>D:</c> modification date string, or <see langword="null"/>.</param>
+/// <remarks>
+///     A plain record rather than a parser type, so the metadata mapping is testable without a parsed
+///     document and no PdfKit type travels beyond the extractor that opened the file. Immutable and
+///     thread-safe.
+/// </remarks>
+internal sealed record PdfInfoFields(
+    string? Title,
+    string? Author,
+    string? Subject,
+    string? Keywords,
+    string? Creator,
+    string? Producer,
+    string? CreationDateRaw,
+    string? ModifiedDateRaw);

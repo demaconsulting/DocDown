@@ -32,7 +32,7 @@ public class PdfDocumentExtractorTests
 
         // Assert: identity, format, and priority are the documented values
         Assert.Equal("pdf", extractor.Id);
-        Assert.Equal("PDF (PdfPig)", extractor.DisplayName);
+        Assert.Equal("PDF (PdfKit)", extractor.DisplayName);
         Assert.Equal([DocumentFormat.Pdf], extractor.SupportedFormats);
         Assert.Equal(0, extractor.Priority);
     }
@@ -368,7 +368,9 @@ public class PdfDocumentExtractorTests
     ///     The extractor deliberately does not translate parser faults itself: Core catches any
     ///     backend exception and turns it into a structured failure with the full layout still
     ///     written, so translating here would duplicate that machinery and lose the parser's own
-    ///     explanation. This test pins that contract at the unit boundary.
+    ///     explanation. This test pins that contract at the unit boundary. The parser repairs the
+    ///     truncated file but recovers no page from it, which the extractor reports as damage rather
+    ///     than as an empty document.
     /// </remarks>
     [Fact]
     public async Task PdfDocumentExtractor_ExtractAsync_MalformedDocument_PropagatesParserFaultForCore()
@@ -376,10 +378,16 @@ public class PdfDocumentExtractorTests
         // Arrange: a truncated document with no cross-reference table
         var sink = new RecordingSink();
 
-        // Act + Assert: the parser's own fault surfaces rather than being flattened into an outcome
+        // Act + Assert: the fault surfaces rather than being flattened into an outcome, and says why
         var exception = await Assert.ThrowsAnyAsync<Exception>(
             async () => await ExtractAsync(PdfFixtures.Malformed(), sink));
         Assert.False(string.IsNullOrWhiteSpace(exception.Message));
+        Assert.IsType<InvalidDataException>(exception);
+        Assert.Contains("damaged", exception.Message, StringComparison.Ordinal);
+
+        // Assert: the parser's issue text is quoted inside one sentence without doubled punctuation
+        Assert.EndsWith(").", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(".)", exception.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -395,8 +403,150 @@ public class PdfDocumentExtractorTests
         var exception = await Assert.ThrowsAnyAsync<Exception>(
             async () => await ExtractAsync(PdfFixtures.Encrypted(), sink));
         Assert.Contains("encrypted", exception.Message, StringComparison.OrdinalIgnoreCase);
+
+        // Assert: the parser's own exception is kept as the cause, so its explanation is not lost
+        Assert.IsAssignableFrom<global::DemaConsulting.PdfKit.PdfException>(exception.InnerException);
     }
 
+    /// <summary>
+    ///     Proves a document protected by a password the caller did not supply surfaces as an
+    ///     encryption fault for Core to convert.
+    /// </summary>
+    /// <remarks>
+    ///     The standard security handler is one PdfKit implements, so this is the ordinary
+    ///     password-protected PDF: PdfKit tries the empty password, finds it wrong, and refuses. The
+    ///     fault must name encryption whatever the parser's own wording, and keep the parser's
+    ///     exception as its cause.
+    /// </remarks>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_PasswordProtectedDocument_PropagatesEncryptionFaultForCore()
+    {
+        // Arrange: a document behind the standard handler with an unknown user password
+        var sink = new RecordingSink();
+
+        // Act + Assert: the fault surfaces with an explanation naming encryption
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(
+            async () => await ExtractAsync(PdfFixtures.PasswordProtected(), sink));
+        Assert.Contains("encrypted", exception.Message, StringComparison.OrdinalIgnoreCase);
+
+        // Assert: the parser's password exception is kept as the cause
+        Assert.IsType<global::DemaConsulting.PdfKit.PdfPasswordException>(exception.InnerException);
+    }
+
+    /// <summary>
+    ///     Proves a document refused for an unsupported feature other than encryption surfaces as a
+    ///     fault naming that feature, never as an encryption fault.
+    /// </summary>
+    /// <remarks>
+    ///     The fixture is unencrypted; its catalog sits in an object stream compressed with a filter
+    ///     PdfKit does not implement, so PdfKit throws the same exception type it uses for an
+    ///     unsupported security handler, but with a filter code. Calling that encryption would send
+    ///     the reader looking for a password that does not exist, so the fault must name the filter
+    ///     and PdfKit's code, and keep PdfKit's exception as its cause.
+    /// </remarks>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_UnsupportedFeatureDocument_PropagatesFeatureFaultForCore()
+    {
+        // Arrange: an unencrypted document whose catalog is behind an unsupported filter
+        var sink = new RecordingSink();
+
+        // Act + Assert: the fault surfaces with an explanation naming the unsupported feature
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(
+            async () => await ExtractAsync(PdfFixtures.WithUnsupportedObjectStreamFilter(), sink));
+        Assert.Contains("does not support", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("UnknownDecode", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(global::DemaConsulting.PdfKit.PdfErrorCodes.FilterUnsupported, exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("encrypted", exception.Message, StringComparison.OrdinalIgnoreCase);
+
+        // Assert: the parser's unsupported-feature exception is kept as the cause
+        var cause = Assert.IsType<global::DemaConsulting.PdfKit.PdfUnsupportedFeatureException>(exception.InnerException);
+        Assert.Equal(global::DemaConsulting.PdfKit.PdfErrorCodes.FilterUnsupported, cause.Code);
+    }
+
+    /// <summary>
+    ///     Proves a damaged document the parser repairs is extracted as far as it was recovered, with a
+    ///     note saying it was repaired.
+    /// </summary>
+    /// <remarks>
+    ///     The fixture is a two-page file cut off after its first page. PdfKit rebuilds its structure
+    ///     and recovers that page, so the extraction is produced from it; the note is what stops the
+    ///     one-page result from looking like the whole document.
+    /// </remarks>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_RepairedDocumentWithPages_ExtractsRecoveredPagesWithRepairNote()
+    {
+        // Arrange: a two-page document truncated after its first page
+        var sink = new RecordingSink();
+
+        // Act: extract it
+        var outcome = await ExtractAsync(PdfFixtures.TruncatedAfterFirstPage(), sink);
+
+        // Assert: the recovered page is extracted and the lost one is not invented
+        Assert.Equal(ExtractionOutcome.Produced, outcome);
+        Assert.Equal(1, Assert.Single(sink.DocumentInfos).PageCount);
+        var markdown = Assert.Single(sink.ContentWrites);
+        Assert.Contains("Recovered page one.", markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("Lost page two.", markdown, StringComparison.Ordinal);
+
+        // Assert: and one note states the repair, the pages recovered, and the parser's account of the damage
+        var note = Assert.Single(sink.Notes, candidate => candidate.Message.Contains("repaired", StringComparison.Ordinal));
+        Assert.Contains("damaged", note.Message, StringComparison.Ordinal);
+        Assert.Contains("1 pages were recovered", note.Message, StringComparison.Ordinal);
+        Assert.Contains("page tree", note.Message, StringComparison.Ordinal);
+        Assert.EndsWith(").", note.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves an intact document records no repair note.
+    /// </summary>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_IntactDocument_RecordsNoRepairNote()
+    {
+        // Arrange: an ordinary, undamaged document
+        var sink = new RecordingSink();
+
+        // Act: extract it
+        await ExtractAsync(PdfFixtures.MultiPage(2), sink);
+
+        // Assert: nothing claims a repair that did not happen
+        Assert.DoesNotContain(sink.Notes, note => note.Message.Contains("repaired", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Proves an unreadable document information dictionary costs only the metadata, with a note.
+    /// </summary>
+    /// <remarks>
+    ///     The information dictionary is the document's account of itself, not its content. A damaged
+    ///     one must leave the extraction produced, the text intact, and every declared property
+    ///     reported as absent rather than guessed.
+    /// </remarks>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_UnreadableInformation_ReportsMetadataAbsentWithNote()
+    {
+        // Arrange: a readable page behind an information dictionary that cannot be parsed
+        var sink = new RecordingSink();
+
+        // Act: extract it
+        var outcome = await ExtractAsync(PdfFixtures.WithUnreadableInformation(), sink);
+
+        // Assert: the extraction is produced and the text is delivered
+        Assert.Equal(ExtractionOutcome.Produced, outcome);
+        Assert.Contains("Readable body text.", Assert.Single(sink.ContentWrites), StringComparison.Ordinal);
+
+        // Assert: no title or author is claimed, and the metadata lists its fields as absent
+        var info = Assert.Single(sink.DocumentInfos);
+        Assert.Null(info.Title);
+        Assert.Null(info.Author);
+        Assert.Equal(1, info.PageCount);
+        var metadata = Assert.Single(sink.DocumentMetadata);
+        Assert.Empty(metadata.Fields);
+        Assert.Equal(["title", "author", "subject", "keywords"], metadata.AbsentInteresting);
+
+        // Assert: and a note says why
+        var note = Assert.Single(sink.Notes);
+        Assert.Contains("document information dictionary could not be read", note.Message, StringComparison.Ordinal);
+        Assert.Contains("reported as absent", note.Message, StringComparison.Ordinal);
+    }
     /// <summary>
     ///     Proves the extractor contributes the documented self-test cases.
     /// </summary>
@@ -481,7 +631,7 @@ internal sealed class StubExtractionContext : IExtractionContext
         Sink = sink;
         CancellationToken = cancellationToken;
         DetectedFormat = new FormatDetection(DocumentFormat.Pdf, DetectionBasis.Extension);
-        SelectedExtractor = new ExtractorDescriptor("pdf", "PDF (PdfPig)", [DocumentFormat.Pdf], 0);
+        SelectedExtractor = new ExtractorDescriptor("pdf", "PDF (PdfKit)", [DocumentFormat.Pdf], 0);
         Environment = new ExtractionEnvironment("TestOS", "X64", "test-runtime", "test-rid", []);
     }
 

@@ -1,15 +1,14 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Text;
-using UglyToad.PdfPig;
-using UglyToad.PdfPig.Content;
-using UglyToad.PdfPig.Core;
-using UglyToad.PdfPig.Fonts.Standard14Fonts;
-using UglyToad.PdfPig.Writer;
+using DemaConsulting.PdfKit;
 
 namespace DemaConsulting.DocDown.Pdf.Tests.TestData;
 
 /// <summary>
-///     Builds every PDF the test suite needs, at test time, from PdfPig's document writer.
+///     Builds every PDF the test suite needs, at test time, from PdfKit's document writer or, where
+///     the writer has no typed builder for a case or a case needs exact or deliberately broken PDF
+///     syntax, by assembling the objects directly.
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -19,22 +18,31 @@ namespace DemaConsulting.DocDown.Pdf.Tests.TestData;
 ///         of every fixture readable in the same place it is asserted against.
 ///     </para>
 ///     <para>
-///         The two raster payloads are held as base64 constants rather than as files for the same
-///         reason, and the JPEG 2000 codestream as a byte array for the same reason again.
-///         <see cref="SourceJpegBytes"/> in particular is the load-bearing one: it is the
-///         exact byte sequence embedded as a DCTDecode XObject, so a test can compare the extracted
-///         file against the true input rather than against the extractor's own output — which is
-///         what turns the passthrough provenance claim into a falsifiable assertion instead of a
-///         tautology.
+///         The raster payloads are held as base64 constants rather than as files for the same reason.
+///         <see cref="SourceJpegBytes"/> in particular is the load-bearing one: it is the exact byte
+///         sequence embedded as a DCTDecode image, so a test can compare the extracted file against
+///         the true input rather than against the extractor's own output — which is what turns the
+///         passthrough provenance claim into a falsifiable assertion instead of a tautology.
+///         <see cref="SourceCmykJpegBytes"/> plays the same role for the JPEG the decoder does not
+///         support, and <see cref="Jpeg2000PixelAt"/> states the pixels the JPEG 2000 codestream
+///         holds, so its decoded PNG can be checked by content rather than by bytes (PNG bytes may
+///         differ between .NET runtimes).
 ///     </para>
 ///     <para>
 ///         This helper lives in the PDF test project rather than in the shared test-support project
-///         so PdfPig never becomes a dependency of the Core tests. All members are static and pure
+///         so PdfKit never becomes a dependency of the Core tests. All members are static and pure
 ///         apart from their allocations, and are safe for concurrent use.
 ///     </para>
 /// </remarks>
 public static class PdfFixtures
 {
+    /// <summary>The declared width, in pixels, of the image <see cref="WithOversizedImage"/> embeds.</summary>
+    /// <remarks>
+    ///     Just beyond the image decoder's per-side ceiling of 8192 pixels, so the image is too large
+    ///     for the decoder whatever pixel limit it is given, while one row of it stays tiny.
+    /// </remarks>
+    public const int OversizedImageWidth = 9000;
+
     /// <summary>An 8x8 baseline JPEG, embedded verbatim as a DCTDecode image.</summary>
     /// <remarks>
     ///     Held as base64 so the repository stays text-only while the bytes remain exact. Exposed
@@ -54,21 +62,41 @@ public static class PdfFixtures
         + "nK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwClpvh/p8n6UUUVhVxVTm3Ly/GVvYLU"
         + "/9k=";
 
-    /// <summary>An 8x8 PNG, embedded through PdfPig's PNG path, which stores it as compressed samples.</summary>
+    /// <summary>An 8x8 opaque RGB PNG, embedded through PdfKit's PNG path, which stores it as compressed samples.</summary>
     /// <remarks>
     ///     Deliberately a different encoding from the JPEG fixture: a PDF stores this as a
     ///     Flate-compressed sample buffer rather than as an image file, so recovering it necessarily
-    ///     means decoding and re-encoding — the case that must be labeled <c>decodedToPng</c>.
+    ///     means decoding and re-encoding — the case that must be labeled <c>decodedToPng</c>. It has
+    ///     no alpha channel, because PdfKit's writer embeds only opaque PNG images.
     /// </remarks>
     private const string PngBase64 =
-        "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJ"
-        + "cEhZcwAADsMAAA7DAcdvqGQAAACFSURBVChTFcoxEQBBCMDAU4ISlKCEMipQghIM5ee33vcexsN8WA/74Tzch/"
-        + "fwvcAIzMAK7MAJ3MCLPyRGYiZWYidO4iZe/qEwCrOwCrtwCrfw6g+N0ZiN1diN07iN138YjMEcrMEenMEdvPnD"
-        + "YizmYi324izu4u0fDuMwD+uwD+dwD+/wA4oilEGmIAUwAAAAAElFTkSuQmCC";
+        "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAF0lEQVR4nGNkYGhQYGDARCwgAhsYnBIAaG8CXsbfrCgAAAAASUVORK5CYII=";
 
-    /// <summary>The area every embedded image is drawn into.</summary>
-    /// <remarks>Fixed so two runs over the same fixture produce byte-identical documents.</remarks>
-    private static readonly PdfRectangle ImagePlacement = new(30, 400, 130, 500);
+    /// <summary>An 8x8 four-component (CMYK) baseline JPEG, which the image decoder does not support.</summary>
+    /// <remarks>
+    ///     Embedded verbatim as a DCTDecode image with a <c>DeviceCMYK</c> color space. The decoder
+    ///     reports it as unsupported, so the extractor must write these exact bytes as the JPEG they
+    ///     are and say so in a note. Exposed through <see cref="SourceCmykJpegBytes"/> for the
+    ///     byte-identity assertion.
+    /// </remarks>
+    private const string CmykJpegBase64 =
+        "/9j/7gAOQWRvYmUAZAAAAAAA/9sAQwADAgIDAgIDAwMDBAMDBAUIBQUEBAUKBwcGCAwKDAwLCgsLDQ4SEA0OEQ4LCxAW"
+        + "EBETFBUVFQwPFxgWFBgSFBUU/8AAFAgACAAIBEMRAE0RAFkRAEsRAP/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYH"
+        + "CAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBka"
+        + "JSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeo"
+        + "qaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/aAA4EQwBNAFkASwAAPwD9OK+P"
+        + "K/QOv1Fr/9k=";
+
+    /// <summary>A lossless 8x8 RGB JPEG 2000 codestream, embedded as a JPXDecode image.</summary>
+    /// <remarks>
+    ///     A real, decodable codestream (written by OpenJPEG) whose pixel at column x and row y is
+    ///     red x*32, green y*32, blue 128 — see <see cref="Jpeg2000PixelAt"/>. Being lossless is what
+    ///     lets a test check the decoded PNG's pixels exactly.
+    /// </remarks>
+    private const string Jpeg2000Base64 =
+        "/0//UQAvAAAAAAAIAAAACAAAAAAAAAAAAAAACAAAAAgAAAAAAAAAAAADBwEBBwEBBwEB/1IADAAAAAEAAwQEAAH/XAAN"
+        + "QEBISFBISFBISFD/ZAAlAAFDcmVhdGVkIGJ5IE9wZW5KUEVHIHZlcnNpb24gMi41LjT/kAAKAAAAAABCAAH/k8fUBAgv"
+        + "x9QECC+Az8AIBF+n4AQEX4DH2gYADQIJo+0DAAs9hoDD6gMAIhoVofUBgAN/64D/2Q==";
 
     /// <summary>
     ///     Gets the exact bytes of the JPEG the DCTDecode fixtures embed.
@@ -81,40 +109,38 @@ public static class PdfFixtures
     public static byte[] SourceJpegBytes() => Convert.FromBase64String(JpegBase64);
 
     /// <summary>
-    ///     Gets the exact bytes of the JPEG 2000 codestream the JPXDecode fixture embeds.
+    ///     Gets the exact bytes of the CMYK JPEG the unsupported-JPEG fixture embeds.
     /// </summary>
-    /// <returns>A fresh copy of the source JPEG 2000 bytes.</returns>
+    /// <returns>A fresh copy of the source CMYK JPEG bytes.</returns>
     /// <remarks>
-    ///     Returns a copy so a test cannot mutate the shared fixture. Exposed for the same reason as
-    ///     <see cref="SourceJpegBytes"/>: the JPEG 2000 route is a passthrough, and a passthrough
-    ///     claim is only falsifiable if the written file can be compared against the true input.
+    ///     The reference side of the assertion that an unsupported JPEG is written as its original,
+    ///     unchanged bytes.
     /// </remarks>
-    public static byte[] SourceJpeg2000Bytes() => (byte[])Jpeg2000Codestream.Clone();
+    public static byte[] SourceCmykJpegBytes() => Convert.FromBase64String(CmykJpegBase64);
 
-    /// <summary>The JPEG 2000 codestream embedded as a JPXDecode image.</summary>
+    /// <summary>
+    ///     Gets the color the JPEG 2000 fixture's codestream holds at a pixel.
+    /// </summary>
+    /// <param name="x">The zero-based column, 0 to 7.</param>
+    /// <param name="y">The zero-based row, 0 to 7.</param>
+    /// <returns>The red, green, and blue of the pixel.</returns>
     /// <remarks>
-    ///     A short sequence carrying the JPEG 2000 signature box and the start of a codestream. It is
-    ///     a genuine JPEG 2000 file header rather than a decodable image, which is exactly the
-    ///     condition under test: the bytes are a file this extractor can write out truthfully, but not
-    ///     one it can decode without a decoder this library deliberately does not take.
+    ///     States the gradient the codestream was written from, so a decoded image is checked against
+    ///     the true content of the source rather than against bytes. Pure.
     /// </remarks>
-    private static readonly byte[] Jpeg2000Codestream =
-        [0x00, 0x00, 0x00, 0x0C, 0x6A, 0x50, 0x20, 0x20, 0x0D, 0x0A, 0x87, 0x0A, 0xFF, 0x4F, 0xFF, 0x51];
+    public static (byte Red, byte Green, byte Blue) Jpeg2000PixelAt(int x, int y) =>
+        ((byte)(x * 32), (byte)(y * 32), 128);
 
     /// <summary>
     ///     Builds a one-page PDF carrying a short paragraph of text and no images.
     /// </summary>
     /// <returns>The bytes of the built document.</returns>
     /// <remarks>The anchor fixture for the layout, determinism, and platform scenarios.</remarks>
-    public static byte[] SimpleText()
+    public static byte[] SimpleText() => Build("DocDown Simple Text", (_, content) =>
     {
-        using var builder = NewBuilder("DocDown Simple Text", "DocDown Test Suite");
-        var font = builder.AddStandard14Font(Standard14Font.Helvetica);
-        var page = builder.AddPage(PageSize.A4);
-        page.AddText("Introduction", 18, new PdfPoint(40, 700), font);
-        page.AddText("The quick brown fox jumps over the lazy dog.", 12, new PdfPoint(40, 660), font);
-        return builder.Build();
-    }
+        ShowText(content, "Introduction", 18, 40, 700);
+        ShowText(content, "The quick brown fox jumps over the lazy dog.", 12, 40, 660);
+    });
 
     /// <summary>
     ///     Builds a multi-page PDF whose pages carry distinguishable text.
@@ -130,15 +156,15 @@ public static class PdfFixtures
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(pageCount, 1);
 
-        using var builder = NewBuilder("DocDown Multi Page", "DocDown Test Suite");
-        var font = builder.AddStandard14Font(Standard14Font.Helvetica);
+        using var document = NewDocument("DocDown Multi Page");
         for (var number = 1; number <= pageCount; number++)
         {
-            var page = builder.AddPage(PageSize.A4);
-            page.AddText($"Page {number} marker text", 12, new PdfPoint(40, 700), font);
+            var content = document.AddPage(PdfPageSize.A4).BeginContent();
+            ShowText(content, $"Page {number} marker text", 12, 40, 700);
+            content.Finish();
         }
 
-        return builder.Build();
+        return document.ToArray();
     }
 
     /// <summary>
@@ -149,15 +175,11 @@ public static class PdfFixtures
     ///     The passthrough case: the embedded stream is the JPEG file itself, so an honest extractor
     ///     writes those exact bytes out again and labels the write a passthrough.
     /// </remarks>
-    public static byte[] WithEmbeddedJpeg()
+    public static byte[] WithEmbeddedJpeg() => Build("DocDown Embedded Jpeg", (_, content) =>
     {
-        using var builder = NewBuilder("DocDown Embedded Jpeg", "DocDown Test Suite");
-        var font = builder.AddStandard14Font(Standard14Font.Helvetica);
-        var page = builder.AddPage(PageSize.A4);
-        page.AddText("A document with a photograph.", 12, new PdfPoint(40, 700), font);
-        page.AddJpeg(Convert.FromBase64String(JpegBase64), ImagePlacement);
-        return builder.Build();
-    }
+        ShowText(content, "A document with a photograph.", 12, 40, 700);
+        content.DrawImage(PdfImage.FromJpeg(SourceJpegBytes()), 30, 400, 100, 100);
+    });
 
     /// <summary>
     ///     Builds a one-page PDF embedding the source PNG as compressed samples, plus text.
@@ -167,14 +189,131 @@ public static class PdfFixtures
     ///     The decode-and-re-encode case: the embedded stream is a sample buffer rather than an image
     ///     file, so producing a usable artifact requires re-encoding and must be labeled as such.
     /// </remarks>
-    public static byte[] WithEmbeddedPng()
+    public static byte[] WithEmbeddedPng() => Build("DocDown Embedded Png", (_, content) =>
     {
-        using var builder = NewBuilder("DocDown Embedded Png", "DocDown Test Suite");
-        var font = builder.AddStandard14Font(Standard14Font.Helvetica);
-        var page = builder.AddPage(PageSize.A4);
-        page.AddText("A document with a chart.", 12, new PdfPoint(40, 700), font);
-        page.AddPng(Convert.FromBase64String(PngBase64), ImagePlacement);
-        return builder.Build();
+        ShowText(content, "A document with a chart.", 12, 40, 700);
+        content.DrawImage(PdfImage.FromPng(Convert.FromBase64String(PngBase64)), 30, 400, 100, 100);
+    });
+
+    /// <summary>
+    ///     Builds a one-page PDF embedding a CMYK JPEG the image decoder does not support, plus text.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The JPEG fallback case: the decoder cannot decode four-component JPEG data, yet the stored
+    ///     stream is still a complete JPEG file, so the extractor writes it unchanged and notes that it
+    ///     was not decoded.
+    /// </remarks>
+    public static byte[] WithUnsupportedJpeg() => Build("DocDown Cmyk Jpeg", (_, content) =>
+    {
+        ShowText(content, "A document with a print-ready photograph.", 12, 40, 700);
+        content.DrawImage(PdfImage.FromJpeg(SourceCmykJpegBytes()), 30, 400, 100, 100);
+    });
+
+    /// <summary>
+    ///     Builds a one-page tagged PDF whose structure declares a numbered heading, an unnumbered
+    ///     heading, and a paragraph.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The tagged-heading case: the <c>H1</c> element must become a level-one markdown heading,
+    ///     the unnumbered <c>H</c> element a level-two heading, and the <c>P</c> element a plain
+    ///     paragraph, because the document itself declares them so.
+    /// </remarks>
+    public static byte[] WithTaggedHeadings()
+    {
+        using var document = NewDocument("DocDown Tagged Headings");
+        var page = document.AddPage(PdfPageSize.A4);
+        var root = document.StructureBuilder.BeginElement(PdfStandardStructureType.Document);
+        var content = page.BeginContent();
+
+        var numbered = document.StructureBuilder.BeginElement(PdfStandardStructureType.H1, root);
+        using (content.Tag(numbered))
+        {
+            ShowText(content, "Introduction", 18, 40, 700);
+        }
+
+        numbered.End();
+
+        var unnumbered = document.StructureBuilder.BeginElement(PdfStandardStructureType.H, root);
+        using (content.Tag(unnumbered))
+        {
+            ShowText(content, "Background", 14, 40, 670);
+        }
+
+        unnumbered.End();
+
+        var paragraph = document.StructureBuilder.BeginElement(PdfStandardStructureType.P, root);
+        using (content.Tag(paragraph))
+        {
+            ShowText(content, "The quick brown fox jumps over the lazy dog.", 12, 40, 640);
+        }
+
+        paragraph.End();
+        content.Finish();
+        root.End();
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Builds a one-page PDF whose running header and footer are marked as pagination artifacts.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The producer-marked page-furniture case: the header and footer text sit inside
+    ///     <c>/Artifact</c> marked-content sequences, which a reader rebuilding the logical text would
+    ///     leave out. DocDown keeps such text in the page content, so every one of the three lines must
+    ///     reach the markdown.
+    /// </remarks>
+    public static byte[] WithArtifactHeaderAndFooter() => Build("DocDown Artifact Text", (_, content) =>
+    {
+        using (content.Artifact(PdfArtifactType.Pagination, PdfArtifactSubtype.Header))
+        {
+            ShowText(content, "Acme Confidential Draft", 9, 40, 810);
+        }
+
+        ShowText(content, "The quick brown fox jumps over the lazy dog.", 12, 40, 660);
+
+        using (content.Artifact(PdfArtifactType.Pagination, PdfArtifactSubtype.Footer))
+        {
+            ShowText(content, "Printed copies are uncontrolled", 9, 40, 30);
+        }
+    });
+
+    /// <summary>
+    ///     Builds a multi-page PDF whose pages repeat an unmarked running header and footer.
+    /// </summary>
+    /// <param name="pageCount">The number of pages to build. Must be at least three.</param>
+    /// <returns>The bytes of the built document.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="pageCount"/> is less than three.</exception>
+    /// <remarks>
+    ///     The unmarked page-furniture case: every page carries the same header line at the top edge
+    ///     and the same footer line at the bottom edge around a body paragraph of its own, which is the
+    ///     repetition layout analysis recognizes as decorations. DocDown still writes that text.
+    /// </remarks>
+    public static byte[] WithRunningHeaderAndFooter(int pageCount)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(pageCount, 3);
+
+        string[] bodies =
+        [
+            "Alpha sentences describe the opening of the quarterly review in plain words.",
+            "Bravo numbers summarize revenue, which rose against the previous period.",
+            "Charlie notes the hiring plan and the offices that will open next spring.",
+            "Delta closes with the risks the board asked the team to keep watching."
+        ];
+
+        using var document = NewDocument("DocDown Running Header");
+        for (var number = 1; number <= pageCount; number++)
+        {
+            var content = document.AddPage(PdfPageSize.A4).BeginContent();
+            ShowText(content, "Acme Quarterly Review", 10, 40, 800);
+            ShowText(content, bodies[(number - 1) % bodies.Length], 12, 40, 600);
+            ShowText(content, "Company Confidential", 10, 40, 30);
+            content.Finish();
+        }
+
+        return document.ToArray();
     }
 
     /// <summary>
@@ -186,13 +325,8 @@ public static class PdfFixtures
     ///     any text extractor to find. This is a common case rather than an edge case, and the
     ///     extractor must degrade with an explanation instead of writing a silently empty document.
     /// </remarks>
-    public static byte[] NoTextLayer()
-    {
-        using var builder = NewBuilder("DocDown Scanned", "DocDown Test Suite");
-        var page = builder.AddPage(PageSize.A4);
-        page.AddJpeg(Convert.FromBase64String(JpegBase64), new PdfRectangle(20, 20, 570, 800));
-        return builder.Build();
-    }
+    public static byte[] NoTextLayer() => Build("DocDown Scanned", (_, content) =>
+        content.DrawImage(PdfImage.FromJpeg(SourceJpegBytes()), 20, 20, 550, 780));
 
     /// <summary>
     ///     Builds a valid PDF that declares no pages.
@@ -204,8 +338,8 @@ public static class PdfFixtures
     /// </remarks>
     public static byte[] ZeroPage()
     {
-        using var builder = NewBuilder("DocDown Empty", "DocDown Test Suite");
-        return builder.Build();
+        using var document = NewDocument("DocDown Empty");
+        return document.ToArray();
     }
 
     /// <summary>
@@ -214,9 +348,9 @@ public static class PdfFixtures
     /// <returns>The bytes of the malformed document.</returns>
     /// <remarks>
     ///     Truncating a real document after its header leaves a file that is recognizably a PDF by
-    ///     both extension and magic bytes yet has no cross-reference table, which is the realistic
-    ///     shape of a corrupted download. The extractor must produce a structured failure from it,
-    ///     never an escaping exception.
+    ///     both extension and magic bytes yet has no cross-reference table and no page, which is the
+    ///     realistic shape of a corrupted download. The parser's repair recovers no page from it, so
+    ///     the extractor must produce a structured failure from it, never an escaping exception.
     /// </remarks>
     public static byte[] Malformed()
     {
@@ -229,7 +363,7 @@ public static class PdfFixtures
     /// </summary>
     /// <returns>The bytes of the protected document.</returns>
     /// <remarks>
-    ///     PdfPig's document writer cannot produce an encrypted document, so this fixture is
+    ///     PdfKit's document writer cannot produce an encrypted document, so this fixture is
     ///     assembled byte by byte instead — still entirely in code, so nothing binary is committed.
     ///     The trailer names a public-key security handler the parser does not implement, which is
     ///     exactly the situation a password-protected or rights-managed PDF puts a reader in: the file
@@ -280,18 +414,15 @@ public static class PdfFixtures
     /// </summary>
     /// <returns>The bytes of the built document.</returns>
     /// <remarks>
-    ///     PdfPig's document writer cannot embed a JPEG 2000 image, so this fixture is assembled byte
+    ///     PdfKit's document writer cannot embed a JPEG 2000 image, so this fixture is assembled byte
     ///     by byte — still entirely in code, so nothing binary is committed. The mixture is
-    ///     deliberate: one image whose stored bytes are a JPEG file and one whose stored bytes are a
-    ///     JPEG 2000 codestream. Both are written out verbatim, but only the second carries the
-    ///     readability caveat, which is what makes the caveat's precision checkable rather than
-    ///     assumed.
+    ///     deliberate: one image whose stored bytes are a JPEG file, which is passed through, and one
+    ///     whose stored bytes are a JPEG 2000 codestream, which is decoded to PNG, so a test can tell
+    ///     the two routes apart in one document. The JPEG 2000 image declares no color space or bit
+    ///     depth, as the PDF format allows for that filter, because the codestream carries both.
     /// </remarks>
-    public static byte[] WithJpeg2000Image()
-    {
-        var jpeg = Convert.FromBase64String(JpegBase64);
-        return TwoImageDocument(jpeg, "DCTDecode", SourceJpeg2000Bytes(), "JPXDecode");
-    }
+    public static byte[] WithJpeg2000Image() => TwoImageDocument(
+        SourceJpegBytes(), "DCTDecode", Convert.FromBase64String(Jpeg2000Base64), "JPXDecode", string.Empty);
 
     /// <summary>
     ///     Assembles a one-page PDF holding one decodable JPEG image and one JBIG2 image.
@@ -299,14 +430,15 @@ public static class PdfFixtures
     /// <returns>The bytes of the built document.</returns>
     /// <remarks>
     ///     The undecodable case, kept distinct from the JPEG 2000 one. A JBIG2 stream is an embedded
-    ///     segment with no container: it can be neither decoded here nor written out under any
-    ///     extension that would describe it, so it is the encoding that must produce a counted loss.
+    ///     segment with no container: the decoder does not support it, and it cannot be written out
+    ///     under any extension that would describe it, so it is the encoding that must produce a
+    ///     counted loss.
     ///     The mixture with a deliverable image is deliberate, because a document where everything
     ///     failed would not prove the extractor reports a partial success precisely.
     /// </remarks>
     public static byte[] WithUndecodableImage()
     {
-        var jpeg = Convert.FromBase64String(JpegBase64);
+        var jpeg = SourceJpegBytes();
 
         // A short JBIG2 generic-region segment header. It is identifiable as JBIG2 so the gap can
         // name the encoding, and it carries no container, so no extension could make it viewable.
@@ -316,12 +448,54 @@ public static class PdfFixtures
     }
 
     /// <summary>
+    ///     Assembles a one-page PDF holding one Flate-compressed grayscale image a single pixel high
+    ///     and <see cref="OversizedImageWidth"/> pixels wide.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The image decoder cannot produce an image wider or taller than 8192 pixels, whatever pixel
+    ///     limit it is given. One row of samples is enough to cross that per-side ceiling, so this
+    ///     fixture exercises it while staying a few kilobytes in memory rather than a large file.
+    ///     Assembled by hand so the declared width is exact; nothing binary is committed.
+    /// </remarks>
+    public static byte[] WithOversizedImage()
+    {
+        // One row of mid-gray samples, Flate-compressed as the image's only filter
+        using var compressed = new MemoryStream();
+        using (var zlib = new ZLibStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            zlib.Write(Enumerable.Repeat((byte)0x80, OversizedImageWidth).ToArray());
+        }
+
+        var samples = compressed.ToArray();
+        var content = "q 500 0 0 10 30 400 cm /Im1 Do Q\n"u8.ToArray();
+        var width = OversizedImageWidth.ToString(CultureInfo.InvariantCulture);
+
+        var body = new List<(string Header, byte[]? Stream)>
+        {
+            ("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n", null),
+            ("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n", null),
+            ("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R "
+             + "/Resources << /XObject << /Im1 4 0 R >> >> >>\nendobj\n", null),
+            ($"4 0 obj\n<< /Type /XObject /Subtype /Image /Width {width} /Height 1 /ColorSpace /DeviceGray "
+             + $"/BitsPerComponent 8 /Filter /FlateDecode /Length {samples.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", samples),
+            ($"5 0 obj\n<< /Length {content.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", content)
+        };
+
+        return Assemble(body);
+    }
+
+    /// <summary>
     ///     Assembles a one-page PDF carrying exactly two image XObjects with the given filters.
     /// </summary>
     /// <param name="first">The stored bytes of the first image.</param>
     /// <param name="firstFilter">The PDF filter name declared for the first image.</param>
     /// <param name="second">The stored bytes of the second image.</param>
     /// <param name="secondFilter">The PDF filter name declared for the second image.</param>
+    /// <param name="secondEntries">
+    ///     The color-space and bit-depth entries of the second image's dictionary, as PDF syntax with
+    ///     a trailing space, or empty to declare neither.
+    /// </param>
     /// <returns>The assembled document bytes.</returns>
     /// <remarks>
     ///     Shared by the fixtures that mix a deliverable image with an awkward one, so the two differ
@@ -329,7 +503,9 @@ public static class PdfFixtures
     ///     what lets their differing outcomes be attributed to the encoding. Pure apart from the
     ///     allocation.
     /// </remarks>
-    private static byte[] TwoImageDocument(byte[] first, string firstFilter, byte[] second, string secondFilter)
+    private static byte[] TwoImageDocument(
+        byte[] first, string firstFilter, byte[] second, string secondFilter,
+        string secondEntries = "/ColorSpace /DeviceRGB /BitsPerComponent 8 ")
     {
         var content = "q 100 0 0 100 30 400 cm /Im1 Do Q\nq 100 0 0 100 30 250 cm /Im2 Do Q\n"u8.ToArray();
 
@@ -341,8 +517,8 @@ public static class PdfFixtures
              + "/Resources << /XObject << /Im1 4 0 R /Im2 5 0 R >> >> >>\nendobj\n", null),
             ($"4 0 obj\n<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceRGB "
              + $"/BitsPerComponent 8 /Filter /{firstFilter} /Length {first.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", first),
-            ($"5 0 obj\n<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceRGB "
-             + $"/BitsPerComponent 8 /Filter /{secondFilter} /Length {second.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", second),
+            ($"5 0 obj\n<< /Type /XObject /Subtype /Image /Width 8 /Height 8 {secondEntries}"
+             + $"/Filter /{secondFilter} /Length {second.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", second),
             ($"6 0 obj\n<< /Length {content.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", content)
         };
 
@@ -355,12 +531,16 @@ public static class PdfFixtures
     /// <returns>The bytes of the annotated document.</returns>
     /// <remarks>
     ///     <para>
-    ///         PdfPig's document writer cannot attach annotations to a page, so this fixture is
-    ///         assembled byte by byte like the encrypted and awkward-image ones — still entirely in
-    ///         code, so the repository stays text-only and no sample document of uncertain provenance
-    ///         is committed. The object layout is a plain catalog, two pages each with a short text
-    ///         stream so the document also has ordinary content, and one annotation dictionary per
-    ///         case.
+    ///         PdfKit's document writer has typed builders only for link annotations (see upstream
+    ///         demaconsulting/PdfKit#47). <c>Text</c>, <c>FreeText</c>, and <c>Highlight</c>
+    ///         annotations can still be written through its object model — a <c>PdfDictionary</c>
+    ///         added with <c>AddObject</c> and listed in the page's <c>/Annots</c> — but this fixture
+    ///         is assembled byte by byte like the awkward-image ones instead, because the hexadecimal
+    ///         author string and the exact dictionary entries each case depends on are then stated
+    ///         verbatim. It is still entirely in code, so the repository stays text-only and no sample
+    ///         document of uncertain provenance is committed. The object layout is a plain catalog,
+    ///         two pages each with a short text stream so the document also has ordinary content, and
+    ///         one annotation dictionary per case.
     ///     </para>
     ///     <para>
     ///         The annotations are chosen so that each exercises exactly one decision: a named
@@ -558,9 +738,470 @@ public static class PdfFixtures
     }
 
     /// <summary>
+    ///     Builds a one-page PDF with two text columns whose lines are drawn interleaved, right
+    ///     column first.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The reading-order case: the content stream paints the first line of the right column,
+    ///     then the first line of the left column, then the second line of each, and so on. Text
+    ///     emitted in paint order would therefore interleave the columns and start with the right
+    ///     one, whereas a reader reads the whole left column and then the whole right column. Only an
+    ///     extractor that recovers reading order passes an assertion on that order.
+    /// </remarks>
+    public static byte[] TwoColumnsDrawnOutOfOrder() => Build("DocDown Two Columns", (_, content) =>
+    {
+        for (var line = 0; line < TwoColumnLeftLines.Length; line++)
+        {
+            var y = 700 - (line * 14);
+            ShowText(content, TwoColumnRightLines[line], 11, 320, y);
+            ShowText(content, TwoColumnLeftLines[line], 11, 40, y);
+        }
+    });
+
+    /// <summary>Gets the lines of the left column of <see cref="TwoColumnsDrawnOutOfOrder"/>, top to bottom.</summary>
+    /// <remarks>Exposed so a test asserts against the lines the fixture actually drew.</remarks>
+    public static string[] TwoColumnLeftLines { get; } =
+    [
+        "Left column line one about alpha",
+        "Left column line two about bravo",
+        "Left column line three about charlie"
+    ];
+
+    /// <summary>Gets the lines of the right column of <see cref="TwoColumnsDrawnOutOfOrder"/>, top to bottom.</summary>
+    /// <remarks>Exposed so a test asserts against the lines the fixture actually drew.</remarks>
+    public static string[] TwoColumnRightLines { get; } =
+    [
+        "Right column line one about delta",
+        "Right column line two about echo",
+        "Right column line three about foxtrot"
+    ];
+
+    /// <summary>
+    ///     Builds a one-page PDF whose page carries more letters than layout analysis reads.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     PdfKit's layout analysis reads at most 250 000 letters of a page and flags the page as
+    ///     truncated when it has more. This page draws 260 000 letters in tiny type, so the limit is
+    ///     crossed while the compressed file stays a few kilobytes. The first line is a distinct
+    ///     marker, so a test can show the text before the limit is still delivered.
+    /// </remarks>
+    public static byte[] WithTruncatedPageText() => Build("DocDown Truncated Page", (_, content) =>
+    {
+        ShowText(content, "Marker text before the limit", 12, 40, 820);
+        var line = new string('x', 100);
+        for (var index = 0; index < 2600; index++)
+        {
+            ShowText(content, line, 1, 10, 800 - (index * 0.3));
+        }
+    });
+
+    /// <summary>
+    ///     Assembles a two-page PDF truncated just after its first page, as an interrupted download is.
+    /// </summary>
+    /// <returns>The bytes of the damaged document.</returns>
+    /// <remarks>
+    ///     The file is cut where the second page's object begins, so it has no cross-reference table
+    ///     and its page tree names a page that no longer exists. PdfKit repairs it by scanning the
+    ///     file and recovers the first page, whose text is <c>Recovered page one.</c>; the second
+    ///     page's text, <c>Lost page two.</c>, is gone with the cut.
+    /// </remarks>
+    public static byte[] TruncatedAfterFirstPage()
+    {
+        var firstPageText = "BT /F1 18 Tf 72 700 Td (Recovered page one.) Tj ET\n"u8.ToArray();
+        var secondPageText = "BT /F1 18 Tf 72 700 Td (Lost page two.) Tj ET\n"u8.ToArray();
+
+        var body = new List<(string Header, byte[]? Stream)>
+        {
+            ("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n", null),
+            ("2 0 obj\n<< /Type /Pages /Kids [3 0 R 6 0 R] /Count 2 >>\nendobj\n", null),
+            ("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+             + "/Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n", null),
+            ($"4 0 obj\n<< /Length {firstPageText.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", firstPageText),
+            ("5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n", null),
+            ("6 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 7 0 R "
+             + "/Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n", null),
+            ($"7 0 obj\n<< /Length {secondPageText.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", secondPageText)
+        };
+
+        // Cut the complete file where the second page begins, taking the cross-reference table with it
+        var complete = Assemble(body);
+        var cut = Encoding.ASCII.GetString(complete).IndexOf("6 0 obj", StringComparison.Ordinal);
+        return complete[..cut];
+    }
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose document information dictionary cannot be parsed.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The trailer's <c>/Info</c> names an object whose dictionary is cut off mid-entry, so PdfKit
+    ///     cannot load it, while the page and its text are intact. The extraction must lose only the
+    ///     metadata, never the content.
+    /// </remarks>
+    public static byte[] WithUnreadableInformation()
+    {
+        var pageText = "BT /F1 18 Tf 72 700 Td (Readable body text.) Tj ET\n"u8.ToArray();
+
+        var body = new List<(string Header, byte[]? Stream)>
+        {
+            ("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n", null),
+            ("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n", null),
+            ("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+             + "/Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n", null),
+            ($"4 0 obj\n<< /Length {pageText.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", pageText),
+            ("5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n", null),
+
+            // An information dictionary whose last entry has no value: it cannot be parsed
+            ("6 0 obj\n<< /Title (Broken Information) /Author\nendobj\n", null)
+        };
+
+        return Assemble(body, "/Info 6 0 R ");
+    }
+
+    /// <summary>
+    ///     Assembles a minimal PDF protected by the standard security handler with an unknown user
+    ///     password.
+    /// </summary>
+    /// <returns>The bytes of the protected document.</returns>
+    /// <remarks>
+    ///     PdfKit's document writer cannot produce an encrypted document, so this fixture is
+    ///     assembled byte by byte. Unlike <see cref="Encrypted"/>, whose handler PdfKit does not
+    ///     implement, this one uses the standard password handler PdfKit does implement; its
+    ///     <c>/U</c> value matches no password PdfKit can try, so opening it needs a password the
+    ///     caller never gave. That is the ordinary password-protected PDF.
+    /// </remarks>
+    public static byte[] PasswordProtected()
+    {
+        var owner = new string('A', 64);
+        var user = new string('B', 64);
+        var body = new List<(string Header, byte[]? Stream)>
+        {
+            ("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n", null),
+            ("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n", null),
+            ("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n", null),
+            ($"4 0 obj\n<< /Filter /Standard /V 1 /R 2 /O <{owner}> /U <{user}> /P -4 >>\nendobj\n", null)
+        };
+
+        return Assemble(
+            body,
+            "/Encrypt 4 0 R /ID [<0102030405060708090A0B0C0D0E0F10> <0102030405060708090A0B0C0D0E0F10>] ");
+    }
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose JPEG image declares a <c>/Decode</c> array that inverts its colors.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The stored stream is the complete source JPEG, but the image dictionary tells a reader to
+    ///     invert every component. Copying the JPEG file out would show the colors un-inverted — not
+    ///     the image the page shows — so the honest delivery is a decoded PNG.
+    /// </remarks>
+    public static byte[] WithInvertedJpeg() => SingleImageDocument(
+        SourceJpegBytes(),
+        "/Width 8 /Height 8 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Decode [1 0 1 0 1 0] /Filter /DCTDecode ");
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose unsupported CMYK JPEG is stored inside a Flate layer.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The filter chain is <c>[/FlateDecode /DCTDecode]</c>: the JPEG file is compressed again
+    ///     for transport. Undoing the Flate layer leaves exactly the source CMYK JPEG, so the fallback
+    ///     must write those bytes, not the compressed stream.
+    /// </remarks>
+    public static byte[] WithFlateWrappedUnsupportedJpeg()
+    {
+        using var compressed = new MemoryStream();
+        using (var zlib = new ZLibStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            zlib.Write(SourceCmykJpegBytes());
+        }
+
+        return SingleImageDocument(
+            compressed.ToArray(),
+            "/Width 8 /Height 8 /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter [/FlateDecode /DCTDecode] ");
+    }
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose JPEG is wrapped in a transport filter nothing implements.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The filter chain is <c>[/UnknownDecode /DCTDecode]</c>. The decoder reports the image as
+    ///     unsupported, which would normally send a <c>DCTDecode</c> image to the JPEG fallback, but
+    ///     the unknown layer cannot be undone, so no JPEG file can be read out of the stream. The
+    ///     image must be reported as undecodable rather than written as bytes that are not a JPEG.
+    /// </remarks>
+    public static byte[] WithUnreadableUnsupportedJpeg() => SingleImageDocument(
+        SourceCmykJpegBytes(),
+        "/Width 8 /Height 8 /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter [/UnknownDecode /DCTDecode] ");
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose JPEG 2000 image declares a smaller size than it holds.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The dictionary declares 2 by 2 pixels while the codestream is 8 by 8. A caller dimension
+    ///     limit between the two admits the image on its declared size, and the decoder then refuses
+    ///     the real one as too large — still the caller's limit at work, so it must be reported as a
+    ///     size skip, not as a decoding failure.
+    /// </remarks>
+    public static byte[] WithUnderstatedImageSize() => SingleImageDocument(
+        Convert.FromBase64String(Jpeg2000Base64), "/Width 2 /Height 2 /Filter /JPXDecode ");
+
+    /// <summary>
+    ///     Gets the opacity the soft mask of <see cref="WithSoftMaskedJpeg"/> gives a pixel.
+    /// </summary>
+    /// <param name="x">The zero-based column, 0 to 7.</param>
+    /// <param name="y">The zero-based row, 0 to 7; the mask does not vary by row.</param>
+    /// <returns>0 (fully transparent) for the left half of the image, 255 (opaque) for the right half.</returns>
+    /// <remarks>
+    ///     States the mask the fixture was written from, so a decoded image's alpha channel is checked
+    ///     against the true content of the source. Pure.
+    /// </remarks>
+    public static byte SoftMaskAlphaAt(int x, int y) => x < 4 ? (byte)0 : (byte)255;
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose otherwise faithful RGB JPEG carries a soft mask (<c>/SMask</c>).
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The stored stream is the complete source JPEG, but the soft mask makes the left half of the
+    ///     image transparent on the page (see <see cref="SoftMaskAlphaAt"/>). A JPEG file cannot carry
+    ///     that transparency, so copying it out would show an opaque picture the page does not draw;
+    ///     the honest delivery is a PNG whose alpha channel is the mask.
+    /// </remarks>
+    public static byte[] WithSoftMaskedJpeg() => SingleImageDocument(
+        SourceJpegBytes(),
+        "/Width 8 /Height 8 /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask 6 0 R /Filter /DCTDecode ",
+        SoftMaskObject());
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose CMYK JPEG, which the decoder does not support, carries a soft mask.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The decoder refuses the CMYK data, which would normally send the image to the JPEG
+    ///     fallback, but the stored JPEG file cannot carry the mask's transparency. Writing it would
+    ///     deliver an opaque picture the page does not draw, so the image must be reported as
+    ///     undecodable instead.
+    /// </remarks>
+    public static byte[] WithSoftMaskedUnsupportedJpeg() => SingleImageDocument(
+        SourceCmykJpegBytes(),
+        "/Width 8 /Height 8 /ColorSpace /DeviceCMYK /BitsPerComponent 8 /SMask 6 0 R /Filter /DCTDecode ",
+        SoftMaskObject());
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose RGB JPEG is drawn through a DeviceN color space with a tint
+    ///     transform the decoder does not support.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The JPEG data itself is the decodable source JPEG, but the page reinterprets its three
+    ///     components as colorants through a <c>/FunctionType 7</c> tint transform, which the decoder
+    ///     reports as an unsupported feature rather than unsupported JPEG data. The stored file does
+    ///     not show what the page draws, so it must not be written as a JPEG fallback; the image is
+    ///     reported as undecodable with the decoder's reason.
+    /// </remarks>
+    public static byte[] WithJpegThroughUnsupportedTintTransform() => SingleImageDocument(
+        SourceJpegBytes(),
+        "/Width 8 /Height 8 /ColorSpace [/DeviceN [/Cyan /Magenta /Yellow] /DeviceRGB "
+        + "<< /FunctionType 7 /Domain [0 1 0 1 0 1] /Range [0 1 0 1 0 1] >>] /BitsPerComponent 8 /Filter /DCTDecode ");
+
+    /// <summary>
+    ///     Assembles a minimal PDF whose catalog lives in an object stream compressed with a filter
+    ///     the parser does not implement.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     <para>
+    ///         The document is otherwise well formed and unencrypted: a cross-reference stream (PDF
+    ///         1.5) locates the catalog and page tree inside object stream 4, whose
+    ///         <c>/Filter /UnknownDecode</c> PdfKit cannot undo, so it refuses the document with an
+    ///         unsupported-feature exception naming the filter. That is the case the extractor must
+    ///         not report as encryption.
+    ///     </para>
+    ///     <para>
+    ///         PdfKit's document writer cannot produce an unknown filter, so the file is assembled byte
+    ///         by byte, with every offset computed from the bytes written rather than hard-coded.
+    ///     </para>
+    /// </remarks>
+    public static byte[] WithUnsupportedObjectStreamFilter()
+    {
+        // The object stream holds the catalog (object 1) and the page tree (object 2); its header
+        // gives each object's number and its offset from /First
+        const string catalog = "<< /Type /Catalog /Pages 2 0 R >>\n";
+        const string pages = "<< /Type /Pages /Kids [3 0 R] /Count 1 >>\n";
+        var header = string.Create(CultureInfo.InvariantCulture, $"1 0 2 {catalog.Length} ");
+        var objectStream = Encoding.ASCII.GetBytes(header + catalog + pages);
+
+        // Lay out the body, recording where each top-level object starts
+        var bytes = new List<byte>(Encoding.ASCII.GetBytes("%PDF-1.5\n"));
+        var pageOffset = bytes.Count;
+        bytes.AddRange(Encoding.ASCII.GetBytes(
+            "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n"));
+        var objectStreamOffset = bytes.Count;
+        bytes.AddRange(Encoding.ASCII.GetBytes(string.Create(
+            CultureInfo.InvariantCulture,
+            $"4 0 obj\n<< /Type /ObjStm /N 2 /First {header.Length} /Filter /UnknownDecode /Length {objectStream.Length} >>\nstream\n")));
+        bytes.AddRange(objectStream);
+        bytes.AddRange(Encoding.ASCII.GetBytes("\nendstream\nendobj\n"));
+        var xrefOffset = bytes.Count;
+
+        // The cross-reference stream: type 2 entries place objects 1 and 2 inside object stream 4
+        var rows = new List<byte>();
+        AppendXrefRow(rows, 0, 0, 255);
+        AppendXrefRow(rows, 2, 4, 0);
+        AppendXrefRow(rows, 2, 4, 1);
+        AppendXrefRow(rows, 1, pageOffset, 0);
+        AppendXrefRow(rows, 1, objectStreamOffset, 0);
+        AppendXrefRow(rows, 1, xrefOffset, 0);
+        bytes.AddRange(Encoding.ASCII.GetBytes(string.Create(
+            CultureInfo.InvariantCulture,
+            $"5 0 obj\n<< /Type /XRef /Size 6 /W [1 4 1] /Root 1 0 R /Length {rows.Count} >>\nstream\n")));
+        bytes.AddRange(rows);
+        bytes.AddRange(Encoding.ASCII.GetBytes(string.Create(
+            CultureInfo.InvariantCulture, $"\nendstream\nendobj\nstartxref\n{xrefOffset}\n%%EOF\n")));
+        return [.. bytes];
+    }
+
+    /// <summary>
+    ///     Appends one entry of a cross-reference stream with field widths <c>[1 4 1]</c>.
+    /// </summary>
+    /// <param name="rows">The entries written so far.</param>
+    /// <param name="type">The entry type: 0 free, 1 in use at an offset, 2 inside an object stream.</param>
+    /// <param name="second">The byte offset (type 1) or object stream number (type 2), big-endian.</param>
+    /// <param name="third">The generation (type 1) or index within the object stream (type 2).</param>
+    /// <remarks>Pure apart from the append.</remarks>
+    private static void AppendXrefRow(List<byte> rows, byte type, int second, byte third)
+    {
+        rows.Add(type);
+        rows.Add((byte)(second >> 24));
+        rows.Add((byte)(second >> 16));
+        rows.Add((byte)(second >> 8));
+        rows.Add((byte)second);
+        rows.Add(third);
+    }
+
+    /// <summary>
+    ///     Builds the soft-mask image object (object 6) the soft-masked JPEG fixtures refer to.
+    /// </summary>
+    /// <returns>The object's header and its uncompressed 8 by 8 grayscale samples.</returns>
+    /// <remarks>The samples follow <see cref="SoftMaskAlphaAt"/>. Pure apart from the allocation.</remarks>
+    private static (string Header, byte[]? Stream) SoftMaskObject()
+    {
+        var samples = new byte[64];
+        for (var index = 0; index < samples.Length; index++)
+        {
+            samples[index] = SoftMaskAlphaAt(index % 8, index / 8);
+        }
+
+        return (string.Create(
+                CultureInfo.InvariantCulture,
+                $"6 0 obj\n<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceGray "
+                + $"/BitsPerComponent 8 /Length {samples.Length} >>\nstream\n"),
+            samples);
+    }
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose only image is an inline image in the content stream.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     An inline image (<c>BI</c> ... <c>ID</c> ... <c>EI</c>) has no XObject, no resource name,
+    ///     and no object number; it is a 2 by 2 checkerboard of uncompressed grayscale samples written
+    ///     straight into the page content. The listing must still find it and the decoder must turn
+    ///     it into a PNG.
+    /// </remarks>
+    public static byte[] WithInlineImage()
+    {
+        var content = Encoding.Latin1.GetBytes(
+            "q 100 0 0 100 30 400 cm BI /W 2 /H 2 /CS /G /BPC 8 ID \u0000\u00FF\u00FF\u0000 EI Q\n");
+
+        var body = new List<(string Header, byte[]? Stream)>
+        {
+            ("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n", null),
+            ("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n", null),
+            ("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << >> >>\nendobj\n", null),
+            ($"4 0 obj\n<< /Length {content.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", content)
+        };
+
+        return Assemble(body);
+    }
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose page lists a damaged annotation entry and a readable reviewer note.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The page's <c>/Annots</c> array holds a reference to an object that does not exist,
+    ///     followed by an ordinary sticky note. PdfKit skips the first entry and still reads the
+    ///     second, so the readable comment must survive on the same page as the damage.
+    /// </remarks>
+    public static byte[] WithDamagedAndReadableAnnotationsOnOnePage()
+    {
+        var pageText = "BT /F1 18 Tf 72 700 Td (Partly damaged annotations page.) Tj ET\n"u8.ToArray();
+
+        var body = new List<(string Header, byte[]? Stream)>
+        {
+            ("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n", null),
+            ("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n", null),
+            ("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R "
+             + "/Resources << /Font << /F1 6 0 R >> >> /Annots [99 0 R 4 0 R] >>\nendobj\n", null),
+            ("4 0 obj\n<< /Type /Annot /Subtype /Text /Rect [100 700 120 720] /T (Fay Survivor) "
+             + "/Contents (This comment shares a page with damage.) >>\nendobj\n", null),
+            ($"5 0 obj\n<< /Length {pageText.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", pageText),
+            ("6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n", null)
+        };
+
+        return Assemble(body);
+    }
+
+    /// <summary>
+    ///     Assembles a one-page PDF drawing one image XObject with the given stored bytes and dictionary entries.
+    /// </summary>
+    /// <param name="data">The stored stream bytes of the image.</param>
+    /// <param name="entries">
+    ///     The image dictionary entries other than <c>/Type</c>, <c>/Subtype</c>, and <c>/Length</c>,
+    ///     as PDF syntax with a trailing space.
+    /// </param>
+    /// <param name="extraObjects">
+    ///     Further objects the image dictionary refers to (a soft mask, for example), numbered from 6
+    ///     in the order given.
+    /// </param>
+    /// <returns>The assembled document bytes.</returns>
+    /// <remarks>
+    ///     Shared by the single-image fixtures whose point is one exact image dictionary, so each
+    ///     states only the entries under test. Pure apart from the allocation.
+    /// </remarks>
+    private static byte[] SingleImageDocument(
+        byte[] data, string entries, params (string Header, byte[]? Stream)[] extraObjects)
+    {
+        var content = "q 100 0 0 100 30 400 cm /Im1 Do Q\n"u8.ToArray();
+
+        var body = new List<(string Header, byte[]? Stream)>
+        {
+            ("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n", null),
+            ("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n", null),
+            ("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R "
+             + "/Resources << /XObject << /Im1 4 0 R >> >> >>\nendobj\n", null),
+            ($"4 0 obj\n<< /Type /XObject /Subtype /Image {entries}"
+             + $"/Length {data.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", data),
+            ($"5 0 obj\n<< /Length {content.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", content)
+        };
+
+        body.AddRange(extraObjects);
+        return Assemble(body);
+    }
+    /// <summary>
     ///     Assembles a PDF from pre-formatted objects, computing the cross-reference offsets.
     /// </summary>
     /// <param name="body">Each object's header text and optional stream payload, in object order.</param>
+    /// <param name="trailerEntries">
+    ///     Extra trailer entries after <c>/Root</c>, as PDF syntax with a trailing space, or empty for none.
+    /// </param>
     /// <returns>The assembled document bytes.</returns>
     /// <remarks>
     ///     Offsets are computed from the bytes actually written rather than hard-coded, so a fixture
@@ -568,7 +1209,7 @@ public static class PdfFixtures
     ///     kind of detail that silently rots and turns a real assertion into a parse error. Pure apart
     ///     from the allocation.
     /// </remarks>
-    private static byte[] Assemble(List<(string Header, byte[]? Stream)> body)
+    private static byte[] Assemble(List<(string Header, byte[]? Stream)> body, string trailerEntries = "")
     {
         var bytes = new List<byte>();
         bytes.AddRange(Encoding.ASCII.GetBytes("%PDF-1.4\n"));
@@ -593,7 +1234,7 @@ public static class PdfFixtures
             trailer.Append(offset.ToString("D10", CultureInfo.InvariantCulture)).Append(" 00000 n \n");
         }
 
-        trailer.Append("trailer\n<< /Size ").Append(body.Count + 1).Append(" /Root 1 0 R >>\nstartxref\n")
+        trailer.Append("trailer\n<< /Size ").Append(body.Count + 1).Append(" /Root 1 0 R ").Append(trailerEntries).Append(">>\nstartxref\n")
             .Append(startXref.ToString(CultureInfo.InvariantCulture)).Append("\n%%EOF\n");
         bytes.AddRange(Encoding.ASCII.GetBytes(trailer.ToString()));
         return [.. bytes];
@@ -613,24 +1254,52 @@ public static class PdfFixtures
     public static PdfDocument Open(byte[] bytes)
     {
         ArgumentNullException.ThrowIfNull(bytes);
-        return PdfDocument.Open(bytes, new ParsingOptions { UseLenientParsing = true });
+        return PdfDocument.Open(bytes);
     }
 
     /// <summary>
-    ///     Creates a document builder with fixed metadata.
+    ///     Builds a one-page A4 document with fixed metadata from a content-drawing callback.
     /// </summary>
     /// <param name="title">The document title to record.</param>
-    /// <param name="author">The document author to record.</param>
-    /// <returns>The configured builder; the caller disposes it.</returns>
+    /// <param name="draw">Draws the page content; the content stream is finished after it returns.</param>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>Shared by the single-page fixtures so each one states only what it draws.</remarks>
+    private static byte[] Build(string title, Action<PdfPage, PdfContentBuilder> draw)
+    {
+        using var document = NewDocument(title);
+        var page = document.AddPage(PdfPageSize.A4);
+        var content = page.BeginContent();
+        draw(page, content);
+        content.Finish();
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Draws one line of Helvetica text.
+    /// </summary>
+    /// <param name="content">The content stream to draw into.</param>
+    /// <param name="text">The text to draw.</param>
+    /// <param name="size">The font size in points.</param>
+    /// <param name="x">The x coordinate of the baseline start, in points.</param>
+    /// <param name="y">The y coordinate of the baseline, in points.</param>
+    /// <remarks>Uses a standard-14 font so no font program is embedded. Side effect: draws.</remarks>
+    private static void ShowText(PdfContentBuilder content, string text, double size, double x, double y) =>
+        content.BeginText().SetFont(PdfStandardFont.Helvetica, size).MoveText(x, y).ShowText(text).EndText();
+
+    /// <summary>
+    ///     Creates a new document with fixed metadata.
+    /// </summary>
+    /// <param name="title">The document title to record.</param>
+    /// <returns>The new document; the caller disposes it.</returns>
     /// <remarks>
     ///     Every fixture declares a title and author so the metadata capability has something real to
     ///     report, and so the two values are stable across runs for the determinism scenario.
     /// </remarks>
-    private static PdfDocumentBuilder NewBuilder(string title, string author)
+    private static PdfDocument NewDocument(string title)
     {
-        var builder = new PdfDocumentBuilder { IncludeDocumentInformation = true };
-        builder.DocumentInformation.Title = title;
-        builder.DocumentInformation.Author = author;
-        return builder;
+        var document = PdfDocument.Create();
+        document.Info.Title = title;
+        document.Info.Author = "DocDown Test Suite";
+        return document;
     }
 }

@@ -53,9 +53,9 @@ project.
 ## Test Environment
 
 - **Framework**: xUnit v3 under the .NET SDK, targeting net10.0 and net11.0
-- **Rasterizer**: CanvasNet.Pdf and CanvasNet are fully managed and carry no runtime-identifier-specific
-  asset, so the render scenarios exercise the real rasterizer on every operating system and
-  framework in the CI matrix with no conditional skip path
+- **Rasterizer**: PdfKit.Core, CanvasNet.Pdf, CanvasNet, and System.Numerics.Tensors are fully managed
+  and carry no runtime-identifier-specific asset, so the render scenarios exercise the real parser and
+  rasterizer on every operating system and framework in the CI matrix with no conditional skip path
 - **Filesystem**: a per-test `TempScratch` folder holds both the generated input and the output
 - **Inputs**: PDFs generated at test time, plus the embedded `Resources/probe.pdf` the self-test
   reads; no committed binary test fixtures and no network access
@@ -77,15 +77,17 @@ Per IEC 62304 §5.7.2, a system-level test run passes when:
 - The rendering backend is selected whenever page rendering is requested, and never when it is not.
 - The availability probe is a constant that performs no I/O, never throws, and unconditionally reports
   rendered-page support.
-- Each of the six platform requirements is satisfied by a source-filtered result from the matching
+- A page is rendered at the size of its visible area, its crop box limited to its media box.
+- Each of the five platform requirements is satisfied by a source-filtered result from the matching
   operating system or runtime; a result from another platform does not count.
 - Two renders of the same document produce byte-identical page images (the PNG bytes carry no timestamp).
 
 ## Test Scenarios
 
 Each scenario corresponds to one system requirement and names the real test method that evidences it.
-The CanvasNet.Pdf and CanvasNet OTS items are verified by transitive evidence from these same
-scenarios; the exact tests are named in their OTS verification documents.
+The CanvasNet.Pdf, CanvasNet, PdfKit.Core, and System.Numerics.Tensors OTS items are verified by
+transitive evidence from these same scenarios; the exact tests are named in their OTS verification
+documents.
 
 ### A generated PDF renders to a valid PNG page
 
@@ -133,6 +135,15 @@ Proves only the in-range pages are rasterized, named by their document page numb
 Proves the requested DPI controls the raster: a higher-DPI render is strictly larger in both
 dimensions than a lower-DPI render of the same document. Evidence for `DocDownPdfRendering-HonorsDpi`.
 
+### A cropped page renders its visible area only
+
+**Test**: `DocDownPdfRendering_Render_CroppedPage_RendersVisibleAreaOnly`
+
+The fixture's media box is 600 by 800 points and its crop box spans (200, 300) to (1000, 1000), so
+the media box, the crop box as written, and their 400-by-500-point overlap all differ in both
+dimensions. Proves that at 72 DPI the written `pages/page0001.png` is exactly 400 by 500 pixels.
+Evidence for `DocDownPdfRendering-RendersVisiblePageArea`.
+
 ### Availability reporting is unconditional, constant, and honest
 
 **Test**: `PdfPageRenderingExtractor_ProbeAvailability_AnyEnvironment_ReportsUnconditionallyAvailable`
@@ -166,14 +177,14 @@ an independent document per call, with no shared mutable state in this package, 
 callers succeed without corrupting one another's output. Evidence for
 `DocDownPdfRendering-ConcurrentRendersDoNotInterfere`.
 
-### The registration seam is explicit, chainable, and CanvasNet-type-free
+### The registration seam is explicit, chainable, and free of CanvasNet and PdfKit types
 
 **Tests**: `AddPdfRendering_OnBuilder_RegistersRenderingExtractor`,
 `AddPdfRendering_OnBuilder_ReturnsSameBuilderForChaining`, `AddPdfRendering_NullBuilder_Throws`,
 `PublicApi_AllPublicMembers_ExposeNoCanvasNetTypes`
 
 Prove the seam registers exactly the rendering extractor, returns the builder for chaining, rejects a
-null builder at the call site, and exposes no CanvasNet.Pdf or CanvasNet type on the public
+null builder at the call site, and exposes no CanvasNet.Pdf, CanvasNet, or PdfKit type on the public
 surface. Evidence for `DocDownPdfRendering-Registration`.
 
 ### The self-test proves rendering genuinely rasterizes, unconditionally

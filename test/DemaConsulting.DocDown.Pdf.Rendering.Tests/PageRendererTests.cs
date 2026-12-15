@@ -9,10 +9,11 @@ namespace DemaConsulting.DocDown.Pdf.Rendering.Tests;
 ///     that concurrent renders all succeed with no process-wide lock.
 /// </summary>
 /// <remarks>
-///     These tests exercise the real rasterization and PNG encode through CanvasNet.Pdf/CanvasNet,
-///     so they are the transitive verification evidence for the CanvasNet.Pdf and CanvasNet OTS
-///     items. Rendering is always available in every environment, since CanvasNet.Pdf is a
-///     fully-managed library with no native stack that could be absent.
+///     These tests exercise the real document open through PdfKit and the real rasterization and
+///     PNG encode through CanvasNet.Pdf/CanvasNet, so they are the transitive verification evidence
+///     for the PdfKit.Core, CanvasNet.Pdf, and CanvasNet OTS items. Rendering is always available in
+///     every environment, since every one of those libraries is fully managed, with no native stack
+///     that could be absent.
 /// </remarks>
 public class PageRendererTests
 {
@@ -36,11 +37,34 @@ public class PageRendererTests
     }
 
     /// <summary>
+    ///     Proves a page is rendered at the size of its crop box limited to its media box.
+    /// </summary>
+    /// <remarks>
+    ///     At 72 DPI one point is one pixel, so the rendered dimensions are the visible area in
+    ///     points. The fixture's media box, its crop box as written, and their overlap all differ in
+    ///     both dimensions, so only the overlap can match.
+    /// </remarks>
+    [Fact]
+    public void PageRenderer_Render_CropBoxPartlyOutsideMediaBox_SizesToVisibleArea()
+    {
+        // Arrange: a page whose crop box is smaller than, and partly outside, its media box
+        var pdf = RenderingFixtures.CroppedPage();
+
+        // Act: rasterize it at 72 DPI
+        var png = PageRenderer.Render(pdf, 0, 72);
+
+        // Assert: the raster is exactly the crop box limited to the media box
+        var (width, height) = Png.ReadDimensions(png);
+        Assert.Equal(RenderingFixtures.CroppedVisibleWidth, width);
+        Assert.Equal(RenderingFixtures.CroppedVisibleHeight, height);
+    }
+
+    /// <summary>
     ///     Proves concurrent renders all succeed with no process-wide lock.
     /// </summary>
     /// <remarks>
-    ///     CanvasNet.Pdf is a fully-managed library with no shared mutable per-call state: each call
-    ///     opens and disposes its own document instance. Driving several renders in parallel and
+    ///     PdfKit and CanvasNet.Pdf are fully-managed libraries with no shared mutable per-call state:
+    ///     each call opens and disposes its own document instances. Driving several renders in parallel and
     ///     asserting each returns a valid PNG is the observable evidence that independent calls do
     ///     not interfere with one another.
     /// </remarks>
@@ -92,5 +116,59 @@ public class PageRendererTests
 
         // Assert
         Assert.Equal(5, count);
+    }
+
+    /// <summary>
+    ///     Proves a valid document with no pages counts zero rather than failing.
+    /// </summary>
+    /// <remarks>
+    ///     A document that declares no pages is an ordinary input, not a damaged one; its honest page
+    ///     count is zero, which lets the caller report an empty selection instead of a fault.
+    /// </remarks>
+    [Fact]
+    public void PageRenderer_GetPageCount_ZeroPageDocument_ReturnsZero()
+    {
+        // Arrange: a generated document with no pages
+        var pdf = RenderingFixtures.ZeroPage();
+
+        // Act
+        var count = PageRenderer.GetPageCount(pdf);
+
+        // Assert
+        Assert.Equal(0, count);
+    }
+
+    /// <summary>
+    ///     Proves a page index beyond the document fails closed with an exception rather than an image.
+    /// </summary>
+    /// <remarks>
+    ///     The caller isolates a render fault per page and reports it as a note, so the renderer's
+    ///     contract is to throw rather than return a blank or substitute page.
+    /// </remarks>
+    [Fact]
+    public void PageRenderer_Render_PageIndexBeyondDocument_Throws()
+    {
+        // Arrange: a one-page document
+        var pdf = RenderingFixtures.SimpleText();
+
+        // Act & Assert: asking for a second page fails closed
+        Assert.ThrowsAny<Exception>(() => PageRenderer.Render(pdf, 1, 96));
+    }
+
+    /// <summary>
+    ///     Proves bytes that are not a PDF fail closed when counted rather than counting zero.
+    /// </summary>
+    /// <remarks>
+    ///     A count of zero would read as a valid empty document; the caller instead isolates the fault
+    ///     and reports that the pages could not be counted.
+    /// </remarks>
+    [Fact]
+    public void PageRenderer_GetPageCount_BytesThatAreNotPdf_Throws()
+    {
+        // Arrange: bytes that no PDF parser can open
+        var bytes = "This is not a PDF document at all."u8.ToArray();
+
+        // Act & Assert: counting fails closed
+        Assert.ThrowsAny<Exception>(() => PageRenderer.GetPageCount(bytes));
     }
 }

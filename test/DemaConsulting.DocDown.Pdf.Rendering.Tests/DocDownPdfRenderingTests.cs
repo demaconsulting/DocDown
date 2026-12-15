@@ -205,6 +205,36 @@ public class DocDownPdfRenderingTests
     }
 
     /// <summary>
+    ///     Proves a rendered page shows the page's visible area: its crop box limited to its media box.
+    /// </summary>
+    /// <remarks>
+    ///     At 72 DPI one point is one pixel. The fixture's media box, its crop box as written, and
+    ///     their overlap all differ in both dimensions, so the written page can only have the overlap's
+    ///     size when the visible area is what was rendered.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdfRendering_Render_CroppedPage_RendersVisibleAreaOnly()
+    {
+        // Arrange: a page whose crop box is smaller than, and partly outside, its media box
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "cropped.pdf", RenderingFixtures.CroppedPage());
+        var scratch = Path.Join(temp.Path, "out");
+        var options = RenderingOptions();
+        options.PageRenderDpi = 72;
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, options, Ct);
+
+        // Assert: the page image has exactly the visible area's size
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var (width, height) = Png.ReadDimensions(
+            await File.ReadAllBytesAsync(Path.Join(scratch, "pages", "page0001.png"), Ct));
+        Assert.Equal(RenderingFixtures.CroppedVisibleWidth, width);
+        Assert.Equal(RenderingFixtures.CroppedVisibleHeight, height);
+        ContractAssert.LayoutPresent(scratch);
+    }
+    /// <summary>
     ///     Builds an engine with the managed PDF backend and the rendering backend registered.
     /// </summary>
     /// <returns>A configured engine.</returns>

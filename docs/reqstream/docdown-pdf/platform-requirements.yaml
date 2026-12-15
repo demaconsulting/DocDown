@@ -60,7 +60,7 @@ sections:
         justification: |
           .NET 11 is the latest release in the .NET platform roadmap. Supporting this runtime
           ensures the package works for library consumers as they adopt the newest .NET version.
-          PdfPig ships no net11.0 asset; its net9.0 asset is resolved through normal framework
-          compatibility, and this test proves extraction works there.
+          PdfKit and CanvasNet ship net11.0 assets, and this test proves extraction works on that
+          runtime.
         tests:
           - "net11.0@DocDownPdf_Extract_SimpleTextPdf_ProducesContractLayout"

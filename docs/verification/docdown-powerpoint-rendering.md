@@ -49,18 +49,24 @@ The test suite loads the real `Resources/probe.pptx` the production assembly emb
 `docdown --validate` rasterizes — via `DemaConsulting.DocDown.Core`'s public `SelfTestProbe.Load` helper, rather than
 duplicating the binary in the test project. It is a real two-slide deck authored in Microsoft
 PowerPoint, so the rasterizer is always exercised against a file a real producer wrote. The PNG
-inspector reads only the signature and header, so no image-decoding dependency is added to the test
-project.
+inspector reads only the signature and header. The graphics scenario appends three slides to that
+same probe at test time, through the Open XML SDK, so they inherit its genuine theme, master, and
+layout: a picture shaped as PowerPoint writes an inserted SVG (a red PNG fallback plus a blue SVG in an
+`svgBlip` extension), a picture that carries only the blue SVG, and a native column chart whose
+series caches the values 4, 7, and 9. Its pages are read pixel by pixel through CanvasNet's own PNG
+codec, which the package already depends on, so the test proves what each slide shows.
 
 ## Test Environment
 
 - **Framework**: xUnit v3 under the .NET SDK, targeting net10.0 and net11.0
-- **Rasterizer**: CanvasNet.Pptx, CanvasNet.Charts, and CanvasNet are fully managed and carry no
-  runtime-identifier-specific asset, so the render scenarios exercise the real rasterizer on every
-  operating system and framework in the CI matrix with no conditional skip path
+- **Rasterizer**: CanvasNet.Pptx, CanvasNet.Charts, CanvasNet.Svg, CanvasNet, and
+  System.Numerics.Tensors are fully managed and carry no runtime-identifier-specific asset, so the
+  render scenarios exercise the real rasterizer on every operating system and framework in the CI
+  matrix with no conditional skip path
 - **Filesystem**: a per-test `TempScratch` folder holds the extraction output
 - **Inputs**: the embedded `Resources/probe.pptx` the self-test reads, loaded through
-  `SelfTestProbe.Load`; no other committed binary test fixtures and no network access
+  `SelfTestProbe.Load`, and that probe with graphics slides appended at test time; no other committed
+  binary test fixtures and no network access
 - **Determinism**: for the golden test, the run-varying timestamp and machine-specific lines are normalized
   so repeated runs are byte-comparable
 - **Isolation**: each test owns its temporary folder and cleans it on dispose
@@ -72,6 +78,10 @@ Per IEC 62304 §5.7.2, a system-level test run passes when:
 - Every scenario below passes on every operating system and runtime in the CI matrix, with no
   unexpected exception, wrong exception type, or wrong return value.
 - Every rendered slide is a valid PNG of plausible dimensions, not merely a file that exists.
+- A slide carrying an SVG picture or a native chart renders to a page image that shows it: a picture
+  that carries only an SVG appears in the SVG's color, and a chart appears as one column per cached
+  value; the managed extraction of the same deck delivers every slide's text and writes both the SVG
+  and its raster fallback as images.
 - Every extraction scenario ends with `ContractAssert.LayoutPresent`.
 - No successful render scenario emits notes; a forced per-slide fault emits the plain note
   `Slide N could not be rasterized.` and still returns `Produced`; a forced slide-count fault emits
@@ -83,15 +93,16 @@ Per IEC 62304 §5.7.2, a system-level test run passes when:
 - A page-renderer (this backend) is selected whenever page rendering is requested, and it is not
   selected when it is not.
 - The availability probe is cheap, non-throwing, and unconditionally reports rendered-page support.
-- Each of the six platform requirements is satisfied by a source-filtered result from the matching
+- Each of the five platform requirements is satisfied by a source-filtered result from the matching
   operating system or runtime; a result from another platform does not count.
 - Two renders of the same presentation produce byte-identical slide images.
 
 ## Test Scenarios
 
 Each scenario corresponds to one system requirement and names the real test method that evidences it.
-The CanvasNet.Pptx, CanvasNet.Charts, and CanvasNet OTS items are verified by transitive evidence from
-these same scenarios; the exact tests are named in their OTS verification documents.
+The CanvasNet.Pptx, CanvasNet.Charts, CanvasNet.Svg, CanvasNet, and System.Numerics.Tensors OTS items
+are verified by transitive evidence from these same scenarios; the exact tests are named in their OTS
+verification documents.
 
 ### The probe presentation renders to valid PNG slides
 
@@ -101,6 +112,19 @@ Proves the central promise: with both backends registered and rendering requeste
 selected and every `pages/pageNNNN.png` is a valid PNG of plausible dimensions for the requested DPI.
 Evidence for `DocDownPowerPointRendering-RendersSlidesToPng`, and the anchor for the platform
 requirements.
+
+### Slides carrying SVG pictures and a chart render what they show
+
+**Test**: `DocDownPowerPointRendering_Render_SvgAndChartSlides_RendersGraphicsAndExtractsContent`
+
+Runs the full engine with page rendering requested over the probe with the three graphics slides
+appended. Proves the rendering backend produces the run with no note; the Office-shaped picture's page
+is not blank; the SVG-only picture's page carries the SVG's blue, which no raster in the deck supplies;
+and the chart's page carries one colored column per cached value. It also proves the delegated managed
+extraction delivers each graphics slide's text to `content.md` and writes the SVG and the PNG fallback
+to `images/` in their own encodings. The managed PowerPoint extraction reads no chart data from a slide
+today, so only the chart slide's text is asserted. Evidence for
+`DocDownPowerPointRendering-RendersSlideGraphics` and `DocDownPowerPointRendering-ManagedInputsDelegated`.
 
 ### Repeated rendering is byte-identical
 
@@ -212,8 +236,8 @@ callers succeed without corrupting one another's output. Evidence for
 `AddPowerPointRendering_NullBuilder_Throws`, `PublicApi_AllPublicMembers_ExposeNoCanvasNetTypes`
 
 Prove the seam registers exactly the rendering extractor, returns the builder for chaining, rejects a
-null builder at the call site, and exposes no CanvasNet.Pptx, CanvasNet.Charts, or CanvasNet type on
-the public surface. Evidence for `DocDownPowerPointRendering-Registration`.
+null builder at the call site, and exposes no CanvasNet.Pptx, CanvasNet.Charts, CanvasNet.Svg, or
+CanvasNet type on the public surface. Evidence for `DocDownPowerPointRendering-Registration`.
 
 ### The self-test proves rendering genuinely rasterizes, unconditionally
 

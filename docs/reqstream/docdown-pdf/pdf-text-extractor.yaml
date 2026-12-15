@@ -2,8 +2,8 @@
 # Software Unit Requirements for PdfTextExtractor
 #
 # PdfTextExtractor turns a page's positioned glyphs into markdown paragraphs in reading order,
-# places the links to that page's images, marks page boundaries, and reports text structure counts
-# from the same rendering pass.
+# places the links to that page's images, marks page boundaries, reports text structure counts
+# from the same rendering pass, and names any page whose text a limit cut short.
 #
 # SUPERSEDED REQUIREMENT: DocDownPdf-PdfTextExtractor-ReportsNoTextLayer
 # required the unit to report a separate no-text-layer condition. It is superseded, not satisfied,
@@ -23,9 +23,40 @@ sections:
               interleaves text a reader would take in sequence. Restoring reading order is what makes
               the output usable as prose rather than as a transcript of drawing operations.
             children:
-              - DocDown-OTS-PdfPig-TextExtraction
+              - DocDown-OTS-PdfKitLayout-ReadingOrder
             tests:
               - PdfTextExtractor_Extract_SingleTextPage_RendersParagraphsInReadingOrder
+              - PdfTextExtractor_Extract_TwoColumnsDrawnOutOfOrder_RendersColumnsInReadingOrder
+
+          - id: DocDownPdf-PdfTextExtractor-NotesTruncatedPages
+            title: >-
+              PdfTextExtractor shall write the text found on a page before a text-extraction limit
+              stopped it and record a plain note naming every page whose text was cut short.
+            justification: |
+              The layout analysis reads a bounded number of letters per page, so a pathologically
+              dense page can be read only in part. Keeping the text that was read preserves real
+              content, and naming the page is what stops the partial page from passing as complete.
+            children:
+              - DocDown-OTS-PdfKitLayout-ReportsTruncation
+            tests:
+              - PdfTextExtractor_Extract_PageBeyondLetterLimit_WritesTextFoundAndNotesTruncatedPage
+              - PdfTextExtractor_Extract_TwoColumnsDrawnOutOfOrder_RendersColumnsInReadingOrder
+
+          - id: DocDownPdf-PdfTextExtractor-RendersTaggedHeadings
+            title: >-
+              PdfTextExtractor shall write a block that the document's tagged structure declares a
+              heading as a markdown heading at the declared level, and shall infer no heading for a page
+              without such structure.
+            justification: |
+              A tagged PDF states its own headings, and carrying them into the markdown gives a
+              consumer the document's outline. A heading guessed from appearance on an untagged page
+              would assert a structure the document never declared, which is worse for a consumer than
+              plain paragraphs.
+            children:
+              - DocDown-OTS-PdfKitLayout-TaggedHeadings
+            tests:
+              - PdfTextExtractor_Extract_TaggedHeadings_RendersMarkdownHeadingsAtDeclaredLevel
+              - PdfTextExtractor_Extract_UntaggedDocument_EmitsParagraphsWithoutInventedHeadings
 
           - id: DocDownPdf-PdfTextExtractor-AvoidsRawPageText
             title: >-

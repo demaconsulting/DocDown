@@ -24,6 +24,10 @@ opens its own `PptxDocument`, renders into its own `Surface`, and disposes both 
   `dpi / 96`, and rounds to the nearest pixel, preserving the slide's aspect ratio. The resulting
   `Surface` is encoded to PNG bytes with `PngCodec.Save`. Rejects a null document up front. Any
   fault during open, render, or encode surfaces as a thrown exception the caller isolates per slide.
+  The slide's graphics are drawn by the rasterizer: a picture from its raster fallback when its
+  `a:blip` names one (as PowerPoint writes an inserted SVG), and from its SVG through CanvasNet.Svg
+  when it carries only an SVG; a native chart from the values cached in its chart part, through
+  CanvasNet.Charts.
 - **`GetSlideCount(byte[] pptx)`** — opens a `PptxDocument` over the supplied bytes and returns its
   `SlideCount`. Rejects a null document up front.
 
@@ -36,11 +40,17 @@ encoding propagate so the extractor can isolate it per slide and turn it into a 
 
 - **CanvasNet.Pptx** (OTS) — `PptxDocument.Open`, `SlideCount`, and `Render`, which rasterize the
   slide into a `Surface`. See *CanvasNet.Pptx* under the OTS integration design.
-- **CanvasNet.Charts** (OTS) — used internally by CanvasNet.Pptx to rasterize embedded charts; this
-  unit references it only so the dependency resolves, and names no type from it. See
-  *CanvasNet.Charts* under the OTS integration design.
+- **CanvasNet.Charts** (OTS) — used internally by CanvasNet.Pptx to draw a slide's native charts from
+  their cached data; this unit references it only so the dependency resolves, and names no type from
+  it. See *CanvasNet.Charts* under the OTS integration design.
+- **CanvasNet.Svg** (OTS) — used internally by CanvasNet.Pptx to draw a picture that carries only an
+  SVG; this unit references it only so the dependency resolves, and names no type from it. See
+  *CanvasNet.Svg* under the OTS integration design.
 - **CanvasNet** (OTS) — `PngCodec.Save`, which encodes the rendered `Surface` to PNG bytes. See
   *CanvasNet* under the OTS integration design.
+- **System.Numerics.Tensors** (OTS, transitive) — used internally by CanvasNet's pixel processing and
+  shipped through CanvasNet; this unit names no type from it. See *System.Numerics.Tensors* under the
+  OTS integration design.
 
 ### Callers
 

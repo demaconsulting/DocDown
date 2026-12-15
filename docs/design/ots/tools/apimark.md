@@ -80,7 +80,7 @@ it does not appear in any produced `.nuspec` dependency list and does not flow t
 *does* flow to consumers is the generated Markdown, as package content rather than as a
 dependency.
 
-**Version pinning — the same rule applied to PdfPig and the Open XML SDK.** The reference is
+**Version pinning — the same rule applied to PdfKit and the Open XML SDK.** The reference is
 pinned to an exact version for restore determinism and SBOM reproducibility: a
 floating reference would allow a restore to substitute a different generator and silently change
 the documentation shipped in a package. The pin is also what bounds the prerelease exposure

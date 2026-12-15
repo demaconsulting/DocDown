@@ -1,23 +1,25 @@
 ## PageRenderer Verification Design
 
 This document describes the unit-level verification strategy for `PageRenderer`, the single
-rasterization seam over CanvasNet.Pdf.
+rasterization seam over CanvasNet.Pdf, which opens each document with PdfKit.Core.
 
 ### Verification Approach
 
 `PageRenderer` is verified through unit tests in `PageRendererTests.cs` in
 `DemaConsulting.DocDown.Pdf.Rendering.Tests`, with method names beginning with `PageRenderer_`.
 
-These tests exercise the real rasterizer and PNG encode through CanvasNet.Pdf and CanvasNet, so they
-are also the transitive verification evidence for those OTS items. Thread-safety is verified
+These tests exercise the real document open and page count through PdfKit.Core and the real
+rasterizer and PNG encode through CanvasNet.Pdf and CanvasNet, so they are also the transitive
+verification evidence for those OTS items. Thread-safety is verified
 observably: several renders driven in parallel from independent documents must all succeed, which is
 expected since each call opens its own document with no shared mutable state in this unit.
 
 ### Test Environment
 
 - **Framework**: xUnit v3 under the .NET SDK, targeting net10.0 and net11.0
-- **Rasterizer**: CanvasNet.Pdf and CanvasNet are fully managed and carry no runtime-identifier-specific
-  asset, so the render scenarios exercise the real rasterizer on every host
+- **Rasterizer**: PdfKit.Core, CanvasNet.Pdf, CanvasNet, and System.Numerics.Tensors are fully managed
+  and carry no runtime-identifier-specific asset, so the render scenarios exercise the real parser and
+  rasterizer on every host
 - **Filesystem**: none; documents are generated in memory and rendered to in-memory PNG bytes
 - **Mocking**: none
 - **Isolation**: stateless; the static seam is exercised directly
@@ -25,8 +27,9 @@ expected since each call opens its own document with no shared mutable state in 
 ### Acceptance Criteria
 
 Per IEC 62304 §5.5.2, a `PageRenderer` unit test run passes when a single page rasterizes to a valid
-PNG of positive, portrait dimensions; when the reported page count of a multi-page document matches
-its real page count; when several parallel renders all produce valid PNGs; and when a null document
+PNG of positive, portrait dimensions; when a page is rendered at the size of its crop box limited to
+its media box; when the reported page count of a multi-page document matches its real page count and
+a document with no pages counts zero; when several parallel renders all produce valid PNGs; and when a null document
 is rejected at the call, for both rendering and page counting.
 
 ### Test Scenarios
@@ -38,21 +41,47 @@ is rejected at the call, for both rendering and page counting.
 Proves the real CanvasNet.Pdf raster and CanvasNet PNG encode produce a valid PNG of positive,
 portrait dimensions. Evidence for `DocDownPdfRendering-PageRenderer-RendersPageToPng`.
 
+#### A page renders at the size of its visible area
+
+**Test**: `PageRenderer_Render_CropBoxPartlyOutsideMediaBox_SizesToVisibleArea`
+
+The fixture's crop box is smaller than, and partly outside, its media box, so the media box, the crop
+box as written, and their overlap all differ in both dimensions. Proves that at 72 DPI the raster is
+exactly the overlap, 400 by 500 pixels. Evidence for
+`DocDownPdfRendering-PageRenderer-SizesToVisibleArea`.
+
 #### A multi-page document reports its real page count
 
 **Test**: `PageRenderer_GetPageCount_MultiPageDocument_ReturnsPageCount`
 
-Proves the page count CanvasNet.Pdf reports for a generated multi-page document matches the number of
+Proves the page count PdfKit reports for a generated multi-page document matches the number of
 pages actually written. Evidence for `DocDownPdfRendering-PageRenderer-GetsPageCount`.
+
+#### A document with no pages counts zero
+
+**Test**: `PageRenderer_GetPageCount_ZeroPageDocument_ReturnsZero`
+
+Proves a valid document that declares no pages counts zero rather than failing, which is why the
+count is read from PdfKit rather than from CanvasNet.Pdf (which refuses a document with no usable
+page). Evidence for `DocDownPdfRendering-PageRenderer-GetsPageCount`.
 
 #### Concurrent renders all succeed
 
 **Test**: `PageRenderer_Render_ConcurrentCalls_AllProduceValidPng`
 
-Proves several renders driven in parallel all produce valid PNGs, the observable proof that opening an
-independent `PdfDocument` per call, with no shared mutable state in this unit, lets concurrent callers
+Proves several renders driven in parallel all produce valid PNGs, the observable proof that opening an independent
+PdfKit document and CanvasNet.Pdf wrapper per call, with no shared mutable state in this unit, lets concurrent callers
 succeed without corrupting one another's output. Evidence for
 `DocDownPdfRendering-PageRenderer-ConcurrentCallsDoNotInterfere`.
+
+#### A page or document that cannot be read fails closed
+
+**Tests**: `PageRenderer_Render_PageIndexBeyondDocument_Throws`,
+`PageRenderer_GetPageCount_BytesThatAreNotPdf_Throws`
+
+Prove a page index beyond the document, and bytes that are not a PDF, raise an exception rather than
+yielding a substitute image or a page count of zero, so the extractor can isolate the fault and report
+it as a note. These are defensive tests of the fail-closed behavior, with no linked requirement.
 
 #### A null document is rejected at the call
 

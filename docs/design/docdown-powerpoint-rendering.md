@@ -112,17 +112,26 @@ machine-enforced by a reflection test over the package's exported types.
   internally to rasterize embedded charts on a slide. This package references it only so the
   dependency resolves at restore/publish time; no type from it appears anywhere in this package's
   code. See *CanvasNet.Charts* under the OTS integration design.
+- **CanvasNet.Svg** (OTS) — the fully-managed SVG rendering library CanvasNet.Pptx uses internally
+  for SVG content on a slide. This package references it only so its version is pinned alongside
+  CanvasNet.Pptx and the dependency resolves at restore/publish time; no type from it appears
+  anywhere in this package's code. See *CanvasNet.Svg* under the OTS integration design.
 - **CanvasNet** (OTS) — the fully-managed 2D canvas/codec library CanvasNet.Pptx builds on; this
   package references it directly for `PngCodec.Save`, which encodes the rendered `Surface` to PNG
   bytes. See *CanvasNet* under the OTS integration design.
+- **System.Numerics.Tensors** (OTS, transitive) — the vector-math library CanvasNet uses for its
+  pixel processing, shipped through CanvasNet. This package does not reference it and no type from
+  it appears anywhere in this package's code. See *System.Numerics.Tensors* under the OTS
+  integration design.
 - **Open XML SDK** — reached only through the `DemaConsulting.DocDown.Office` project reference, for the delegated
   managed extraction. No type in this package names it.
 
 ## Risk Control Measures
 
-- **Rasterizer containment.** CanvasNet.Pptx, CanvasNet.Charts, and CanvasNet types appear in exactly
-  one file (`SlideRenderer.cs`) and in no public signature. A reflection test fails the build if any
-  of them reaches the exported surface, so the rasterizer stays confined and replaceable.
+- **Rasterizer containment.** CanvasNet.Pptx, CanvasNet.Charts, CanvasNet.Svg, and CanvasNet types
+  appear in exactly one file (`SlideRenderer.cs`) and in no public signature. A reflection test fails
+  the build if any of them reaches the exported surface, so the rasterizer stays confined and
+  replaceable.
 - **Portability of the whole package graph.** `DemaConsulting.DocDown.Core`, `DemaConsulting.DocDown.Office`,
   `DemaConsulting.DocDown.PowerPoint.Rendering`, and `DemaConsulting.DocDown.Tool` are all fully managed and free of
   runtime-identifier-specific dependencies. That this package ships no native asset is asserted
@@ -163,7 +172,8 @@ machine-enforced by a reflection test over the package's exported types.
 ## Design Constraints
 
 - **CanvasNet.Pptx is a fully-managed rasterizer with no native binaries.** Its transitive
-  dependencies (CanvasNet, CanvasNet.Charts) are confirmed to carry no native assets either.
+  dependencies (CanvasNet, CanvasNet.Charts, CanvasNet.Svg, and System.Numerics.Tensors) are
+  confirmed to carry no native assets either.
   Adopting it means this backend never introduces a per-runtime-identifier native asset, a
   publish-matrix concern, or a process-wide rasterization lock.
 - **No `<RuntimeIdentifier>` in the library project, and nothing RID-specific to resolve.** The

@@ -13,7 +13,7 @@ All paths below are relative to the scratch folder shown above.
 
 Backend
 -------
-  Selected  : pdf - PDF (PdfPig)
+  Selected  : pdf - PDF (PdfKit)
 
 Environment
 -----------
@@ -21,7 +21,7 @@ Environment
   Runtime            : <runtime>
   Runtime identifier : <runtime-identifier>
   DemaConsulting.DocDown.Pdf:
-    pdf.parser        : PdfPig (managed) (available)
+    pdf.parser        : PdfKit (managed) (available)
     pdf.pageRendering : not provided by this extractor (NOT available)
 
 Document metadata
@@ -49,5 +49,5 @@ What WAS extracted
 
 Could not read
 --------------
-  - 1 of 2 embedded images use encodings this extractor cannot decode (JBIG2Decode: 1); those images were not
-    written; affected items: page 1 image 2.
+  - 1 of 2 embedded images could not be decoded (JBIG2Decode (JBIG2Decode is not supported): 1); those images
+    were not written; affected items: page 1 image 2.

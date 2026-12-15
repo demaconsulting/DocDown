@@ -19,6 +19,7 @@ sections:
             children:
               - DocDown-OTS-CanvasNetVsdx
               - DocDown-OTS-CanvasNet
+              - DocDown-OTS-SystemNumericsTensors
             tests:
               - PageRenderer_Render_SinglePage_ReturnsValidPng
               - PageRenderer_Render_HigherDpi_ProducesLargerImage

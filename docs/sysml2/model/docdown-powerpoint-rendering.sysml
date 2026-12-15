@@ -10,7 +10,8 @@ package DocDownPowerPointRendering {
      * DemaConsulting.DocDown.PowerPoint.Rendering is the optional .NET library that rasterizes PowerPoint slides
      * to PNG images for the DocDown output contract. It rasterizes through
      * DemaConsulting.CanvasNet.Pptx, a fully-managed rasterizer whose dependencies are
-     * DemaConsulting.CanvasNet and DemaConsulting.CanvasNet.Charts, so the package carries no
+     * DemaConsulting.CanvasNet, DemaConsulting.CanvasNet.Charts, and DemaConsulting.CanvasNet.Svg
+     * (with System.Numerics.Tensors under CanvasNet), so the package carries no
      * native asset for any runtime identifier. It is a full superset extractor: it delegates
      * text, embedded-image, and metadata extraction to the managed DemaConsulting.DocDown.Office PowerPoint
      * backend and adds rendered slides, so the single-backend engine selection can choose it when
@@ -35,5 +36,7 @@ package DocDownPowerPointRendering {
         part canvasNet : CanvasNet;
         part canvasNetPptx : CanvasNetPptx;
         part canvasNetCharts : CanvasNetCharts;
+        part canvasNetSvg : CanvasNetSvg;
+        part systemNumericsTensors : SystemNumericsTensors;
     }
 }

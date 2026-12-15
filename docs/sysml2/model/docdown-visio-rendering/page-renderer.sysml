@@ -19,4 +19,6 @@ package DocDownVisioRendering_PageRenderer {
 
     // Encodes the rendered surface to PNG bytes with CanvasNet's PngCodec
     dependency PageRenderer to CanvasNet;
+    // Used indirectly through CanvasNet's pixel processing
+    dependency PageRenderer to SystemNumericsTensors;
 }

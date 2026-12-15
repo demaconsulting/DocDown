@@ -55,12 +55,31 @@ sections:
           - DocDownPowerPointRendering-SlideRenderer-RendersSlideToPng
           - DocDownPowerPointRendering-SlideRenderer-RejectsNullDocument
           - DocDown-OTS-CanvasNetPptx
-          - DocDown-OTS-CanvasNetCharts
           - DocDown-OTS-CanvasNet
+          - DocDown-OTS-SystemNumericsTensors
         tests:
           - DocDownPowerPointRendering_Render_ProbePresentation_ProducesValidPngPages
           - DocDownPowerPointRendering_Render_Variant_ProducesValidPngPages
           - PowerPointPageRenderingExtractor_ExtractAsync_RenderRequested_WritesPagePngs
+
+      - id: DocDownPowerPointRendering-RendersSlideGraphics
+        title: >-
+          The system shall show in each rendered slide image the pictures, including SVG pictures, and
+          the native charts the slide carries.
+        tags: [system]
+        justification: |
+          Slides routinely carry their information in pictures and charts rather than in text, and
+          current PowerPoint inserts icons and diagrams as SVG pictures. A rendered slide that left
+          them out would look complete while missing exactly the content a multimodal consumer needs
+          the raster for.
+        children:
+          - DocDownPowerPointRendering-SlideRenderer-DrawsPicturesAndCharts
+          - DocDown-OTS-CanvasNetPptx
+          - DocDown-OTS-CanvasNetSvg
+          - DocDown-OTS-CanvasNetCharts
+          - DocDown-OTS-SystemNumericsTensors
+        tests:
+          - DocDownPowerPointRendering_Render_SvgAndChartSlides_RendersGraphicsAndExtractsContent
 
       - id: DocDownPowerPointRendering-SelectedWhenPagesRequested
         title: >-
@@ -183,6 +202,7 @@ sections:
           - DocDownPowerPointRendering-PowerPointPageRenderingExtractor-DelegatesManagedAspects
         tests:
           - PowerPointPageRenderingExtractor_ExtractAsync_RenderRequested_WritesPagePngs
+          - DocDownPowerPointRendering_Render_SvgAndChartSlides_RendersGraphicsAndExtractsContent
 
       - id: DocDownPowerPointRendering-ConcurrentRendersDoNotInterfere
         title: The system shall produce correct output when rendering concurrently from multiple threads.

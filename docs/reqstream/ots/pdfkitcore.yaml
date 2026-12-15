@@ -1,0 +1,108 @@
+---
+# PdfKit.Core OTS Software Requirements
+#
+# Requirements for DemaConsulting.PdfKit.Core, the managed PDF parser DemaConsulting.DocDown.Pdf is
+# built on and DemaConsulting.DocDown.Pdf.Rendering opens documents with. Like CanvasNet, it is a
+# runtime library shipped to consumers rather than a build-time tool, so its evidence comes from the
+# DocDown extraction tests that exercise it transitively - the exact tests are named here rather
+# than claimed broadly.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: PdfKit.Core Requirements
+        requirements:
+          - id: DocDown-OTS-PdfKitCore
+            title: PdfKit.Core shall parse PDF documents and give access to their pages through a fully managed API.
+            justification: |
+              This is the use DemaConsulting.DocDown.Pdf makes of PdfKit.Core: it is the parser the
+              package is built on, and every capability below is a facet of it. The package's
+              managed-only deployment promise is stated where it belongs, as DocDownPdf-ManagedOnly,
+              which names this requirement as its child because staying managed depends on the parser
+              being managed.
+            tags: [ots]
+            tests:
+              - DocDownPdf_Extract_SimpleTextPdf_ProducesContractLayout
+              - PageRenderer_GetPageCount_MultiPageDocument_ReturnsPageCount
+              - PageRenderer_GetPageCount_ZeroPageDocument_ReturnsZero
+              - DocDownTool_Package_CarriesNoNativeAssets
+
+          - id: DocDown-OTS-PdfKitCore-ImageListing
+            title: >-
+              PdfKit.Core shall list the images each page draws, image XObjects and inline images
+              alike, with their dimensions, filters, and stored data.
+            justification: |
+              Honest image extraction starts from the list of images and the encoding of each: the
+              decoder needs the image to decode it, and the JPEG fallback needs the stored JPEG bytes
+              themselves. An image missing from the list would be lost without any note.
+            tags: [ots]
+            tests:
+              - PdfImageExtractor_AddImage_DctImage_SetsPassthroughTransformHint
+              - PdfImageExtractor_AddImage_AnyImage_PopulatesHintProvenanceFields
+              - PdfImageExtractor_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote
+              - PdfImageExtractor_Extract_FlateWrappedUnsupportedJpeg_WritesUnwrappedJpegWithNote
+              - PdfImageExtractor_Extract_UndecodableEncoding_ReportsPlainNoteAndWritesNothingForIt
+              - PdfImageExtractor_Extract_InlineImage_ListsAndDecodesToPng
+
+          - id: DocDown-OTS-PdfKitCore-Annotations
+            title: >-
+              PdfKit.Core shall read a page's annotations with their subtype, contents, and author, and
+              report the entries it cannot read rather than failing.
+            justification: |
+              Reviewer comments are read entirely from the parser's annotation model. Decoding the
+              author from either string form is what makes attribution reliable, and reporting a
+              damaged entry instead of throwing is what lets one broken annotation cost only itself.
+            tags: [ots]
+            tests:
+              - PdfAnnotationExtractor_Extract_NamedAnnotation_ReportsBodyAuthorAndPage
+              - PdfAnnotationExtractor_Extract_HexadecimalAuthorString_ReportsDecodedAuthor
+              - PdfAnnotationExtractor_Extract_LinkAnnotationWithContent_IsExcludedByType
+              - PdfAnnotationExtractor_Extract_DamagedAnnotationReference_KeepsOtherPagesComments
+              - PdfAnnotationExtractor_Extract_UnreadableAnnotation_RecordsNoteNamingPage
+              - PdfAnnotationExtractor_Extract_DamagedAndReadableAnnotationsOnOnePage_KeepsReadableComment
+              - PdfAnnotationExtractor_Extract_DamagedLinkAnnotation_NotesItWithoutClaimingLostComments
+
+          - id: DocDown-OTS-PdfKitCore-DocumentMetadata
+            title: >-
+              PdfKit.Core shall expose a document's information dictionary and its page count, and
+              signal an information dictionary it cannot load with a typed exception rather than
+              inventing values.
+            justification: |
+              The document-metadata capability this package declares is satisfied entirely from what
+              the parser reads out of the document, so the capability is only as truthful as the
+              parser's access to it. A typed signal for a damaged dictionary is what lets the package
+              report the metadata as absent instead of reporting values the document never declared.
+            tags: [ots]
+            tests:
+              - PdfDocumentExtractor_ExtractAsync_DocumentWithMetadata_ReportsTitleAuthorAndPageCount
+              - PdfDocumentExtractor_ExtractAsync_DocumentWithMetadata_ReportsDocumentMetadata
+              - PdfDocumentExtractor_ExtractAsync_UnreadableInformation_ReportsMetadataAbsentWithNote
+              - DocDownPdf_Extract_MultiPagePdf_ReportsPageCountAndAllText
+              - DocDownPdf_Extract_UnreadableInformation_ExtractsContentWithMetadataAbsent
+
+          - id: DocDown-OTS-PdfKitCore-ProtectedDocuments
+            title: >-
+              PdfKit.Core shall signal an encrypted document it cannot open, and a document needing a
+              feature it does not support, with a typed exception whose stable code tells the two
+              apart, and shall repair a damaged document where it can while reporting that it repaired
+              it, the pages it recovered, and the issues it found, rather than returning partial or
+              corrupt content silently.
+            justification: |
+              A parser that returned whatever it could scrape from an unreadable document without
+              saying so would make honest reporting impossible: this package would report a successful
+              extraction of content that is not what the document says. A typed signal for encryption
+              is what lets that failure be structured and attributed, and its stable code is what lets
+              an unsupported security handler be told apart from another unsupported feature, such as
+              a stream filter, that the same exception type reports. The repair flag, the recovered
+              page count, and the issue list are what let a damaged file with no recoverable page be
+              reported unreadable, and one with recovered pages be extracted with a note stating the
+              repair, instead of passing either off as a complete document.
+            tags: [ots]
+            tests:
+              - PdfDocumentExtractor_ExtractAsync_EncryptedDocument_PropagatesParserFaultForCore
+              - PdfDocumentExtractor_ExtractAsync_PasswordProtectedDocument_PropagatesEncryptionFaultForCore
+              - PdfDocumentExtractor_ExtractAsync_UnsupportedFeatureDocument_PropagatesFeatureFaultForCore
+              - PdfDocumentExtractor_ExtractAsync_MalformedDocument_PropagatesParserFaultForCore
+              - PdfDocumentExtractor_ExtractAsync_RepairedDocumentWithPages_ExtractsRecoveredPagesWithRepairNote
+              - PdfDocumentExtractor_ExtractAsync_IntactDocument_RecordsNoRepairNote
+              - DocDownPdf_Extract_TruncatedPdf_ExtractsRecoveredPagesWithRepairNote

@@ -50,6 +50,25 @@
 # because DocDown now reports what it extracted and where and makes no acceptability judgment.
 # Missing attempted work is now covered by plain notes and zero counts through
 # DocDownPdf-UndecodableImagesUseNotes and DocDownPdf-PdfDocumentExtractor-ReportsContentInventory.
+#
+# PARSER CHANGE: the parser this package is built on is now DEMA Consulting's PdfKit
+# (DemaConsulting.PdfKit.Core and DemaConsulting.PdfKit.Layout), and embedded images are now decoded
+# with CanvasNet.Pdf's single-image decoder. The observable behavior is preserved except where a
+# requirement below says otherwise: a JPEG 2000 image is now delivered as a PNG
+# (DocDownPdf-PdfImageExtractor-DecodesJpeg2000ToPng supersedes
+# DocDownPdf-PdfImageExtractor-WritesJpeg2000Passthrough); a JPEG is passed through unchanged only
+# when its stored file faithfully represents the drawn image, and is otherwise decoded to PNG
+# (DocDownPdf-ImagesKeepSourceEncoding); a JPEG whose JPEG data the decoder cannot decode, and that
+# the page does not mask, is written as its original bytes with a note
+# (DocDownPdf-UnsupportedJpegUsesNote); headings come from the heading
+# levels PdfKit derives from tagged structure (DocDownPdf-PdfTextExtractor-RendersTaggedHeadings);
+# a damaged PDF that PdfKit repairs with at least one page recovered is extracted with a note
+# rather than reported unreadable (DocDownPdf-RepairedDocumentUsesNote); a page whose text a
+# layout limit cut short is named in a note (DocDownPdf-TruncatedPageTextUsesNote); an
+# unreadable document information dictionary costs only the metadata
+# (DocDownPdf-UnreadableMetadataUsesNote); and a PDF that needs a feature PdfKit does not support
+# is reported unreadable with that feature named, never as encrypted
+# (DocDownPdf-UnsupportedFeatureDocument).
 
 sections:
   - title: DocDownPdf Requirements
@@ -87,10 +106,30 @@ sections:
           - DocDownPdf-PdfTextExtractor-ReadingOrder
           - DocDownPdf-PdfTextExtractor-AvoidsRawPageText
           - DocDownPdf-PdfTextExtractor-MarksPageBoundaries
-          - DocDown-OTS-PdfPig-TextExtraction
+          - DocDownPdf-PdfTextExtractor-RendersTaggedHeadings
+          - DocDown-OTS-PdfKitCore
+          - DocDown-OTS-PdfKitLayout-ReadingOrder
+          - DocDown-OTS-PdfKitLayout-TaggedHeadings
         tests:
           - DocDownPdf_Extract_SimpleTextPdf_ProducesContractLayout
           - DocDownPdf_Extract_MultiPagePdf_ReportsPageCountAndAllText
+          - DocDownPdf_Extract_TwoColumnPdfDrawnOutOfOrder_WritesColumnsInReadingOrder
+
+      - id: DocDownPdf-TruncatedPageTextUsesNote
+        title: >-
+          The system shall record a plain note naming each page whose text a text-extraction limit cut
+          short, and still write the text found before the limit.
+        tags: [system]
+        justification: |
+          Text extraction is bounded so a hostile or pathological page cannot exhaust the host, which
+          means a very dense page can be read only in part. Output that silently stops part-way
+          through a page looks complete while missing content; naming the page states the loss
+          without discarding the text that was read.
+        children:
+          - DocDownPdf-PdfTextExtractor-NotesTruncatedPages
+          - DocDown-OTS-PdfKitLayout-ReportsTruncation
+        tests:
+          - DocDownPdf_Extract_PageBeyondLetterLimit_ReportsTruncatedPageNote
 
       - id: DocDownPdf-EmbeddedImages
         title: The system shall extract embedded images into the images folder and link them from the content document.
@@ -101,18 +140,22 @@ sections:
           consumer's view of the document complete rather than textually complete.
         children:
           - DocDownPdf-PdfImageExtractor-JpegPassthrough
+          - DocDownPdf-PdfImageExtractor-DecodesNonFaithfulJpegToPng
           - DocDownPdf-PdfImageExtractor-DecodesToPng
-          - DocDownPdf-PdfImageExtractor-WritesJpeg2000Passthrough
+          - DocDownPdf-PdfImageExtractor-DecodesJpeg2000ToPng
           - DocDownPdf-PdfTextExtractor-LinksImages
           - DocDownPdf-PdfImageExtractor-ReportsImageHints
           - DocDownPdf-PdfImageExtractor-HonorsSuppression
           - DocDownPdf-PdfImageExtractor-DropsDeclinedImage
           - DocDownPdf-PdfImageExtractor-RejectsNullSink
-          - DocDown-OTS-PdfPig-ImageExtraction
+          - DocDown-OTS-PdfKitCore-ImageListing
+          - DocDown-OTS-CanvasNetPdf-ImageDecoding
+          - DocDown-OTS-CanvasNet
+          - DocDown-OTS-SystemNumericsTensors
         tests:
           - DocDownPdf_Extract_DctImage_RoundTripsByteIdenticalAsPassthrough
           - DocDownPdf_Extract_FlateImage_IsLabeledDecodedToPng
-          - DocDownPdf_Extract_Jpeg2000Image_WritesJp2Passthrough
+          - DocDownPdf_Extract_Jpeg2000Image_IsDecodedToPng
 
       - id: DocDownPdf-ImageProvenance
         title: >-
@@ -129,7 +172,7 @@ sections:
         tests:
           - DocDownPdf_Extract_DctImage_RoundTripsByteIdenticalAsPassthrough
           - DocDownPdf_Extract_FlateImage_IsLabeledDecodedToPng
-          - DocDownPdf_Extract_Jpeg2000Image_WritesJp2Passthrough
+          - DocDownPdf_Extract_Jpeg2000Image_IsDecodedToPng
 
       - id: DocDownPdf-ReviewComments
         title: >-
@@ -154,6 +197,7 @@ sections:
           - DocDownPdf-PdfAnnotationExtractor-ContainsUnreadableAnnotations
           - DocDownPdf-PdfAnnotationExtractor-RejectsNullArguments
           - DocDownPdf-PdfDocumentExtractor-ReportsReviewComments
+          - DocDown-OTS-PdfKitCore-Annotations
         tests:
           - DocDownPdf_Extract_AnnotatedPdf_WritesReviewCommentsArtifact
           - DocDownPdf_Extract_PdfWithoutAnnotations_WritesNoReviewCommentsArtifact
@@ -171,9 +215,24 @@ sections:
         children:
           - DocDownPdf-PdfDocumentExtractor-ReportsDocumentInfo
           - DocDownPdf-PdfDocumentExtractor-ReportsDocumentMetadata
-          - DocDown-OTS-PdfPig-DocumentMetadata
+          - DocDown-OTS-PdfKitCore-DocumentMetadata
         tests:
           - DocDownPdf_Extract_MultiPagePdf_ReportsPageCountAndAllText
+
+      - id: DocDownPdf-UnreadableMetadataUsesNote
+        title: >-
+          The system shall report a PDF's declared metadata as absent and record a plain note, while
+          still extracting its content, when the document information dictionary cannot be read.
+        tags: [system]
+        justification: |
+          The information dictionary is the document's account of itself, not its content. A damaged
+          one is a reason to report no title or author, not a reason to withhold readable pages;
+          the note keeps the absence from being mistaken for a document that simply declares nothing.
+        children:
+          - DocDownPdf-PdfDocumentExtractor-ContainsUnreadableInformation
+          - DocDown-OTS-PdfKitCore-DocumentMetadata
+        tests:
+          - DocDownPdf_Extract_UnreadableInformation_ExtractsContentWithMetadataAbsent
 
       - id: DocDownPdf-PageRenderingRequestUsesNote
         title: >-
@@ -219,8 +278,8 @@ sections:
 
       - id: DocDownPdf-UndecodableImagesUseNotes
         title: >-
-          The system shall report undecodable embedded images as a plain note naming their encodings
-          and counts.
+          The system shall report undecodable embedded images as a plain note naming their encodings,
+          the decoder's reasons, and counts.
         tags: [system]
         justification: |
           An image the extractor attempted and could not decode is exactly the case where silence
@@ -231,19 +290,48 @@ sections:
         tests:
           - DocDownPdf_Extract_UndecodableImage_ReportsPlainNoteNamingEncoding
 
+      - id: DocDownPdf-UnsupportedJpegUsesNote
+        title: >-
+          The system shall write an embedded JPEG image whose JPEG data the image decoder cannot decode,
+          and that the page draws without a transparency mask, as its original JPEG bytes and record a
+          plain note saying it was passed through undecoded and why.
+        tags: [system]
+        justification: |
+          The image decoder cannot yet decode every JPEG (for example CMYK or YCCK data, or an
+          arithmetic-coded JPEG), yet the stored stream of such an image still holds a complete JPEG
+          file that shows what the page draws. Writing that file unchanged keeps the image available,
+          as it always has been; the note tells the consumer that no decoder checked it and gives the
+          decoder's reason, so the image is neither lost nor silently presented as verified. The
+          fallback is confined to JPEG data the decoder cannot decode: a JPEG the decoder refuses for
+          another reason, or one the page masks, is not what its file shows, so it is reported as
+          undecodable instead (DocDownPdf-UndecodableImagesUseNotes).
+        children:
+          - DocDownPdf-PdfImageExtractor-PassesUnsupportedJpegThrough
+        tests:
+          - DocDownPdf_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote
+
       - id: DocDownPdf-ImagesKeepSourceEncoding
         title: >-
-          The system shall write each embedded image in the encoding the document stored it in and
-          keep written images truthfully typed.
+          The system shall write an embedded JPEG image in the JPEG encoding the document stored it in
+          when the stored file faithfully represents the image the page draws, write any other JPEG
+          image it can decode as a PNG, and keep written images truthfully typed.
         tags: [system]
         justification: |
           DocDown exposes document content rather than re-encoding it, so a reader receives the
-          document's own bytes; the file name and media type therefore always describe the bytes
-          actually written.
+          document's own JPEG whenever that file is the image the page shows. A JPEG the document
+          modifies when drawing it (for example by inverting its colors, reinterpreting its color
+          space, or making parts of it transparent with a mask) is not that image on its own, so
+          passing it through would deliver a picture the document never showed; it is decoded
+          instead, with any transparency kept. The file name and media type always describe the
+          bytes actually written.
         children:
+          - DocDownPdf-PdfImageExtractor-JpegPassthrough
+          - DocDownPdf-PdfImageExtractor-DecodesNonFaithfulJpegToPng
           - DocDownPdf-PdfImageExtractor-RecordsTransformProvenance
+          - DocDown-OTS-CanvasNetPdf-ImageDecoding
         tests:
           - DocDownPdf_Extract_JpegImage_WritesDocumentsOwnEncoding
+          - DocDownPdf_Extract_NonFaithfulJpeg_IsDecodedToPng
 
       - id: DocDownPdf-ImageSizeLimitsUseNotes
         title: >-
@@ -280,12 +368,17 @@ sections:
         justification: |
           This is scoped to the DemaConsulting.DocDown.Pdf package, not merely as a formality:
           DemaConsulting.DocDown.Pdf.Rendering, the package that adds page rasterization, is also
-          fully managed, since CanvasNet.Pdf and
-          CanvasNet carry no native asset. Keeping the parser free of any runtime dependency at all is
-          what keeps it the smallest possible surface for a consumer who only needs text, images, and
-          metadata, independent of whether the rendering package ships native assets.
+          fully managed, but a consumer who only needs text, images, and metadata must be able to
+          rely on this package alone being runtime-identifier agnostic. Every runtime dependency of
+          this package - PdfKit.Core, PdfKit.Layout, CanvasNet.Pdf, CanvasNet, and the
+          System.Numerics.Tensors package CanvasNet brings - is fully managed, so the guarantee holds
+          for the whole dependency graph and not merely for this assembly.
         children:
-          - DocDown-OTS-PdfPig
+          - DocDown-OTS-PdfKitCore
+          - DocDown-OTS-PdfKitLayout
+          - DocDown-OTS-CanvasNetPdf-ImageDecoding
+          - DocDown-OTS-CanvasNet
+          - DocDown-OTS-SystemNumericsTensors
         tests:
           - DocDownPdf_Package_BuildOutput_ContainsNoNativeAssets
           - DocDownPdf_Package_ContainsNoNativeAssets
@@ -294,11 +387,12 @@ sections:
         title: The system shall expose no third-party PDF-library type on its public API surface.
         tags: [system]
         justification: |
-          The underlying parser is pre-1.0 and changes its public API on minor versions. If its types
-          reached this package's surface, every such change would become a breaking change for every
-          consumer; confining them keeps the parser replaceable without a consumer ever noticing.
+          The underlying parser (PdfKit) and image decoder (CanvasNet) are pre-1.0 and may change
+          their public APIs on any pre-release. If their types reached this package's surface, every
+          such change would become a breaking change for every consumer; confining them keeps them
+          replaceable without a consumer ever noticing.
         tests:
-          - DocDownPdf_PublicApi_AllPublicMembers_ExposeNoPdfPigTypes
+          - DocDownPdf_PublicApi_AllPublicMembers_ExposeNoPdfKitOrCanvasNetTypes
 
       - id: DocDownPdf-ProtectedDocument
         title: >-
@@ -311,23 +405,60 @@ sections:
           layout lets the pipeline record the outcome and continue.
         children:
           - DocDownPdf-PdfDocumentExtractor-MapsParserFailures
-          - DocDown-OTS-PdfPig-ProtectedDocuments
+          - DocDown-OTS-PdfKitCore-ProtectedDocuments
         tests:
           - DocDownPdf_Extract_EncryptedPdf_ReturnsUnreadableResultAndWritesFullLayout
+
+      - id: DocDownPdf-UnsupportedFeatureDocument
+        title: >-
+          The system shall return an unreadable result whose explanation names the unsupported feature,
+          and does not claim encryption, without an exception reaching the caller, when a PDF cannot be
+          opened because it uses a feature the PDF reader does not support.
+        tags: [system]
+        justification: |
+          A well-formed PDF can still need a capability the reader lacks, such as a stream filter it
+          cannot decode. Like a protected or damaged document, it must not be able to abort a batch
+          run, so it becomes a structured unreadable result. Its explanation must say which feature
+          is missing: reporting it as encrypted would send a reader looking for a password the
+          document does not have, and hide what would actually make it readable.
+        children:
+          - DocDownPdf-PdfDocumentExtractor-MapsParserFailures
+          - DocDown-OTS-PdfKitCore-ProtectedDocuments
+        tests:
+          - DocDownPdf_Extract_UnsupportedFeaturePdf_ReturnsUnreadableResultNamingFeature
 
       - id: DocDownPdf-MalformedDocument
         title: >-
           The system shall return an unreadable result, without an exception reaching the caller, when
-          a PDF is malformed.
+          a PDF is malformed beyond repair, so that no page can be recovered from it.
         tags: [system]
         justification: |
           Corrupted and truncated documents are routine in real corpora. Treating them as data rather
           than as faults keeps a batch run's results complete and its failures attributable to the
-          specific document that caused them.
+          specific document that caused them. A file from which no page can be recovered has no
+          content to report, so it is unreadable; a damaged file whose pages can be recovered is
+          covered by DocDownPdf-RepairedDocumentUsesNote instead.
         children:
           - DocDownPdf-PdfDocumentExtractor-MapsParserFailures
+          - DocDown-OTS-PdfKitCore-ProtectedDocuments
         tests:
           - DocDownPdf_Extract_MalformedPdf_ReturnsUnreadableResultAndWritesFullLayout
+
+      - id: DocDownPdf-RepairedDocumentUsesNote
+        title: >-
+          The system shall extract the pages it can recover from a damaged PDF and record a plain note
+          stating that the document was repaired, how many pages were recovered, and the damage found.
+        tags: [system]
+        justification: |
+          A truncated download or partly overwritten file often still holds readable pages, and
+          discarding them would withhold real content. But output recovered from a damaged file can
+          be a fraction of the document while looking complete, so the note is what keeps a consumer
+          from mistaking a partial extraction for the whole document.
+        children:
+          - DocDownPdf-PdfDocumentExtractor-NotesRepairedDocument
+          - DocDown-OTS-PdfKitCore-ProtectedDocuments
+        tests:
+          - DocDownPdf_Extract_TruncatedPdf_ExtractsRecoveredPagesWithRepairNote
 
       - id: DocDownPdf-PageRange
         title: The system shall restrict extraction to a requested page range.

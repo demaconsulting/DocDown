@@ -3,13 +3,23 @@ package OtsDependencies {
 
     doc /* Off-the-shelf (OTS) runtime dependencies of DocDown: the NuGet packages shipped with the DocDown systems. Each is a part of the system that references it, and each unit that uses it declares a dependency on it. */
 
-    part def PdfPig {
-        doc /* OTS: PdfPig. */
+    part def PdfKitCore {
+        doc /* OTS: DemaConsulting.PdfKit.Core. */
 
         metadata info : SoftwareInfo {
-            designFiles = ("docs/design/ots/pdfpig.md");
-            verificationFiles = ("docs/verification/ots/pdfpig.md");
-            requirementFiles = ("docs/reqstream/ots/pdfpig.yaml");
+            designFiles = ("docs/design/ots/pdfkitcore.md");
+            verificationFiles = ("docs/verification/ots/pdfkitcore.md");
+            requirementFiles = ("docs/reqstream/ots/pdfkitcore.yaml");
+        }
+    }
+
+    part def PdfKitLayout {
+        doc /* OTS: DemaConsulting.PdfKit.Layout. */
+
+        metadata info : SoftwareInfo {
+            designFiles = ("docs/design/ots/pdfkitlayout.md");
+            verificationFiles = ("docs/verification/ots/pdfkitlayout.md");
+            requirementFiles = ("docs/reqstream/ots/pdfkitlayout.yaml");
         }
     }
 
@@ -80,6 +90,26 @@ package OtsDependencies {
             designFiles = ("docs/design/ots/canvasnetvsdx.md");
             verificationFiles = ("docs/verification/ots/canvasnetvsdx.md");
             requirementFiles = ("docs/reqstream/ots/canvasnetvsdx.yaml");
+        }
+    }
+
+    part def CanvasNetSvg {
+        doc /* OTS: DemaConsulting.CanvasNet.Svg. */
+
+        metadata info : SoftwareInfo {
+            designFiles = ("docs/design/ots/canvasnetsvg.md");
+            verificationFiles = ("docs/verification/ots/canvasnetsvg.md");
+            requirementFiles = ("docs/reqstream/ots/canvasnetsvg.yaml");
+        }
+    }
+
+    part def SystemNumericsTensors {
+        doc /* OTS: System.Numerics.Tensors. */
+
+        metadata info : SoftwareInfo {
+            designFiles = ("docs/design/ots/systemnumericstensors.md");
+            verificationFiles = ("docs/verification/ots/systemnumericstensors.md");
+            requirementFiles = ("docs/reqstream/ots/systemnumericstensors.yaml");
         }
     }
 

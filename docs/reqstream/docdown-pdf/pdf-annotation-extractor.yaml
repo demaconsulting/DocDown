@@ -19,7 +19,7 @@ sections:
               without its words would record that someone commented while discarding what they said,
               which is of no use to anyone reading the extraction.
             children:
-              - DocDown-OTS-PdfPig
+              - DocDown-OTS-PdfKitCore-Annotations
             tests:
               - PdfAnnotationExtractor_Extract_NamedAnnotation_ReportsBodyAuthorAndPage
 
@@ -122,24 +122,31 @@ sections:
 
           - id: DocDownPdf-PdfAnnotationExtractor-ContainsUnreadableAnnotations
             title: >-
-              PdfAnnotationExtractor shall contain a failure to read one page's annotations to that
-              page, extracting the remaining pages and recording a plain note naming the pages
-              affected.
+              PdfAnnotationExtractor shall contain a failure to read an annotation to that annotation,
+              keeping every readable comment on the same and other pages, and record a plain note
+              naming the pages affected that says reviewer comments may be missing only when a damaged
+              annotation could have carried one.
             justification: |
               A single damaged annotation dictionary must not cost a reader the text, the images, or
-              the other pages' comments of a document that was otherwise perfectly readable, so the
-              failure is confined to its page. Confining it silently would be worse than failing,
+              the other comments of a document that was otherwise perfectly readable, so the failure
+              is confined to the annotation. Confining it silently would be worse than failing,
               because the output would look complete while missing a reviewer's words; the note is
-              what keeps the loss visible.
+              what keeps the loss visible. A damaged link or form field carries no reviewer's words,
+              so its note says no comment was affected rather than claiming a loss that did not
+              happen.
             tests:
               - PdfAnnotationExtractor_Extract_DamagedAnnotationReference_KeepsOtherPagesComments
               - PdfAnnotationExtractor_Extract_UnreadableAnnotation_RecordsNoteNamingPage
+              - PdfAnnotationExtractor_Extract_DamagedAndReadableAnnotationsOnOnePage_KeepsReadableComment
+              - PdfAnnotationExtractor_Extract_DamagedLinkAnnotation_NotesItWithoutClaimingLostComments
 
           - id: DocDownPdf-PdfAnnotationExtractor-RejectsNullArguments
-            title: PdfAnnotationExtractor shall reject a missing page list or sink.
+            title: PdfAnnotationExtractor shall reject a missing document, page list, or sink.
             justification: |
-              A caller that passes no pages or no sink has made a programming error, and refusing it at
-              the boundary reports it at once rather than as a later fault or a silent empty result.
+              A caller that passes no document, no pages, or no sink has made a programming error, and
+              refusing it at the boundary reports it at once rather than as a later fault or a silent
+              empty result.
             tests:
+              - PdfAnnotationExtractor_Extract_NullDocument_ThrowsArgumentNullException
               - PdfAnnotationExtractor_Extract_NullPages_ThrowsArgumentNullException
               - PdfAnnotationExtractor_Extract_NullSink_ThrowsArgumentNullException

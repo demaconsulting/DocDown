@@ -32,7 +32,7 @@ public class PdfDocDownBuilderExtensionsTests
         // Assert: exactly one backend descriptor is registered, and it matches the PDF contract
         var descriptor = Assert.Single(engine.Extractors);
         Assert.Equal("pdf", descriptor.Id);
-        Assert.Equal("PDF (PdfPig)", descriptor.DisplayName);
+        Assert.Equal("PDF (PdfKit)", descriptor.DisplayName);
         Assert.Equal([DocumentFormat.Pdf], descriptor.SupportedFormats);
         Assert.Equal(0, descriptor.Priority);
         Assert.True(descriptor.PageRenderingApplicable);
@@ -99,11 +99,12 @@ public class PdfDocDownBuilderExtensionsTests
         Assert.Equal(typeof(DocDownBuilder), parameter.ParameterType);
         Assert.Equal(typeof(DocDownBuilder), method.ReturnType);
 
-        // Assert: no PdfPig type appears on the seam, so a host can reference it without the parser
+        // Assert: no PdfKit or CanvasNet type appears on the seam, so a host can reference it without them
         Assert.DoesNotContain(typeof(PdfDocDownBuilderExtensions).GetMethods()
             .SelectMany(candidate => candidate.GetParameters().Select(argument => argument.ParameterType))
             .Append(method.ReturnType),
-            type => type.Namespace?.StartsWith("UglyToad", StringComparison.Ordinal) ?? false);
+            type => (type.Namespace?.StartsWith("DemaConsulting.PdfKit", StringComparison.Ordinal) ?? false)
+                || (type.Namespace?.StartsWith("DemaConsulting.CanvasNet", StringComparison.Ordinal) ?? false));
     }
 
     /// <summary>

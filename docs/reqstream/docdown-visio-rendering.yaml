@@ -57,6 +57,7 @@ sections:
           - DocDownVisioRendering-PageRenderer-RejectsNullDocument
           - DocDown-OTS-CanvasNetVsdx
           - DocDown-OTS-CanvasNet
+          - DocDown-OTS-SystemNumericsTensors
         tests:
           - DocDownVisioRendering_Render_ProbeDrawing_ProducesValidPngPages
           - DocDownVisioRendering_Render_Variant_ProducesValidPngPage

@@ -17,7 +17,10 @@ introducing a native, runtime-identifier-specific dependency of its own.
   DPI, reading the slide's size in EMUs and scaling by `dpi / 96`, returning a
   `DemaConsulting.CanvasNet.Canvas.Surface`
 
-No other `CanvasNet.Pptx` surface is used, and no type from it is named anywhere outside
+Through `Render`, DocDown also relies on the slide's graphics being drawn: a picture is drawn from its
+raster fallback when its `a:blip` names one (as PowerPoint writes an inserted SVG), and from its SVG
+through `CanvasNet.Svg` when it carries only an SVG; a native chart is drawn from its cached data through
+`CanvasNet.Charts`. No other `CanvasNet.Pptx` surface is used, and no type from it is named anywhere outside
 `SlideRenderer.cs`.
 
 ### Integration Pattern
@@ -40,12 +43,15 @@ callers using distinct instances.
 exported types fails the build if any `CanvasNet.Pptx` type reaches the public surface, so a host can
 reference the registration seam without those types entering its own compilation.
 
-**Native assets.** None. `CanvasNet.Pptx` and its dependencies, `CanvasNet` and `CanvasNet.Charts`,
-are fully managed. `DemaConsulting.DocDown.PowerPoint.Rendering`'s published output contains no `runtimes/` folder
-and no `.dll`, `.so`, or `.dylib` native binary, and the package declares no `<RuntimeIdentifier>`.
+**Native assets.** None. `CanvasNet.Pptx` and its dependencies — `CanvasNet`, `CanvasNet.Charts`, and
+`CanvasNet.Svg`, and through `CanvasNet` the Microsoft `System.Numerics.Tensors` — are fully managed.
+`DemaConsulting.DocDown.PowerPoint.Rendering`'s published output contains no `runtimes/` folder and no `.dll`, `.so`,
+or `.dylib` native binary, and the package declares no `<RuntimeIdentifier>`; the inspection of the shipped tool
+package (`DocDownTool_Package_CarriesNoNativeAssets`) checks it carries nothing under `runtimes/`.
 
 ### Licensing
 
-`CanvasNet.Pptx` is MIT, published by DEMA Consulting. Its dependencies, `CanvasNet` and
-`CanvasNet.Charts`, are also MIT from the same maintainer — see *CanvasNet* and *CanvasNet.Charts*.
-No copyleft license appears anywhere in the graph.
+`CanvasNet.Pptx` is MIT, published by DEMA Consulting. Its dependencies `CanvasNet`, `CanvasNet.Charts`, and
+`CanvasNet.Svg` are also MIT from the same maintainer — see *CanvasNet*, *CanvasNet.Charts*, and *CanvasNet.Svg* —
+and `System.Numerics.Tensors` is MIT from Microsoft — see *System.Numerics.Tensors*. No copyleft license appears
+anywhere in the graph.

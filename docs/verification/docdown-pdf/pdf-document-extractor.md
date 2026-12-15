@@ -37,9 +37,13 @@ page-rendering environment facts are recorded; when a requested page range restr
 extraction and the reviewer comments reported from it; when reviewer annotations are reported as
 review comments located by page and an annotation-free document reports none; when the content
 inventory reports factual zero counts for text-free or page-less inputs; when parser
-faults propagate for Core to convert into unreadable results; and when the self-test cases report a
+faults, including a wrong or missing password, propagate for Core to convert into unreadable results,
+naming encryption only for an encryption refusal and naming the unsupported feature for any other;
+when a document PdfKit repaired with pages recovered is extracted with a note stating the repair, and
+an intact document gets no such note; when an unreadable information dictionary leaves the extraction
+produced with the metadata absent and a note; and when the self-test cases report a
 passing parse round trip and a skipped page-rendering case. Any hidden parser fault, invented count,
-or I/O performed by the availability probe is a failure.
+silent partial extraction, or I/O performed by the availability probe is a failure.
 
 ### Test Scenarios
 
@@ -147,8 +151,52 @@ Evidence for `DocDownPdf-PdfDocumentExtractor-ReportsContentInventory`.
 **Tests**: `PdfDocumentExtractor_ExtractAsync_MalformedDocument_PropagatesParserFaultForCore`,
 `PdfDocumentExtractor_ExtractAsync_EncryptedDocument_PropagatesParserFaultForCore`
 
-Proves the extractor does not suppress or translate parser faults before Core can convert them.
+Proves the extractor does not suppress parser faults before Core can convert them: an encrypted
+document's fault surfaces with an explanation naming encryption and the parser's `PdfException` kept as
+the inner exception, and a truncated document the parser repaired without recovering any page surfaces
+as an `InvalidDataException` naming the damage, quoting the parser's issue text without doubled
+punctuation, rather than as an empty extraction. Evidence for
+`DocDownPdf-PdfDocumentExtractor-MapsParserFailures`.
+
+#### A password-protected document surfaces as an encryption fault
+
+**Test**: `PdfDocumentExtractor_ExtractAsync_PasswordProtectedDocument_PropagatesEncryptionFaultForCore`
+
+The fixture uses the standard security handler, which PdfKit implements, with a user password the
+extractor does not have. Proves PdfKit's `PdfPasswordException` is wrapped in an
+`InvalidDataException` whose message names encryption, with the parser's exception kept as the inner
+exception. Evidence for `DocDownPdf-PdfDocumentExtractor-MapsParserFailures`.
+
+#### An unsupported feature other than encryption is named, not called encryption
+
+**Test**: `PdfDocumentExtractor_ExtractAsync_UnsupportedFeatureDocument_PropagatesFeatureFaultForCore`
+
+The fixture is unencrypted; its catalog sits in an object stream compressed with `/UnknownDecode`,
+which PdfKit refuses with a `PdfUnsupportedFeatureException` carrying the `filter.unsupported` code —
+the same exception type it uses for an unsupported security handler. Proves the fault surfaces as an
+`InvalidDataException` whose message says the feature is not supported and names the filter and
+PdfKit's code, does not mention encryption, and keeps PdfKit's exception as the inner exception.
 Evidence for `DocDownPdf-PdfDocumentExtractor-MapsParserFailures`.
+
+#### A repaired document is extracted from its recovered pages with a note
+
+**Tests**: `PdfDocumentExtractor_ExtractAsync_RepairedDocumentWithPages_ExtractsRecoveredPagesWithRepairNote`,
+`PdfDocumentExtractor_ExtractAsync_IntactDocument_RecordsNoRepairNote`
+
+The first fixture is a two-page document cut off after its first page. Proves the outcome is
+`Produced`, the reported page count is the one recovered page, its text is written and the lost
+page's is not, and one note says the document was damaged and repaired, that one page was recovered,
+and quotes PdfKit's page-tree issue in parentheses. The second proves an intact document records no
+repair note. Evidence for `DocDownPdf-PdfDocumentExtractor-NotesRepairedDocument`.
+
+#### An unreadable information dictionary costs only the metadata
+
+**Test**: `PdfDocumentExtractor_ExtractAsync_UnreadableInformation_ReportsMetadataAbsentWithNote`
+
+The fixture's `/Info` dictionary is cut off mid-entry. Proves the outcome is `Produced` with the
+page's text written, no title or author is reported, the metadata lists title, author, subject, and
+keywords as absent, and one note says the information dictionary could not be read. Evidence for
+`DocDownPdf-PdfDocumentExtractor-ContainsUnreadableInformation`.
 
 #### Self-test cases run and report honestly
 

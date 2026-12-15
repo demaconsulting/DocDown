@@ -1,0 +1,38 @@
+---
+# System.Numerics.Tensors OTS Software Requirements
+#
+# Requirements for System.Numerics.Tensors, the Microsoft .NET library CanvasNet 0.3 depends on for
+# vectorized pixel arithmetic. No DocDown project references it directly and no type from it is
+# named anywhere in DocDown's own code: it is used only inside CanvasNet and is shipped transitively
+# with every package that references CanvasNet. Its evidence is therefore the DocDown tests that
+# exercise CanvasNet's pixel work - image decoding and page and slide rasterization, checked by the
+# pixels and dimensions they produce - together with the inspection of the shipped tool package,
+# which carries this assembly.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: System.Numerics.Tensors Requirements
+        requirements:
+          - id: DocDown-OTS-SystemNumericsTensors
+            title: >-
+              System.Numerics.Tensors shall support CanvasNet's image decoding and rasterization as a
+              fully managed transitive dependency, with no native asset.
+            justification: |
+              CanvasNet depends on System.Numerics.Tensors for the pixel arithmetic of decoding and
+              rasterizing, so it ships with DemaConsulting.DocDown.Pdf and the three rendering packages.
+              DocDown never calls it directly, so the functionality DocDown relies on is the pixel work
+              CanvasNet does with it: the decoding and rendering tests named here check the pixels and
+              dimensions that work produces. The tool package inspection checks the shipped package
+              really carries this assembly in each framework folder and carries no native asset.
+            tags: [ots]
+            tests:
+              - PdfImageExtractor_AddImage_FlateImage_SetsDecodedToPngTransformHint
+              - PdfImageExtractor_AddImage_JpxImage_SetsDecodedToPngTransformHint
+              - PageRenderer_Render_CropBoxPartlyOutsideMediaBox_SizesToVisibleArea
+              - DocDownPdfRendering_Render_GeneratedPdf_ProducesValidPngPages
+              - SlideRenderer_Render_SvgOnlyPicture_DrawsTheSvgGraphic
+              - SlideRenderer_Render_ChartSlide_DrawsColumnsFromCachedData
+              - DocDownPowerPointRendering_Render_ProbePresentation_ProducesValidPngPages
+              - DocDownVisioRendering_Render_ProbeDrawing_ProducesValidPngPages
+              - DocDownTool_Package_CarriesNoNativeAssets

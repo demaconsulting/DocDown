@@ -9,9 +9,11 @@ namespace DemaConsulting.DocDown.PowerPoint.Rendering.Tests;
 ///     and that concurrent renders all succeed with no process-wide lock.
 /// </summary>
 /// <remarks>
-///     These tests exercise the real rasterization and PNG encode through
-///     CanvasNet.Pptx/CanvasNet/CanvasNet.Charts, so they are the transitive verification evidence
-///     for the CanvasNet.Pptx, CanvasNet, and CanvasNet.Charts OTS items. Rendering is always
+///     These tests exercise the real rasterization and PNG encode through CanvasNet.Pptx and
+///     CanvasNet, the drawing of vector pictures through CanvasNet.Svg, and the drawing of charts
+///     through CanvasNet.Charts, so they are the transitive verification evidence for those OTS
+///     items. The graphics tests read the rendered pixels, so they prove what the slide shows rather
+///     than merely that a PNG was written. Rendering is always
 ///     available in every environment, since CanvasNet.Pptx is a fully-managed library with no
 ///     native stack that could be absent.
 /// </remarks>
@@ -110,5 +112,72 @@ public class SlideRendererTests
 
         // Assert
         Assert.Equal(2, count);
+    }
+
+    /// <summary>
+    ///     Proves a picture that carries only an SVG is drawn from that SVG.
+    /// </summary>
+    /// <remarks>
+    ///     The picture names no raster image, so the blue square on the rendered slide can only have
+    ///     come from drawing the SVG.
+    /// </remarks>
+    [Fact]
+    public void SlideRenderer_Render_SvgOnlyPicture_DrawsTheSvgGraphic()
+    {
+        // Arrange: the probe with the graphics slides appended
+        var pptx = PptxRenderingFixtures.ProbeWithGraphicsSlides();
+
+        // Act: rasterize the slide whose picture is SVG-only at 96 DPI
+        var png = SlideRenderer.Render(pptx, PptxRenderingFixtures.SvgOnlySlideIndex, 96);
+
+        // Assert: the four-inch picture area is filled with the SVG's blue
+        var blue = RenderedImage.CountPixels(png, RenderedImage.IsBlue);
+        Assert.True(blue > 300 * 300, $"expected the SVG's blue square on the slide, found {blue} blue pixels");
+    }
+
+    /// <summary>
+    ///     Proves a picture shaped as PowerPoint writes an inserted SVG is drawn, from its raster fallback.
+    /// </summary>
+    /// <remarks>
+    ///     PowerPoint stores an inserted SVG with a PNG fallback beside it. The rasterizer draws the
+    ///     fallback when one is present, so the slide shows the fallback's red rather than the SVG's
+    ///     blue; this characterizes that behavior, so a change in it is noticed rather than silent.
+    /// </remarks>
+    [Fact]
+    public void SlideRenderer_Render_SvgPictureWithRasterFallback_DrawsThePicture()
+    {
+        // Arrange: the probe with the graphics slides appended
+        var pptx = PptxRenderingFixtures.ProbeWithGraphicsSlides();
+
+        // Act: rasterize the slide whose picture carries an SVG and a PNG fallback
+        var png = SlideRenderer.Render(pptx, PptxRenderingFixtures.SvgWithFallbackSlideIndex, 96);
+
+        // Assert: the picture area is drawn, from the raster fallback
+        var red = RenderedImage.CountPixels(png, RenderedImage.IsRed);
+        Assert.True(red > 300 * 300, $"expected the picture on the slide, found {red} fallback-colored pixels");
+        Assert.Equal(0, RenderedImage.CountPixels(png, RenderedImage.IsBlue));
+    }
+
+    /// <summary>
+    ///     Proves a native chart is drawn from the values cached in its chart part.
+    /// </summary>
+    /// <remarks>
+    ///     The chart's one series caches the increasing values 4, 7, and 9. The only colored shapes
+    ///     on the slide are its columns, so three colored bars rising left to right show the chart was
+    ///     drawn from that data.
+    /// </remarks>
+    [Fact]
+    public void SlideRenderer_Render_ChartSlide_DrawsColumnsFromCachedData()
+    {
+        // Arrange: the probe with the graphics slides appended
+        var pptx = PptxRenderingFixtures.ProbeWithGraphicsSlides();
+
+        // Act: rasterize the chart slide at 96 DPI
+        var png = SlideRenderer.Render(pptx, PptxRenderingFixtures.ChartSlideIndex, 96);
+
+        // Assert: one column per cached value, each taller than the one before
+        var bars = RenderedImage.MeasureColoredBars(png);
+        Assert.Equal(PptxRenderingFixtures.ChartValues.Count, bars.Count);
+        Assert.True(bars[0] < bars[1] && bars[1] < bars[2], $"expected rising columns, measured {string.Join(", ", bars)}");
     }
 }
