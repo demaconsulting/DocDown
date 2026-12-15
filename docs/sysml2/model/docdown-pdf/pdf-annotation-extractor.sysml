@@ -14,6 +14,6 @@ package DocDownPdf_PdfAnnotationExtractor {
         }
     }
 
-    // Reads each page's commentary annotations through PdfPig's annotation model
-    dependency PdfAnnotationExtractor to PdfPig;
+    // Reads each page's commentary annotations through PdfKit's annotation model
+    dependency PdfAnnotationExtractor to PdfKitCore;
 }

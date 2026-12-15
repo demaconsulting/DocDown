@@ -19,19 +19,24 @@ payloads, so the tests exercise the actual parser output the production code con
 ### Test Environment
 
 - **Framework**: xUnit v3 under the .NET SDK, targeting net10.0 and net11.0
-- **Inputs**: pages from PDFs generated at test time, including fixtures carrying JPEG 2000 and
-  JBIG2 images
+- **Inputs**: pages from PDFs generated at test time, including fixtures carrying a lossless JPEG 2000
+  codestream with known pixels, a CMYK JPEG, and a JBIG2 image
+- **Assertions on PNG output**: by media type, transform, dimensions, and decoded pixels — never by
+  PNG bytes, which may differ between .NET runtimes
 - **Filesystem**: none; all writes go to the recording sink
-- **Mocking**: the sink is a test double; the parser is real
+- **Mocking**: the sink is a test double; the parser (PdfKit) and the image decoder (CanvasNet.Pdf) are
+  real
 - **Isolation**: each test opens its own document and constructs its own sink
 
 ### Acceptance Criteria
 
 Per IEC 62304 Section 5.5.2, a `PdfImageExtractor` unit test run passes when a stored JPEG is
 handed to the sink unchanged and labeled as a passthrough; when a compressed-sample image is
-handed over as PNG and labeled as decoded to PNG; when a JPEG 2000 codestream is written unchanged
-as `image/jp2` with no extra note; when each written image records truthful provenance fields; when
-an undecodable encoding produces a plain note naming the encoding and count; when size-based skips
+handed over as PNG and labeled as decoded to PNG; when a JPEG 2000 codestream is decoded to a PNG with
+the codestream's size and pixels and no note; when a JPEG the decoder does not support is written as
+its exact source bytes, labeled as a passthrough, with a note saying it was not decoded and why; when
+each written image records truthful provenance fields; when an undecodable encoding produces a plain
+note naming the encoding, the decoder's reason, and the count; when size-based skips
 produce their own note; when disabled image extraction attempts nothing; and
 when an image-free document returns zero counts without a note. Any mismatched media type,
 misreported transform, silent image loss, or conflation of note categories is a failure.
@@ -50,7 +55,8 @@ passthrough. Evidence for `DocDownPdf-PdfImageExtractor-JpegPassthrough` and
 
 **Test**: `PdfImageExtractor_AddImage_FlateImage_SetsDecodedToPngTransformHint`
 
-Proves a sample-backed image is written as PNG and labeled as a decode-and-re-encode. Evidence for
+Proves a sample-backed image is written as a decodable 8-by-8 PNG and labeled as a
+decode-and-re-encode. Evidence for
 `DocDownPdf-PdfImageExtractor-DecodesToPng` and
 `DocDownPdf-PdfImageExtractor-RecordsTransformProvenance`.
 
@@ -61,20 +67,30 @@ Proves a sample-backed image is written as PNG and labeled as a decode-and-re-en
 Proves source page, dimensions, and stable source reference are reported for each written image.
 Evidence for `DocDownPdf-PdfImageExtractor-ReportsImageHints`.
 
-#### A JPEG 2000 image is written unchanged as `.jp2`
+#### A JPEG 2000 image is decoded to PNG
 
-**Test**: `PdfImageExtractor_AddImage_JpxImage_WritesJp2PassthroughWithoutExtraNote`
+**Test**: `PdfImageExtractor_AddImage_JpxImage_SetsDecodedToPngTransformHint`
 
-Proves a JPEG 2000 codestream is written unchanged, typed as `image/jp2`, labeled as a passthrough,
-and does not produce an explanatory note because the extraction succeeded. Evidence for
-`DocDownPdf-PdfImageExtractor-WritesJpeg2000Passthrough`.
+Proves a JPEG 2000 codestream is handed over as an `image/png` labeled as decoded to PNG, reports the
+codestream's 8-by-8 size, and decodes to the codestream's known pixels at the corners and an interior
+point. Evidence for `DocDownPdf-PdfImageExtractor-DecodesJpeg2000ToPng`.
+
+#### An unsupported JPEG is written as its original bytes with a note
+
+**Test**: `PdfImageExtractor_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote`
+
+Proves a CMYK JPEG the decoder reports as unsupported is handed over as the exact embedded bytes,
+typed `image/jpeg`, labeled as a passthrough, with its 8-by-8 size, and that exactly one note names
+the count, says the JPEG was written undecoded, gives the decoder's CMYK reason, and names the image —
+without claiming it was not written. Evidence for
+`DocDownPdf-PdfImageExtractor-PassesUnsupportedJpegThrough`.
 
 #### An undecodable encoding is counted and named in a note
 
 **Test**: `PdfImageExtractor_Extract_UndecodableEncoding_ReportsPlainNoteAndWritesNothingForIt`
 
 Proves an undecodable image is not written silently and instead produces a one-sentence note naming
-the encoding, count, and consequence. Evidence for
+the encoding (`JBIG2Decode`), the decoder's reason, the count, and the consequence. Evidence for
 `DocDownPdf-PdfImageExtractor-NotesUndecodableEncodings`.
 
 #### Size limits produce their own explanatory note
@@ -85,15 +101,15 @@ the encoding, count, and consequence. Evidence for
 Proves byte and dimension limits each produce a size-oriented note rather than a decode-failure
 note. Evidence for `DocDownPdf-PdfImageExtractor-HonorsSizeLimits`.
 
-#### An image stored as a complete file is written in its own encoding with nothing to report
+#### A JPEG and a JPEG 2000 image are delivered with nothing to report
 
 **Tests**: `PdfImageExtractor_Extract_JpegImage_WritesSourceEncodingWithoutNote`,
-`PdfImageExtractor_Extract_Jpeg2000Image_WritesSourceEncodingWithoutNote`
+`PdfImageExtractor_Extract_Jpeg2000Image_WritesPngWithoutNote`
 
-Prove a JPEG and a JPEG 2000 codestream are each delivered in the encoding the document stored them
-in, with no note, because nothing was attempted that could not complete. Evidence for
-`DocDownPdf-PdfImageExtractor-JpegPassthrough` and
-`DocDownPdf-PdfImageExtractor-WritesJpeg2000Passthrough`.
+Prove a JPEG is delivered in the encoding the document stored it in, and a JPEG 2000 codestream beside
+a JPEG is delivered as a PNG, each with no note, because nothing was attempted that could not
+complete. Evidence for `DocDownPdf-PdfImageExtractor-JpegPassthrough` and
+`DocDownPdf-PdfImageExtractor-DecodesJpeg2000ToPng`.
 
 #### Disabling embedded images attempts nothing
 

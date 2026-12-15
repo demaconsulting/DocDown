@@ -19,7 +19,9 @@ sections:
             children:
               - DocDown-OTS-CanvasNetPptx
               - DocDown-OTS-CanvasNetCharts
+              - DocDown-OTS-CanvasNetSvg
               - DocDown-OTS-CanvasNet
+              - DocDown-OTS-SystemNumericsTensors
             tests:
               - SlideRenderer_Render_SingleSlide_ReturnsValidPng
               - SlideRenderer_Render_HigherDpi_ProducesLargerImage

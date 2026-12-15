@@ -94,7 +94,7 @@ those extraction facts themselves.
 - **The source document** is buffered before use because both the managed backend and the
   rasterizer read it from the start, and a stream source is read-once and possibly non-seekable.
 
-No CanvasNet.Pdf or CanvasNet type appears on any public interface. That containment is
+No CanvasNet.Pdf, CanvasNet, or PdfKit type appears on any public interface. That containment is
 machine-enforced by a reflection test over the package's exported types.
 
 ## Dependencies
@@ -102,21 +102,25 @@ machine-enforced by a reflection test over the package's exported types.
 - **DemaConsulting.DocDown.Core** — the extraction contract, the sink, the options, and the output layout.
 - **DemaConsulting.DocDown.Pdf** — the managed text/embedded-image/metadata extractor this package delegates to.
   This is a project reference; it adds no native asset.
-- **CanvasNet.Pdf** (OTS) — the fully-managed PDF rasterization API: `PdfDocument.Open`,
-  `PageCount`, and `Render` produce a `Surface`. Confined to `PageRenderer` and absent from the
-  public API. See *CanvasNet.Pdf* under the OTS integration design.
+- **CanvasNet.Pdf** (OTS) — the fully-managed PDF rasterization API: `PdfDocument.Open(PdfKit.PdfDocument)`
+  wraps an already-open PdfKit document without owning it, and `Render` produces a `Surface`. Version 0.3
+  sizes a page by its crop box clipped to its media box, parses leniently, and fails closed for a document
+  it cannot open, a wrong password, an exhausted limit, or a document with no usable page. Confined to
+  `PageRenderer` and absent from the public API. See *CanvasNet.Pdf* under the OTS integration design.
 - **CanvasNet** (OTS) — the fully-managed 2D canvas/codec library CanvasNet.Pdf builds on; this
   package references it directly for `PngCodec.Save`, which encodes the rendered `Surface` to PNG
   bytes. See *CanvasNet* under the OTS integration design.
-- **PdfPig** — reached only through the `DemaConsulting.DocDown.Pdf` project reference, for the delegated managed
-  extraction. No type in this package names it, and page counting does not use it (it goes through
-  `PageRenderer.GetPageCount`).
+- **PdfKit.Core** (OTS) — the managed PDF parser `PageRenderer` opens each document with before wrapping it
+  for CanvasNet.Pdf, and the source of the page count, so a valid zero-page document counts zero rather
+  than failing. It is also the parser of the delegated `DemaConsulting.DocDown.Pdf` extraction. Confined to
+  `PageRenderer` and absent from the public API. See *PdfKit.Core* under the OTS integration design.
+- **System.Numerics.Tensors** (OTS, transitive) — shipped through CanvasNet. See *System.Numerics.Tensors*.
 
 ## Risk Control Measures
 
-- **Rasterizer containment.** CanvasNet.Pdf and CanvasNet types appear in exactly one file
-  (`PageRenderer.cs`) and in no public signature. A reflection test fails the build if either
-  reaches the exported surface, so the rasterizer stays confined and replaceable.
+- **Rasterizer containment.** CanvasNet.Pdf, CanvasNet, and PdfKit types appear in exactly one file
+  of this package (`PageRenderer.cs`) and in no public signature. A reflection test fails the build if
+  any reaches the exported surface, so the rasterizer stays confined and replaceable.
 - **Portability of the whole package graph.** `DemaConsulting.DocDown.Core`, `DemaConsulting.DocDown.Pdf`,
   `DemaConsulting.DocDown.Pdf.Rendering`, and `DemaConsulting.DocDown.Tool` are all fully managed and free of
   runtime-identifier-specific dependencies. That the PDF packages ship no native asset is asserted against their

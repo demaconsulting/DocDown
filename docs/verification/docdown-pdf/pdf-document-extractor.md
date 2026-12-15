@@ -147,8 +147,11 @@ Evidence for `DocDownPdf-PdfDocumentExtractor-ReportsContentInventory`.
 **Tests**: `PdfDocumentExtractor_ExtractAsync_MalformedDocument_PropagatesParserFaultForCore`,
 `PdfDocumentExtractor_ExtractAsync_EncryptedDocument_PropagatesParserFaultForCore`
 
-Proves the extractor does not suppress or translate parser faults before Core can convert them.
-Evidence for `DocDownPdf-PdfDocumentExtractor-MapsParserFailures`.
+Proves the extractor does not suppress parser faults before Core can convert them: an encrypted
+document's fault surfaces with an explanation naming encryption and the parser's `PdfException` kept as
+the inner exception, and a truncated document the parser repaired without recovering any page surfaces
+as an `InvalidDataException` naming the damage rather than as an empty extraction. Evidence for
+`DocDownPdf-PdfDocumentExtractor-MapsParserFailures`.
 
 #### Self-test cases run and report honestly
 

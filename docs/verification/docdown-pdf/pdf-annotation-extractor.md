@@ -16,10 +16,10 @@ annotation carry text — and neither subsumes the other, so the scenarios isola
 carries text is excluded by type alone, and a `Highlight` with no text is excluded by content alone
 while a `Highlight` with text is kept.
 
-The parser is not mocked. The behavior under test depends on real annotation dictionaries and the
-real token types PdfPig produces for a PDF string, so the tests exercise the actual parser output
-the production code consumes. That matters most for the author lookup, where accepting both a
-literal and a hexadecimal string is only meaningfully proved against tokens the parser really built.
+The parser is not mocked. The behavior under test depends on real annotation dictionaries and on how
+PdfKit decodes a PDF string, so the tests exercise the actual parser output the production code
+consumes. That matters most for the author lookup, where accepting both a literal and a hexadecimal
+string is only meaningfully proved against values the parser really decoded.
 
 ### Test Environment
 
@@ -30,8 +30,8 @@ literal and a hexadecimal string is only meaningfully proved against tokens the 
 - **Mocking**: the sink is a test double; the parser is real
 - **Isolation**: each test opens its own document and constructs its own sink
 
-The annotated fixtures are assembled byte by byte rather than written by PdfPig's document builder,
-because that builder cannot attach annotations to a page. No binary PDF is committed, so the exact
+The annotated fixtures are assembled byte by byte rather than written by PdfKit's document writer,
+because that writer cannot attach review annotations to a page. No binary PDF is committed, so the exact
 content of every annotation is readable in the same file the assertions live beside.
 
 ### Acceptance Criteria
@@ -147,19 +147,20 @@ absence is not an incomplete step. Evidence for
 **Test**: `PdfAnnotationExtractor_Extract_DamagedAnnotationReference_KeepsOtherPagesComments`
 
 Proves a page whose `/Annots` entry points at a non-existent object does not cost the reader the
-comments on other pages, nor the document's text. The same guard also covers the conversion step
-(judging each annotation's type, content, and author) rather than only the enumeration of a page's
-annotations, so a fault raised while converting one annotation is contained exactly like a fault
-raised while reading the page's annotation list. Evidence for
+comments on other pages, nor the document's text, and that the damaged page — and only that page — is
+named in the note, because PdfKit reports the dangling entry as an issue. The same guard also covers
+the conversion step (judging each annotation's type, content, and author), so a fault raised while
+converting one annotation is contained exactly like a fault raised while reading the page's
+annotation list. Evidence for
 `DocDownPdf-PdfAnnotationExtractor-ContainsUnreadableAnnotations`.
 
 #### An unreadable annotation is named in a note
 
 **Test**: `PdfAnnotationExtractor_Extract_UnreadableAnnotation_RecordsNoteNamingPage`
 
-Proves a page whose annotation dictionary defeats the parser (a rectangle holding non-numeric entries)
-yields no invented comment and records exactly one note stating how many pages could not be read and which.
-Together with the scenario above, this covers both the containment and the note halves of
+Proves a page whose annotation dictionary the parser cannot read (a rectangle holding non-numeric entries, which PdfKit
+skips and reports as an issue) yields no invented comment and records exactly one note stating how many pages could not
+be read and which. Together with the scenario above, this covers both the containment and the note halves of
 `DocDownPdf-PdfAnnotationExtractor-ContainsUnreadableAnnotations`.
 
 #### Null arguments are rejected

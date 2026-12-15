@@ -1,0 +1,61 @@
+## PdfKit.Core
+
+### Purpose
+
+`DemaConsulting.PdfKit.Core` is the managed PDF parser `DemaConsulting.DocDown.Pdf` is built on, and the parser
+`DemaConsulting.DocDown.Pdf.Rendering` opens a document with before handing it to `CanvasNet.Pdf`. It was chosen
+because it is 100% managed with no native asset and no dependency of its own, ships real `net10.0` and `net11.0`
+assets, repairs damaged files where it can, and is the parser `CanvasNet.Pdf` 0.3 is itself built on, so the two
+views of a file never disagree. It is MIT licensed, compatible with this repository's MIT license.
+
+It provides document opening (with the empty-password attempt and repair), page access, the document information
+dictionary, the list of images each page draws, typed annotations, a raw-letter text extractor, and a document writer
+used to generate test fixtures.
+
+### Features Used
+
+- `PdfDocument.Open(byte[], string?)`, `PdfDocument.Dispose`, `IsRepaired`, `Issues`, `PageCount`, and `Pages`
+- `PdfDocument.Info` (`Title`, `Author`, `Subject`, `Keywords`, `Creator`, `Producer`, and `Dictionary` for the raw
+  `CreationDate` and `ModDate` strings, read with `PdfDictionary.Get<PdfString>` and `PdfString.ToText`)
+- `PdfPage.Index` and `PdfPage.GetAnnotations(out IReadOnlyList<PdfAnnotationIssue>)`; `PdfAnnotation.Subtype`,
+  `Contents`, and `Title`
+- `PdfImageExtractor.Extract(PdfPage, PdfImageExtractionOptions?, CancellationToken)`, and on each
+  `PdfPageImage`: `Width`, `Height`, `Filters`, and `Decode()` (`PdfStreamDecodeResult.Data` and `RemainingFilters`,
+  used only for the JPEG fallback)
+- `PdfTextExtractor.Extract(PdfPage, PdfTextExtractionOptions?, CancellationToken)` — used only by the self-test to
+  count the letters of the probe document's first page
+- The exceptions `PdfException`, `PdfFormatException`, `PdfPasswordException`, and `PdfUnsupportedFeatureException`
+- `PdfDocument.Create`, `AddPage`, `PdfContentBuilder`, `PdfImage.FromJpeg`/`FromPng`, `StructureBuilder`, and
+  `ToArray` — used only to generate test fixtures, never on an extraction path
+
+### Integration Pattern
+
+`PdfKit.Core` is referenced as a real runtime dependency of the `DemaConsulting.DocDown.Pdf` and
+`DemaConsulting.DocDown.Pdf.Rendering` packages and flows to consumers. Its usage is a stateless open-read-dispose
+sequence per extraction: a document is opened from a buffered byte array, read, and disposed within a single
+`ExtractAsync` call (or a single `PageRenderer` call). There is no global initialization, no configuration object
+retained between calls, and no process-level state.
+
+**Version pinning.** The package reference is pinned to an exact version (`0.1.0-beta.6`) rather than a floating
+minimum, because PdfKit is pre-1.0 and its public API may change on any pre-release. The pinned version is also the
+version `CanvasNet.Pdf` 0.3.0-beta.1 depends on, so a restore sees one version.
+
+**Failure mapping.** `PdfDocumentExtractor` maps the outcomes that mean "this PDF cannot be read" onto exceptions Core
+turns into an unreadable result: a password or unsupported-encryption exception is wrapped in an
+`InvalidDataException` whose message names encryption, and a document that had to be repaired and yielded no page is
+rejected as damaged. Annotation reading never throws for malformed data; the skipped entries are reported as issues
+and become a plain note.
+
+**Containment as a risk control.** PdfKit types appear only in `PdfDocumentExtractor.cs`, `PdfTextExtractor.cs`,
+`PdfImageExtractor.cs`, `PdfAnnotationExtractor.cs`, and `PageRenderer.cs`, and in no public signature of either
+package. Reflection tests over the packages' exported types fail the build if any PdfKit type reaches the public
+surface.
+
+**Native assets.** None. `PdfKit.Core`'s package contains no `runtimes/` folder and no unmanaged binary, and the
+absence is asserted by a test over the `DemaConsulting.DocDown.Pdf` build output rather than assumed. The optional
+`DemaConsulting.PdfKit.CJK` package is not referenced.
+
+### Licensing
+
+`PdfKit.Core` is MIT, published by DEMA Consulting (<https://github.com/demaconsulting/PdfKit>). It has no runtime
+dependency of its own.

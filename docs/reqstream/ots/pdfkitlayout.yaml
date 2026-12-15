@@ -1,0 +1,46 @@
+---
+# PdfKit.Layout OTS Software Requirements
+#
+# Requirements for DemaConsulting.PdfKit.Layout, the managed layout analysis DemaConsulting.DocDown.Pdf
+# renders page text from. It is a runtime library shipped to consumers, so its evidence comes from
+# the DocDown text-extraction tests that exercise it transitively.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: PdfKit.Layout Requirements
+        requirements:
+          - id: DocDown-OTS-PdfKitLayout
+            title: PdfKit.Layout shall analyze the layout of PDF pages through a fully managed API.
+            justification: |
+              DemaConsulting.DocDown.Pdf's text capability is delivered through this analysis, and its
+              managed-only promise (DocDownPdf-ManagedOnly) depends on the analysis being managed.
+            tags: [ots]
+            tests:
+              - DocDownPdf_Extract_SimpleTextPdf_ProducesContractLayout
+
+          - id: DocDown-OTS-PdfKitLayout-ReadingOrder
+            title: >-
+              PdfKit.Layout shall group a page's letters into words and blocks and order the blocks as
+              a reader would read them.
+            justification: |
+              A PDF stores glyphs in paint order. Recovering the order a human reads them requires
+              grouping positioned letters into words and blocks and ordering those blocks, which is
+              exactly what this analysis provides.
+            tags: [ots]
+            tests:
+              - PdfTextExtractor_Extract_SingleTextPage_RendersParagraphsInReadingOrder
+              - PdfTextExtractor_Extract_AnyPage_ProducesStructureRawPageTextDoesNot
+
+          - id: DocDown-OTS-PdfKitLayout-TaggedHeadings
+            title: >-
+              PdfKit.Layout shall report the heading level and structure type a tagged document declares
+              for each block, and report none for a page laid out from geometry.
+            justification: |
+              Headings are taken only from what the document declares. The analysis must therefore
+              carry the tagged structure through to the blocks, and must not invent structure for an
+              untagged page.
+            tags: [ots]
+            tests:
+              - PdfTextExtractor_Extract_TaggedHeadings_RendersMarkdownHeadingsAtDeclaredLevel
+              - PdfTextExtractor_Extract_UntaggedDocument_EmitsParagraphsWithoutInventedHeadings

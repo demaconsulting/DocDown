@@ -14,6 +14,12 @@ package DocDownPdf_PdfImageExtractor {
         }
     }
 
-    // Enumerates each page's embedded images and their stored bytes and encoding through PdfPig
-    dependency PdfImageExtractor to PdfPig;
+    // Enumerates each page's drawn images and their stored bytes and filters through PdfKit
+    dependency PdfImageExtractor to PdfKitCore;
+    // Decodes each listed image to PNG, or passes a JPEG through, with CanvasNet.Pdf's single-image decoder
+    dependency PdfImageExtractor to CanvasNetPdf;
+    // Supplies the pixel and PNG codec foundation the image decoder builds on
+    dependency PdfImageExtractor to CanvasNet;
+    // Used indirectly through CanvasNet's pixel processing
+    dependency PdfImageExtractor to SystemNumericsTensors;
 }

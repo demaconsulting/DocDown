@@ -14,6 +14,6 @@ package DocDownPdf_PdfDocumentExtractor {
         }
     }
 
-    // Opens the PDF with PdfPig for page access and its document-information dictionary
-    dependency PdfDocumentExtractor to PdfPig;
+    // Opens the PDF with PdfKit for page access, its document-information dictionary, and the self-test
+    dependency PdfDocumentExtractor to PdfKitCore;
 }

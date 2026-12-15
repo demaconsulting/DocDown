@@ -93,6 +93,8 @@ sections:
           - DocDownPdfRendering-PageRenderer-RejectsNullDocument
           - DocDown-OTS-CanvasNetPdf
           - DocDown-OTS-CanvasNet
+          - DocDown-OTS-PdfKitCore
+          - DocDown-OTS-SystemNumericsTensors
         tests:
           - DocDownPdfRendering_Render_GeneratedPdf_ProducesValidPngPages
           - PdfPageRenderingExtractor_ExtractAsync_RenderRequested_WritesPagePngs

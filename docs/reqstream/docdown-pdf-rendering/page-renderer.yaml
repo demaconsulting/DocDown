@@ -41,6 +41,8 @@ sections:
             children:
               - DocDown-OTS-CanvasNetPdf
               - DocDown-OTS-CanvasNet
+              - DocDown-OTS-PdfKitCore
+              - DocDown-OTS-SystemNumericsTensors
             tests:
               - PageRenderer_Render_SinglePage_ReturnsValidPng
 
@@ -49,7 +51,10 @@ sections:
             justification: |
               The extractor needs the page count to honor a requested page range without rasterizing
               pages outside it, and this unit is the one place that opens the document, so it is the
-              natural place to answer the question.
+              natural place to answer the question. The count comes from the same PdfKit parse the
+              pages are rendered from, so a valid document with no pages counts zero.
+            children:
+              - DocDown-OTS-PdfKitCore
             tests:
               - PageRenderer_GetPageCount_MultiPageDocument_ReturnsPageCount
 

@@ -17,8 +17,8 @@ The separation is the point. A reviewer's remark is not part of the document —
 `PdfAnnotationExtractor` is an `internal static class`. It holds no mutable shared state; the
 collected results live for the duration of one call, so the unit is safe for concurrent use.
 
-- **`CommentaryAnnotationTypes`** (private `static readonly IReadOnlySet<AnnotationType>`) - the
-  annotation types whose text counts as a reviewer's remark. See *Annotation-type inclusion* below.
+- **`CommentaryAnnotationTypes`** (private `static readonly HashSet<string>`, ordinal) - the
+  annotation subtype names whose text counts as a reviewer's remark. See *Annotation-type inclusion* below.
 - **`MaxNamedPages`** (private `const int`) - bounds how many page numbers the unreadable-annotations
   note names; the count it states is exact even when the list is truncated.
 - **`PdfReviewAnnotation`** (`internal sealed record`) - one remark: its 1-based `PageNumber`, its
@@ -31,25 +31,27 @@ caller rather than to this unit.
 
 ### Key Methods
 
-- **`static IReadOnlyList<PdfReviewAnnotation> Extract(IReadOnlyList<Page> pages, IExtractionSink
+- **`static IReadOnlyList<PdfReviewAnnotation> Extract(IReadOnlyList<PdfPage> pages, IExtractionSink
   sink, CancellationToken)`** - walks the selected pages in order, reads each page's annotations,
   keeps those that are reviewer commentary, and returns them in page order and, within a page, in
   the order the document lists its annotations. Document order is preserved because
   `review-comments.md` renders comments as reported and a reader scanning it expects to travel
   through the document rather than to jump about it. Preconditions: all arguments non-null.
-- **`TryReadPageComments`** (private) - reads and converts one page's annotations inside a single
-  guard, reporting failure as data rather than as an exception. PdfPig enumerates annotations
-  lazily, and so does the conversion step, so a malformed annotation dictionary can surface either
-  while the sequence is walked or while judging and converting one annotation's type, content, or
-  `/T` entry; materializing both inside the same guard is what makes a failure attributable to a
-  single page rather than escaping past it.
+- **`TryReadPageComments`** (private) - reads and converts one page's annotations through PdfKit's
+  `PdfPage.GetAnnotations(out issues)` inside a single guard, reporting failure as data rather than
+  as an exception. PdfKit never throws for malformed annotation data: an entry it cannot read (no
+  valid `/Rect`, a dangling reference, a value that is not a dictionary) is skipped and reported as
+  an issue. A page with an issue keeps the comments that were read and is reported as incomplete;
+  any other fault while reading or converting drops that page's comments and is reported the same
+  way, so a failure stays attributable to a single page rather than escaping past it.
 - **`ToReviewComment`** (private) - judges and converts in one step, so a returned comment's body is
   non-blank by construction. The body is checked for blankness but never trimmed: `manifest.json`
   promises the text as the document records it, the same promise every other backend keeps.
-- **`ReadAuthor`** (private) - resolves the author from the annotation dictionary. See *Author
+- **`ReadAuthor`** (private) - resolves the author from the annotation's `Title`. See *Author
   resolution* below.
-- **`ReportUnreadableAnnotationsNote`** (private) - emits one plain note naming the pages whose
-  annotations could not be read.
+- **`ReportUnreadableAnnotationsNote`** (private) - emits one plain note naming the pages with an
+  annotation that could not be read; its text says the reviewer comments in the unreadable
+  annotations are not included.
 
 ### Annotation-type inclusion
 
@@ -71,7 +73,9 @@ is a form control, and the production marks are machinery; none is a remark abou
 text found on one is not commentary. Treating every annotation as a comment would fill
 `review-comments.md` with machinery and bury the remarks a reviewer actually wrote.
 
-The list names what is *included* rather than what is excluded on purpose: a new or unrecognized
+Types are matched by the annotation's `/Subtype` name (`PdfAnnotation.Subtype`) rather than by
+PdfKit's typed annotation classes, because the drawn and stamp types are represented only by the base
+class. The list names what is *included* rather than what is excluded on purpose: a new or unrecognized
 annotation type is then kept out by default instead of being admitted by accident. The included set
 is the PDF markup annotations defined by ISO 32000-1 Section 12.5.6.2 — the annotations a PDF reader
 itself shows in its comments pane — together with `Popup`, which is where a reader stores a remark's
@@ -94,11 +98,10 @@ than changed.
 
 ### Author resolution
 
-PdfPig's `Annotation` exposes no author member, so the author is read from the annotation
-dictionary's PDF title entry (`/T`), which is where a reader stores the commenter's name. A PDF may
-hold a string as either a literal string or a hexadecimal string and both are legal here, so both are
-accepted; any other token shape is a malformed value and yields no author rather than a rendering of
-whatever it was.
+The author is the annotation's PDF title entry (`/T`), which is where a reader stores the
+commenter's name. PdfKit decodes it as `PdfAnnotation.Title` from either a literal string or a
+hexadecimal string, both of which are legal here, and yields `null` for any other value shape, so a
+malformed value yields no author rather than a rendering of whatever it was. The name is trimmed.
 
 An annotation that names no author yields `null`, never a placeholder. "The document did not say who
 wrote this" and "someone called Unknown wrote this" are different claims and only the first is true;
@@ -110,9 +113,9 @@ the output that the document never made.
 Null arguments are rejected with `ArgumentNullException` as caller errors. Cancellation is observed
 per page and propagates.
 
-Annotation reading and conversion are contained per page. A page whose annotations defeat the parser,
-or whose annotation judging/conversion faults on a malformed dictionary, is counted and named in a
-plain `ExtractionNote`, and the walk continues; it never aborts an extraction whose text and images
+Annotation reading and conversion are contained per page. A page with an annotation entry PdfKit
+skipped as unreadable, or whose reading or conversion faults, is counted and named in a plain
+`ExtractionNote`, and the walk continues; it never aborts an extraction whose text and images
 were perfectly readable, because losing a whole document on account of one damaged comment would cost
 far more than the comment was worth. Containing the loss silently would be worse than failing, so the
 note is what keeps the loss visible.
@@ -123,9 +126,8 @@ facts about the document, not shortfalls.
 
 ### Dependencies
 
-- **PdfPig** (OTS) - `Page.GetAnnotations()`, `Annotation.Type`, `Annotation.Content`,
-  `Annotation.AnnotationDictionary`, `DictionaryToken.TryGet`, `NameToken.T`, `StringToken.Data`,
-  and `HexToken.Data`.
+- **PdfKit.Core** (OTS) - `PdfPage.Index`, `PdfPage.GetAnnotations(out IReadOnlyList<PdfAnnotationIssue>)`,
+  `PdfAnnotation.Subtype`, `PdfAnnotation.Contents`, and `PdfAnnotation.Title`.
 - **DemaConsulting.DocDown.Core** - `IExtractionSink` and `ExtractionNote`.
 
 ### Callers

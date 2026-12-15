@@ -14,6 +14,12 @@ themselves rasterize onto, so using it directly for PNG encoding keeps the whole
 — decode, draw, and encode — on one dependency rather than introducing a second, unrelated
 image-encoding library.
 
+`DemaConsulting.DocDown.Pdf` also references `CanvasNet` directly, pinned in lockstep with `CanvasNet.Pdf`,
+because `CanvasNet.Pdf`'s single-image decoder is built on it: the decoder produces the PNG files of
+decoded embedded images. That package names no `CanvasNet` type itself. `CanvasNet` 0.3 depends on the
+Microsoft `System.Numerics.Tensors` package, which ships transitively with every package that references
+it (see *System.Numerics.Tensors*).
+
 ### Related items, not one
 
 `CanvasNet`, `CanvasNet.Pdf`, `CanvasNet.Pptx`, and `CanvasNet.Vsdx` are recorded as **separate** OTS
@@ -52,7 +58,7 @@ confined to `PageRenderer` (in both the Pdf.Rendering and Visio.Rendering packag
 with no retained configuration and no process-level state of any of these packages' own.
 
 **Version pinning.** The package reference is pinned to an exact version rather than a floating
-minimum, for the same reproducibility reason `DemaConsulting.DocDown.Pdf` pins PdfPig, and additionally because
+minimum, for the same reproducibility reason `DemaConsulting.DocDown.Pdf` pins PdfKit, and additionally because
 `CanvasNet.Pdf`/`CanvasNet.Pptx`/`CanvasNet.Vsdx`'s own `Surface` and `CanvasNet`'s `PngCodec` must
 agree on the same
 pixel-buffer layout — a floating reference on any of these packages independently could desynchronize

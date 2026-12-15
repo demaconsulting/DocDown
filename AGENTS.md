@@ -23,7 +23,7 @@ throughout the repository.
   than silently omitted.
 - **languages**: C#
 - **technologies**: .NET (libraries: net10.0, net11.0; tool: net10.0, net11.0),
-  DocumentFormat.OpenXml, PdfPig, CanvasNet
+  DocumentFormat.OpenXml, PdfKit, CanvasNet
 - **packages**: libraries `DemaConsulting.DocDown.Core`, `.Pdf`, `.Pdf.Rendering`, `.Office`,
   `.PowerPoint.Rendering`, `.Visio.Rendering`; tool `DemaConsulting.DocDown.Tool` → `docdown`
 - **dotnet**: `net10.0;net11.0` for every package (tool `RollForward` `LatestMajor`); users need .NET 10 or later

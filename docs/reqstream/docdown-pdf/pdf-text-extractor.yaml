@@ -23,9 +23,25 @@ sections:
               interleaves text a reader would take in sequence. Restoring reading order is what makes
               the output usable as prose rather than as a transcript of drawing operations.
             children:
-              - DocDown-OTS-PdfPig-TextExtraction
+              - DocDown-OTS-PdfKitLayout-ReadingOrder
             tests:
               - PdfTextExtractor_Extract_SingleTextPage_RendersParagraphsInReadingOrder
+
+          - id: DocDownPdf-PdfTextExtractor-RendersTaggedHeadings
+            title: >-
+              PdfTextExtractor shall write a block that the document's tagged structure declares a
+              heading as a markdown heading at the declared level, and shall infer no heading for a page
+              without such structure.
+            justification: |
+              A tagged PDF states its own headings, and carrying them into the markdown gives a
+              consumer the document's outline. A heading guessed from appearance on an untagged page
+              would assert a structure the document never declared, which is worse for a consumer than
+              plain paragraphs.
+            children:
+              - DocDown-OTS-PdfKitLayout-TaggedHeadings
+            tests:
+              - PdfTextExtractor_Extract_TaggedHeadings_RendersMarkdownHeadingsAtDeclaredLevel
+              - PdfTextExtractor_Extract_UntaggedDocument_EmitsParagraphsWithoutInventedHeadings
 
           - id: DocDownPdf-PdfTextExtractor-AvoidsRawPageText
             title: >-

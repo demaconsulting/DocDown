@@ -77,8 +77,8 @@ constituent software items, specifically:
   - **PdfPageRenderingExtractor (Unit)** — The page-rendering backend selected when rendering is
     requested: delegates the managed aspects, rasterizes pages, and records notes for
     pages it cannot render
-  - **PageRenderer (Unit)** — The single rasterization seam: opens a CanvasNet.Pdf document per call
-    and rasterizes one page to a PNG
+  - **PageRenderer (Unit)** — The single rasterization seam: opens the document with PdfKit, wraps it
+    for CanvasNet.Pdf per call, and rasterizes one page to a PNG
   - **PdfRenderingDocDownBuilderExtensions (Unit)** — The reflection-free registration seam, free of
     any CanvasNet type
 - **DemaConsulting.DocDown.Tool (System)** — The `docdown` command-line tool; three subsystems and one direct unit
@@ -189,14 +189,18 @@ DocDown attempted but could not complete.
 The following runtime OTS items, shipped with the packages, are also covered:
 
 - **CanvasNet** — fully-managed canvas and codec library, verified by transitive evidence from the
-  Pdf, PowerPoint, and Visio rendering test suites rather than from a pipeline stage
+  Pdf image tests and the Pdf, PowerPoint, and Visio rendering test suites rather than from a pipeline stage
 - **CanvasNet.Charts** — fully-managed chart-rendering library used internally by CanvasNet.Pptx,
   verified by transitive evidence from the DemaConsulting.DocDown.PowerPoint.Rendering render tests
   rather than from a pipeline stage
-- **CanvasNet.Pdf** — fully-managed PDF rasterization API, verified by transitive evidence from the
-  DemaConsulting.DocDown.Pdf.Rendering render tests rather than from a pipeline stage
+- **CanvasNet.Pdf** — fully-managed PDF rasterization API and single-image decoder, verified by
+  transitive evidence from the DemaConsulting.DocDown.Pdf.Rendering render tests and the
+  DemaConsulting.DocDown.Pdf image tests rather than from a pipeline stage
 - **CanvasNet.Pptx** — fully-managed PowerPoint rasterization API, verified by transitive evidence from the
   DemaConsulting.DocDown.PowerPoint.Rendering render tests rather than from a pipeline stage
+- **CanvasNet.Svg** — fully-managed SVG rendering library used internally by CanvasNet.Pptx,
+  verified by transitive evidence from the DemaConsulting.DocDown.PowerPoint.Rendering render tests
+  rather than from a pipeline stage
 - **CanvasNet.Vsdx** — fully-managed Visio rasterization API, verified by transitive evidence from the
   DemaConsulting.DocDown.Visio.Rendering render tests rather than from a pipeline stage
 - **HelpCards** — built-in help library, verified by integration evidence from the
@@ -204,10 +208,14 @@ The following runtime OTS items, shipped with the packages, are also covered:
 - **Open XML SDK** — managed Open XML reader/writer, verified by transitive evidence from the
   DemaConsulting.DocDown.Office Word, Excel, and PowerPoint extraction tests rather than from a pipeline
   stage
-- **PdfPig** — managed PDF parser, verified by transitive evidence from the DemaConsulting.DocDown.Pdf test suites
-  rather than from a pipeline stage
+- **PdfKit.Core** — managed PDF parser, verified by transitive evidence from the DemaConsulting.DocDown.Pdf and
+  DemaConsulting.DocDown.Pdf.Rendering test suites rather than from a pipeline stage
+- **PdfKit.Layout** — managed PDF layout analysis, verified by transitive evidence from the
+  DemaConsulting.DocDown.Pdf text-extraction tests rather than from a pipeline stage
 - **System.IO.Packaging** — managed OPC container reader, verified by direct evidence from the
   DemaConsulting.DocDown.Office Visio package-reader and Word extraction tests
+- **System.Numerics.Tensors** — Microsoft vector-math library CanvasNet depends on, verified by
+  transitive evidence from the CanvasNet decode and render tests and the Pdf packaging test
 - **TestResults** — test-results serialization library, verified by transitive evidence from the
   DemaConsulting.DocDown.Tool `--validate` tests
 

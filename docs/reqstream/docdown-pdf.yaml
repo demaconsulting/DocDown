@@ -50,6 +50,16 @@
 # because DocDown now reports what it extracted and where and makes no acceptability judgment.
 # Missing attempted work is now covered by plain notes and zero counts through
 # DocDownPdf-UndecodableImagesUseNotes and DocDownPdf-PdfDocumentExtractor-ReportsContentInventory.
+#
+# PARSER CHANGE: the parser this package is built on is now DEMA Consulting's PdfKit
+# (DemaConsulting.PdfKit.Core and DemaConsulting.PdfKit.Layout), and embedded images are now decoded
+# with CanvasNet.Pdf's single-image decoder. The observable behavior is preserved except where a
+# requirement below says otherwise: a JPEG 2000 image is now delivered as a PNG
+# (DocDownPdf-PdfImageExtractor-DecodesJpeg2000ToPng supersedes
+# DocDownPdf-PdfImageExtractor-WritesJpeg2000Passthrough), a JPEG the decoder does not support is
+# written as its original bytes with a note (DocDownPdf-UnsupportedJpegUsesNote), and headings come
+# from the heading levels PdfKit derives from tagged structure
+# (DocDownPdf-PdfTextExtractor-RendersTaggedHeadings).
 
 sections:
   - title: DocDownPdf Requirements
@@ -87,7 +97,10 @@ sections:
           - DocDownPdf-PdfTextExtractor-ReadingOrder
           - DocDownPdf-PdfTextExtractor-AvoidsRawPageText
           - DocDownPdf-PdfTextExtractor-MarksPageBoundaries
-          - DocDown-OTS-PdfPig-TextExtraction
+          - DocDownPdf-PdfTextExtractor-RendersTaggedHeadings
+          - DocDown-OTS-PdfKitCore
+          - DocDown-OTS-PdfKitLayout-ReadingOrder
+          - DocDown-OTS-PdfKitLayout-TaggedHeadings
         tests:
           - DocDownPdf_Extract_SimpleTextPdf_ProducesContractLayout
           - DocDownPdf_Extract_MultiPagePdf_ReportsPageCountAndAllText
@@ -102,17 +115,20 @@ sections:
         children:
           - DocDownPdf-PdfImageExtractor-JpegPassthrough
           - DocDownPdf-PdfImageExtractor-DecodesToPng
-          - DocDownPdf-PdfImageExtractor-WritesJpeg2000Passthrough
+          - DocDownPdf-PdfImageExtractor-DecodesJpeg2000ToPng
           - DocDownPdf-PdfTextExtractor-LinksImages
           - DocDownPdf-PdfImageExtractor-ReportsImageHints
           - DocDownPdf-PdfImageExtractor-HonorsSuppression
           - DocDownPdf-PdfImageExtractor-DropsDeclinedImage
           - DocDownPdf-PdfImageExtractor-RejectsNullSink
-          - DocDown-OTS-PdfPig-ImageExtraction
+          - DocDown-OTS-PdfKitCore-ImageListing
+          - DocDown-OTS-CanvasNetPdf-ImageDecoding
+          - DocDown-OTS-CanvasNet
+          - DocDown-OTS-SystemNumericsTensors
         tests:
           - DocDownPdf_Extract_DctImage_RoundTripsByteIdenticalAsPassthrough
           - DocDownPdf_Extract_FlateImage_IsLabeledDecodedToPng
-          - DocDownPdf_Extract_Jpeg2000Image_WritesJp2Passthrough
+          - DocDownPdf_Extract_Jpeg2000Image_IsDecodedToPng
 
       - id: DocDownPdf-ImageProvenance
         title: >-
@@ -129,7 +145,7 @@ sections:
         tests:
           - DocDownPdf_Extract_DctImage_RoundTripsByteIdenticalAsPassthrough
           - DocDownPdf_Extract_FlateImage_IsLabeledDecodedToPng
-          - DocDownPdf_Extract_Jpeg2000Image_WritesJp2Passthrough
+          - DocDownPdf_Extract_Jpeg2000Image_IsDecodedToPng
 
       - id: DocDownPdf-ReviewComments
         title: >-
@@ -154,6 +170,7 @@ sections:
           - DocDownPdf-PdfAnnotationExtractor-ContainsUnreadableAnnotations
           - DocDownPdf-PdfAnnotationExtractor-RejectsNullArguments
           - DocDownPdf-PdfDocumentExtractor-ReportsReviewComments
+          - DocDown-OTS-PdfKitCore-Annotations
         tests:
           - DocDownPdf_Extract_AnnotatedPdf_WritesReviewCommentsArtifact
           - DocDownPdf_Extract_PdfWithoutAnnotations_WritesNoReviewCommentsArtifact
@@ -171,7 +188,7 @@ sections:
         children:
           - DocDownPdf-PdfDocumentExtractor-ReportsDocumentInfo
           - DocDownPdf-PdfDocumentExtractor-ReportsDocumentMetadata
-          - DocDown-OTS-PdfPig-DocumentMetadata
+          - DocDown-OTS-PdfKitCore-DocumentMetadata
         tests:
           - DocDownPdf_Extract_MultiPagePdf_ReportsPageCountAndAllText
 
@@ -219,8 +236,8 @@ sections:
 
       - id: DocDownPdf-UndecodableImagesUseNotes
         title: >-
-          The system shall report undecodable embedded images as a plain note naming their encodings
-          and counts.
+          The system shall report undecodable embedded images as a plain note naming their encodings,
+          the decoder's reasons, and counts.
         tags: [system]
         justification: |
           An image the extractor attempted and could not decode is exactly the case where silence
@@ -231,10 +248,26 @@ sections:
         tests:
           - DocDownPdf_Extract_UndecodableImage_ReportsPlainNoteNamingEncoding
 
+      - id: DocDownPdf-UnsupportedJpegUsesNote
+        title: >-
+          The system shall write an embedded JPEG image the image decoder cannot decode as its
+          original JPEG bytes and record a plain note saying it was passed through undecoded and why.
+        tags: [system]
+        justification: |
+          The image decoder cannot yet decode every JPEG (for example CMYK and YCCK data), yet the
+          stored stream of such an image is still a complete JPEG file. Writing it unchanged keeps
+          the image available, as it always has been; the note tells the consumer that no decoder
+          checked it and that some viewers mishandle its color model, so the image is neither lost
+          nor silently presented as verified.
+        children:
+          - DocDownPdf-PdfImageExtractor-PassesUnsupportedJpegThrough
+        tests:
+          - DocDownPdf_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote
+
       - id: DocDownPdf-ImagesKeepSourceEncoding
         title: >-
-          The system shall write each embedded image in the encoding the document stored it in and
-          keep written images truthfully typed.
+          The system shall write each embedded image whose stored bytes are already a JPEG file in the
+          encoding the document stored it in and keep written images truthfully typed.
         tags: [system]
         justification: |
           DocDown exposes document content rather than re-encoding it, so a reader receives the
@@ -280,12 +313,17 @@ sections:
         justification: |
           This is scoped to the DemaConsulting.DocDown.Pdf package, not merely as a formality:
           DemaConsulting.DocDown.Pdf.Rendering, the package that adds page rasterization, is also
-          fully managed, since CanvasNet.Pdf and
-          CanvasNet carry no native asset. Keeping the parser free of any runtime dependency at all is
-          what keeps it the smallest possible surface for a consumer who only needs text, images, and
-          metadata, independent of whether the rendering package ships native assets.
+          fully managed, but a consumer who only needs text, images, and metadata must be able to
+          rely on this package alone being runtime-identifier agnostic. Every runtime dependency of
+          this package - PdfKit.Core, PdfKit.Layout, CanvasNet.Pdf, CanvasNet, and the
+          System.Numerics.Tensors package CanvasNet brings - is fully managed, so the guarantee holds
+          for the whole dependency graph and not merely for this assembly.
         children:
-          - DocDown-OTS-PdfPig
+          - DocDown-OTS-PdfKitCore
+          - DocDown-OTS-PdfKitLayout
+          - DocDown-OTS-CanvasNetPdf-ImageDecoding
+          - DocDown-OTS-CanvasNet
+          - DocDown-OTS-SystemNumericsTensors
         tests:
           - DocDownPdf_Package_BuildOutput_ContainsNoNativeAssets
           - DocDownPdf_Package_ContainsNoNativeAssets
@@ -294,11 +332,12 @@ sections:
         title: The system shall expose no third-party PDF-library type on its public API surface.
         tags: [system]
         justification: |
-          The underlying parser is pre-1.0 and changes its public API on minor versions. If its types
-          reached this package's surface, every such change would become a breaking change for every
-          consumer; confining them keeps the parser replaceable without a consumer ever noticing.
+          The underlying parser (PdfKit) and image decoder (CanvasNet) are pre-1.0 and may change
+          their public APIs on any pre-release. If their types reached this package's surface, every
+          such change would become a breaking change for every consumer; confining them keeps them
+          replaceable without a consumer ever noticing.
         tests:
-          - DocDownPdf_PublicApi_AllPublicMembers_ExposeNoPdfPigTypes
+          - DocDownPdf_PublicApi_AllPublicMembers_ExposeNoPdfKitOrCanvasNetTypes
 
       - id: DocDownPdf-ProtectedDocument
         title: >-
@@ -311,7 +350,7 @@ sections:
           layout lets the pipeline record the outcome and continue.
         children:
           - DocDownPdf-PdfDocumentExtractor-MapsParserFailures
-          - DocDown-OTS-PdfPig-ProtectedDocuments
+          - DocDown-OTS-PdfKitCore-ProtectedDocuments
         tests:
           - DocDownPdf_Extract_EncryptedPdf_ReturnsUnreadableResultAndWritesFullLayout
 
@@ -326,6 +365,7 @@ sections:
           specific document that caused them.
         children:
           - DocDownPdf-PdfDocumentExtractor-MapsParserFailures
+          - DocDown-OTS-PdfKitCore-ProtectedDocuments
         tests:
           - DocDownPdf_Extract_MalformedPdf_ReturnsUnreadableResultAndWritesFullLayout
 

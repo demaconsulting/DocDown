@@ -16,7 +16,7 @@ Every scenario runs the real tool through its own entry point — `Program.Run`,
 the exit-code and error paths — with `--silent --log <temp>`, and asserts on the captured log. This
 is the same silence-plus-log mechanism the tool's own self-validation uses, so the tests exercise the
 tool exactly as a scripted caller would rather than through a test-only seam. The document each
-extraction consumes is a PDF generated at test time by PdfPig's document writer, so no binary fixture
+extraction consumes is a PDF generated at test time by PdfKit's document writer, so no binary fixture
 is committed.
 
 ### The built-in help is run as a real process

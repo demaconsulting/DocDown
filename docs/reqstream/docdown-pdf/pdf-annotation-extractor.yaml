@@ -19,7 +19,7 @@ sections:
               without its words would record that someone commented while discarding what they said,
               which is of no use to anyone reading the extraction.
             children:
-              - DocDown-OTS-PdfPig
+              - DocDown-OTS-PdfKitCore-Annotations
             tests:
               - PdfAnnotationExtractor_Extract_NamedAnnotation_ReportsBodyAuthorAndPage
 

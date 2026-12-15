@@ -256,7 +256,9 @@ to images; `DemaConsulting.DocDown.Visio.Rendering`, an optional add-on that ras
 to images; and `DemaConsulting.DocDown.Tool`, the
 `docdown` command-line tool.
 
-`DemaConsulting.DocDown.Pdf` is fully managed and ships no native assets.
+`DemaConsulting.DocDown.Pdf` is fully managed and ships no native assets: it reads PDFs through the
+`DemaConsulting.PdfKit.Core`/`DemaConsulting.PdfKit.Layout` packages and decodes embedded images through
+`DemaConsulting.CanvasNet.Pdf`/`DemaConsulting.CanvasNet`, all of them fully managed.
 `DemaConsulting.DocDown.Pdf.Rendering` is also fully
 managed, depending on the `DemaConsulting.CanvasNet.Pdf`/`DemaConsulting.CanvasNet` packages for
 rasterization, so it carries no native assets either and is runtime-identifier agnostic.
@@ -265,6 +267,7 @@ The Word and Excel backends are fully managed and read `.docx` and `.xlsx` on ev
 with no native dependency. The PowerPoint backend is fully managed on every platform and can also
 rasterize slides through `DemaConsulting.DocDown.PowerPoint.Rendering`, which depends on the
 `DemaConsulting.CanvasNet.Pptx`/`DemaConsulting.CanvasNet`/`DemaConsulting.CanvasNet.Charts`
+and `DemaConsulting.CanvasNet.Svg`
 packages and so carries no native assets either. The Visio backend is likewise fully managed on
 every platform and can also rasterize pages through `DemaConsulting.DocDown.Visio.Rendering`, which
 depends on the `DemaConsulting.CanvasNet.Vsdx`/`DemaConsulting.CanvasNet` packages and so carries no
@@ -365,6 +368,7 @@ dotnet add package DemaConsulting.DocDown.Office
 To also rasterize PowerPoint slides to images without depending on Windows or an installed
 PowerPoint, add the optional rendering package. It depends on the fully managed
 `DemaConsulting.CanvasNet.Pptx`/`DemaConsulting.CanvasNet`/`DemaConsulting.CanvasNet.Charts`
+and `DemaConsulting.CanvasNet.Svg`
 packages, so it carries no native assets and is runtime-identifier agnostic like the rest of the
 library:
 
@@ -532,8 +536,12 @@ Every image `manifest.json` lists records how it was produced:
 
 - `passthrough` — the bytes are exactly what the document stored. A JPEG embedded in a PDF is
   already a complete JPEG file, so it is copied out unchanged.
-- `decodedToPng` — the document stored compressed samples rather than an image file, so the samples
-  were decoded and re-encoded as PNG.
+- `decodedToPng` — the document stored compressed samples, or an image format many viewers cannot
+  open such as JPEG 2000, so the image was decoded and re-encoded as PNG.
+
+A PDF JPEG that the image decoder cannot decode (CMYK or YCCK color) is still copied out unchanged as
+a `passthrough`, and a note says it was written without being decoded. An image that cannot be
+decoded at all (for example JBIG2) is not written; a note names its encoding and the reason.
 
 The distinction matters if you need an extracted image to stand for the original: only a
 `passthrough` image is byte-for-byte what the document contained.
@@ -805,6 +813,7 @@ A few things are worth knowing:
   way and leaves the managed content untouched.
 - **Fully managed, like the rest of the library.** `DemaConsulting.DocDown.PowerPoint.Rendering` depends on the
   `DemaConsulting.CanvasNet.Pptx`/`DemaConsulting.CanvasNet`/`DemaConsulting.CanvasNet.Charts`
+  and `DemaConsulting.CanvasNet.Svg`
   packages, which carry no native assets, so a reference works the same way on every supported
   platform and there is no RID-specific single-file publish concern.
 
@@ -1116,6 +1125,6 @@ DocDown is built with the following open-source projects:
 
 - [.NET](https://dotnet.microsoft.com/) - Cross-platform framework for building applications
 - [DocumentFormat.OpenXml](https://github.com/dotnet/Open-XML-SDK) - Office Open XML parsing
-- [PdfPig](https://github.com/UglyToad/PdfPig) - Managed PDF parsing
+- [PdfKit](https://github.com/demaconsulting/PdfKit) - Managed PDF parsing and layout analysis
 - [CanvasNet](https://github.com/demaconsulting/CanvasNet) - Managed page rendering
 - [DemaConsulting.TestResults](https://github.com/demaconsulting/TestResults) - TRX and JUnit XML test results library

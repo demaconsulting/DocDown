@@ -1,0 +1,30 @@
+---
+# System.Numerics.Tensors OTS Software Requirements
+#
+# Requirements for System.Numerics.Tensors, the Microsoft .NET library CanvasNet 0.3 depends on for
+# vectorized pixel arithmetic. No DocDown project references it directly and no type from it is
+# named anywhere in DocDown's own code: it is shipped transitively with every package that
+# references CanvasNet, so its evidence comes from the tests that exercise CanvasNet.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: System.Numerics.Tensors Requirements
+        requirements:
+          - id: DocDown-OTS-SystemNumericsTensors
+            title: >-
+              System.Numerics.Tensors shall resolve as a fully managed transitive dependency of
+              CanvasNet, with no native asset in its dependency graph.
+            justification: |
+              CanvasNet depends on System.Numerics.Tensors, so it ships with
+              DemaConsulting.DocDown.Pdf and the three rendering packages. DocDown never calls it
+              directly, so this item is scoped to what this repository's own tests can evidence: that
+              the dependency resolves, is fully managed, and the decoding and rendering it supports
+              still produce valid images.
+            tags: [ots]
+            tests:
+              - PdfImageExtractor_AddImage_FlateImage_SetsDecodedToPngTransformHint
+              - DocDownPdf_Package_BuildOutput_ContainsNoNativeAssets
+              - DocDownPdfRendering_Render_GeneratedPdf_ProducesValidPngPages
+              - DocDownPowerPointRendering_Render_ProbePresentation_ProducesValidPngPages
+              - DocDownVisioRendering_Render_ProbeDrawing_ProducesValidPngPages

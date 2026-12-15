@@ -10,7 +10,7 @@ use `DemaConsulting.DocDown.Pdf` visible in the host's own code.
 
 ### Data Model
 
-`PdfDocDownBuilderExtensions` is a `public static class` with no state. It exposes no PdfPig type,
+`PdfDocDownBuilderExtensions` is a `public static class` with no state. It exposes no PdfKit or CanvasNet type,
 so a host can reference the registration surface without taking a PDF-parser type into its own
 public surface.
 

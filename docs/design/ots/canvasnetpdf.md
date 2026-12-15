@@ -2,38 +2,59 @@
 
 ### Purpose
 
-`DemaConsulting.CanvasNet.Pdf` is the managed PDF rasterization API `DemaConsulting.DocDown.Pdf.Rendering` is built
-on. It was chosen because it turns a PDF page into pixel data through a small managed API, is fully
-managed with no native asset, ships real `net10.0` and `net11.0` assets, and
-is MIT licensed,
-compatible with this repository's MIT license. Replacing the previously used PDFtoImage
-(PDFium/SkiaSharp) backend with `CanvasNet.Pdf`
-removed every native asset, runtime-identifier concern, and native thread-safety constraint this
-package used to carry, without changing the page-rendering feature it provides.
+`DemaConsulting.CanvasNet.Pdf` is the managed PDF rasterization API `DemaConsulting.DocDown.Pdf.Rendering` is built on,
+and the single-image decoder `DemaConsulting.DocDown.Pdf` decodes embedded images with. It was chosen because it turns a
+PDF page into pixel data through a small managed API, is fully managed with no native asset, ships real `net10.0` and
+`net11.0` assets, and is MIT licensed, compatible with this repository's MIT license. Replacing the previously used
+PDFtoImage (PDFium/SkiaSharp) backend with `CanvasNet.Pdf` removed every native asset, runtime-identifier concern, and
+native thread-safety constraint this package used to carry, without changing the page-rendering feature it provides.
 
 ### Features Used
 
-- `DemaConsulting.CanvasNet.Pdf.PdfDocument.Open(Stream, string?)` — opens a PDF document from an
-  in-memory stream, optionally with a password
-- `PdfDocument.PageCount` — the page count that drives page-range selection
-- `PdfDocument.GetPageInfo(int)` — the rotation-adjusted page width and height in points, used to
-  convert the requested DPI into pixel dimensions (`pixels = points * dpi / 72`)
-- `PdfDocument.Render(int pageIndex, float dpi)` — rasterizes one page directly at a requested DPI,
-  returning a `DemaConsulting.CanvasNet.Canvas.Surface`
+In `DemaConsulting.DocDown.Pdf.Rendering`:
 
-No other `CanvasNet.Pdf` surface is used, and no type from it is named anywhere outside
-`PageRenderer.cs`.
+- `DemaConsulting.CanvasNet.Pdf.PdfDocument.Open(DemaConsulting.PdfKit.PdfDocument)` — wraps a document
+  already opened with `PdfKit.Core`, without taking ownership of it (page indices are zero-based)
+- `PdfDocument.Render(int pageIndex, float dpi)` — rasterizes one page directly at a requested DPI,
+  returning a `DemaConsulting.CanvasNet.Canvas.Surface`; the page size is the rotation-adjusted crop
+  box clipped to the media box, converted to pixels as `pixels = points * dpi / 72`
+
+The page count comes from `PdfKit.Core` rather than from `PdfDocument.PageCount`, because `CanvasNet.Pdf`
+0.3 refuses a document with no usable page, whereas a valid zero-page document is an ordinary input
+whose page count is zero.
+
+In `DemaConsulting.DocDown.Pdf`:
+
+- `PdfImageDecoder.Decode(PdfKit.PdfDocument, PdfKit.PdfPageImage, PdfImageDecodeOptions?, CancellationToken)`
+  — decodes one image `PdfKit.Core` listed into a PNG, or returns a faithful JPEG's own bytes
+- `PdfImageDecodeOptions` (`AllowJpegPassthrough`, `ApplyMasks`, `MaxPixels`) and `PdfImageDecodeResult`
+  (`Status`, `Data`, `MediaType`, `Width`, `Height`, `ReasonCode`, `Reason`)
+
+No other `CanvasNet.Pdf` surface is used, and no type from it is named anywhere outside `PageRenderer.cs`
+and `PdfImageExtractor.cs`.
 
 ### Integration Pattern
 
 `CanvasNet.Pdf` is referenced as a real runtime dependency of the `DemaConsulting.DocDown.Pdf.Rendering` package and
-flows to consumers, like PdfPig for `DemaConsulting.DocDown.Pdf`. Its usage is confined to `PageRenderer`: a
-stateless, per-call open-render-dispose sequence with no retained configuration and no process-level
-state of this package's own.
+of the `DemaConsulting.DocDown.Pdf` package, and flows to consumers, like `PdfKit.Core`. In the rendering package
+its usage is confined to `PageRenderer`: a stateless, per-call open-render-dispose sequence (open with
+`PdfKit.Core`, wrap, render, dispose both) with no retained configuration and no process-level state of
+this package's own. In the base package its usage is confined to `PdfImageExtractor`, one decode call per
+listed image against the document the extraction already opened.
+
+**Version 0.3 behavior.** `CanvasNet.Pdf` 0.3 sizes a page by its crop box clipped to its media box,
+parses damaged files leniently, and fails closed — throws — for a document it cannot open, a wrong or
+missing password, an exhausted resource limit, or a document with no usable page. `PageRenderer`'s
+caller isolates each such fault as a plain note. The image decoder never throws for content; every
+image it cannot deliver is reported with a stable reason code and a plain-language reason, which
+`PdfImageExtractor` carries into its note. CMYK, YCCK, and RGB-component JPEG data is not yet decodable
+(CanvasNet issue #248); for such an image `PdfImageExtractor` writes the stored JPEG bytes unchanged and
+says so in a note.
 
 **Version pinning.** The package reference is pinned to an exact version rather than a floating
-minimum, for the same reason `DemaConsulting.DocDown.Pdf` pins PdfPig — a floating reference could pick up a
-breaking change between builds.
+minimum, for the same reason `DemaConsulting.DocDown.Pdf` pins PdfKit — a floating reference could pick up a
+breaking change between builds. Both packages pin the same version, because the tool references them
+together and two different exact pins would fail restore.
 
 **Thread-safety.** `CanvasNet.Pdf` does not document its thread-safety either way. Rather than
 serializing calls behind a process-wide lock as the previous PDFium-based backend did, `PageRenderer`
@@ -43,17 +64,17 @@ callers using distinct instances. The one accepted residual risk — `CanvasNet`
 system font catalog, used when rasterizing text with a non-embedded font — is recorded as a risk
 control measure in the system design document rather than mitigated here.
 
-**Containment as a risk control.** `CanvasNet.Pdf` types appear in exactly one source file —
-`PageRenderer.cs` — and in no public signature of the package. A reflection test over the package's
-exported types fails the build if any `CanvasNet.Pdf` type reaches the public surface, so a host can
-reference the registration seam without those types entering its own compilation.
+**Containment as a risk control.** `CanvasNet.Pdf` types appear in exactly two source files — `PageRenderer.cs` and
+`PdfImageExtractor.cs` — and in no public signature of either package. A reflection test over the package's exported
+types fails the build if any `CanvasNet.Pdf` type reaches the public surface, so a host can reference the registration
+seam without those types entering its own compilation.
 
-**Native assets.** None. Unlike the native-carrying package this one replaces, `CanvasNet.Pdf` and its
-one dependency, `CanvasNet`, are fully managed. `DemaConsulting.DocDown.Pdf.Rendering`'s published output contains no
-`runtimes/` folder and no `.dll`, `.so`, or `.dylib` native binary, and the package declares no
-`<RuntimeIdentifier>`.
+**Native assets.** None. Unlike the native-carrying package this one replaces, `CanvasNet.Pdf` and its dependencies —
+`CanvasNet`, `PdfKit.Core`, and `System.Numerics.Tensors` — are fully managed. `DemaConsulting.DocDown.Pdf.Rendering`'s
+published output contains no `runtimes/` folder and no `.dll`, `.so`, or `.dylib` native binary, and the package
+declares no `<RuntimeIdentifier>`.
 
 ### Licensing
 
-`CanvasNet.Pdf` is MIT, published by DEMA Consulting. Its one dependency, `CanvasNet`, is also MIT
-from the same maintainer — see *CanvasNet*. No copyleft license appears anywhere in the graph.
+`CanvasNet.Pdf` is MIT, published by DEMA Consulting. Its dependencies `CanvasNet` and `PdfKit.Core` are also MIT from
+the same maintainer — see *CanvasNet* and *PdfKit.Core*. No copyleft license appears anywhere in the graph.

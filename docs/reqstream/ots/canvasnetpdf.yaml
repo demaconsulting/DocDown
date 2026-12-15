@@ -1,9 +1,10 @@
 ---
 # CanvasNet.Pdf OTS Software Requirements
 #
-# Requirements for the CanvasNet.Pdf managed PDF rasterization API that DemaConsulting.DocDown.Pdf.Rendering is
-# built on. Like PdfPig, CanvasNet.Pdf is a runtime library shipped to consumers rather than a
-# build-time tool, so its evidence comes from the rendering tests that exercise it
+# Requirements for CanvasNet.Pdf, the managed PDF rasterization API that DemaConsulting.DocDown.Pdf.Rendering is
+# built on and whose single-image decoder DemaConsulting.DocDown.Pdf decodes embedded images with.
+# Like PdfKit, CanvasNet.Pdf is a runtime library shipped to consumers rather than a build-time
+# tool, so its evidence comes from the extraction and rendering tests that exercise it
 # transitively - the exact tests are named here rather than claimed broadly.
 
 sections:
@@ -25,3 +26,21 @@ sections:
               - PageRenderer_Render_SinglePage_ReturnsValidPng
               - PdfPageRenderingExtractor_ExtractAsync_RenderRequested_WritesPagePngs
               - DocDownPdfRendering_Render_GeneratedPdf_ProducesValidPngPages
+
+          - id: DocDown-OTS-CanvasNetPdf-ImageDecoding
+            title: >-
+              CanvasNet.Pdf shall decode one embedded image listed by PdfKit to a PNG, pass a faithful
+              JPEG through unchanged, and report a stable reason for an image it cannot deliver.
+            justification: |
+              DemaConsulting.DocDown.Pdf's embedded-image capability is delivered through
+              `PdfImageDecoder.Decode`: it decides whether an image's own JPEG bytes can be written as
+              they are, decodes every other supported encoding (including JPEG 2000) to PNG, and
+              explains every image it cannot deliver. The capability is only as truthful as that
+              decision and that explanation.
+            tags: [ots]
+            tests:
+              - PdfImageExtractor_AddImage_DctImage_SetsPassthroughTransformHint
+              - PdfImageExtractor_AddImage_FlateImage_SetsDecodedToPngTransformHint
+              - PdfImageExtractor_AddImage_JpxImage_SetsDecodedToPngTransformHint
+              - PdfImageExtractor_Extract_UndecodableEncoding_ReportsPlainNoteAndWritesNothingForIt
+              - PdfImageExtractor_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote

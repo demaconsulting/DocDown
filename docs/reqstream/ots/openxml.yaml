@@ -2,7 +2,7 @@
 # Open XML SDK OTS Software Requirements
 #
 # Requirements for the DocumentFormat.OpenXml SDK, the managed Open XML reader/writer
-# DemaConsulting.DocDown.Office's Word, Excel, and PowerPoint readers are built on. Like PdfPig, it is a runtime
+# DemaConsulting.DocDown.Office's Word, Excel, and PowerPoint readers are built on. Like PdfKit, it is a runtime
 # library shipped to consumers rather
 # than a build-time tool, so its evidence comes from the Word, Excel, and PowerPoint reader tests in
 # DemaConsulting.DocDown.Office.Tests that

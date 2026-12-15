@@ -62,7 +62,7 @@ Proves the registration stores a factory rather than a singleton instance. Evide
 
 **Test**: `PdfDocDownBuilderExtensions_AddPdf_RegistrationSurface_UsesNoReflection`
 
-Proves the extension method takes and returns only the builder and exposes no PdfPig type. Evidence
+Proves the extension method takes and returns only the builder and exposes no PdfKit or CanvasNet type. Evidence
 for `DocDownPdf-PdfDocDownBuilderExtensions-ReflectionFree`.
 
 #### A missing builder is rejected at the call

@@ -28,10 +28,11 @@ markdown formatting.
 ### Acceptance Criteria
 
 Per IEC 62304 Section 5.5.2, a `PdfTextExtractor` unit test run passes when a page's text is emitted
-in reading order; when the output is not PdfPig's raw page text; when every selected page produces
-its boundary marker; when a declared document title heads the output; when image links appear under
-the page they came from; when text-free or empty inputs yield zero heading and paragraph counts; and
-when untagged PDFs do not acquire invented headings. Any raw-page-text output, misplaced image link,
+in reading order; when the output is not the page's raw content-order text; when every selected page
+produces its boundary marker; when a declared document title heads the output; when image links appear
+under the page they came from; when text-free or empty inputs yield zero heading and paragraph counts;
+when headings a tagged PDF declares are written at their declared level; and when untagged PDFs do not
+acquire invented headings. Any raw-page-text output, misplaced image link,
 or invented heading is a failure.
 
 ### Test Scenarios
@@ -82,8 +83,17 @@ counts. Evidence for `DocDownPdf-PdfTextExtractor-ReportsZeroTextCounts`.
 
 **Test**: `PdfTextExtractor_Extract_UntaggedDocument_EmitsParagraphsWithoutInventedHeadings`
 
-Proves the extractor emits plain paragraphs rather than guessing headings from appearance. Evidence
-for `DocDownPdf-PdfTextExtractor-AvoidsRawPageText`.
+Proves, on a page confirmed to be laid out from geometry rather than tagged structure, that the
+extractor emits plain paragraphs rather than guessing headings from appearance. Evidence for
+`DocDownPdf-PdfTextExtractor-AvoidsRawPageText` and `DocDownPdf-PdfTextExtractor-RendersTaggedHeadings`.
+
+#### Tagged headings are written at their declared level
+
+**Test**: `PdfTextExtractor_Extract_TaggedHeadings_RendersMarkdownHeadingsAtDeclaredLevel`
+
+Proves, on a PdfKit-written tagged page, that an `H1` element becomes a level-one markdown heading, an
+unnumbered `H` element a level-two heading, and a `P` element a plain paragraph, with two headings and
+one paragraph counted. Evidence for `DocDownPdf-PdfTextExtractor-RendersTaggedHeadings`.
 
 #### An empty page list produces empty output and zero counts
 

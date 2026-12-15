@@ -19,4 +19,8 @@ package DocDownPdfRendering_PageRenderer {
 
     // Encodes the rendered surface to PNG bytes with CanvasNet's PngCodec
     dependency PageRenderer to CanvasNet;
+    // Opens the PDF and reads its page count with PdfKit before handing it to CanvasNet.Pdf
+    dependency PageRenderer to PdfKitCore;
+    // Used indirectly through CanvasNet's pixel processing
+    dependency PageRenderer to SystemNumericsTensors;
 }

@@ -56,7 +56,9 @@ sections:
           - DocDownPowerPointRendering-SlideRenderer-RejectsNullDocument
           - DocDown-OTS-CanvasNetPptx
           - DocDown-OTS-CanvasNetCharts
+          - DocDown-OTS-CanvasNetSvg
           - DocDown-OTS-CanvasNet
+          - DocDown-OTS-SystemNumericsTensors
         tests:
           - DocDownPowerPointRendering_Render_ProbePresentation_ProducesValidPngPages
           - DocDownPowerPointRendering_Render_Variant_ProducesValidPngPages

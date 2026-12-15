@@ -132,8 +132,8 @@ items, specifically:
   - **PdfPageRenderingExtractor (Unit)** — The page-rendering backend the engine selects when
     rendering is requested: delegates the managed aspects, rasterizes pages, and
     records notes for pages it cannot render
-  - **PageRenderer (Unit)** — The single rasterization seam: opens a CanvasNet.Pdf document per
-    call and rasterizes one page to a PNG
+  - **PageRenderer (Unit)** — The single rasterization seam: opens the document with PdfKit, wraps
+    it for CanvasNet.Pdf per call, and rasterizes one page to a PNG
   - **PdfRenderingDocDownBuilderExtensions (Unit)** — The reflection-free registration seam,
     carrying no CanvasNet type on its surface
 - **DemaConsulting.DocDown.Tool (System)** — The `docdown` command-line tool; three subsystems and one direct unit
@@ -182,24 +182,31 @@ items, specifically:
 
 The following runtime OTS items, shipped with the packages, are also covered:
 
-- **CanvasNet** — fully-managed 2D canvas/codec library, a runtime dependency of the Pdf, PowerPoint, and
-  Visio rendering packages used for PNG encoding
+- **CanvasNet** — fully-managed 2D canvas/codec library, a runtime dependency of DemaConsulting.DocDown.Pdf
+  (under its image decoder) and of the Pdf, PowerPoint, and Visio rendering packages used for PNG encoding
 - **CanvasNet.Charts** — fully-managed chart-rendering library used internally by CanvasNet.Pptx;
   referenced by DemaConsulting.DocDown.PowerPoint.Rendering only so the dependency resolves
-- **CanvasNet.Pdf** — fully-managed PDF rasterization API, the runtime dependency of
-  DemaConsulting.DocDown.Pdf.Rendering used to rasterize pages. It and CanvasNet carry no native assets
+- **CanvasNet.Pdf** — fully-managed PDF rasterization API and single-image decoder, the runtime dependency
+  of DemaConsulting.DocDown.Pdf.Rendering used to rasterize pages and of DemaConsulting.DocDown.Pdf used to
+  decode embedded images. It and CanvasNet carry no native assets
 - **CanvasNet.Pptx** — fully-managed PowerPoint rasterization API, the runtime dependency of
   DemaConsulting.DocDown.PowerPoint.Rendering used to rasterize slides; it carries no native assets
+- **CanvasNet.Svg** — fully-managed SVG rendering library used internally by CanvasNet.Pptx;
+  referenced by DemaConsulting.DocDown.PowerPoint.Rendering only so the dependency resolves
 - **CanvasNet.Vsdx** — fully-managed Visio rasterization API, the runtime dependency of
   DemaConsulting.DocDown.Visio.Rendering used to rasterize pages; it carries no native assets
 - **HelpCards** — built-in help library, a runtime dependency of DemaConsulting.DocDown.Tool that serves
   `docdown help` from help cards embedded in the tool assembly
 - **Open XML SDK** — managed Open XML reader/writer, a runtime dependency of DemaConsulting.DocDown.Office
   shipped to consumers rather than a build-time tool
-- **PdfPig** — managed PDF parser, a runtime dependency of DemaConsulting.DocDown.Pdf shipped to consumers rather
-  than a build-time tool
+- **PdfKit.Core** — managed PDF parser, a runtime dependency of DemaConsulting.DocDown.Pdf and
+  DemaConsulting.DocDown.Pdf.Rendering shipped to consumers rather than a build-time tool
+- **PdfKit.Layout** — managed PDF layout analysis (words, blocks, reading order, tagged headings), a
+  runtime dependency of DemaConsulting.DocDown.Pdf
 - **System.IO.Packaging** — managed Open Packaging Conventions container reader, referenced and
   called directly by DemaConsulting.DocDown.Office to open an Office document's container
+- **System.Numerics.Tensors** — Microsoft vector-math library CanvasNet depends on, shipped transitively
+  with every package that references CanvasNet and never called directly
 - **TestResults** — test-results serialization library, a runtime dependency of DemaConsulting.DocDown.Tool
 
 The following OTS tools, which build, test, and document the repository but never ship, are also covered:
@@ -267,8 +274,9 @@ subsystem's design document rather than as separate units.
 
 DemaConsulting.DocDown.Pdf sits alongside DemaConsulting.DocDown.Core as the first real extraction backend. It
 is flat - five units, no subsystems - because it spans one architectural boundary, the PDF, rather
-than several. It depends on DemaConsulting.DocDown.Core for the extraction contract and on the PdfPig OTS parser for
-PDF structure, and a host joins the two with a single explicit registration call.
+than several. It depends on DemaConsulting.DocDown.Core for the extraction contract, on the PdfKit OTS parser and
+layout analysis for PDF structure and text, and on CanvasNet.Pdf's image decoder for embedded images, and a host
+joins it to the engine with a single explicit registration call.
 
 DemaConsulting.DocDown.Pdf.Rendering is the optional PDF page-rendering backend. It too is flat -
 three units, no subsystems - because it spans one boundary, rasterization. It depends on

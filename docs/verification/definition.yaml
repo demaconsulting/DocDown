@@ -99,11 +99,14 @@ input-files:
   - docs/verification/ots/canvasnetcharts.md
   - docs/verification/ots/canvasnetpdf.md
   - docs/verification/ots/canvasnetpptx.md
+  - docs/verification/ots/canvasnetsvg.md
   - docs/verification/ots/canvasnetvsdx.md
   - docs/verification/ots/help-cards.md
   - docs/verification/ots/openxml.md
-  - docs/verification/ots/pdfpig.md
+  - docs/verification/ots/pdfkitcore.md
+  - docs/verification/ots/pdfkitlayout.md
   - docs/verification/ots/systemiopackaging.md
+  - docs/verification/ots/systemnumericstensors.md
   - docs/verification/ots/testresults.md
   - docs/verification/ots/tools/apimark.md
   - docs/verification/ots/tools/buildmark.md

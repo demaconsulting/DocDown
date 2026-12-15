@@ -14,6 +14,8 @@ package DocDownPdf_PdfTextExtractor {
         }
     }
 
-    // Recovers words and reading order from PdfPig's page letters and layout analysis
-    dependency PdfTextExtractor to PdfPig;
+    // Reads the selected pages of the PdfKit document
+    dependency PdfTextExtractor to PdfKitCore;
+    // Recovers words, blocks, reading order, and tagged heading levels through PdfKit's layout analysis
+    dependency PdfTextExtractor to PdfKitLayout;
 }

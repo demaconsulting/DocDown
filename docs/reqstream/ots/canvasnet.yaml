@@ -3,7 +3,7 @@
 #
 # Requirements for CanvasNet, the fully-managed canvas and codec library DemaConsulting.DocDown.Pdf.Rendering,
 # DemaConsulting.DocDown.PowerPoint.Rendering, and DemaConsulting.DocDown.Visio.Rendering all reference
-# directly for PNG encoding. Like PdfPig, CanvasNet.Pdf, CanvasNet.Pptx, and CanvasNet.Vsdx, it is a
+# directly for PNG encoding. Like PdfKit, CanvasNet.Pdf, CanvasNet.Pptx, and CanvasNet.Vsdx, it is a
 # runtime library shipped to consumers rather than a build-time tool, so its evidence comes from the
 # rendering tests that exercise it transitively - the exact tests are named here rather than claimed
 # broadly. It is recorded as its own OTS item, distinct from CanvasNet.Pdf, CanvasNet.Pptx, and
