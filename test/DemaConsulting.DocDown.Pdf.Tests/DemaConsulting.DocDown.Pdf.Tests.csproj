@@ -71,9 +71,10 @@
 
   <!-- Project References -->
   <ItemGroup>
-    <!-- PdfPig arrives transitively through the DemaConsulting.DocDown.Pdf reference; the fixtures use its
-         PdfDocumentBuilder to synthesize every test document at run time, so no binary PDF is
-         ever committed to the repository. -->
+    <!-- PdfKit (DemaConsulting.PdfKit.Core) arrives transitively through the
+         DemaConsulting.DocDown.Pdf reference; the fixtures use its document writer to synthesize
+         the test documents at run time, so no binary PDF is ever committed to the repository.
+         CanvasNet arrives the same way and decodes written PNG images for pixel assertions. -->
     <ProjectReference Include="..\..\src\DemaConsulting.DocDown.Pdf\DemaConsulting.DocDown.Pdf.csproj" />
     <ProjectReference Include="..\..\src\DemaConsulting.DocDown.Core\DemaConsulting.DocDown.Core.csproj" />
     <ProjectReference Include="..\DemaConsulting.DocDown.TestSupport\DemaConsulting.DocDown.TestSupport.csproj" />

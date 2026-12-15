@@ -1,12 +1,9 @@
-using UglyToad.PdfPig.Content;
-using UglyToad.PdfPig.Core;
-using UglyToad.PdfPig.Fonts.Standard14Fonts;
-using UglyToad.PdfPig.Writer;
+using DemaConsulting.PdfKit;
 
 namespace DemaConsulting.DocDown.Pdf.Rendering.Tests.TestData;
 
 /// <summary>
-///     Builds every PDF the rendering test suite needs, at test time, from PdfPig's document writer.
+///     Builds every PDF the rendering test suite needs, at test time, from PdfKit's document writer.
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -31,12 +28,12 @@ public static class RenderingFixtures
     /// <remarks>The anchor fixture for the single-page render, determinism, and PNG-validity scenarios.</remarks>
     public static byte[] SimpleText()
     {
-        using var builder = NewBuilder("DocDown Rendering Simple Text", "DocDown Test Suite");
-        var font = builder.AddStandard14Font(Standard14Font.Helvetica);
-        var page = builder.AddPage(PageSize.A4);
-        page.AddText("Introduction", 18, new PdfPoint(40, 700), font);
-        page.AddText("The quick brown fox jumps over the lazy dog.", 12, new PdfPoint(40, 660), font);
-        return builder.Build();
+        using var document = NewDocument("DocDown Rendering Simple Text", "DocDown Test Suite");
+        var content = document.AddPage(PdfPageSize.A4).BeginContent();
+        ShowText(content, "Introduction", 18, 700);
+        ShowText(content, "The quick brown fox jumps over the lazy dog.", 12, 660);
+        content.Finish();
+        return document.ToArray();
     }
 
     /// <summary>
@@ -53,29 +50,40 @@ public static class RenderingFixtures
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(pageCount, 1);
 
-        using var builder = NewBuilder("DocDown Rendering Multi Page", "DocDown Test Suite");
-        var font = builder.AddStandard14Font(Standard14Font.Helvetica);
+        using var document = NewDocument("DocDown Rendering Multi Page", "DocDown Test Suite");
         for (var number = 1; number <= pageCount; number++)
         {
-            var page = builder.AddPage(PageSize.A4);
-            page.AddText($"Page {number} marker text", 12, new PdfPoint(40, 700), font);
+            var content = document.AddPage(PdfPageSize.A4).BeginContent();
+            ShowText(content, $"Page {number} marker text", 12, 700);
+            content.Finish();
         }
 
-        return builder.Build();
+        return document.ToArray();
     }
 
     /// <summary>
-    ///     Creates a document builder with document-information metadata populated.
+    ///     Draws one line of Helvetica text at the left margin.
+    /// </summary>
+    /// <param name="content">The content stream to draw into.</param>
+    /// <param name="text">The text to draw.</param>
+    /// <param name="size">The font size in points.</param>
+    /// <param name="y">The y coordinate of the baseline, in points.</param>
+    /// <remarks>Uses a standard-14 font so no font program is embedded. Side effect: draws.</remarks>
+    private static void ShowText(PdfContentBuilder content, string text, double size, double y) =>
+        content.BeginText().SetFont(PdfStandardFont.Helvetica, size).MoveText(40, y).ShowText(text).EndText();
+
+    /// <summary>
+    ///     Creates a new document with document-information metadata populated.
     /// </summary>
     /// <param name="title">The document title to record.</param>
     /// <param name="author">The document author to record.</param>
-    /// <returns>A configured <see cref="PdfDocumentBuilder"/> the caller disposes.</returns>
-    /// <remarks>Mirrors the managed PDF suite's builder so both suites produce comparable documents.</remarks>
-    private static PdfDocumentBuilder NewBuilder(string title, string author)
+    /// <returns>A new <see cref="PdfDocument"/> the caller disposes.</returns>
+    /// <remarks>Mirrors the managed PDF suite's fixtures so both suites produce comparable documents.</remarks>
+    private static PdfDocument NewDocument(string title, string author)
     {
-        var builder = new PdfDocumentBuilder { IncludeDocumentInformation = true };
-        builder.DocumentInformation.Title = title;
-        builder.DocumentInformation.Author = author;
-        return builder;
+        var document = PdfDocument.Create();
+        document.Info.Title = title;
+        document.Info.Author = author;
+        return document;
     }
 }

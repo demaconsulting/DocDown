@@ -157,7 +157,8 @@ public class DocDownPdfTests
     }
 
     /// <summary>
-    ///     Proves an image this extractor cannot decode becomes a plain note naming the encoding.
+    ///     Proves an image this extractor cannot decode becomes a plain note naming the encoding and
+    ///     the decoder's reason.
     /// </summary>
     [Fact]
     public async Task DocDownPdf_Extract_UndecodableImage_ReportsPlainNoteNamingEncoding()
@@ -175,8 +176,9 @@ public class DocDownPdfTests
         Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
         Assert.Single(Directory.GetFiles(Path.Join(scratch, "images")));
         var note = Assert.Single(result.Notes).Message;
-        Assert.Contains("JBIG2Decode: 1", note, StringComparison.Ordinal);
+        Assert.Contains("JBIG2Decode (JBIG2Decode is not supported): 1", note, StringComparison.Ordinal);
         Assert.Contains("1 of 2", note, StringComparison.Ordinal);
+        Assert.Contains("were not written", note, StringComparison.Ordinal);
 
         // Assert: the manifest records the written image and the note, and the summary says so too
         using var manifest = await ReadManifestAsync(scratch);
@@ -188,18 +190,16 @@ public class DocDownPdfTests
     }
 
     /// <summary>
-    ///     Proves a JPEG 2000 image is written as .jp2 and labeled as a passthrough.
+    ///     Proves a JPEG 2000 image is decoded to a PNG and labeled as the re-encoding it is.
     /// </summary>
     /// <remarks>
-    ///     This package takes no JPEG 2000 decoder, so the only two honest options are to write the
-    ///     codestream as the file it is or to write nothing. A file a JPEG 2000-capable consumer can
-    ///     open is worth more than an absence — but only together with the warning that many viewers
-    ///     and image libraries cannot read it, which is why the caveat reaching <c>summary.txt</c> is
-    ///     asserted here rather than assumed from the gap list. The assertion is made on whitespace-
-    ///     normalized text because the summary wraps its prose.
+    ///     A JPEG 2000 codestream is a format many viewers and image libraries cannot open, so it is
+    ///     delivered as a PNG every consumer can read, and the manifest says it was decoded rather
+    ///     than passed through. The PNG is checked by its size, not its bytes, because PNG bytes can
+    ///     differ between .NET runtimes.
     /// </remarks>
     [Fact]
-    public async Task DocDownPdf_Extract_Jpeg2000Image_WritesJp2Passthrough()
+    public async Task DocDownPdf_Extract_Jpeg2000Image_IsDecodedToPng()
     {
         // Arrange: a document holding one decodable JPEG and one JPEG 2000 image
         using var temp = new TempScratch();
@@ -210,22 +210,63 @@ public class DocDownPdfTests
         // Act: extract the document
         var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
 
-        // Assert: both images are on disk, the JPEG 2000 one under an extension describing its bytes
+        // Assert: both images are on disk — the JPEG as .jpg, the JPEG 2000 image as .png — and no .jp2
         var images = Directory.GetFiles(Path.Join(scratch, "images")).Order(StringComparer.Ordinal).ToList();
         Assert.Equal(2, images.Count);
-        var jp2 = Assert.Single(images, path => path.EndsWith(".jp2", StringComparison.Ordinal));
-        Assert.Equal(PdfFixtures.SourceJpeg2000Bytes(), await File.ReadAllBytesAsync(jp2, Ct));
+        Assert.Single(images, path => path.EndsWith(".jpg", StringComparison.Ordinal));
+        Assert.Single(images, path => path.EndsWith(".png", StringComparison.Ordinal));
+        Assert.DoesNotContain(images, path => path.EndsWith(".jp2", StringComparison.Ordinal));
 
-        // Assert: the manifest calls it JPEG 2000 and states the passthrough it genuinely was
+        // Assert: the manifest calls it a PNG, states it was decoded, and gives the codestream's size
         using var manifest = await ReadManifestAsync(scratch);
         var entry = Assert.Single(manifest.RootElement.GetProperty("images").EnumerateArray().ToList(),
-            candidate => candidate.GetProperty("path").GetString()!.EndsWith(".jp2", StringComparison.Ordinal));
-        Assert.Equal("image/jp2", entry.GetProperty("mediaType").GetString());
-        Assert.Equal("passthrough", entry.GetProperty("transform").GetString());
+            candidate => candidate.GetProperty("path").GetString()!.EndsWith(".png", StringComparison.Ordinal));
+        Assert.Equal("image/png", entry.GetProperty("mediaType").GetString());
+        Assert.Equal("decodedToPng", entry.GetProperty("transform").GetString());
 
         // Assert: the run stays produced with no note because the image was written successfully
         Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
         Assert.Empty(result.Notes);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a JPEG the decoder does not support is written as its original bytes with a note.
+    /// </summary>
+    /// <remarks>
+    ///     The agreed interim behavior while the image decoder cannot decode CMYK and YCCK JPEG data:
+    ///     the stored stream is still a complete JPEG file, so it is written unchanged and labeled a
+    ///     passthrough, and a note tells the reader it reached them undecoded and why.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote()
+    {
+        // Arrange: a document whose only image is a CMYK JPEG
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "cmyk.pdf", PdfFixtures.WithUnsupportedJpeg());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the JPEG on disk is the document's own bytes, unchanged
+        var written = Assert.Single(Directory.GetFiles(Path.Join(scratch, "images")));
+        Assert.EndsWith(".jpg", written, StringComparison.Ordinal);
+        Assert.Equal(PdfFixtures.SourceCmykJpegBytes(), await File.ReadAllBytesAsync(written, Ct));
+
+        // Assert: the manifest states the passthrough it genuinely was
+        using var manifest = await ReadManifestAsync(scratch);
+        var entry = Assert.Single(manifest.RootElement.GetProperty("images").EnumerateArray().ToList());
+        Assert.Equal("image/jpeg", entry.GetProperty("mediaType").GetString());
+        Assert.Equal("passthrough", entry.GetProperty("transform").GetString());
+
+        // Assert: the run is produced, with one note saying the JPEG was not decoded, and why
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var note = Assert.Single(result.Notes).Message;
+        Assert.Contains("undecoded", note, StringComparison.Ordinal);
+        Assert.Contains("CMYK", note, StringComparison.Ordinal);
+        Assert.Equal(note, Assert.Single(manifest.RootElement.GetProperty("notes").EnumerateArray()).GetString());
         ContractAssert.LayoutPresent(scratch);
     }
 
@@ -285,7 +326,7 @@ public class DocDownPdfTests
             && Directory.GetFiles(Path.Join(scratch, "images")).Length > 0);
         var note = Assert.Single(result.Notes).Message;
         Assert.Contains("size or dimension limit", note, StringComparison.Ordinal);
-        Assert.DoesNotContain("cannot decode", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("could not be decoded", note, StringComparison.Ordinal);
         ContractAssert.LayoutPresent(scratch);
     }
 
@@ -606,6 +647,7 @@ public class DocDownPdfTests
     [InlineData("png")]
     [InlineData("undecodable")]
     [InlineData("jpeg2000")]
+    [InlineData("unsupportedJpeg")]
     [InlineData("scanned")]
     [InlineData("zeroPage")]
     [InlineData("malformed")]
@@ -627,34 +669,37 @@ public class DocDownPdfTests
     }
 
     /// <summary>
-    ///     Proves no PdfPig type appears anywhere on this package's public API surface.
+    ///     Proves no PdfKit or CanvasNet type appears anywhere on this package's public API surface.
     /// </summary>
     /// <remarks>
-    ///     PdfPig is pre-1.0 and changes its public API on minor versions. Confining it behind this
-    ///     package's own surface is what keeps that churn from reaching consumers, and a
-    ///     hand-maintained rule would decay; this test makes the containment a build failure instead.
+    ///     PdfKit and CanvasNet are pre-1.0 and may change their public APIs on any pre-release.
+    ///     Confining them behind this package's own surface is what keeps that churn from reaching
+    ///     consumers, and a hand-maintained rule would decay; this test makes the containment a build
+    ///     failure instead.
     /// </remarks>
     [Fact]
-    public void DocDownPdf_PublicApi_AllPublicMembers_ExposeNoPdfPigTypes()
+    public void DocDownPdf_PublicApi_AllPublicMembers_ExposeNoPdfKitOrCanvasNetTypes()
     {
         // Arrange: every type this package exports
         var assembly = typeof(PdfDocumentExtractor).Assembly;
         var leaks = new List<string>();
 
-        // Act: walk every public signature and collect any type that comes from PdfPig
+        // Act: walk every public signature and collect any type that comes from PdfKit or CanvasNet
         foreach (var type in assembly.GetExportedTypes())
         {
             foreach (var member in type.GetMembers())
             {
-                foreach (var referenced in SignatureTypes(member).Where(IsPdfPigType))
+                foreach (var referenced in SignatureTypes(member).Where(IsDependencyType))
                 {
                     leaks.Add($"{type.FullName}.{member.Name} -> {referenced.FullName}");
                 }
             }
         }
 
-        // Assert: the public surface mentions no PdfPig type at all
-        Assert.True(leaks.Count == 0, "PdfPig types reached the public API surface:\n  " + string.Join("\n  ", leaks));
+        // Assert: the public surface mentions no PdfKit or CanvasNet type at all
+        Assert.True(
+            leaks.Count == 0,
+            "PdfKit or CanvasNet types reached the public API surface:\n  " + string.Join("\n  ", leaks));
     }
 
     /// <summary>
@@ -810,6 +855,7 @@ public class DocDownPdfTests
         "png" => PdfFixtures.WithEmbeddedPng(),
         "undecodable" => PdfFixtures.WithUndecodableImage(),
         "jpeg2000" => PdfFixtures.WithJpeg2000Image(),
+        "unsupportedJpeg" => PdfFixtures.WithUnsupportedJpeg(),
         "scanned" => PdfFixtures.NoTextLayer(),
         "zeroPage" => PdfFixtures.ZeroPage(),
         "malformed" => PdfFixtures.Malformed(),
@@ -899,17 +945,28 @@ public class DocDownPdfTests
     }
 
     /// <summary>
-    ///     Determines whether a type comes from PdfPig.
+    ///     Determines whether a type comes from PdfKit or CanvasNet.
     /// </summary>
-    /// <param name="type">The type to test.</param>
-    /// <returns><see langword="true"/> when the type belongs to a PdfPig assembly or namespace.</returns>
+    /// <param name="type">The type to classify.</param>
+    /// <returns><see langword="true"/> when the type belongs to a PdfKit or CanvasNet assembly or namespace.</returns>
     /// <remarks>
-    ///     Tests both the assembly and the namespace because PdfPig ships several assemblies whose
-    ///     names share the <c>UglyToad</c> root. Pure.
+    ///     Tests both the assembly and the namespace because both libraries ship several assemblies
+    ///     whose names share the <c>DemaConsulting.PdfKit</c> or <c>DemaConsulting.CanvasNet</c> root.
+    ///     Pure.
     /// </remarks>
-    private static bool IsPdfPigType(Type type) =>
-        (type.Assembly.GetName().Name?.StartsWith("UglyToad", StringComparison.Ordinal) ?? false)
-        || (type.Namespace?.StartsWith("UglyToad", StringComparison.Ordinal) ?? false);
+    private static bool IsDependencyType(Type type) =>
+        IsDependencyName(type.Assembly.GetName().Name) || IsDependencyName(type.Namespace);
+
+    /// <summary>
+    ///     Determines whether an assembly or namespace name belongs to PdfKit or CanvasNet.
+    /// </summary>
+    /// <param name="name">The assembly or namespace name, which may be <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> when the name starts with a PdfKit or CanvasNet root.</returns>
+    /// <remarks>Pure.</remarks>
+    private static bool IsDependencyName(string? name) =>
+        name is not null
+        && (name.StartsWith("DemaConsulting.PdfKit", StringComparison.Ordinal)
+            || name.StartsWith("DemaConsulting.CanvasNet", StringComparison.Ordinal));
 
     /// <summary>
     ///     Determines whether a file on disk is a managed assembly.

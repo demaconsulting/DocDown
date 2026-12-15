@@ -59,19 +59,20 @@ public class PdfRenderingDocDownBuilderExtensionsTests
     }
 
     /// <summary>
-    ///     Proves no DemaConsulting.CanvasNet or DemaConsulting.CanvasNet.Pdf type appears on this
-    ///     package's public surface.
+    ///     Proves no DemaConsulting.CanvasNet, DemaConsulting.CanvasNet.Pdf, or DemaConsulting.PdfKit
+    ///     type appears on this package's public surface.
     /// </summary>
     /// <remarks>
     ///     Scans the public members of both public types for any signature type whose assembly is
-    ///     the rasterization stack. A leak there would drag the rasterizer's types into a host's
-    ///     compilation, which the separate-package design exists to prevent.
+    ///     the rasterization stack or the PDF parser the renderer opens documents with. A leak there
+    ///     would drag those types into a host's compilation, which the separate-package design exists
+    ///     to prevent.
     /// </remarks>
     [Fact]
     public void PublicApi_AllPublicMembers_ExposeNoCanvasNetTypes()
     {
         // Arrange: the forbidden assembly names on the public surface
-        var forbidden = new[] { "DemaConsulting.CanvasNet" };
+        var forbidden = new[] { "DemaConsulting.CanvasNet", "DemaConsulting.PdfKit" };
         var publicTypes = typeof(PdfRenderingDocDownBuilderExtensions).Assembly
             .GetExportedTypes();
 
@@ -93,7 +94,7 @@ public class PdfRenderingDocDownBuilderExtensionsTests
         }
 
         // Assert: the public surface mentions no rasterizer type at all
-        Assert.True(leaks.Count == 0, "CanvasNet rasterizer types reached the public API surface:\n  " + string.Join("\n  ", leaks));
+        Assert.True(leaks.Count == 0, "CanvasNet or PdfKit types reached the public API surface:\n  " + string.Join("\n  ", leaks));
     }
 
     /// <summary>

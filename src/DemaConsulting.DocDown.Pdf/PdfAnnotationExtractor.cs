@@ -1,8 +1,6 @@
 using System.Globalization;
 using DemaConsulting.DocDown.Core;
-using UglyToad.PdfPig.Annotations;
-using UglyToad.PdfPig.Content;
-using UglyToad.PdfPig.Tokens;
+using DemaConsulting.PdfKit;
 
 namespace DemaConsulting.DocDown.Pdf;
 
@@ -48,16 +46,17 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         is characterized by a test rather than changed.
 ///     </para>
 ///     <para>
-///         The author is read from the annotation dictionary's <c>/T</c> entry, because PdfPig's
-///         <see cref="Annotation"/> exposes no author member of its own. A PDF may store that entry
-///         as either a literal or a hexadecimal string, so both are read; an annotation that names no
-///         author yields <see langword="null"/> rather than a placeholder, because "the document did
-///         not say who wrote this" and "someone called Unknown wrote this" are different claims and
-///         only the first is true.
+///         The author is the annotation's <c>/T</c> entry, which PdfKit decodes from either a
+///         literal or a hexadecimal string as <see cref="PdfAnnotation.Title"/>; an annotation that
+///         names no author yields <see langword="null"/> rather than a placeholder, because "the
+///         document did not say who wrote this" and "someone called Unknown wrote this" are different
+///         claims and only the first is true.
 ///     </para>
 ///     <para>
-///         Annotation reading is contained per page: a page whose annotations cannot be read is
-///         counted and explained in a plain note rather than being allowed to abort an extraction
+///         Annotation reading is contained per page. PdfKit skips an annotation entry it cannot read
+///         and reports it as an issue; a page with such an issue keeps the comments that were read
+///         and is named in a plain note, and any other fault while reading a page drops only that
+///         page's comments and is named in the same note. Neither is allowed to abort an extraction
 ///         whose text and images were perfectly readable. Stateless and thread-safe; the collected
 ///         results live for the duration of a single call.
 ///     </para>
@@ -105,29 +104,31 @@ internal static class PdfAnnotationExtractor
     ///         is machinery rather than commentary.
     ///     </para>
     /// </remarks>
-    private static readonly HashSet<AnnotationType> CommentaryAnnotationTypes =
+    private static readonly HashSet<string> CommentaryAnnotationTypes =
         [
+            with(StringComparer.Ordinal),
+
             // Purpose-built commentary
-            AnnotationType.Text,
-            AnnotationType.FreeText,
-            AnnotationType.Popup,
+            "Text",
+            "FreeText",
+            "Popup",
 
             // Text markup, kept only when a remark is attached
-            AnnotationType.Highlight,
-            AnnotationType.Underline,
-            AnnotationType.Squiggly,
-            AnnotationType.StrikeOut,
+            "Highlight",
+            "Underline",
+            "Squiggly",
+            "StrikeOut",
 
             // Drawn and attached markup, kept only when a remark is attached
-            AnnotationType.Line,
-            AnnotationType.Square,
-            AnnotationType.Circle,
-            AnnotationType.Polygon,
-            AnnotationType.PolyLine,
-            AnnotationType.Stamp,
-            AnnotationType.Caret,
-            AnnotationType.Ink,
-            AnnotationType.FileAttachment
+            "Line",
+            "Square",
+            "Circle",
+            "Polygon",
+            "PolyLine",
+            "Stamp",
+            "Caret",
+            "Ink",
+            "FileAttachment"
         ];
 
     /// <summary>The maximum number of page numbers named in the unreadable-annotations note.</summary>
@@ -159,11 +160,11 @@ internal static class PdfAnnotationExtractor
     /// <remarks>
     ///     Document order is preserved because <c>review-comments.md</c> renders comments in the order
     ///     they were reported, and a reader scanning that file expects to travel through the document
-    ///     rather than to jump about it. Side effect: records a note on the sink when a page's
+    ///     rather than to jump about it. Side effect: records a note on the sink when any of a page's
     ///     annotations could not be read; otherwise reads only.
     /// </remarks>
     internal static IReadOnlyList<PdfReviewAnnotation> Extract(
-        IReadOnlyList<Page> pages, IExtractionSink sink, CancellationToken cancellationToken)
+        IReadOnlyList<PdfPage> pages, IExtractionSink sink, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(pages);
         ArgumentNullException.ThrowIfNull(sink);
@@ -176,13 +177,11 @@ internal static class PdfAnnotationExtractor
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (TryReadPageComments(page, out var pageComments))
+            var complete = TryReadPageComments(page, out var pageComments);
+            comments.AddRange(pageComments);
+            if (!complete)
             {
-                comments.AddRange(pageComments);
-            }
-            else
-            {
-                unreadablePages.Add(page.Number);
+                unreadablePages.Add(page.Index + 1);
             }
         }
 
@@ -195,30 +194,33 @@ internal static class PdfAnnotationExtractor
     ///     exception.
     /// </summary>
     /// <param name="page">The page to read.</param>
-    /// <param name="comments">The page's reviewer comments when the read succeeded; otherwise empty.</param>
+    /// <param name="comments">
+    ///     The reviewer comments read from the page: every comment PdfKit could read, or empty when
+    ///     reading the page faulted.
+    /// </param>
     /// <returns>
-    ///     <see langword="true"/> when the page's annotations were read and converted;
-    ///     <see langword="false"/> when the document's annotation structures defeated the parser.
+    ///     <see langword="true"/> when every annotation on the page was read; <see langword="false"/>
+    ///     when PdfKit skipped an unreadable annotation entry or reading the page faulted.
     /// </returns>
     /// <remarks>
-    ///     The annotations of a page are enumerated lazily, and so is this method's own conversion
-    ///     step, so a malformed annotation dictionary can surface either while the sequence is walked
-    ///     or while <see cref="ToReviewComment"/>/<see cref="ReadAuthor"/> inspect one annotation's
-    ///     type, content, or <c>/T</c> entry. Both are therefore materialized inside the same guard,
-    ///     which is what makes the failure attributable to one page rather than escaping past it.
-    ///     Containment matters because an unguarded fault would turn a PDF whose text and images
-    ///     extracted perfectly into an unreadable document on account of a single damaged comment —
-    ///     losing far more than the comment was worth. Reads only.
+    ///     PdfKit never throws for malformed annotation data; it skips an entry it cannot read (no
+    ///     valid <c>/Rect</c>, a dangling reference, a value that is not a dictionary) and reports it
+    ///     as an issue, which is what lets the readable comments on the same page survive. Reading
+    ///     and conversion still run inside one guard, so any other fault is attributable to this page
+    ///     rather than escaping past it. Containment matters because an unguarded fault would turn a
+    ///     PDF whose text and images extracted perfectly into an unreadable document on account of a
+    ///     single damaged comment — losing far more than the comment was worth. Reads only.
     /// </remarks>
-    private static bool TryReadPageComments(Page page, out IReadOnlyList<PdfReviewAnnotation> comments)
+    private static bool TryReadPageComments(PdfPage page, out IReadOnlyList<PdfReviewAnnotation> comments)
     {
         try
         {
-            comments = page.GetAnnotations()
-                .Select(annotation => ToReviewComment(annotation, page.Number))
+            var pageNumber = page.Index + 1;
+            comments = page.GetAnnotations(out var issues)
+                .Select(annotation => ToReviewComment(annotation, pageNumber))
                 .OfType<PdfReviewAnnotation>()
                 .ToList();
-            return true;
+            return issues.Count == 0;
         }
 #pragma warning disable CA1031 // Any parser fault here is reported as a note, never allowed to abort an otherwise good extraction
         catch (Exception)
@@ -246,46 +248,35 @@ internal static class PdfAnnotationExtractor
     ///     document records it, the same promise every other backend keeps, so leading or trailing
     ///     spaces a reviewer actually typed are kept rather than silently dropped. Pure.
     /// </remarks>
-    private static PdfReviewAnnotation? ToReviewComment(Annotation annotation, int pageNumber)
+    private static PdfReviewAnnotation? ToReviewComment(PdfAnnotation annotation, int pageNumber)
     {
-        var body = annotation.Content;
-        return CommentaryAnnotationTypes.Contains(annotation.Type) && !string.IsNullOrWhiteSpace(body)
+        var body = annotation.Contents;
+        return annotation.Subtype is { } subtype
+               && CommentaryAnnotationTypes.Contains(subtype.Value)
+               && !string.IsNullOrWhiteSpace(body)
             ? new PdfReviewAnnotation(pageNumber, ReadAuthor(annotation), body)
             : null;
     }
 
     /// <summary>
-    ///     Reads the annotation's author from its dictionary's <c>/T</c> entry.
+    ///     Reads the annotation's author from its <c>/T</c> entry.
     /// </summary>
-    /// <param name="annotation">The annotation whose dictionary is inspected.</param>
+    /// <param name="annotation">The annotation whose author is read.</param>
     /// <returns>
-    ///     The author's name, or <see langword="null"/> when the annotation names no author or names
-    ///     one with no text in it.
+    ///     The author's name, trimmed, or <see langword="null"/> when the annotation names no author
+    ///     or names one with no text in it.
     /// </returns>
     /// <remarks>
-    ///     PdfPig's annotation type exposes no author member, so the PDF title entry — which is where
-    ///     a reader stores the commenter's name — is read from the raw dictionary. A PDF may hold a
-    ///     string as either a literal or a hexadecimal string and both are legal for this entry, so
-    ///     both forms are accepted; any other token shape is a malformed value and yields no author
-    ///     rather than a rendering of whatever it was. Returning <see langword="null"/> for an absent
-    ///     author is deliberate: Core renders an unattributed comment as such, and fabricating a name
-    ///     here would put a claim in the output that the document never made. Pure.
+    ///     The <c>/T</c> entry is where a reader stores the commenter's name. PdfKit decodes it from a
+    ///     literal or a hexadecimal string and yields <see langword="null"/> for any other value
+    ///     shape, so a malformed value yields no author rather than a rendering of whatever it was.
+    ///     Returning <see langword="null"/> for an absent author is deliberate: Core renders an
+    ///     unattributed comment as such, and fabricating a name here would put a claim in the output
+    ///     that the document never made. Pure.
     /// </remarks>
-    private static string? ReadAuthor(Annotation annotation)
+    private static string? ReadAuthor(PdfAnnotation annotation)
     {
-        if (annotation.AnnotationDictionary is not { } dictionary ||
-            !dictionary.TryGet(NameToken.T, out var token))
-        {
-            return null;
-        }
-
-        var name = token switch
-        {
-            StringToken literal => literal.Data,
-            HexToken hex => hex.Data,
-            _ => null
-        };
-
+        var name = annotation.Title;
         return string.IsNullOrWhiteSpace(name) ? null : name.Trim();
     }
 
@@ -293,7 +284,7 @@ internal static class PdfAnnotationExtractor
     ///     Reports a plain note naming the pages whose annotations could not be read.
     /// </summary>
     /// <param name="sink">The sink to report through.</param>
-    /// <param name="unreadablePages">The 1-based numbers of the pages that defeated the parser.</param>
+    /// <param name="unreadablePages">The 1-based numbers of the pages with an annotation that could not be read.</param>
     /// <param name="selectedPages">The number of pages the extraction walked.</param>
     /// <remarks>
     ///     An attempted step that could not complete is exactly what an
@@ -317,8 +308,8 @@ internal static class PdfAnnotationExtractor
 
         sink.ReportNote(new ExtractionNote(
             $"Annotations could not be read on {unreadablePages.Count.ToString(CultureInfo.InvariantCulture)} of "
-            + $"{selectedPages.ToString(CultureInfo.InvariantCulture)} selected pages (pages {pageList}); any "
-            + "reviewer comments those pages carried are not included."));
+            + $"{selectedPages.ToString(CultureInfo.InvariantCulture)} selected pages (pages {pageList}); "
+            + "reviewer comments in the unreadable annotations are not included."));
     }
 }
 

@@ -368,7 +368,9 @@ public class PdfDocumentExtractorTests
     ///     The extractor deliberately does not translate parser faults itself: Core catches any
     ///     backend exception and turns it into a structured failure with the full layout still
     ///     written, so translating here would duplicate that machinery and lose the parser's own
-    ///     explanation. This test pins that contract at the unit boundary.
+    ///     explanation. This test pins that contract at the unit boundary. The parser repairs the
+    ///     truncated file but recovers no page from it, which the extractor reports as damage rather
+    ///     than as an empty document.
     /// </remarks>
     [Fact]
     public async Task PdfDocumentExtractor_ExtractAsync_MalformedDocument_PropagatesParserFaultForCore()
@@ -376,10 +378,12 @@ public class PdfDocumentExtractorTests
         // Arrange: a truncated document with no cross-reference table
         var sink = new RecordingSink();
 
-        // Act + Assert: the parser's own fault surfaces rather than being flattened into an outcome
+        // Act + Assert: the fault surfaces rather than being flattened into an outcome, and says why
         var exception = await Assert.ThrowsAnyAsync<Exception>(
             async () => await ExtractAsync(PdfFixtures.Malformed(), sink));
         Assert.False(string.IsNullOrWhiteSpace(exception.Message));
+        Assert.IsType<InvalidDataException>(exception);
+        Assert.Contains("damaged", exception.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -395,6 +399,9 @@ public class PdfDocumentExtractorTests
         var exception = await Assert.ThrowsAnyAsync<Exception>(
             async () => await ExtractAsync(PdfFixtures.Encrypted(), sink));
         Assert.Contains("encrypted", exception.Message, StringComparison.OrdinalIgnoreCase);
+
+        // Assert: the parser's own exception is kept as the cause, so its explanation is not lost
+        Assert.IsAssignableFrom<global::DemaConsulting.PdfKit.PdfException>(exception.InnerException);
     }
 
     /// <summary>

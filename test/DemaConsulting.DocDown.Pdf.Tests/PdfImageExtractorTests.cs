@@ -1,3 +1,4 @@
+using DemaConsulting.CanvasNet.Codecs;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.Pdf.Tests.TestData;
 using DemaConsulting.DocDown.TestSupport;
@@ -61,6 +62,11 @@ public class PdfImageExtractorTests
         Assert.Equal("image/png", recorded.Hint.MediaType);
         Assert.Equal(ImageTransform.DecodedToPng, recorded.Hint.Transform);
         Assert.NotEqual(ImageTransform.Passthrough, recorded.Hint.Transform);
+
+        // Assert: and they really are a PNG of the embedded image's size
+        using var surface = PngCodec.Load(new MemoryStream(recorded.Content));
+        Assert.Equal(8, surface.Width);
+        Assert.Equal(8, surface.Height);
     }
 
     /// <summary>
@@ -84,12 +90,16 @@ public class PdfImageExtractorTests
     }
 
     /// <summary>
-    ///     Proves a JPEG 2000 image is written verbatim as <c>.jp2</c> and labeled as a passthrough.
+    ///     Proves a JPEG 2000 image is decoded to PNG and labeled as the re-encoding it is.
     /// </summary>
+    /// <remarks>
+    ///     PNG bytes can differ between .NET runtimes, so the written image is checked by decoding it
+    ///     and comparing its pixels with the lossless codestream's known content, not by its bytes.
+    /// </remarks>
     [Fact]
-    public async Task PdfImageExtractor_AddImage_JpxImage_WritesJp2PassthroughWithoutExtraNote()
+    public async Task PdfImageExtractor_AddImage_JpxImage_SetsDecodedToPngTransformHint()
     {
-        // Arrange: a document with one decodable JPEG and one JPEG 2000 image
+        // Arrange: a document with one JPEG and one JPEG 2000 image
         var sink = new RecordingSink();
 
         // Act: extract its images
@@ -100,14 +110,23 @@ public class PdfImageExtractorTests
         Assert.Equal(2, result.Written);
         Assert.Equal(2, sink.Images.Count);
 
-        // Assert: the JPEG 2000 image is the exact embedded codestream, typed and labeled honestly
+        // Assert: the JPEG 2000 image is a PNG, labeled as decoded, with the codestream's size
         var recorded = sink.Images[1];
-        Assert.Equal(PdfFixtures.SourceJpeg2000Bytes(), recorded.Content);
-        Assert.Equal("image/jp2", recorded.Hint.MediaType);
-        Assert.Equal(ImageTransform.Passthrough, recorded.Hint.Transform);
+        Assert.Equal("image/png", recorded.Hint.MediaType);
+        Assert.Equal(ImageTransform.DecodedToPng, recorded.Hint.Transform);
+        Assert.Equal(8, recorded.Hint.WidthPx);
+        Assert.Equal(8, recorded.Hint.HeightPx);
 
-        // Assert: nothing was left incomplete, because the image was written successfully
-        Assert.Empty(sink.Notes);
+        // Assert: and its pixels are the codestream's, corner to corner
+        using var surface = PngCodec.Load(new MemoryStream(recorded.Content));
+        Assert.Equal(8, surface.Width);
+        Assert.Equal(8, surface.Height);
+        foreach (var (x, y) in new[] { (0, 0), (7, 0), (0, 7), (7, 7), (3, 5) })
+        {
+            var expected = PdfFixtures.Jpeg2000PixelAt(x, y);
+            var actual = surface[x, y];
+            Assert.Equal(expected, (actual.R, actual.G, actual.B));
+        }
     }
 
     /// <summary>
@@ -127,9 +146,9 @@ public class PdfImageExtractorTests
         Assert.Equal(1, result.Written);
         Assert.Single(sink.Images);
 
-        // Assert: the note names the encoding, the count, and the consequence
+        // Assert: the note names the encoding, the decoder's reason, the count, and the consequence
         var note = SingleNoteMessage(sink);
-        Assert.Contains("JBIG2Decode: 1", note, StringComparison.Ordinal);
+        Assert.Contains("JBIG2Decode (JBIG2Decode is not supported): 1", note, StringComparison.Ordinal);
         Assert.Contains("1 of 2", note, StringComparison.Ordinal);
         Assert.Contains("were not written", note, StringComparison.Ordinal);
     }
@@ -151,7 +170,7 @@ public class PdfImageExtractorTests
         Assert.Equal(0, result.Written);
         var note = SingleNoteMessage(sink);
         Assert.Contains("size or dimension limit", note, StringComparison.Ordinal);
-        Assert.DoesNotContain("cannot decode", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("could not be decoded", note, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -194,10 +213,10 @@ public class PdfImageExtractorTests
     }
 
     /// <summary>
-    ///     Proves a JPEG 2000 codestream is passed through in its own encoding like a JPEG.
+    ///     Proves a JPEG 2000 image is delivered as a PNG with nothing to explain.
     /// </summary>
     [Fact]
-    public async Task PdfImageExtractor_Extract_Jpeg2000Image_WritesSourceEncodingWithoutNote()
+    public async Task PdfImageExtractor_Extract_Jpeg2000Image_WritesPngWithoutNote()
     {
         // Arrange: a document holding a JPEG and a JPEG 2000 image
         var sink = new RecordingSink();
@@ -205,10 +224,48 @@ public class PdfImageExtractorTests
         // Act: extract with the default options
         var result = await ExtractAsync(PdfFixtures.WithJpeg2000Image(), sink, new ExtractionOptions());
 
-        // Assert: both images are delivered in their true encodings with nothing to explain
+        // Assert: both images are delivered — the JPEG as itself, the JPEG 2000 image as a PNG — and nothing is reported
         Assert.Equal(2, result.Written);
-        Assert.Equal("image/jp2", sink.Images[1].Hint.MediaType);
+        Assert.Equal("image/jpeg", sink.Images[0].Hint.MediaType);
+        Assert.Equal("image/png", sink.Images[1].Hint.MediaType);
         Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves a JPEG the decoder does not support is written as its original bytes, with a note.
+    /// </summary>
+    /// <remarks>
+    ///     The stored stream of a <c>DCTDecode</c> image is a complete JPEG file even when the decoder
+    ///     cannot decode its color model, so it is written unchanged — a passthrough, compared here
+    ///     byte for byte against the source — and the note says it was not decoded and why.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote()
+    {
+        // Arrange: a document whose only image is a CMYK JPEG
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(PdfFixtures.WithUnsupportedJpeg(), sink);
+
+        // Assert: the image is written as the exact source JPEG, labeled a passthrough
+        Assert.Equal(1, result.Found);
+        Assert.Equal(1, result.Written);
+        var recorded = Assert.Single(sink.Images);
+        Assert.Equal(PdfFixtures.SourceCmykJpegBytes(), recorded.Content);
+        Assert.Equal("image/jpeg", recorded.Hint.MediaType);
+        Assert.Equal(ImageTransform.Passthrough, recorded.Hint.Transform);
+        Assert.Equal(8, recorded.Hint.WidthPx);
+        Assert.Equal(8, recorded.Hint.HeightPx);
+
+        // Assert: and one note says it was passed through undecoded, with the decoder's reason
+        var note = SingleNoteMessage(sink);
+        Assert.Contains("1 of 1", note, StringComparison.Ordinal);
+        Assert.Contains("undecoded", note, StringComparison.Ordinal);
+        Assert.Contains("CMYK", note, StringComparison.Ordinal);
+        Assert.DoesNotContain(".:", note, StringComparison.Ordinal);
+        Assert.Contains("page 1 image 1", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("not written", note, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -262,12 +319,11 @@ public class PdfImageExtractorTests
     {
         // Arrange: a valid document but no sink
         using var document = PdfFixtures.Open(PdfFixtures.SimpleText());
-        var pages = document.GetPages().ToList();
 
         // Act + Assert: the sink is the unit's only output channel and is mandatory
         await Assert.ThrowsAsync<ArgumentNullException>(
             async () => await global::DemaConsulting.DocDown.Pdf.PdfImageExtractor.ExtractAsync(
-                pages, null!, new ExtractionOptions(), Ct));
+                document, document.Pages, null!, new ExtractionOptions(), Ct));
     }
 
     /// <summary>
@@ -281,9 +337,8 @@ public class PdfImageExtractorTests
 
         // Act: extract its images
         using var document = PdfFixtures.Open(PdfFixtures.WithEmbeddedJpeg());
-        var pages = document.GetPages().ToList();
         var result = await global::DemaConsulting.DocDown.Pdf.PdfImageExtractor.ExtractAsync(
-            pages, sink, new ExtractionOptions(), Ct);
+            document, document.Pages, sink, new ExtractionOptions(), Ct);
 
         // Assert: the image was offered to the sink but no link or written count results
         Assert.Equal(1, sink.Offered);
@@ -312,9 +367,8 @@ public class PdfImageExtractorTests
         byte[] bytes, RecordingSink sink, ExtractionOptions? options = null)
     {
         using var document = PdfFixtures.Open(bytes);
-        var pages = document.GetPages().ToList();
         return await global::DemaConsulting.DocDown.Pdf.PdfImageExtractor.ExtractAsync(
-            pages, sink, options ?? new ExtractionOptions(), Ct);
+            document, document.Pages, sink, options ?? new ExtractionOptions(), Ct);
     }
 }
 

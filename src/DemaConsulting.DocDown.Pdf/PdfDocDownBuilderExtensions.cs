@@ -13,8 +13,9 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         PDF package — one call, one visible edge from the host to this assembly.
 ///     </para>
 ///     <para>
-///         Deliberately free of any PdfPig type, so a host can reference the registration surface
-///         without the PDF parser's types entering its compilation. All members are static and
+///         Deliberately free of any PdfKit or CanvasNet type, so a host can reference the
+///         registration surface without the PDF parser's or image decoder's types entering its
+///         compilation. All members are static and
 ///         thread-safe; the builder they mutate is not.
 ///     </para>
 /// </remarks>

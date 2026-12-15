@@ -1,12 +1,9 @@
-using UglyToad.PdfPig.Content;
-using UglyToad.PdfPig.Core;
-using UglyToad.PdfPig.Fonts.Standard14Fonts;
-using UglyToad.PdfPig.Writer;
+using DemaConsulting.PdfKit;
 
 namespace DemaConsulting.DocDown.Tool.Tests.TestData;
 
 /// <summary>
-///     Builds the PDF documents the tool tests drive the CLI against, at test time, from PdfPig's
+///     Builds the PDF documents the tool tests drive the CLI against, at test time, from PdfKit's
 ///     document writer.
 /// </summary>
 /// <remarks>
@@ -23,13 +20,14 @@ internal static class ToolPdfFixtures
     /// <returns>The bytes of the built document.</returns>
     public static byte[] SimpleText()
     {
-        using var builder = new PdfDocumentBuilder { IncludeDocumentInformation = true };
-        builder.DocumentInformation.Title = "DocDown Tool Fixture";
-        builder.DocumentInformation.Author = "DocDown Test Suite";
-        var font = builder.AddStandard14Font(Standard14Font.Helvetica);
-        var page = builder.AddPage(PageSize.A4);
-        page.AddText("Introduction", 18, new PdfPoint(40, 700), font);
-        page.AddText("The quick brown fox jumps over the lazy dog.", 12, new PdfPoint(40, 660), font);
-        return builder.Build();
+        using var document = PdfDocument.Create();
+        document.Info.Title = "DocDown Tool Fixture";
+        document.Info.Author = "DocDown Test Suite";
+        var content = document.AddPage(PdfPageSize.A4).BeginContent();
+        content.BeginText().SetFont(PdfStandardFont.Helvetica, 18).MoveText(40, 700).ShowText("Introduction").EndText();
+        content.BeginText().SetFont(PdfStandardFont.Helvetica, 12).MoveText(40, 660)
+            .ShowText("The quick brown fox jumps over the lazy dog.").EndText();
+        content.Finish();
+        return document.ToArray();
     }
 }

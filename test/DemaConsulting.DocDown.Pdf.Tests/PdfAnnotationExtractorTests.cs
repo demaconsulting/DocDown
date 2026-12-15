@@ -276,10 +276,9 @@ public class PdfAnnotationExtractorTests
     /// </summary>
     /// <remarks>
     ///     Containment is the point: a single broken annotation reference must not cost a reader the
-    ///     comments on every other page, still less the document's text. PdfPig's lenient parser
-    ///     absorbs this particular damage and simply reports no annotations for the page, so no note
-    ///     is due here — the note exists for damage severe enough to fault the parser mid-walk, which
-    ///     no fixture buildable here could provoke.
+    ///     comments on every other page, still less the document's text. PdfKit skips the dangling
+    ///     entry and reports it as an issue, so the damaged page is also named in the note, while the
+    ///     intact page's comment is unaffected.
     /// </remarks>
     [Fact]
     public void PdfAnnotationExtractor_Extract_DamagedAnnotationReference_KeepsOtherPagesComments()
@@ -295,6 +294,10 @@ public class PdfAnnotationExtractorTests
         Assert.Equal("This page survived.", survivor.Body);
         Assert.Equal("Erin Checker", survivor.Author);
         Assert.Equal(2, survivor.PageNumber);
+
+        // Assert: and the damaged page, only, is named as having an unreadable annotation
+        var note = Assert.Single(sink.Notes);
+        Assert.Contains("Annotations could not be read on 1 of 2 selected pages (pages 1)", note.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -357,7 +360,6 @@ public class PdfAnnotationExtractorTests
     private static IReadOnlyList<global::DemaConsulting.DocDown.Pdf.PdfReviewAnnotation> Extract(byte[] bytes, RecordingSink sink)
     {
         using var document = PdfFixtures.Open(bytes);
-        var pages = document.GetPages().ToList();
-        return global::DemaConsulting.DocDown.Pdf.PdfAnnotationExtractor.Extract(pages, sink, Ct);
+        return global::DemaConsulting.DocDown.Pdf.PdfAnnotationExtractor.Extract(document.Pages, sink, Ct);
     }
 }

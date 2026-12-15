@@ -1,5 +1,6 @@
 using DemaConsulting.DocDown.Pdf.Tests.TestData;
-using UglyToad.PdfPig.Content;
+using DemaConsulting.PdfKit;
+using DemaConsulting.PdfKit.Layout;
 
 namespace DemaConsulting.DocDown.Pdf.Tests;
 
@@ -26,10 +27,10 @@ public class PdfTextExtractorTests
     {
         // Arrange: a one-page document with a heading line above a body line
         using var document = PdfFixtures.Open(PdfFixtures.SimpleText());
-        var pages = document.GetPages().ToList();
+        var pages = document.Pages;
 
         // Act: render the page
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(pages, "Simple", [], Ct);
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, "Simple", [], Ct);
 
         // Assert: both lines are present and the upper one comes first, as a reader would read them
         Assert.True(result.ParagraphCount > 0);
@@ -39,24 +40,25 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
-    ///     Proves the extractor does not simply emit PdfPig's raw page text.
+    ///     Proves the extractor does not simply emit the page's raw content-order text.
     /// </summary>
     /// <remarks>
-    ///     PdfPig's own documentation warns against <c>Page.Text</c> because it is content-stream draw
-    ///     order, not reading order, and it concatenates glyphs with no word or paragraph boundaries.
-    ///     Asserting that the output differs from it — while still containing the same words — is what
-    ///     makes the prohibition testable rather than merely stated in a design document.
+    ///     The raw letters of a page are in content-stream draw order, not reading order, and
+    ///     concatenated they carry no word or paragraph boundaries. Asserting that the output differs
+    ///     from that run — while still containing the same words — is what makes the prohibition
+    ///     testable rather than merely stated in a design document.
     /// </remarks>
     [Fact]
     public void PdfTextExtractor_Extract_AnyPage_ProducesStructureRawPageTextDoesNot()
     {
         // Arrange: a page whose raw text is a single undifferentiated run
         using var document = PdfFixtures.Open(PdfFixtures.SimpleText());
-        var pages = document.GetPages().ToList();
-        var rawPageText = pages[0].Text;
+        var pages = document.Pages;
+        var rawPageText = string.Concat(
+            global::DemaConsulting.PdfKit.PdfTextExtractor.Extract(pages[0], null, Ct).Letters.Select(letter => letter.Text));
 
         // Act: render the page through the structured pipeline
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(pages, null, [], Ct);
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], Ct);
 
         // Assert: the output is not the raw concatenation, yet carries the same words
         Assert.NotEqual(rawPageText, result.Markdown);
@@ -76,10 +78,10 @@ public class PdfTextExtractorTests
     {
         // Arrange: a three-page document
         using var document = PdfFixtures.Open(PdfFixtures.MultiPage(3));
-        var pages = document.GetPages().ToList();
+        var pages = document.Pages;
 
         // Act: render every page
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(pages, null, [], Ct);
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], Ct);
 
         // Assert: each page contributes its own marker, in order
         Assert.Contains("<!-- docdown:page 1 -->", result.Markdown, StringComparison.Ordinal);
@@ -97,10 +99,10 @@ public class PdfTextExtractorTests
     {
         // Arrange: a single page and a declared document title
         using var document = PdfFixtures.Open(PdfFixtures.SimpleText());
-        var pages = document.GetPages().ToList();
+        var pages = document.Pages;
 
         // Act: render with the title supplied
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(pages, "Quarterly Report", [], Ct);
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, "Quarterly Report", [], Ct);
 
         // Assert: the title is the document's first heading, so content.md is self-identifying
         Assert.StartsWith("# Quarterly Report", result.Markdown, StringComparison.Ordinal);
@@ -114,11 +116,11 @@ public class PdfTextExtractorTests
     {
         // Arrange: a two-page document and one image attributed to the second page
         using var document = PdfFixtures.Open(PdfFixtures.MultiPage(2));
-        var pages = document.GetPages().ToList();
+        var pages = document.Pages;
         var images = new[] { new global::DemaConsulting.DocDown.Pdf.PdfExtractedImage(2, "images/0001-figure.png", "page 2 image 1") };
 
         // Act: render with the image supplied
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(pages, null, images, Ct);
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, images, Ct);
 
         // Assert: the link uses the path the sink allocated, and sits after its own page's marker
         Assert.Contains("![page 2 image 1](images/0001-figure.png)", result.Markdown, StringComparison.Ordinal);
@@ -135,10 +137,10 @@ public class PdfTextExtractorTests
     {
         // Arrange: a purely graphical page
         using var document = PdfFixtures.Open(PdfFixtures.NoTextLayer());
-        var pages = document.GetPages().ToList();
+        var pages = document.Pages;
 
         // Act: render the page
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(pages, null, [], Ct);
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], Ct);
 
         // Assert: the absence of a text layer becomes empty text output with zero counts
         Assert.Equal(0, result.HeadingCount);
@@ -157,13 +159,15 @@ public class PdfTextExtractorTests
     [Fact]
     public void PdfTextExtractor_Extract_UntaggedDocument_EmitsParagraphsWithoutInventedHeadings()
     {
-        // Arrange: an untagged document, confirmed to carry no marked-content structure
+        // Arrange: an untagged document, confirmed to be laid out from geometry rather than structure
         using var document = PdfFixtures.Open(PdfFixtures.SimpleText());
-        var pages = document.GetPages().ToList();
-        Assert.Empty(pages[0].GetMarkedContents());
+        var pages = document.Pages;
+        var layout = PdfLayoutAnalyzer.Analyze(document, null, Ct);
+        Assert.False(layout.IsTagged);
+        Assert.Equal(PdfLayoutSource.Geometry, layout.Pages[0].Source);
 
         // Act: render without a document title, so any heading present must have been inferred
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(pages, null, [], Ct);
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], Ct);
 
         // Assert: the text is present but no heading was invented for it
         Assert.Contains("Introduction", result.Markdown, StringComparison.Ordinal);
@@ -177,10 +181,11 @@ public class PdfTextExtractorTests
     public void PdfTextExtractor_Extract_NoPages_ProducesZeroCountsAndNoMarkers()
     {
         // Arrange: no pages at all, as a zero-page document produces
-        var pages = Array.Empty<Page>();
+        using var document = PdfFixtures.Open(PdfFixtures.ZeroPage());
+        var pages = Array.Empty<PdfPage>();
 
         // Act: render nothing
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(pages, null, [], Ct);
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], Ct);
 
         // Assert: the result is empty and honest rather than an exception
         Assert.Equal(0, result.HeadingCount);
@@ -189,13 +194,43 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
+    ///     Proves headings the tagged structure declares become markdown headings at their level.
+    /// </summary>
+    /// <remarks>
+    ///     The positive half of the heading rule: a numbered heading tag keeps its level, an
+    ///     unnumbered heading tag is written one level below the document title, and a paragraph tag
+    ///     stays a paragraph.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_TaggedHeadings_RendersMarkdownHeadingsAtDeclaredLevel()
+    {
+        // Arrange: a tagged page carrying an H1, an unnumbered H, and a P element
+        using var document = PdfFixtures.Open(PdfFixtures.WithTaggedHeadings());
+        var pages = document.Pages;
+
+        // Act: render without a document title, so every heading present came from the tags
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], Ct);
+
+        // Assert: both declared headings are written at their level, and the paragraph is not a heading
+        Assert.Contains("# Introduction\n", result.Markdown, StringComparison.Ordinal);
+        Assert.Contains("## Background\n", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("# The quick brown fox", result.Markdown, StringComparison.Ordinal);
+        Assert.Contains("The quick brown fox jumps over the lazy dog.", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(2, result.HeadingCount);
+        Assert.Equal(1, result.ParagraphCount);
+    }
+
+    /// <summary>
     ///     Proves a null page list is rejected as a caller error.
     /// </summary>
     [Fact]
     public void PdfTextExtractor_Extract_NullPages_ThrowsArgumentNullException()
     {
-        // Act + Assert: the pages are the unit's only input and are mandatory
+        // Arrange: a valid document but no page list
+        using var document = PdfFixtures.Open(PdfFixtures.SimpleText());
+
+        // Act + Assert: the pages are the unit's input and are mandatory
         Assert.Throws<ArgumentNullException>(
-            () => global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(null!, null, [], Ct));
+            () => global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, null!, null, [], Ct));
     }
 }

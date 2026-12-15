@@ -1,24 +1,35 @@
 using DemaConsulting.CanvasNet.Codecs;
-using DemaConsulting.CanvasNet.Pdf;
+using CanvasPdfDocument = DemaConsulting.CanvasNet.Pdf.PdfDocument;
+using KitPdfDocument = DemaConsulting.PdfKit.PdfDocument;
 
 namespace DemaConsulting.DocDown.Pdf.Rendering;
 
 /// <summary>
 ///     The single rasterization seam of this package: it rasterizes one PDF page to a PNG through
-///     DemaConsulting.CanvasNet.Pdf, a fully-managed PDF rasterizer.
+///     DemaConsulting.CanvasNet.Pdf, a fully-managed PDF rasterizer, over a document opened with
+///     DemaConsulting.PdfKit.
 /// </summary>
 /// <remarks>
 ///     <para>
-///         Every CanvasNet.Pdf/CanvasNet call lives here so the rest of the package — and the rest
-///         of DocDown — stays decoupled from the exact rasterization API and can be reasoned about
-///         without it in view. DocDown's public surface names no CanvasNet type (see
-///         <c>PublicApi_AllPublicMembers_ExposeNoCanvasNetTypes</c> in the test suite).
+///         Every CanvasNet.Pdf/CanvasNet/PdfKit call of this package lives here so the rest of the
+///         package — and the rest of DocDown — stays decoupled from the exact rasterization API and
+///         can be reasoned about without it in view. DocDown's public surface names no CanvasNet or
+///         PdfKit type (see <c>PublicApi_AllPublicMembers_ExposeNoCanvasNetTypes</c> in the test
+///         suite).
 ///     </para>
 ///     <para>
-///         <strong>No process-wide lock guards these calls.</strong> Unlike the PDFium-backed
-///         renderer this package previously used, CanvasNet.Pdf is a fully-managed library with no
-///         shared mutable per-call state: each call opens and disposes its own
-///         <see cref="PdfDocument"/> instance. This mirrors the repo's established pattern for a
+///         Each call opens the PDF with PdfKit — the same parser the base PDF backend reads it with
+///         — and hands that document to CanvasNet.Pdf through its non-owning
+///         <c>PdfDocument.Open(PdfKit.PdfDocument)</c> wrapper, so the page count and the pages
+///         rendered come from one parse of the file. CanvasNet.Pdf 0.3 sizes a page by its crop box
+///         clipped to its media box, parses damaged files leniently, and fails closed (throws) for a
+///         document it cannot open, a wrong or missing password, an exhausted resource limit, or a
+///         document with no usable page.
+///     </para>
+///     <para>
+///         <strong>No process-wide lock guards these calls.</strong> CanvasNet.Pdf and PdfKit are
+///         fully-managed libraries with no shared mutable per-call state: each call opens and
+///         disposes its own document instances. This mirrors the repo's established pattern for a
 ///         fully-managed backend (see
 ///         <c>DemaConsulting.DocDown.Pdf</c>'s <c>PdfDocumentExtractor.ProbeAvailability</c>, which is likewise
 ///         unconditional and lock-free). The one shared mutable state in the dependency graph —
@@ -41,22 +52,22 @@ internal static class PageRenderer
     /// <param name="dpi">The dots-per-inch to render at; higher values trade file size for fidelity.</param>
     /// <returns>The PNG-encoded bytes of the rendered page.</returns>
     /// <remarks>
-    ///     Opens a fresh <see cref="PdfDocument"/> over the supplied bytes, renders the requested
+    ///     Opens the bytes with PdfKit, wraps that document for CanvasNet.Pdf, renders the requested
     ///     page through <c>PdfDocument.Render(int, float)</c> (which reads the page's
-    ///     rotation-adjusted size in points via <c>PdfDocument.GetPageInfo</c>, scales by
-    ///     <paramref name="dpi"/> / 72, and rounds to the nearest pixel — exactly the DPI semantics
-    ///     this method has always documented), and encodes the resulting <c>Surface</c> to PNG
-    ///     through <c>PngCodec.Save</c>. Any parsing or rasterization fault surfaces here as a
-    ///     thrown exception; the caller isolates it per page and converts it into a plain note, so a
-    ///     single unrenderable page never aborts a whole extraction and never reaches the library's
-    ///     caller as an exception.
+    ///     rotation-adjusted crop-box size in points, scales by <paramref name="dpi"/> / 72, and
+    ///     rounds to the nearest pixel — exactly the DPI semantics this method has always
+    ///     documented), and encodes the resulting <c>Surface</c> to PNG through
+    ///     <c>PngCodec.Save</c>. Any parsing or rasterization fault surfaces here as a thrown
+    ///     exception; the caller isolates it per page and converts it into a plain note, so a single
+    ///     unrenderable page never aborts a whole extraction and never reaches the library's caller
+    ///     as an exception.
     /// </remarks>
     public static byte[] Render(byte[] pdf, int pageIndexZeroBased, int dpi)
     {
         ArgumentNullException.ThrowIfNull(pdf);
 
-        using var source = new MemoryStream(pdf, writable: false);
-        using var document = PdfDocument.Open(source, password: null);
+        using var kit = KitPdfDocument.Open(pdf);
+        using var document = CanvasPdfDocument.Open(kit);
         using var surface = document.Render(pageIndexZeroBased, (float)dpi);
         using var buffer = new MemoryStream();
         PngCodec.Save(surface, buffer);
@@ -67,19 +78,20 @@ internal static class PageRenderer
     ///     Reads the number of pages in a PDF.
     /// </summary>
     /// <param name="pdf">The full bytes of the source PDF.</param>
-    /// <returns>The page count reported by the rasterizer.</returns>
+    /// <returns>The page count of the document the renderer opens.</returns>
     /// <remarks>
     ///     Kept here rather than in the caller so this type stays the package's single rasterization
-    ///     seam: the count comes from the same component that will rasterize the pages. Any parsing
-    ///     fault surfaces here as a thrown exception; the caller isolates it and reports a note
-    ///     rather than failing the extraction.
+    ///     seam: the count comes from the same PdfKit parse that <see cref="Render"/> rasterizes from.
+    ///     The count is read from PdfKit rather than from CanvasNet.Pdf because CanvasNet.Pdf 0.3
+    ///     refuses a document with no page, whereas a valid zero-page document is an ordinary input
+    ///     whose honest page count is zero. Any parsing fault surfaces here as a thrown exception; the
+    ///     caller isolates it and reports a note rather than failing the extraction.
     /// </remarks>
     public static int GetPageCount(byte[] pdf)
     {
         ArgumentNullException.ThrowIfNull(pdf);
 
-        using var source = new MemoryStream(pdf, writable: false);
-        using var document = PdfDocument.Open(source, password: null);
+        using var document = KitPdfDocument.Open(pdf);
         return document.PageCount;
     }
 }

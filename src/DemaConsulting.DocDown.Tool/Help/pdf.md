@@ -21,7 +21,7 @@ examples:
     content: '{{tool}} --input report.pdf --scratch report-p1 --pages --page-range 1-1'
     expect: 'Extraction produced the output layout.'
 ---
-A .pdf file is read by the managed `pdf` backend (PdfPig). It extracts the
+A .pdf file is read by the managed `pdf` backend (PdfKit). It extracts the
 text, the embedded images, the annotations, and the metadata, and renders
 pages on request:
 
@@ -32,7 +32,7 @@ pages on request:
 ## Extracted
 
 - Text: Every page in reading order, as Markdown paragraphs and headings in content.md.
-- Embedded images: In images/, linked from the text. A JPEG or JPEG 2000 image is copied unchanged (.jpg, .jp2); other
+- Embedded images: In images/, linked from the text. A JPEG image is copied unchanged (.jpg); JPEG 2000 and other
   images are decoded to PNG. An image that cannot be decoded is listed as a note.
 - Annotations: Reviewer comments, in review-comments.md, located by page, such as `Page 12`.
 - Metadata: Title, author, dates, and the page count.

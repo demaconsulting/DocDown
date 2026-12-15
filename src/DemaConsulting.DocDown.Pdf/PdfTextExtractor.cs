@@ -1,78 +1,96 @@
 using System.Globalization;
 using System.Text;
-using UglyToad.PdfPig.Content;
-using UglyToad.PdfPig.DocumentLayoutAnalysis;
-using UglyToad.PdfPig.DocumentLayoutAnalysis.PageSegmenter;
-using UglyToad.PdfPig.DocumentLayoutAnalysis.ReadingOrderDetector;
-using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
-using UglyToad.PdfPig.DocumentLayoutAnalysis.WordExtractor;
+using DemaConsulting.PdfKit;
+using DemaConsulting.PdfKit.Layout;
 
 namespace DemaConsulting.DocDown.Pdf;
 
 /// <summary>
-///     Turns the glyphs of a PDF page into markdown paragraphs in reading order, inferring headings
+///     Turns the glyphs of a PDF page into markdown paragraphs in reading order, taking headings
 ///     from tagged structure and placing the links to the images extracted from the same page.
 /// </summary>
 /// <remarks>
 ///     <para>
 ///         A PDF stores positioned glyphs, not text: the order they appear in the content stream is
 ///         the order the producer chose to draw them, which for a two-column page is routinely not
-///         the order a human reads them. PdfPig's <c>Page.Text</c> is exactly that draw order, and
-///         its own documentation warns against using it; this unit therefore never touches it.
-///         Instead it groups letters into words, words into blocks, and orders the blocks spatially,
-///         so a multi-column page reads as a human would read it rather than as it was painted.
+///         the order a human reads them. This unit therefore never renders the raw content-order
+///         text. It hands the selected pages to PdfKit's layout analysis
+///         (<see cref="PdfLayoutAnalyzer"/>), which groups letters into words, lines, and blocks and
+///         orders the blocks as a reader would read them — from the document's tagged structure when
+///         that structure is usable, and from the page geometry otherwise — so a multi-column page
+///         reads as two sequential columns rather than as interleaved lines.
 ///     </para>
 ///     <para>
-///         Heading inference is deliberately conservative. A tagged PDF marks its headings, and those
-///         marks are honored; an untagged PDF — the overwhelmingly common case — yields plain
-///         paragraphs rather than headings guessed from font size, because a wrong heading is worse
-///         for a downstream consumer than no heading at all.
+///         Heading inference is deliberately conservative. A tagged PDF marks its headings, and the
+///         levels PdfKit derives from those tags are honored; an untagged PDF — the overwhelmingly
+///         common case — yields plain paragraphs rather than headings guessed from font size,
+///         because a wrong heading is worse for a downstream consumer than no heading at all.
 ///     </para>
 ///     <para>
-///         Segmentation is heuristic and can legitimately produce nothing on a page whose glyphs
-///         defeat it, so a page that yields no blocks falls back to PdfPig's content-order text
-///         extractor before being reported as empty. Stateless and thread-safe; the markdown builder
-///         lives for the duration of a single call.
+///         The layout options are pinned explicitly (<see cref="LayoutOptions"/>) so the content
+///         contract is visible here rather than inherited from a library default: hidden text is
+///         included, annotation appearances are not, regions come from tagged structure only, text is
+///         not normalized, and content marked as an artifact stays in the body. Headers, footers,
+///         and page numbers PdfKit recognizes as decorations are still written to the page, so the
+///         page text is complete. Stateless and thread-safe; the markdown builder lives for the
+///         duration of a single call.
 ///     </para>
 /// </remarks>
 internal static class PdfTextExtractor
 {
-    /// <summary>The marked-content tags that denote a heading, mapped to their markdown level.</summary>
+    /// <summary>The markdown level an unnumbered heading tag (<c>H</c>) is written at.</summary>
     /// <remarks>
-    ///     Covers the PDF structure tags for headings plus the document title. Ordinary levels map
-    ///     one-to-one; the untyped <c>H</c> tag maps to level two because it is a heading of
-    ///     unspecified rank and the document title already owns level one.
+    ///     An unnumbered heading has no declared rank, and the document title already owns level
+    ///     one, so it is written one level below.
     /// </remarks>
-    private static readonly Dictionary<string, int> HeadingTagLevels = new(StringComparer.OrdinalIgnoreCase)
+    private const int UnnumberedHeadingLevel = 2;
+
+    /// <summary>The deepest heading level markdown can express.</summary>
+    /// <remarks>A deeper tagged level is clamped here rather than dropped.</remarks>
+    private const int DeepestHeadingLevel = 6;
+
+    /// <summary>
+    ///     The layout options every analysis starts from; the page selection is applied per call.
+    /// </summary>
+    /// <remarks>
+    ///     Stated in full, even where a value equals PdfKit's default, because these values are the
+    ///     content contract of this backend: hidden text is laid out like visible text, annotation
+    ///     appearance text is not mixed into the body, tables and lists are not detected from
+    ///     geometry, text is not normalized, and <c>/Artifact</c> content stays in the body. Images
+    ///     are not turned into figures, because the image links are placed per page from the image
+    ///     extractor's results.
+    /// </remarks>
+    private static readonly PdfLayoutOptions LayoutOptions = PdfLayoutOptions.Default with
     {
-        ["Title"] = 1,
-        ["H"] = 2,
-        ["H1"] = 1,
-        ["H2"] = 2,
-        ["H3"] = 3,
-        ["H4"] = 4,
-        ["H5"] = 5,
-        ["H6"] = 6
+        HiddenText = PdfHiddenTextHandling.Include,
+        AnnotationAppearances = PdfAnnotationAppearanceKinds.None,
+        RegionDetection = PdfLayoutRegionDetection.Tagged,
+        HonorArtifacts = false,
+        IncludeImages = false,
+        Text = null
     };
 
     /// <summary>
     ///     Builds the markdown for a document's selected pages.
     /// </summary>
+    /// <param name="document">The open document the pages belong to. Must not be null.</param>
     /// <param name="pages">The pages to render, already restricted to any requested range. Must not be null.</param>
     /// <param name="documentTitle">The document title to head the output with, or <see langword="null"/> when unknown.</param>
     /// <param name="images">The images extracted from the same pages, linked under the page they came from. Must not be null.</param>
-    /// <param name="cancellationToken">A token to observe for cancellation.</param>
+    /// <param name="cancellationToken">A token to observe for cancellation; it is passed into the layout analysis.</param>
     /// <returns>The rendered markdown together with the heading and paragraph counts it emitted.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="pages"/> or <paramref name="images"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="document"/>, <paramref name="pages"/>, or <paramref name="images"/> is <see langword="null"/>.</exception>
     /// <remarks>
     ///     Emits a <c>&lt;!-- docdown:page N --&gt;</c> marker before each page's content, matching the
     ///     marker convention Core passes through untouched, so a consumer can map any passage back to
-    ///     its source page. Pure apart from reading the pages.
+    ///     its source page. The selected pages are analyzed in one call, which lets PdfKit recognize
+    ///     the headers and footers that repeat across them. Pure apart from reading the document.
     /// </remarks>
     internal static PdfTextResult Extract(
-        IReadOnlyList<Page> pages, string? documentTitle,
+        PdfDocument document, IReadOnlyList<PdfPage> pages, string? documentTitle,
         IReadOnlyList<PdfExtractedImage> images, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(pages);
         ArgumentNullException.ThrowIfNull(images);
 
@@ -86,19 +104,31 @@ internal static class PdfTextExtractor
             markdown.Append("# ").Append(documentTitle.Trim()).Append("\n\n");
         }
 
-        foreach (var page in pages)
+        // No selected page means nothing to analyze; a null page list would mean every page to PdfKit
+        if (pages.Count == 0)
+        {
+            return new PdfTextResult(markdown.ToString(), headingCount, paragraphCount);
+        }
+
+        var layout = PdfLayoutAnalyzer.Analyze(
+            document,
+            LayoutOptions with { PageIndexes = pages.Select(page => page.Index).ToArray() },
+            cancellationToken);
+
+        foreach (var page in layout.Pages)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var pageNumber = page.PageIndex + 1;
 
             // Mark the page boundary before its content so passages remain traceable to a source page
             markdown.Append("<!-- docdown:page ")
-                .Append(page.Number.ToString(CultureInfo.InvariantCulture))
+                .Append(pageNumber.ToString(CultureInfo.InvariantCulture))
                 .Append(" -->\n\n");
 
             var pageCounts = AppendPageText(markdown, page);
             headingCount += pageCounts.HeadingCount;
             paragraphCount += pageCounts.ParagraphCount;
-            AppendPageImages(markdown, page.Number, images);
+            AppendPageImages(markdown, pageNumber, images);
         }
 
         return new PdfTextResult(markdown.ToString(), headingCount, paragraphCount);
@@ -108,134 +138,102 @@ internal static class PdfTextExtractor
     ///     Appends one page's text as markdown paragraphs and headings.
     /// </summary>
     /// <param name="markdown">The builder to append to.</param>
-    /// <param name="page">The page to render.</param>
+    /// <param name="page">The analyzed page to render.</param>
     /// <returns>The number of headings and paragraphs appended for this page.</returns>
     /// <remarks>
-    ///     Uses the spatial pipeline first and the content-order extractor only as a fallback, because
-    ///     the former produces paragraph boundaries markdown needs while the latter produces a single
-    ///     undifferentiated flow. Side effect: appends to <paramref name="markdown"/>.
+    ///     Writes the page's header decorations first, then its body blocks in reading order, then
+    ///     every other decoration (footers, page numbers, margin text), so text PdfKit sets apart as
+    ///     page furniture still reaches the output in the place a reader meets it. A page with no
+    ///     text yields no block and contributes zero counts. Side effect: appends to
+    ///     <paramref name="markdown"/>.
     /// </remarks>
-    private static PageTextCounts AppendPageText(StringBuilder markdown, Page page)
+    private static PageTextCounts AppendPageText(StringBuilder markdown, PdfLayoutPage page)
     {
-        // A page with no glyphs has no text to render; the caller reports the absence
-        if (page.Letters.Count == 0)
+        // A page with no text has nothing to render; the caller reports the absence
+        if (page.Blocks.Count == 0 && page.Decorations.Count == 0)
         {
             return PageTextCounts.Empty;
         }
 
-        var headings = CollectHeadingTexts(page);
-        var blocks = SegmentIntoReadingOrder(page);
         var headingCount = 0;
         var paragraphCount = 0;
 
-        // Segmentation is heuristic; when it yields nothing, fall back rather than lose the text
-        if (blocks.Count == 0)
-        {
-            if (AppendParagraph(markdown, ContentOrderTextExtractor.GetText(page, true)))
-            {
-                paragraphCount++;
-            }
+        paragraphCount += AppendDecorations(
+            markdown, page.Decorations.Where(decoration => decoration.Kind == PdfLayoutDecorationKind.Header));
 
-            return new PageTextCounts(headingCount, paragraphCount);
-        }
-
-        foreach (var text in blocks.Select(block => Normalize(block.Text)))
+        foreach (var block in page.Blocks)
         {
+            var text = Normalize(block.Text);
             if (text.Length == 0)
             {
                 continue;
             }
 
             // Honor a heading the document itself declared; never guess one from appearance
-            if (headings.TryGetValue(text, out var level))
+            if (HeadingLevelOf(block) is { } level)
             {
                 markdown.Append('#', level).Append(' ').Append(text).Append("\n\n");
                 headingCount++;
                 continue;
             }
 
-            if (AppendParagraph(markdown, text))
-            {
-                paragraphCount++;
-            }
+            markdown.Append(text).Append("\n\n");
+            paragraphCount++;
         }
+
+        paragraphCount += AppendDecorations(
+            markdown, page.Decorations.Where(decoration => decoration.Kind != PdfLayoutDecorationKind.Header));
 
         return new PageTextCounts(headingCount, paragraphCount);
     }
 
     /// <summary>
-    ///     Groups a page's letters into blocks and orders them as a reader would read them.
+    ///     Appends the text of page decorations as plain paragraphs.
     /// </summary>
-    /// <param name="page">The page to segment.</param>
-    /// <returns>The page's text blocks in reading order, or an empty list when segmentation yields none.</returns>
+    /// <param name="markdown">The builder to append to.</param>
+    /// <param name="decorations">The decorations to append, in the order they are to appear.</param>
+    /// <returns>The number of paragraphs appended.</returns>
     /// <remarks>
-    ///     Words come from nearest-neighbour grouping, blocks from the Docstrum algorithm, and the
-    ///     final sequence from unsupervised reading-order detection — the combination that turns a
-    ///     two-column page into two sequential columns rather than interleaved lines. Pure apart from
-    ///     reading the page.
+    ///     Decorations are written as ordinary paragraphs, never as headings, because a running header
+    ///     repeats on every page and is not a section of the document. Side effect: appends to
+    ///     <paramref name="markdown"/>.
     /// </remarks>
-    private static List<TextBlock> SegmentIntoReadingOrder(Page page)
+    private static int AppendDecorations(StringBuilder markdown, IEnumerable<PdfLayoutDecoration> decorations)
     {
-        var words = NearestNeighbourWordExtractor.Instance.GetWords(page.Letters).ToList();
-        if (words.Count == 0)
+        var count = 0;
+        foreach (var text in decorations.Select(decoration => decoration.Text))
         {
-            return [];
+            count += AppendParagraph(markdown, text) ? 1 : 0;
         }
 
-        var blocks = DocstrumBoundingBoxes.Instance.GetBlocks(words);
-        if (blocks.Count == 0)
-        {
-            return [];
-        }
-
-        return UnsupervisedReadingOrderDetector.Instance.Get(blocks)
-            .OrderBy(block => block.ReadingOrder)
-            .ToList();
+        return count;
     }
 
     /// <summary>
-    ///     Collects the normalized text of every marked-content heading on a page.
+    ///     Reads the markdown heading level a block's tagged structure declares.
     /// </summary>
-    /// <param name="page">The page whose tagged structure is inspected.</param>
-    /// <returns>A map from normalized heading text to its markdown level; empty for an untagged page.</returns>
+    /// <param name="block">The block to inspect.</param>
+    /// <returns>The markdown level (1 to 6), or <see langword="null"/> when the block is not a declared heading.</returns>
     /// <remarks>
-    ///     Matching on text rather than on geometry lets an independently segmented block be
-    ///     recognized as a heading without having to reconcile two different groupings of the same
-    ///     glyphs. An untagged page contributes nothing, which is why it degrades to plain
-    ///     paragraphs. Pure apart from reading the page.
+    ///     PdfKit reports the numbered level of a heading tag (<c>H1</c> to <c>H6</c> and deeper) and
+    ///     the structure type of every block of a page laid out from its tags. A numbered level is used
+    ///     as is, clamped to markdown's six levels; the unnumbered <c>H</c> tag maps to level two and
+    ///     the <c>Title</c> tag to level one. A page laid out from geometry carries neither, so it
+    ///     never yields a heading. Pure.
     /// </remarks>
-    private static Dictionary<string, int> CollectHeadingTexts(Page page)
+    private static int? HeadingLevelOf(PdfLayoutBlock block)
     {
-        var headings = new Dictionary<string, int>(StringComparer.Ordinal);
-
-        // Walk the marked-content tree; tagged structure nests, so children must be visited too
-        var pending = new Stack<MarkedContentElement>();
-        foreach (var element in page.GetMarkedContents())
+        if (block.HeadingLevel is { } level && level >= 1)
         {
-            pending.Push(element);
+            return Math.Min(level, DeepestHeadingLevel);
         }
 
-        while (pending.Count > 0)
+        return block.StructureType?.Value switch
         {
-            var element = pending.Pop();
-            foreach (var child in element.Children)
-            {
-                pending.Push(child);
-            }
-
-            if (element.Tag is null || !HeadingTagLevels.TryGetValue(element.Tag, out var level))
-            {
-                continue;
-            }
-
-            var text = Normalize(string.Concat(element.Letters.Select(letter => letter.Value)));
-            if (text.Length > 0)
-            {
-                headings[text] = level;
-            }
-        }
-
-        return headings;
+            "H" => UnnumberedHeadingLevel,
+            "Title" => 1,
+            _ => null
+        };
     }
 
     /// <summary>
@@ -291,9 +289,7 @@ internal static class PdfTextExtractor
     /// <returns>The normalized text, which may be empty.</returns>
     /// <remarks>
     ///     A block's line breaks come from the page's physical layout, not from the author's
-    ///     paragraphing, so preserving them would encode page geometry into the markdown. Collapsing
-    ///     them also makes heading text comparable between the tagged structure and the segmented
-    ///     blocks. Pure.
+    ///     paragraphing, so preserving them would encode page geometry into the markdown. Pure.
     /// </remarks>
     private static string Normalize(string? text)
     {
@@ -338,7 +334,7 @@ internal static class PdfTextExtractor
 internal readonly record struct PageTextCounts(int HeadingCount, int ParagraphCount)
 {
     /// <summary>The zero-count instance used for a page that contributed no text.</summary>
-    /// <remarks>Named once so the "no glyphs" path states its intent rather than constructing zeros inline.</remarks>
+    /// <remarks>Named once so a "no text" result states its intent rather than constructing zeros inline.</remarks>
     public static PageTextCounts Empty { get; } = new(0, 0);
 }
 

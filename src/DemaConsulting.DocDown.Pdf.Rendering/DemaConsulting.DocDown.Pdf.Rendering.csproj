@@ -72,7 +72,7 @@
     <!-- DemaConsulting.CanvasNet.Pdf is the fully-managed PDF page rasterizer this package is built
          on; DemaConsulting.CanvasNet supplies the Surface pixel buffer it rasterizes into and the
          PngCodec that encodes a Surface to PNG bytes. Both are pinned to an exact version for the
-         same reason DemaConsulting.DocDown.Pdf pins PdfPig: a floating reference could silently
+         same reason DemaConsulting.DocDown.Pdf pins PdfKit: a floating reference could silently
          substitute an incompatible API. Unlike the PDFtoImage/PDFium/SkiaSharp stack
          this package previously depended on, CanvasNet and CanvasNet.Pdf carry no native asset for
          any runtime identifier — see docs/design/ots/canvasnet.md and
@@ -81,15 +81,21 @@
          rendering packages share the DemaConsulting.CanvasNet dependency, and two different exact
          pins for the same package would make DemaConsulting.DocDown.Tool (which references both
          rendering packages) unrestorable with an NU1107 version conflict. -->
-    <PackageReference Include="DemaConsulting.CanvasNet.Pdf" Version="0.2.0" />
-    <PackageReference Include="DemaConsulting.CanvasNet" Version="0.2.0" />
+    <PackageReference Include="DemaConsulting.CanvasNet.Pdf" Version="0.3.0-beta.1" />
+    <PackageReference Include="DemaConsulting.CanvasNet" Version="0.3.0-beta.1" />
+    <!-- DemaConsulting.PdfKit.Core is the managed PDF parser the page renderer opens a document
+         with before handing it to CanvasNet.Pdf, and that supplies the page count. It is pinned to
+         the same exact version as DemaConsulting.DocDown.Pdf's PdfKit.Core reference and as
+         CanvasNet.Pdf 0.3.0-beta.1's own dependency, so the Tool's restore sees a single version.
+         Fully managed with no native assets — see docs/design/ots/pdfkitcore.md. -->
+    <PackageReference Include="DemaConsulting.PdfKit.Core" Version="0.1.0-beta.6" />
   </ItemGroup>
 
   <!-- Build Tool Dependencies -->
   <ItemGroup>
     <!-- ApiMark runs as an MSBuild task after Build; it contributes no runtime assets, so
          PrivateAssets="All" keeps it out of this package's dependency graph. The version is
-         pinned exactly, as PdfPig and DocumentFormat.OpenXml are, for restore determinism. -->
+         pinned exactly, as PdfKit and DocumentFormat.OpenXml are, for restore determinism. -->
     <PackageReference Include="DemaConsulting.ApiMark.MSBuild" Version="0.6.0-beta.3" PrivateAssets="All" />
     <PackageReference Include="Microsoft.Sbom.Targets" Version="4.1.13" PrivateAssets="All" />
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="11.0.100" PrivateAssets="All" />
