@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Text;
 using DemaConsulting.PdfKit;
 
@@ -34,6 +35,13 @@ namespace DemaConsulting.DocDown.Pdf.Tests.TestData;
 /// </remarks>
 public static class PdfFixtures
 {
+    /// <summary>The declared width, in pixels, of the image <see cref="WithOversizedImage"/> embeds.</summary>
+    /// <remarks>
+    ///     Just beyond the image decoder's per-side ceiling of 8192 pixels, so the image is too large
+    ///     for the decoder whatever pixel limit it is given, while one row of it stays tiny.
+    /// </remarks>
+    public const int OversizedImageWidth = 9000;
+
     /// <summary>An 8x8 baseline JPEG, embedded verbatim as a DCTDecode image.</summary>
     /// <remarks>
     ///     Held as base64 so the repository stays text-only while the bytes remain exact. Exposed
@@ -247,6 +255,67 @@ public static class PdfFixtures
     }
 
     /// <summary>
+    ///     Builds a one-page PDF whose running header and footer are marked as pagination artifacts.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The producer-marked page-furniture case: the header and footer text sit inside
+    ///     <c>/Artifact</c> marked-content sequences, which a reader rebuilding the logical text would
+    ///     leave out. DocDown keeps such text in the page content, so every one of the three lines must
+    ///     reach the markdown.
+    /// </remarks>
+    public static byte[] WithArtifactHeaderAndFooter() => Build("DocDown Artifact Text", (_, content) =>
+    {
+        using (content.Artifact(PdfArtifactType.Pagination, PdfArtifactSubtype.Header))
+        {
+            ShowText(content, "Acme Confidential Draft", 9, 40, 810);
+        }
+
+        ShowText(content, "The quick brown fox jumps over the lazy dog.", 12, 40, 660);
+
+        using (content.Artifact(PdfArtifactType.Pagination, PdfArtifactSubtype.Footer))
+        {
+            ShowText(content, "Printed copies are uncontrolled", 9, 40, 30);
+        }
+    });
+
+    /// <summary>
+    ///     Builds a multi-page PDF whose pages repeat an unmarked running header and footer.
+    /// </summary>
+    /// <param name="pageCount">The number of pages to build. Must be at least three.</param>
+    /// <returns>The bytes of the built document.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="pageCount"/> is less than three.</exception>
+    /// <remarks>
+    ///     The unmarked page-furniture case: every page carries the same header line at the top edge
+    ///     and the same footer line at the bottom edge around a body paragraph of its own, which is the
+    ///     repetition layout analysis recognizes as decorations. DocDown still writes that text.
+    /// </remarks>
+    public static byte[] WithRunningHeaderAndFooter(int pageCount)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(pageCount, 3);
+
+        string[] bodies =
+        [
+            "Alpha sentences describe the opening of the quarterly review in plain words.",
+            "Bravo numbers summarize revenue, which rose against the previous period.",
+            "Charlie notes the hiring plan and the offices that will open next spring.",
+            "Delta closes with the risks the board asked the team to keep watching."
+        ];
+
+        using var document = NewDocument("DocDown Running Header");
+        for (var number = 1; number <= pageCount; number++)
+        {
+            var content = document.AddPage(PdfPageSize.A4).BeginContent();
+            ShowText(content, "Acme Quarterly Review", 10, 40, 800);
+            ShowText(content, bodies[(number - 1) % bodies.Length], 12, 40, 600);
+            ShowText(content, "Company Confidential", 10, 40, 30);
+            content.Finish();
+        }
+
+        return document.ToArray();
+    }
+
+    /// <summary>
     ///     Builds a one-page PDF carrying an image and no text at all.
     /// </summary>
     /// <returns>The bytes of the built document.</returns>
@@ -375,6 +444,44 @@ public static class PdfFixtures
         var jbig2 = new byte[] { 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x26, 0xA0, 0x00, 0x00, 0x00, 0x00 };
 
         return TwoImageDocument(jpeg, "DCTDecode", jbig2, "JBIG2Decode");
+    }
+
+    /// <summary>
+    ///     Assembles a one-page PDF holding one Flate-compressed grayscale image a single pixel high
+    ///     and <see cref="OversizedImageWidth"/> pixels wide.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The image decoder cannot produce an image wider or taller than 8192 pixels, whatever pixel
+    ///     limit it is given. One row of samples is enough to cross that per-side ceiling, so this
+    ///     fixture exercises it while staying a few kilobytes in memory rather than a large file.
+    ///     Assembled by hand so the declared width is exact; nothing binary is committed.
+    /// </remarks>
+    public static byte[] WithOversizedImage()
+    {
+        // One row of mid-gray samples, Flate-compressed as the image's only filter
+        using var compressed = new MemoryStream();
+        using (var zlib = new ZLibStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            zlib.Write(Enumerable.Repeat((byte)0x80, OversizedImageWidth).ToArray());
+        }
+
+        var samples = compressed.ToArray();
+        var content = "q 500 0 0 10 30 400 cm /Im1 Do Q\n"u8.ToArray();
+        var width = OversizedImageWidth.ToString(CultureInfo.InvariantCulture);
+
+        var body = new List<(string Header, byte[]? Stream)>
+        {
+            ("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n", null),
+            ("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n", null),
+            ("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R "
+             + "/Resources << /XObject << /Im1 4 0 R >> >> >>\nendobj\n", null),
+            ($"4 0 obj\n<< /Type /XObject /Subtype /Image /Width {width} /Height 1 /ColorSpace /DeviceGray "
+             + $"/BitsPerComponent 8 /Filter /FlateDecode /Length {samples.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", samples),
+            ($"5 0 obj\n<< /Length {content.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", content)
+        };
+
+        return Assemble(body);
     }
 
     /// <summary>

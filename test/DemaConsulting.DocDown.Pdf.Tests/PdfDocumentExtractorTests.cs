@@ -384,6 +384,10 @@ public class PdfDocumentExtractorTests
         Assert.False(string.IsNullOrWhiteSpace(exception.Message));
         Assert.IsType<InvalidDataException>(exception);
         Assert.Contains("damaged", exception.Message, StringComparison.Ordinal);
+
+        // Assert: the parser's issue text is quoted inside one sentence without doubled punctuation
+        Assert.EndsWith(").", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(".)", exception.Message, StringComparison.Ordinal);
     }
 
     /// <summary>

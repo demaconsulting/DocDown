@@ -74,11 +74,14 @@
     <!-- DemaConsulting.CanvasNet.Pdf supplies PdfImageDecoder, which turns one embedded image
          that PdfKit lists into a PNG (or passes a JPEG through unchanged); DemaConsulting.CanvasNet
          is its pixel and codec foundation. Both are fully managed with no native assets. They are
-         pinned to the same exact version as the rendering packages' CanvasNet references, because
-         DemaConsulting.DocDown.Tool references this package together with all three rendering
-         packages and two different exact pins for the same package would fail restore with
-         NU1107. CanvasNet.Pdf 0.3.0-beta.1 depends on PdfKit.Core 0.1.0-beta.6, the version
-         pinned above. See docs/design/ots/canvasnetpdf.md and docs/design/ots/canvasnet.md. -->
+         pinned to an exact version because CanvasNet is pre-1.0 and its public API may change on
+         any pre-release; a floating reference would let a restore silently substitute an
+         incompatible API. The pin is also the same exact version as the rendering packages'
+         CanvasNet references, because DemaConsulting.DocDown.Tool references this package together
+         with all three rendering packages and two different exact pins for the same package would
+         fail restore with NU1107. CanvasNet.Pdf 0.3.0-beta.1 depends on PdfKit.Core 0.1.0-beta.6,
+         the version pinned above. See docs/design/ots/canvasnetpdf.md and
+         docs/design/ots/canvasnet.md. -->
     <PackageReference Include="DemaConsulting.CanvasNet.Pdf" Version="0.3.0-beta.1" />
     <PackageReference Include="DemaConsulting.CanvasNet" Version="0.3.0-beta.1" />
   </ItemGroup>

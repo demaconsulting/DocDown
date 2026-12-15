@@ -68,10 +68,20 @@ internal static class PdfImageExtractor
 
     /// <summary>The decoder's reason code for an image beyond the configured pixel limit.</summary>
     /// <remarks>
-    ///     When the caller set a dimension limit, this outcome is the caller's size limit at work and
-    ///     is reported as a size skip rather than as a decoding failure.
+    ///     When the caller set a dimension limit that admits the image's declared size to the decoder,
+    ///     this outcome is the caller's size limit at work and is reported as a size skip rather than
+    ///     as a decoding failure.
     /// </remarks>
     private const string ImageTooLargeReasonCode = "image-too-large";
+
+    /// <summary>The largest width or height, in pixels, the image decoder can produce.</summary>
+    /// <remarks>
+    ///     CanvasNet.Pdf decodes into its largest surface, 8192 by 8192 pixels, and no
+    ///     <see cref="PdfImageDecodeOptions.MaxPixels"/> value raises that ceiling. An image declaring a
+    ///     side beyond it is refused by the decoder whatever limit the caller set, so its refusal is a
+    ///     decoding limit and never a caller size skip.
+    /// </remarks>
+    private const int DecoderMaxSidePx = 8192;
 
     /// <summary>The maximum number of affected item references recorded in any one note.</summary>
     /// <remarks>
@@ -147,11 +157,20 @@ internal static class PdfImageExtractor
     /// <param name="options">The effective extraction options.</param>
     /// <returns>The decoder options.</returns>
     /// <remarks>
-    ///     JPEG passthrough is allowed so a faithful JPEG keeps its own encoding. Masks are not
-    ///     applied, so an image is delivered as its own pixels and a masked JPEG is still passed
-    ///     through unchanged. The caller's dimension limit, when set, also bounds the decoded pixel
-    ///     count, which guards an image whose decoded size differs from its dictionary's declared
-    ///     size. Pure.
+    ///     <para>
+    ///         JPEG passthrough is allowed so a faithful JPEG keeps its own encoding. Masks are not
+    ///         applied, so an image is delivered as its own pixels and a masked JPEG is still passed
+    ///         through unchanged. The caller's dimension limit, when set, also bounds the decoded pixel
+    ///         count, which guards an image whose decoded size differs from its dictionary's declared
+    ///         size.
+    ///     </para>
+    ///     <para>
+    ///         With no caller limit the pixel limit is left unset, which is the decoder's largest
+    ///         allowance: its 8192 by 8192 surface (see <see cref="DecoderMaxSidePx"/>). That is a
+    ///         hard ceiling of the decoder, not a DocDown limit — no larger value raises it — so an
+    ///         image beyond it is reported as undecodable with the decoder's reason. A passed-through
+    ///         JPEG is not subject to it, because no pixels are decoded. Pure.
+    ///     </para>
     /// </remarks>
     private static PdfImageDecodeOptions DecodeOptionsFor(ExtractionOptions options) => new()
     {
@@ -256,7 +275,10 @@ internal static class PdfImageExtractor
     ///         An unsupported <c>DCTDecode</c> image takes the JPEG fallback described on this class.
     ///         Every other unsuccessful status yields <see langword="null"/> and a recorded failure
     ///         carrying the decoder's reason, except a too-large result under a caller-set dimension
-    ///         limit, which is that limit at work and is recorded as a size skip. Side effect: mutates
+    ///         limit for an image whose declared size is within the decoder's ceiling, which is that
+    ///         limit at work and is recorded as a size skip. An image declaring a side beyond the
+    ///         decoder's ceiling (<see cref="DecoderMaxSidePx"/>) was admitted by the caller's limit
+    ///         and refused by the decoder, so it is recorded as a failure. Side effect: mutates
     ///         <paramref name="accounting"/> when the image is not delivered.
     ///     </para>
     /// </remarks>
@@ -279,6 +301,8 @@ internal static class PdfImageExtractor
 
             case PdfImageDecodeStatus.TooLarge
                 when options.MaxImageDimensionPx is not null
+                     && image.Width <= DecoderMaxSidePx
+                     && image.Height <= DecoderMaxSidePx
                      && string.Equals(result.ReasonCode, ImageTooLargeReasonCode, StringComparison.Ordinal):
                 accounting.RecordSizeSkip(reference);
                 return null;

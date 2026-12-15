@@ -204,7 +204,12 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
 
         if (document.IsRepaired && document.PageCount == 0)
         {
-            var issues = string.Join("; ", document.Issues.Select(issue => issue.Message));
+            // Each issue is quoted inside one sentence, so its own closing full stop is dropped
+            var issues = string.Join(
+                "; ",
+                document.Issues
+                    .Select(issue => issue.Message.Trim().TrimEnd('.').Trim())
+                    .Where(message => message.Length > 0));
             document.Dispose();
             throw new InvalidDataException(
                 "The PDF is damaged: its cross-reference data had to be rebuilt and no page could be recovered"

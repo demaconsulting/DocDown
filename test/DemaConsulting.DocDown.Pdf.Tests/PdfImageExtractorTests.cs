@@ -269,6 +269,66 @@ public class PdfImageExtractorTests
     }
 
     /// <summary>
+    ///     Proves an image beyond the decoder's per-side ceiling is reported as undecodable, with the
+    ///     decoder's reason, when no caller limit is set.
+    /// </summary>
+    /// <remarks>
+    ///     The image decoder cannot produce an image wider or taller than 8192 pixels, and no option
+    ///     raises that ceiling. With no caller limit the extractor asks for the decoder's largest
+    ///     allowance, so an image within it is delivered; one beyond it must be counted and explained
+    ///     as a decoding limit, never dropped silently and never blamed on a caller limit that was not
+    ///     set.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_ImageBeyondDecoderCeilingWithoutLimit_ReportsUndecodableWithReason()
+    {
+        // Arrange: one grayscale image 9000 pixels wide and no caller limit
+        var sink = new RecordingSink();
+
+        // Act: extract with the default options
+        var result = await ExtractAsync(PdfFixtures.WithOversizedImage(), sink, new ExtractionOptions());
+
+        // Assert: the image is counted but not written
+        Assert.Equal(1, result.Found);
+        Assert.Equal(0, result.Written);
+        Assert.Empty(sink.Images);
+
+        // Assert: the note is a decoding note naming the encoding, not a caller size-limit note
+        var note = SingleNoteMessage(sink);
+        Assert.Contains("could not be decoded", note, StringComparison.Ordinal);
+        Assert.Contains("FlateDecode (", note, StringComparison.Ordinal);
+        Assert.Contains("page 1 image 1", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("size or dimension limit", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves an image within a generous caller limit but beyond the decoder's ceiling is not
+    ///     reported as a caller size skip.
+    /// </summary>
+    /// <remarks>
+    ///     A caller limit above the decoder's 8192-pixel ceiling admits the image, so the decoder's
+    ///     refusal is the decoder's limit at work, not the caller's. Reporting it as a size skip would
+    ///     tell the caller their own limit excluded an image it did not exclude.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_ImageBeyondDecoderCeilingWithinCallerLimit_ReportsUndecodableNotSizeSkip()
+    {
+        // Arrange: the 9000-pixel-wide image under a caller limit that admits it
+        var sink = new RecordingSink();
+        var options = new ExtractionOptions { MaxImageDimensionPx = 10000 };
+
+        // Act: extract with the limit in force
+        var result = await ExtractAsync(PdfFixtures.WithOversizedImage(), sink, options);
+
+        // Assert: not written, and explained as a decoding limit rather than as the caller's limit
+        Assert.Equal(1, result.Found);
+        Assert.Equal(0, result.Written);
+        var note = SingleNoteMessage(sink);
+        Assert.Contains("could not be decoded", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("size or dimension limit", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Proves disabling embedded images attempts nothing at all.
     /// </summary>
     /// <remarks>

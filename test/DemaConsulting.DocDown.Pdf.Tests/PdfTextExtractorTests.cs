@@ -221,6 +221,73 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
+    ///     Proves text the producer marked as an <c>/Artifact</c> is kept in the page content.
+    /// </summary>
+    /// <remarks>
+    ///     A reader that rebuilds a document's logical text drops artifacts, but a running header or
+    ///     footer is still text on the page, and DocDown's content contract is the complete page text.
+    ///     The fixture is first confirmed to carry marked artifacts — PdfKit's default analysis sets
+    ///     their text apart from the body — so the assertion cannot pass on unmarked text.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_ArtifactMarkedText_KeepsItInPageContent()
+    {
+        // Arrange: a page whose header and footer are marked as pagination artifacts
+        using var document = PdfFixtures.Open(PdfFixtures.WithArtifactHeaderAndFooter());
+        var pages = document.Pages;
+        var honoring = PdfLayoutAnalyzer.Analyze(document, PdfLayoutOptions.Default, Ct);
+        Assert.DoesNotContain(
+            honoring.Pages[0].Blocks,
+            block => block.Text.Contains("Acme Confidential Draft", StringComparison.Ordinal));
+
+        // Act: render the page
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], Ct);
+
+        // Assert: the artifact header and footer are in the markdown with the body, in page order
+        var header = result.Markdown.IndexOf("Acme Confidential Draft", StringComparison.Ordinal);
+        var body = result.Markdown.IndexOf("The quick brown fox", StringComparison.Ordinal);
+        var footer = result.Markdown.IndexOf("Printed copies are uncontrolled", StringComparison.Ordinal);
+        Assert.True(header >= 0, "the artifact header is missing from the page content");
+        Assert.True(footer >= 0, "the artifact footer is missing from the page content");
+        Assert.True(header < body && body < footer, "the artifact text is out of page order");
+    }
+
+    /// <summary>
+    ///     Proves running headers and footers recognized as page decorations are still written.
+    /// </summary>
+    /// <remarks>
+    ///     Layout analysis sets text that repeats at the page edges apart as decorations. The fixture
+    ///     is first confirmed to produce decorations, so the assertion exercises that path rather than
+    ///     ordinary body blocks; the decorations must then appear as plain paragraphs, the header
+    ///     before the page's body and the footer after it, and never as headings.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_RunningHeaderAndFooter_KeepsDecorationsInPageContent()
+    {
+        // Arrange: four pages repeating a header and a footer around distinct body paragraphs
+        using var document = PdfFixtures.Open(PdfFixtures.WithRunningHeaderAndFooter(4));
+        var pages = document.Pages;
+        var layout = PdfLayoutAnalyzer.Analyze(document, null, Ct);
+        Assert.Contains(layout.Pages, page => page.Decorations.Count > 0);
+
+        // Act: render every page
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], Ct);
+
+        // Assert: each page's header precedes its body, its footer follows, and neither is a heading
+        var markdown = result.Markdown;
+        var pageTwo = markdown.IndexOf("<!-- docdown:page 2 -->", StringComparison.Ordinal);
+        var pageThree = markdown.IndexOf("<!-- docdown:page 3 -->", StringComparison.Ordinal);
+        var header = markdown.IndexOf("Acme Quarterly Review", pageTwo, StringComparison.Ordinal);
+        var body = markdown.IndexOf("Bravo numbers", pageTwo, StringComparison.Ordinal);
+        var footer = markdown.IndexOf("Company Confidential", pageTwo, StringComparison.Ordinal);
+        Assert.True(pageTwo < header && header < body && body < footer && footer < pageThree,
+            "the decorations of page 2 are missing or out of page order");
+        Assert.Equal(4, markdown.Split("Acme Quarterly Review").Length - 1);
+        Assert.Equal(4, markdown.Split("Company Confidential").Length - 1);
+        Assert.DoesNotContain("# Acme Quarterly Review", markdown, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Proves a null page list is rejected as a caller error.
     /// </summary>
     [Fact]
