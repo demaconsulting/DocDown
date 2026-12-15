@@ -5,57 +5,82 @@ for this OTS item are defined in the CanvasNet OTS Software Requirements documen
 
 ### Required Functionality
 
-CanvasNet is the managed canvas and codec library both `DemaConsulting.DocDown.Pdf.Rendering` and
-`DemaConsulting.DocDown.PowerPoint.Rendering` use to encode a rasterized page or slide surface as PNG through its
-`PngCodec.Save` API.
+CanvasNet is the managed canvas and codec library on which DocDown's PNG output is produced. DocDown relies on it to
+hold decoded and rasterized pixels in a `Surface` and to encode that surface as PNG bytes: for the embedded images
+`DemaConsulting.DocDown.Pdf`'s decoder (`CanvasNet.Pdf`'s `PdfImageDecoder`) decodes, and for the pages and slides
+`DemaConsulting.DocDown.Pdf.Rendering`, `DemaConsulting.DocDown.PowerPoint.Rendering`, and
+`DemaConsulting.DocDown.Visio.Rendering` rasterize and encode through `PngCodec.Save`. It must carry no native asset.
 
 ### Verification Approach
 
-**CanvasNet is verified by transitive evidence from the `DemaConsulting.DocDown.Pdf.Rendering` and
-`DemaConsulting.DocDown.PowerPoint.Rendering` test suites.** This is stated explicitly because it is a deliberate
-choice rather than an omission. Per the software-items standard, a dedicated OTS test project is
-required only *if no other verification evidence is available*. That is not the case here: CanvasNet
-is a runtime library on the critical path of every rendered page and every rendered slide, and the
-tests named below each drive its PNG encoding end to end, on four target frameworks, across the
-full CI operating-system matrix, since CanvasNet carries no runtime-identifier-specific asset to
-limit where it runs.
+**CanvasNet is verified by the DocDown tests that exercise the functionality DocDown uses, across all four packages
+that use it.** CanvasNet is on the critical path of every decoded embedded image and every rendered page or slide, so
+the DocDown tests named below each drive it end to end, on net10.0 and net11.0, across the full CI operating-system
+matrix, since CanvasNet carries no runtime-identifier-specific asset to limit where it runs. No OTS-specific test is
+written: the DocDown tests already drive the exact paths DocDown uses.
 
-To avoid overclaiming, the evidence is the specific tests that actually produce a PNG through
-`PngCodec.Save` — no broader set is cited. Tests that only register a backend, assert a descriptor,
-or inspect a public surface are not claimed here, because they execute none of CanvasNet's code. No
-`test/OtsSoftwareTests/` project is created, because it would re-test the same library path the
-rendering suites already exercise against real documents.
+To avoid overclaiming, the evidence is the specific tests that actually produce a PNG through CanvasNet and check it
+— decoded pixels, exact dimensions, or a valid image of plausible size — and no broader set is cited. Tests that only
+register a backend, assert a descriptor, or inspect a public surface are not claimed here, because they execute none
+of CanvasNet's code. The no-native-asset property is evidenced by the inspection of the shipped tool package.
 
 ### Test Environment
 
-The evidence is produced by the standard `DemaConsulting.DocDown.Pdf.Rendering` and
-`DemaConsulting.DocDown.PowerPoint.Rendering` test runs: xUnit v3 under the .NET SDK, targeting net10.0 and net11.0,
-across the full CI operating-system matrix. Every PDF fixture is generated at test time; the PowerPoint fixture is the
-embedded `probe.pptx` resource. Neither depends on network access.
+The evidence is produced by the standard `DemaConsulting.DocDown.Pdf`, `DemaConsulting.DocDown.Pdf.Rendering`,
+`DemaConsulting.DocDown.PowerPoint.Rendering`, and `DemaConsulting.DocDown.Visio.Rendering` test runs — xUnit v3
+under the .NET SDK, targeting net10.0 and net11.0, across the full CI operating-system matrix — and by the FileAssert
+package checks run against the packed tool package. Every PDF fixture is generated at test time; the PowerPoint and
+Visio fixtures are the embedded probe resources, with graphics slides appended to the PowerPoint probe at test time.
+None depends on network access.
 
 ### Test Scenarios
 
-#### Managed PNG encoding of a rasterized page
+#### Decoded embedded PDF images are encoded as PNG
+
+**Tests**: `PdfImageExtractor_AddImage_FlateImage_SetsDecodedToPngTransformHint`,
+`PdfImageExtractor_AddImage_JpxImage_SetsDecodedToPngTransformHint`,
+`PdfImageExtractor_Extract_InlineImage_ListsAndDecodesToPng`,
+`DocDownPdf_Extract_FlateImage_IsLabeledDecodedToPng`
+
+The decoder fills a CanvasNet surface with each image's pixels and encodes it with CanvasNet's PNG codec. The unit
+tests decode the written PNG and check its size and, for the JPEG 2000 and inline images, its pixels against the known
+source; the system test checks the written file and its manifest entry end to end. Evidence for
+`DocDown-OTS-CanvasNet`.
+
+#### Managed PNG encoding of a rasterized PDF page
 
 **Tests**: `PageRenderer_Render_SinglePage_ReturnsValidPng`,
+`PageRenderer_Render_CropBoxPartlyOutsideMediaBox_SizesToVisibleArea`,
 `PdfPageRenderingExtractor_ExtractAsync_RenderRequested_WritesPagePngs`,
 `DocDownPdfRendering_Render_GeneratedPdf_ProducesValidPngPages`
 
-The first calls CanvasNet's `PngCodec.Save` directly through `PageRenderer` and proves it writes a
-valid PNG for a single rasterized page. The second proves the same call path inside a real extraction
-writes a page PNG. The third proves it end to end through the engine, producing a valid PNG of
-plausible dimensions for the requested DPI. Together they are direct evidence that CanvasNet encodes a
-rasterized surface as a real, decodable PNG. Evidence for `DocDown-OTS-CanvasNet`.
+The first two call CanvasNet's `PngCodec.Save` through `PageRenderer` and prove it writes a valid PNG, the second of
+exactly the page's visible size. The third proves the same call path inside a real extraction writes a page PNG. The
+fourth proves it end to end through the engine. Evidence for `DocDown-OTS-CanvasNet`.
 
 #### Managed PNG encoding of a rasterized slide
 
 **Tests**: `SlideRenderer_Render_SingleSlide_ReturnsValidPng`,
+`SlideRenderer_Render_SvgOnlyPicture_DrawsTheSvgGraphic`,
 `PowerPointPageRenderingExtractor_ExtractAsync_RenderRequested_WritesPagePngs`,
 `DocDownPowerPointRendering_Render_ProbePresentation_ProducesValidPngPages`
 
-The first calls CanvasNet's `PngCodec.Save` directly through `SlideRenderer` and proves it writes a
-valid PNG for a single rasterized slide. The second proves the same call path inside a real
-extraction writes a slide PNG. The third proves it end to end through the engine, producing a valid
-PNG of plausible dimensions for the requested DPI. Together they are direct evidence that CanvasNet
-encodes a rasterized slide surface as a real, decodable PNG, on the same codec path as the PDF
-backend. Evidence for `DocDown-OTS-CanvasNet`.
+The first two call CanvasNet's `PngCodec.Save` through `SlideRenderer`; the second decodes the PNG and finds the
+colors the slide draws. The third proves the same call path inside a real extraction writes a slide PNG, and the
+fourth proves it end to end through the engine. Evidence for `DocDown-OTS-CanvasNet`.
+
+#### Managed PNG encoding of a rasterized Visio page
+
+**Tests**: `VisioPageRenderingExtractor_ExtractAsync_RenderRequested_WritesPagePng`,
+`DocDownVisioRendering_Render_ProbeDrawing_ProducesValidPngPages`
+
+The first proves the Visio page-rendering call path inside a real extraction writes a page PNG encoded by CanvasNet;
+the second proves it end to end through the engine, producing a valid PNG of plausible dimensions. Evidence for
+`DocDown-OTS-CanvasNet`.
+
+#### The shipped package carries no native asset
+
+**Test**: `DocDownTool_Package_CarriesNoNativeAssets` (FileAssert, `packages` tag)
+
+Checks the packed tool package, which carries every CanvasNet assembly DocDown ships, has nothing under `runtimes/`.
+Evidence for `DocDown-OTS-CanvasNet`.

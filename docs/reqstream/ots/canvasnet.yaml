@@ -1,14 +1,16 @@
 ---
 # CanvasNet OTS Software Requirements
 #
-# Requirements for CanvasNet, the fully-managed canvas and codec library DemaConsulting.DocDown.Pdf.Rendering,
-# DemaConsulting.DocDown.PowerPoint.Rendering, and DemaConsulting.DocDown.Visio.Rendering all reference
-# directly for PNG encoding. Like PdfKit, CanvasNet.Pdf, CanvasNet.Pptx, and CanvasNet.Vsdx, it is a
-# runtime library shipped to consumers rather than a build-time tool, so its evidence comes from the
-# rendering tests that exercise it transitively - the exact tests are named here rather than claimed
-# broadly. It is recorded as its own OTS item, distinct from CanvasNet.Pdf, CanvasNet.Pptx, and
-# CanvasNet.Vsdx, because all three packages reference it directly (PngCodec.Save) rather than only
-# transitively.
+# Requirements for CanvasNet, the fully-managed canvas and codec library. The four packages that use
+# it reference it directly: DemaConsulting.DocDown.Pdf, whose embedded-image decoder (CanvasNet.Pdf's
+# PdfImageDecoder) produces its PNGs through CanvasNet's pixel surfaces and PNG codec, and
+# DemaConsulting.DocDown.Pdf.Rendering, DemaConsulting.DocDown.PowerPoint.Rendering, and
+# DemaConsulting.DocDown.Visio.Rendering, which encode their rasterized pages with CanvasNet's
+# PngCodec.Save. Like PdfKit, CanvasNet.Pdf, CanvasNet.Pptx, and CanvasNet.Vsdx, it is a runtime
+# library shipped to consumers rather than a build-time tool, so its evidence comes from the DocDown
+# tests that exercise it transitively - the exact tests are named here rather than claimed broadly.
+# It is recorded as its own OTS item, distinct from the format packages built on it, because DocDown
+# references it directly rather than only transitively.
 
 sections:
   - title: OTS Software Requirements
@@ -17,20 +19,31 @@ sections:
         requirements:
           - id: DocDown-OTS-CanvasNet
             title: >-
-              CanvasNet shall encode a rasterized page surface as PNG bytes through a managed API.
+              CanvasNet shall hold decoded and rasterized pixels in managed surfaces and encode a
+              surface as PNG bytes through a fully managed API.
             justification: |
-              DemaConsulting.DocDown.Pdf.Rendering's, DemaConsulting.DocDown.PowerPoint.Rendering's, and
-              DemaConsulting.DocDown.Visio.Rendering's rendered-pages capabilities all end with a PNG file, and
-              CanvasNet's `PngCodec.Save` is the one call that turns the `Surface` CanvasNet.Pdf,
-              CanvasNet.Pptx, or CanvasNet.Vsdx rasterizes into those bytes. The capability is only
-              as truthful as CanvasNet's ability to encode a surface faithfully.
+              DemaConsulting.DocDown.Pdf's decoded embedded images, and the rendered pages of
+              DemaConsulting.DocDown.Pdf.Rendering, DemaConsulting.DocDown.PowerPoint.Rendering, and
+              DemaConsulting.DocDown.Visio.Rendering, all end as PNG files produced from a CanvasNet
+              `Surface`: the image decoder fills one with an image's pixels, and the rendering packages draw a
+              page or slide into one, before CanvasNet's PNG codec encodes it. Each of those outputs is
+              only as truthful as CanvasNet's ability to hold the pixels and encode them faithfully, so
+              the tests named here check decoded pixels and rendered dimensions, not merely that a file
+              was written; the shipped-package inspection proves the library carries no native asset.
             tags: [ots]
             tests:
+              - PdfImageExtractor_AddImage_FlateImage_SetsDecodedToPngTransformHint
+              - PdfImageExtractor_AddImage_JpxImage_SetsDecodedToPngTransformHint
+              - PdfImageExtractor_Extract_InlineImage_ListsAndDecodesToPng
+              - DocDownPdf_Extract_FlateImage_IsLabeledDecodedToPng
               - PageRenderer_Render_SinglePage_ReturnsValidPng
+              - PageRenderer_Render_CropBoxPartlyOutsideMediaBox_SizesToVisibleArea
               - PdfPageRenderingExtractor_ExtractAsync_RenderRequested_WritesPagePngs
               - DocDownPdfRendering_Render_GeneratedPdf_ProducesValidPngPages
               - SlideRenderer_Render_SingleSlide_ReturnsValidPng
+              - SlideRenderer_Render_SvgOnlyPicture_DrawsTheSvgGraphic
               - PowerPointPageRenderingExtractor_ExtractAsync_RenderRequested_WritesPagePngs
               - DocDownPowerPointRendering_Render_ProbePresentation_ProducesValidPngPages
               - VisioPageRenderingExtractor_ExtractAsync_RenderRequested_WritesPagePng
               - DocDownVisioRendering_Render_ProbeDrawing_ProducesValidPngPages
+              - DocDownTool_Package_CarriesNoNativeAssets

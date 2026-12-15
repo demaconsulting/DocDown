@@ -18,13 +18,30 @@ sections:
               depends on this producing genuine image bytes rather than an opaque buffer.
             children:
               - DocDown-OTS-CanvasNetPptx
-              - DocDown-OTS-CanvasNetCharts
-              - DocDown-OTS-CanvasNetSvg
               - DocDown-OTS-CanvasNet
               - DocDown-OTS-SystemNumericsTensors
             tests:
               - SlideRenderer_Render_SingleSlide_ReturnsValidPng
               - SlideRenderer_Render_HigherDpi_ProducesLargerImage
+
+          - id: DocDownPowerPointRendering-SlideRenderer-DrawsPicturesAndCharts
+            title: >-
+              SlideRenderer shall draw a slide's pictures, including a picture that carries only an SVG,
+              and its native charts from their cached data into the rendered PNG.
+            justification: |
+              This unit is the one place a slide is rasterized, so whether its graphics reach the image
+              is decided here. A picture PowerPoint stores with a raster fallback is drawn from that
+              fallback; a picture that carries only an SVG can be shown only by drawing the SVG; and a
+              chart is drawn from the values cached in its own part, since the embedded workbook is not
+              read.
+            children:
+              - DocDown-OTS-CanvasNetPptx
+              - DocDown-OTS-CanvasNetSvg
+              - DocDown-OTS-CanvasNetCharts
+            tests:
+              - SlideRenderer_Render_SvgOnlyPicture_DrawsTheSvgGraphic
+              - SlideRenderer_Render_SvgPictureWithRasterFallback_DrawsThePicture
+              - SlideRenderer_Render_ChartSlide_DrawsColumnsFromCachedData
 
           - id: DocDownPowerPointRendering-SlideRenderer-GetsSlideCount
             title: SlideRenderer shall report the number of slides in a PPTX presentation.

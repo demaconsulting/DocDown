@@ -20,15 +20,20 @@ opens its own document with no shared mutable state in this unit.
 - **Rasterizer**: CanvasNet.Pptx, CanvasNet.Charts, CanvasNet.Svg, CanvasNet, and
   System.Numerics.Tensors are fully managed and carry no runtime-identifier-specific asset, so the
   render scenarios exercise the real rasterizer on every host
-- **Filesystem**: none; the embedded `probe.pptx` resource is loaded into memory and rendered to
-  in-memory PNG bytes
+- **Filesystem**: none; the embedded `probe.pptx` resource is loaded into memory, with graphics slides
+  appended in memory for the graphics scenarios, and rendered to in-memory PNG bytes
+- **Pixel reading**: the graphics scenarios decode the rendered PNG through CanvasNet's own PNG codec
+  and assert coarse facts — how many pixels are a given color, how tall the colored columns are — that
+  do not depend on antialiasing details
 - **Mocking**: none
 - **Isolation**: stateless; the static seam is exercised directly
 
 ### Acceptance Criteria
 
 Per IEC 62304 §5.5.2, a `SlideRenderer` unit test run passes when a single slide rasterizes to a
-valid PNG of positive dimensions; when a higher DPI produces a strictly larger image; when the
+valid PNG of positive dimensions; when a higher DPI produces a strictly larger image; when a picture
+that carries only an SVG is drawn from the SVG, a picture with a raster fallback is drawn from the
+fallback, and a native chart is drawn as one column per cached value, rising as the values do; when the
 reported slide count of the probe presentation matches its real slide count; when several parallel
 renders all produce valid PNGs; and when a null document is rejected at the call, for both rendering
 and slide counting.
@@ -41,6 +46,34 @@ and slide counting.
 
 Proves the real CanvasNet.Pptx raster and CanvasNet PNG encode produce a valid PNG of positive
 dimensions. Evidence for `DocDownPowerPointRendering-SlideRenderer-RendersSlideToPng`.
+
+#### A picture that carries only an SVG is drawn from the SVG
+
+**Test**: `SlideRenderer_Render_SvgOnlyPicture_DrawsTheSvgGraphic`
+
+The picture's `a:blip` names no raster image and carries a blue SVG square in an `svgBlip`
+extension. Proves the four-inch picture area of the slide rendered at 96 DPI is filled with that blue,
+which nothing else on the slide supplies, so the SVG itself was drawn. Evidence for
+`DocDownPowerPointRendering-SlideRenderer-DrawsPicturesAndCharts` and `DocDown-OTS-CanvasNetSvg`.
+
+#### A picture with a raster fallback is drawn from the fallback
+
+**Test**: `SlideRenderer_Render_SvgPictureWithRasterFallback_DrawsThePicture`
+
+The picture is shaped as PowerPoint writes an inserted SVG: a red PNG fallback named by the `a:blip`
+and the blue SVG in its extension. Proves the picture is drawn, in the fallback's red, and no blue
+appears — characterizing that the rasterizer prefers a present raster fallback, so a change in that
+behavior is noticed. Evidence for `DocDownPowerPointRendering-SlideRenderer-DrawsPicturesAndCharts` and
+`DocDown-OTS-CanvasNetPptx`.
+
+#### A native chart is drawn from its cached data
+
+**Test**: `SlideRenderer_Render_ChartSlide_DrawsColumnsFromCachedData`
+
+The chart's one series caches the values 4, 7, and 9, and the chart part carries no embedded workbook.
+Proves the slide rendered at 96 DPI carries exactly three colored columns, each taller than the one
+before, so the chart was drawn from its cached data. Evidence for
+`DocDownPowerPointRendering-SlideRenderer-DrawsPicturesAndCharts` and `DocDown-OTS-CanvasNetCharts`.
 
 #### A higher DPI produces a larger image
 

@@ -657,6 +657,7 @@ reviews:
       - "test/DemaConsulting.DocDown.PowerPoint.Rendering.Tests/PowerPointRenderingGoldenTests.cs"   # golden tests
       - "test/DemaConsulting.DocDown.PowerPoint.Rendering.Tests/TestData/PptxRenderingFixtures.cs"  # test fixtures
       - "test/DemaConsulting.DocDown.PowerPoint.Rendering.Tests/TestData/Png.cs"  # test PNG inspector
+      - "test/DemaConsulting.DocDown.PowerPoint.Rendering.Tests/TestData/RenderedImage.cs"  # test pixel reader
       - "src/DemaConsulting.DocDown.PowerPoint.Rendering/NamespaceDoc.cs"         # namespace documentation
 
   # DocDownPowerPointRendering-Design Review (one per system)

@@ -1,11 +1,12 @@
 ---
 # CanvasNet.Svg OTS Software Requirements
 #
-# Requirements for CanvasNet.Svg, the fully-managed SVG rendering library CanvasNet.Pptx 0.3 depends
-# on. DemaConsulting.DocDown.PowerPoint.Rendering references it only so the dependency resolves at
-# the same pinned version at restore/publish time; no type from it is named anywhere in DocDown's
-# own code, so its evidence comes from the same end-to-end rendering tests that exercise
-# CanvasNet.Pptx.
+# Requirements for CanvasNet.Svg, the fully-managed SVG rendering library CanvasNet.Pptx 0.3 uses to
+# draw a slide picture that carries an SVG. DemaConsulting.DocDown.PowerPoint.Rendering references it
+# so the dependency resolves at the same pinned version at restore/publish time; no type from it is
+# named anywhere in DocDown's own code, so its evidence comes from the DocDown slide-rendering tests
+# that render a slide whose picture can only be shown by drawing its SVG, and from the inspection of
+# the shipped tool package.
 
 sections:
   - title: OTS Software Requirements
@@ -14,15 +15,17 @@ sections:
         requirements:
           - id: DocDown-OTS-CanvasNetSvg
             title: >-
-              CanvasNet.Svg shall resolve as a fully managed dependency of CanvasNet.Pptx, with no
-              native asset in its dependency graph.
+              CanvasNet.Svg shall draw the SVG of a slide picture that carries no raster fallback into
+              the rendered slide, as a fully managed dependency of CanvasNet.Pptx with no native asset.
             justification: |
-              CanvasNet.Pptx depends on CanvasNet.Svg, so it ships with
-              DemaConsulting.DocDown.PowerPoint.Rendering. DocDown never calls it directly and carries
-              no SVG-bearing test fixture, so this item is scoped to what this package's own test
-              suite can evidence: that the dependency resolves, is fully managed, and the package graph
-              as a whole still produces a valid rendered page. SVG rendering correctness itself is
-              CanvasNet's own concern, verified in its own repository.
+              Current PowerPoint inserts icons and diagrams as SVG pictures. CanvasNet.Pptx draws a
+              picture's raster fallback when it has one and hands a picture that carries only an SVG to
+              CanvasNet.Svg, so for such a picture DemaConsulting.DocDown.PowerPoint.Rendering's
+              rendered slide is only as complete as CanvasNet.Svg's ability to draw the SVG. The tests
+              read the rendered pixels, so they prove the SVG was drawn rather than merely that the
+              dependency resolved; the shipped-package inspection proves it carries no native asset.
             tags: [ots]
             tests:
-              - DocDownPowerPointRendering_Render_ProbePresentation_ProducesValidPngPages
+              - SlideRenderer_Render_SvgOnlyPicture_DrawsTheSvgGraphic
+              - DocDownPowerPointRendering_Render_SvgAndChartSlides_RendersGraphicsAndExtractsContent
+              - DocDownTool_Package_CarriesNoNativeAssets

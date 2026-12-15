@@ -68,6 +68,64 @@ public class DocDownPowerPointRenderingTests
     }
 
     /// <summary>
+    ///     Proves slides carrying SVG pictures and a native chart render to pages that show them, and
+    ///     that the managed extraction of the same deck still delivers their text and vector images.
+    /// </summary>
+    /// <remarks>
+    ///     The page images are read pixel by pixel: the SVG-only picture must appear in the SVG's
+    ///     blue, the Office-shaped picture must be drawn, and the chart page must carry its colored
+    ///     columns. The managed extraction reads no chart data from a slide today, so for the chart
+    ///     slide only its text is asserted.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPowerPointRendering_Render_SvgAndChartSlides_RendersGraphicsAndExtractsContent()
+    {
+        // Arrange: the probe with an Office-shaped SVG picture, an SVG-only picture, and a chart appended
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "graphics.pptx", PptxRenderingFixtures.ProbeWithGraphicsSlides());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract with page rendering requested
+        var result = await engine.ExtractAsync(input, scratch, RenderingOptions(), Ct);
+
+        // Assert: the rendering backend produced the run with nothing to explain
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Equal("powerpoint-rendering", result.SelectedExtractor?.Id);
+        Assert.Empty(result.Notes);
+        ContractAssert.LayoutPresent(scratch);
+
+        // Assert: each graphics slide's page shows its graphic
+        var withFallback = await ReadPageAsync(scratch, PptxRenderingFixtures.SvgWithFallbackSlideIndex);
+        var svgOnly = await ReadPageAsync(scratch, PptxRenderingFixtures.SvgOnlySlideIndex);
+        var chart = await ReadPageAsync(scratch, PptxRenderingFixtures.ChartSlideIndex);
+        Assert.True(RenderedImage.CountPixels(withFallback, RenderedImage.IsColored) > 0, "the Office-shaped picture page is blank");
+        Assert.True(RenderedImage.CountPixels(svgOnly, RenderedImage.IsBlue) > 0, "the SVG-only picture was not drawn from its SVG");
+        Assert.Equal(PptxRenderingFixtures.ChartValues.Count, RenderedImage.MeasureColoredBars(chart).Count);
+
+        // Assert: the managed extraction delivered every slide's text
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PptxRenderingFixtures.SvgWithFallbackCaption, content, StringComparison.Ordinal);
+        Assert.Contains(PptxRenderingFixtures.SvgOnlyCaption, content, StringComparison.Ordinal);
+        Assert.Contains(PptxRenderingFixtures.ChartCaption, content, StringComparison.Ordinal);
+
+        // Assert: and wrote the vector asset and the raster fallback as images in their own encodings
+        var images = Directory.GetFiles(Path.Join(scratch, "images"));
+        Assert.Contains(images, path => path.EndsWith(".svg", StringComparison.Ordinal));
+        Assert.Contains(images, path => path.EndsWith(".png", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Reads the rendered page image of a slide.
+    /// </summary>
+    /// <param name="scratch">The scratch folder the extraction wrote.</param>
+    /// <param name="slideIndex">The zero-based slide index.</param>
+    /// <returns>The PNG bytes of the slide's page.</returns>
+    private static Task<byte[]> ReadPageAsync(string scratch, int slideIndex) =>
+        File.ReadAllBytesAsync(
+            Path.Join(scratch, "pages", $"page{(slideIndex + 1).ToString("D4", System.Globalization.CultureInfo.InvariantCulture)}.png"),
+            Ct);
+    /// <summary>
     ///     Proves a page-rendering request renders each template, slide-show, and macro-enabled variant.
     /// </summary>
     /// <param name="extension">The variant file extension.</param>

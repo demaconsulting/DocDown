@@ -80,7 +80,7 @@ constituent software items, specifically:
   - **PageRenderer (Unit)** — The single rasterization seam: opens the document with PdfKit, wraps it
     for CanvasNet.Pdf per call, and rasterizes one page to a PNG
   - **PdfRenderingDocDownBuilderExtensions (Unit)** — The reflection-free registration seam, free of
-    any CanvasNet type
+    any CanvasNet or PdfKit type
 - **DemaConsulting.DocDown.Tool (System)** — The `docdown` command-line tool; three subsystems and one direct unit
   - **Program (Unit, direct)** — The entry point: priority-ordered dispatch, banner and help,
     explicit engine registration, extraction and reporting, and the auxiliary commands
@@ -198,8 +198,8 @@ The following runtime OTS items, shipped with the packages, are also covered:
   DemaConsulting.DocDown.Pdf image tests rather than from a pipeline stage
 - **CanvasNet.Pptx** — fully-managed PowerPoint rasterization API, verified by transitive evidence from the
   DemaConsulting.DocDown.PowerPoint.Rendering render tests rather than from a pipeline stage
-- **CanvasNet.Svg** — fully-managed SVG rendering library used internally by CanvasNet.Pptx,
-  verified by transitive evidence from the DemaConsulting.DocDown.PowerPoint.Rendering render tests
+- **CanvasNet.Svg** — fully-managed SVG rendering library CanvasNet.Pptx draws SVG-only slide pictures
+  with, verified by transitive evidence from the DemaConsulting.DocDown.PowerPoint.Rendering render tests
   rather than from a pipeline stage
 - **CanvasNet.Vsdx** — fully-managed Visio rasterization API, verified by transitive evidence from the
   DemaConsulting.DocDown.Visio.Rendering render tests rather than from a pipeline stage
@@ -215,7 +215,7 @@ The following runtime OTS items, shipped with the packages, are also covered:
 - **System.IO.Packaging** — managed OPC container reader, verified by direct evidence from the
   DemaConsulting.DocDown.Office Visio package-reader and Word extraction tests
 - **System.Numerics.Tensors** — Microsoft vector-math library CanvasNet depends on, verified by
-  transitive evidence from the CanvasNet decode and render tests and the Pdf packaging test
+  transitive evidence from the CanvasNet decode and render tests and the inspection of the shipped tool package
 - **TestResults** — test-results serialization library, verified by transitive evidence from the
   DemaConsulting.DocDown.Tool `--validate` tests
 

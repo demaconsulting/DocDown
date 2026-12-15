@@ -723,6 +723,22 @@ tests:
             # agnostic, so the published package must carry nothing under runtimes/.
             - pattern: "**/runtimes/**"
               max: 0
+            # The managed dependencies are shipped as plain assemblies in each framework folder:
+            # the PDF parser, the SVG and chart renderers CanvasNet.Pptx draws slide graphics
+            # with, and the vectorized-arithmetic library CanvasNet depends on are named here so
+            # the check above is proven against a package that really carries them.
+            - pattern: "tools/*/any/DemaConsulting.PdfKit.Core.dll"
+              min: 2
+              max: 2
+            - pattern: "tools/*/any/DemaConsulting.CanvasNet.Svg.dll"
+              min: 2
+              max: 2
+            - pattern: "tools/*/any/DemaConsulting.CanvasNet.Charts.dll"
+              min: 2
+              max: 2
+            - pattern: "tools/*/any/System.Numerics.Tensors.dll"
+              min: 2
+              max: 2
 
   - name: DocDownPdf_Package_ContainsNoNativeAssets
     description: "The PDF packages are fully managed and runtime-identifier agnostic"

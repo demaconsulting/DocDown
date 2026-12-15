@@ -11,20 +11,18 @@ managed API, with no native asset and no runtime-identifier-specific resolution.
 
 ### Verification Approach
 
-**CanvasNet.Vsdx is verified by transitive evidence from the `DemaConsulting.DocDown.Visio.Rendering`
-test suite.** This is stated explicitly because it is a deliberate choice rather than an omission.
-Per the software-items standard, a dedicated OTS test project is required only *if no other
-verification evidence is available*. That is not the case here: unlike the repository's build-time
-tools, CanvasNet.Vsdx is a runtime library on the critical path of every rendered Visio page, and the
-tests named below each drive its managed rasterization API end to end, on four target frameworks,
-across the full CI operating-system matrix, since it carries no runtime-identifier-specific asset to
-limit where it runs.
+**CanvasNet.Vsdx is verified by the DocDown tests that exercise the functionality DocDown uses, in the
+`DemaConsulting.DocDown.Visio.Rendering` test suite.** CanvasNet.Vsdx is a runtime library on the critical path of
+every rendered Visio page, and the tests named below each drive its managed rasterization API end to end, on net10.0
+and net11.0, across the full CI operating-system matrix, since it carries no runtime-identifier-specific asset to limit
+where it runs. No OTS-specific test is written: the DocDown tests already drive the exact path DocDown uses.
 
 To avoid overclaiming, the evidence is the specific tests that actually call CanvasNet.Vsdx's
 rasterization path — no broader set is cited. Tests that only register the backend, assert the
 descriptor, or inspect the public surface are not claimed here, because they execute none of
-CanvasNet.Vsdx's code. No `test/OtsSoftwareTests/` project is created, because it would re-test the
-same library path the rendering suite already exercises against a real drawing.
+CanvasNet.Vsdx's code. The no-native-asset property is evidenced by the inspection of the shipped tool package
+(`DocDownTool_Package_CarriesNoNativeAssets`, FileAssert, `packages` tag), which carries CanvasNet.Vsdx and checks
+nothing is under `runtimes/`.
 
 ### Test Environment
 

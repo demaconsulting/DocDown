@@ -135,7 +135,7 @@ items, specifically:
   - **PageRenderer (Unit)** — The single rasterization seam: opens the document with PdfKit, wraps
     it for CanvasNet.Pdf per call, and rasterizes one page to a PNG
   - **PdfRenderingDocDownBuilderExtensions (Unit)** — The reflection-free registration seam,
-    carrying no CanvasNet type on its surface
+    carrying no CanvasNet or PdfKit type on its surface
 - **DemaConsulting.DocDown.Tool (System)** — The `docdown` command-line tool; three subsystems and one direct unit
   - **Program (Unit, direct)** — The entry point: priority-ordered dispatch, banner and help,
     explicit engine registration, extraction and reporting, and the auxiliary commands
@@ -184,15 +184,15 @@ The following runtime OTS items, shipped with the packages, are also covered:
 
 - **CanvasNet** — fully-managed 2D canvas/codec library, a runtime dependency of DemaConsulting.DocDown.Pdf
   (under its image decoder) and of the Pdf, PowerPoint, and Visio rendering packages used for PNG encoding
-- **CanvasNet.Charts** — fully-managed chart-rendering library used internally by CanvasNet.Pptx;
-  referenced by DemaConsulting.DocDown.PowerPoint.Rendering only so the dependency resolves
+- **CanvasNet.Charts** — fully-managed chart-rendering library CanvasNet.Pptx draws a slide's native
+  charts with; referenced by DemaConsulting.DocDown.PowerPoint.Rendering so the dependency resolves
 - **CanvasNet.Pdf** — fully-managed PDF rasterization API and single-image decoder, the runtime dependency
   of DemaConsulting.DocDown.Pdf.Rendering used to rasterize pages and of DemaConsulting.DocDown.Pdf used to
   decode embedded images. It and CanvasNet carry no native assets
 - **CanvasNet.Pptx** — fully-managed PowerPoint rasterization API, the runtime dependency of
   DemaConsulting.DocDown.PowerPoint.Rendering used to rasterize slides; it carries no native assets
-- **CanvasNet.Svg** — fully-managed SVG rendering library used internally by CanvasNet.Pptx;
-  referenced by DemaConsulting.DocDown.PowerPoint.Rendering only so the dependency resolves
+- **CanvasNet.Svg** — fully-managed SVG rendering library CanvasNet.Pptx draws a slide's SVG pictures
+  with; referenced by DemaConsulting.DocDown.PowerPoint.Rendering so the dependency resolves
 - **CanvasNet.Vsdx** — fully-managed Visio rasterization API, the runtime dependency of
   DemaConsulting.DocDown.Visio.Rendering used to rasterize pages; it carries no native assets
 - **HelpCards** — built-in help library, a runtime dependency of DemaConsulting.DocDown.Tool that serves
@@ -282,10 +282,11 @@ DemaConsulting.DocDown.Pdf.Rendering is the optional PDF page-rendering backend.
 three units, no subsystems - because it spans one boundary, rasterization. It depends on
 DemaConsulting.DocDown.Core for the contract and on DemaConsulting.DocDown.Pdf for the managed
 text/image/metadata extraction it
-delegates to, and it wraps the fully-managed CanvasNet.Pdf and CanvasNet OTS APIs in a single
-rasterization seam. Because selection is deterministic, the rendering backend is chosen over the
-managed backend only when page rendering is requested; rendering is always available, since
-CanvasNet.Pdf carries no native assets.
+delegates to, and it wraps the fully-managed PdfKit.Core, CanvasNet.Pdf, and CanvasNet OTS APIs in a
+single rasterization seam that opens each document with PdfKit and rasterizes it with CanvasNet.Pdf.
+Because selection is deterministic, the rendering backend is chosen over the managed backend only when
+page rendering is requested; rendering is always available, since none of those libraries carries a
+native asset.
 
 DemaConsulting.DocDown.PowerPoint.Rendering and DemaConsulting.DocDown.Visio.Rendering are the optional
 slide- and page-rendering backends for PowerPoint and Visio documents. Each is flat - three units, no

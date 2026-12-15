@@ -39,18 +39,18 @@ test scenarios. OTS tools are verified by the evidence they produce in CI: their
 
 | OTS Item | Verification Approach |
 | :------------------ | :-------------------------------------------------------------------------------------- |
-| CanvasNet | Transitive evidence from the Pdf image tests and the Pdf, PowerPoint, and Visio rendering test suites |
-| CanvasNet.Charts | Transitive evidence from the DemaConsulting.DocDown.PowerPoint.Rendering render tests |
-| CanvasNet.Pdf | Transitive evidence from the DemaConsulting.DocDown.Pdf.Rendering render tests and Pdf image tests |
-| CanvasNet.Pptx | Transitive evidence from the DemaConsulting.DocDown.PowerPoint.Rendering render tests |
-| CanvasNet.Svg | Transitive evidence from the DemaConsulting.DocDown.PowerPoint.Rendering render tests |
-| CanvasNet.Vsdx | Transitive evidence from the DemaConsulting.DocDown.Visio.Rendering render tests |
+| CanvasNet | Transitive: Pdf image tests; Pdf, PowerPoint, Visio rendering tests; tool package inspection |
+| CanvasNet.Charts | Transitive: PowerPoint tests of a chart slide's pixels; tool package inspection |
+| CanvasNet.Pdf | Transitive: Pdf.Rendering render tests and Pdf image tests; tool package inspection |
+| CanvasNet.Pptx | Transitive: PowerPoint rendering tests, with graphics slides; tool package inspection |
+| CanvasNet.Svg | Transitive: PowerPoint tests of an SVG-only picture's pixels; tool package inspection |
+| CanvasNet.Vsdx | Transitive: Visio rendering tests; tool package inspection |
 | HelpCards | Integration evidence from the DemaConsulting.DocDown.Tool help tests |
 | Open XML SDK | Transitive evidence from the Word, Excel and PowerPoint test suites |
-| PdfKit.Core | Transitive evidence from the DemaConsulting.DocDown.Pdf extraction and unit test suites |
-| PdfKit.Layout | Transitive evidence from the DemaConsulting.DocDown.Pdf text-extraction tests |
+| PdfKit.Core | Transitive: Pdf tests and Pdf.Rendering page-count tests; tool package inspection |
+| PdfKit.Layout | Transitive: Pdf text-extraction tests; tool package inspection |
 | System.IO.Packaging | Direct evidence from the Visio package-reader and Word extraction tests |
-| System.Numerics.Tensors | Transitive evidence from the CanvasNet decode and render tests and the Pdf packaging test |
+| System.Numerics.Tensors | Transitive: CanvasNet decode and render tests; tool package inspection |
 | TestResults | Transitive evidence from the DemaConsulting.DocDown.Tool --validate tests |
 
 ## OTS Tools

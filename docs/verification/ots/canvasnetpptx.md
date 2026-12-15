@@ -6,25 +6,21 @@ Requirements for this OTS item are defined in the CanvasNet.Pptx OTS Software Re
 ### Required Functionality
 
 CanvasNet.Pptx is the managed rasterization API `DemaConsulting.DocDown.PowerPoint.Rendering` is built on. It must
-rasterize a PowerPoint slide to an in-memory surface at a requested DPI through a fully managed API,
-with no native asset and no runtime-identifier-specific resolution.
+rasterize a PowerPoint slide, including its pictures and charts, to an in-memory surface at a requested DPI through a
+fully managed API, with no native asset and no runtime-identifier-specific resolution.
 
 ### Verification Approach
 
-**CanvasNet.Pptx is verified by transitive evidence from the `DemaConsulting.DocDown.PowerPoint.Rendering` test
-suite.** This is stated explicitly because it is a deliberate choice rather than an omission. Per the
-software-items standard, a dedicated OTS test project is required only *if no other verification
-evidence is available*. That is not the case here: unlike the repository's build-time tools,
-CanvasNet.Pptx is a runtime library on the critical path of every rendered slide, and the tests named
-below each drive its managed rasterization API end to end, on four target frameworks, across the
-full CI operating-system matrix, since it carries no runtime-identifier-specific asset to limit where
-it runs.
+**CanvasNet.Pptx is verified by the DocDown tests that exercise the functionality DocDown uses, in the
+`DemaConsulting.DocDown.PowerPoint.Rendering` test suite.** CanvasNet.Pptx is a runtime library on the critical path
+of every rendered slide, and the tests named below each drive its managed rasterization API end to end, on net10.0
+and net11.0, across the full CI operating-system matrix, since it carries no runtime-identifier-specific asset to
+limit where it runs. No OTS-specific test is written: the DocDown tests already drive the exact path DocDown uses.
 
 To avoid overclaiming, the evidence is the specific tests that actually call CanvasNet.Pptx's
 rasterization path — no broader set is cited. Tests that only register the backend, assert the
 descriptor, or inspect the public surface are not claimed here, because they execute none of
-CanvasNet.Pptx's code. No `test/OtsSoftwareTests/` project is created, because it would re-test the
-same library path the rendering suite already exercises against a real presentation.
+CanvasNet.Pptx's code. The no-native-asset property is evidenced by the inspection of the shipped tool package.
 
 ### Test Environment
 
@@ -47,3 +43,21 @@ to end through the engine, producing a valid PNG of plausible dimensions for the
 Together they are direct evidence that CanvasNet.Pptx rasterizes a slide at a requested DPI through
 its managed API, without DocDown naming any CanvasNet.Pptx type outside `SlideRenderer.cs`. Evidence
 for `DocDown-OTS-CanvasNetPptx`.
+
+#### A slide's pictures and charts are drawn
+
+**Tests**: `SlideRenderer_Render_SvgPictureWithRasterFallback_DrawsThePicture`,
+`DocDownPowerPointRendering_Render_SvgAndChartSlides_RendersGraphicsAndExtractsContent`
+
+The first renders a picture shaped as PowerPoint writes an inserted SVG — a raster fallback plus the SVG in an
+`svgBlip` extension — and finds the picture drawn from its fallback, as CanvasNet.Pptx does when a fallback is
+present. The second runs the full engine over the probe presentation with an Office-shaped SVG picture, an SVG-only
+picture, and a native chart appended, and finds each slide's graphic on its page image. Evidence for
+`DocDown-OTS-CanvasNetPptx`.
+
+#### The shipped package carries no native asset
+
+**Test**: `DocDownTool_Package_CarriesNoNativeAssets` (FileAssert, `packages` tag)
+
+Checks the packed tool package, which carries CanvasNet.Pptx and its dependencies, has nothing under `runtimes/`.
+Evidence for `DocDown-OTS-CanvasNetPptx`.

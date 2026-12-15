@@ -4,7 +4,8 @@
 
 `DemaConsulting.CanvasNet` is the managed canvas and codec library `DemaConsulting.DocDown.Pdf.Rendering`,
 `DemaConsulting.DocDown.PowerPoint.Rendering`, and `DemaConsulting.DocDown.Visio.Rendering` use to encode a
-rasterized page or slide as PNG. It provides a
+rasterized page or slide as PNG, and on which `DemaConsulting.DocDown.Pdf`'s embedded-image decoder produces its
+PNGs. It provides a
 mutable, span-based 32-bit RGBA pixel buffer (`Surface`) and codecs for common image formats; these
 packages use only the `Surface` type `CanvasNet.Pdf`/`CanvasNet.Pptx`/`CanvasNet.Vsdx` return and the
 `PngCodec` they save through. It was chosen because it is fully managed with no native asset,
@@ -22,9 +23,9 @@ it (see *System.Numerics.Tensors*).
 
 ### Related items, not one
 
-`CanvasNet`, `CanvasNet.Pdf`, `CanvasNet.Pptx`, and `CanvasNet.Vsdx` are recorded as **separate** OTS
-items, not one,
-even though all four are published by the same maintainer (DEMA Consulting) and pinned to the same
+`CanvasNet`, `CanvasNet.Pdf`, `CanvasNet.Pptx`, `CanvasNet.Vsdx`, `CanvasNet.Charts`, and `CanvasNet.Svg` are
+recorded as **separate** OTS items, not one,
+even though all six are published by the same maintainer (DEMA Consulting) and pinned to the same
 exact version. The governing rule is *one OTS item per independently-sourced component*, and unlike
 `DocumentFormat.OpenXml` and its `Framework` companion — which are one component with an
 implementation seam, never referenced independently — `CanvasNet` is a general-purpose, standalone
@@ -45,9 +46,12 @@ when they ship from the same maintainer in lockstep.
   as PNG bytes, the final step that turns a rasterized page or slide into the file these packages
   write
 
-No other `CanvasNet` surface is used: no BMP, TIFF, JPEG, GIF, or SVG codec, and no drawing or
-compositing API, because these packages only ever encode a page or slide `CanvasNet.Pdf`,
-`CanvasNet.Pptx`, or `CanvasNet.Vsdx` already rasterized.
+No other `CanvasNet` surface is called from DocDown code: no BMP, TIFF, JPEG, GIF, or SVG codec, and no
+drawing or compositing API, because these packages only ever encode a page or slide `CanvasNet.Pdf`,
+`CanvasNet.Pptx`, or `CanvasNet.Vsdx` already rasterized. `DemaConsulting.DocDown.Pdf` calls no `CanvasNet`
+member itself, but relies on it all the same: `CanvasNet.Pdf`'s `PdfImageDecoder` decodes an embedded
+image into a `CanvasNet` `Surface` and encodes it with `CanvasNet`'s PNG codec, so every decoded embedded
+image is produced by `CanvasNet`.
 
 ### Integration Pattern
 
@@ -75,7 +79,9 @@ so a host can reference the registration seam without those types entering its o
 **Native assets.** None. `CanvasNet` is fully managed: its own only dependency is
 `System.Numerics.Tensors`, and none of them ship a `runtimes/` asset. Neither
 `DemaConsulting.DocDown.Pdf.Rendering`'s, `DemaConsulting.DocDown.PowerPoint.Rendering`'s, nor
-`DemaConsulting.DocDown.Visio.Rendering`'s published output contains a native binary of any kind.
+`DemaConsulting.DocDown.Visio.Rendering`'s published output contains a native binary of any kind; the inspection of
+the shipped tool package (`DocDownTool_Package_CarriesNoNativeAssets`), which carries every CanvasNet assembly,
+checks it carries nothing under `runtimes/`.
 
 ### Licensing
 

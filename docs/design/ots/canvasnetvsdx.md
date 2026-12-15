@@ -51,9 +51,10 @@ callers using distinct instances.
 exported types fails the build if any `CanvasNet.Vsdx` type reaches the public surface, so a host can
 reference the registration seam without those types entering its own compilation.
 
-**Native assets.** None. `CanvasNet.Vsdx` and its one dependency, `CanvasNet`, are fully managed.
-`DemaConsulting.DocDown.Visio.Rendering`'s published output contains no `runtimes/` folder
-and no `.dll`, `.so`, or `.dylib` native binary, and the package declares no `<RuntimeIdentifier>`.
+**Native assets.** None. `CanvasNet.Vsdx` and its one dependency, `CanvasNet`, are fully managed, as is the Microsoft
+`System.Numerics.Tensors` package `CanvasNet` brings (see *System.Numerics.Tensors*).
+`DemaConsulting.DocDown.Visio.Rendering`'s published output contains no `runtimes/` folder and no `.dll`, `.so`, or
+`.dylib` native binary, and the package declares no `<RuntimeIdentifier>`.
 
 **Known fidelity gaps.** Spline and bezier curve geometry and ellipse shapes have deferred support,
 the arrow-style table is incomplete, and theme resolution is simplified — the same category of

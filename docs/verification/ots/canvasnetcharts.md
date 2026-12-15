@@ -6,30 +6,40 @@ document.
 
 ### Required Functionality
 
-CanvasNet.Charts is the managed chart-rendering library CanvasNet.Pptx uses internally to rasterize
-an embedded chart on a slide. `DemaConsulting.DocDown.PowerPoint.Rendering` calls no member of it directly; it must
-only be present, resolve at restore/publish time, and carry no native asset.
+CanvasNet.Charts is the managed chart-rendering library CanvasNet.Pptx uses to draw a slide's native charts.
+`DemaConsulting.DocDown.PowerPoint.Rendering` relies on it, through CanvasNet.Pptx, to draw a slide's chart from the
+values cached in its chart part, and on it carrying no native asset.
 
 ### Verification Approach
 
-**CanvasNet.Charts is verified by transitive evidence from the `DemaConsulting.DocDown.PowerPoint.Rendering` test
-suite.** No type from CanvasNet.Charts is named in this package's code, so there is no direct call
-site to test. Its correctness as a chart renderer is CanvasNet.Pptx's own concern; this package's
-only stake in it is that the dependency resolves and that the package graph as a whole produces a
-real, decodable slide PNG, which the end-to-end rendering test below confirms. No
-`test/OtsSoftwareTests/` project is created, because there is no direct call to re-test.
+**CanvasNet.Charts is verified by the DocDown slide-rendering tests that exercise the functionality DocDown uses.**
+The fixture appends to the real probe presentation a slide carrying a native clustered column chart whose one series
+caches the increasing values 4, 7, and 9, with no embedded workbook. The tests read the rendered pixels and measure
+the chart's colored columns, so they prove the chart was drawn from its cached data rather than only that a PNG was
+written. No OTS-specific test is written: the DocDown tests already drive the exact path DocDown uses. The
+no-native-asset property is evidenced by the inspection of the shipped tool package.
 
 ### Test Environment
 
-The evidence is produced by the standard `DemaConsulting.DocDown.PowerPoint.Rendering` test run: xUnit v3 under the
-.NET SDK, targeting net10.0 and net11.0, across the full CI operating-system matrix.
+The evidence is produced by the standard `DemaConsulting.DocDown.PowerPoint.Rendering` test run — xUnit v3 under the
+.NET SDK, targeting net10.0 and net11.0, across the full CI operating-system matrix — and by the FileAssert package
+checks run against the packed tool package.
 
 ### Test Scenarios
 
-#### Package resolves and the dependent render path still produces a valid PNG
+#### A slide's chart is drawn from its cached data
 
-**Tests**: `DocDownPowerPointRendering_Render_ProbePresentation_ProducesValidPngPages`
+**Tests**: `SlideRenderer_Render_ChartSlide_DrawsColumnsFromCachedData`,
+`DocDownPowerPointRendering_Render_SvgAndChartSlides_RendersGraphicsAndExtractsContent`
 
-This end-to-end test renders the embedded probe presentation through the full package graph,
-including `CanvasNet.Charts` as a resolved dependency of `CanvasNet.Pptx`, and confirms the result is
-a valid, decodable PNG. Evidence for `DocDown-OTS-CanvasNetCharts`.
+The unit test renders the chart slide at 96 DPI and finds exactly three colored columns, each taller than the one
+before, matching the three increasing cached values; the slide's only colored shapes are the chart's columns. The
+system test runs the full engine with page rendering requested and finds the same three columns on that slide's page
+image. Evidence for `DocDown-OTS-CanvasNetCharts`.
+
+#### The shipped package carries it and no native asset
+
+**Test**: `DocDownTool_Package_CarriesNoNativeAssets` (FileAssert, `packages` tag)
+
+Checks the packed tool package carries `DemaConsulting.CanvasNet.Charts.dll` in each framework folder and nothing
+under `runtimes/`. Evidence for `DocDown-OTS-CanvasNetCharts`.

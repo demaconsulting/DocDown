@@ -17,9 +17,9 @@ package DocDownPowerPointRendering_SlideRenderer {
     // Rasterizes a slide to a surface through CanvasNet.Pptx
     dependency SlideRenderer to CanvasNetPptx;
 
-    // Used indirectly through CanvasNet.Pptx when a slide embeds a chart
+    // Used indirectly through CanvasNet.Pptx to draw a slide's native charts from their cached data
     dependency SlideRenderer to CanvasNetCharts;
-    // Used indirectly through CanvasNet.Pptx for SVG content
+    // Used indirectly through CanvasNet.Pptx to draw a picture that carries only an SVG
     dependency SlideRenderer to CanvasNetSvg;
     // Used indirectly through CanvasNet's pixel processing
     dependency SlideRenderer to SystemNumericsTensors;
