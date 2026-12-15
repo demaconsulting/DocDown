@@ -15,11 +15,12 @@ paragraphs it emitted, and say which pages a layout limit cut short.
 builder and counters live only for the duration of one call.
 
 - **`LayoutOptions`** (`PdfLayoutOptions`) - the PdfKit layout options every analysis starts from,
-  stated in full so the content contract is visible here: `HiddenText = Include` (hidden text is laid
-  out like visible text), `AnnotationAppearances = None`, `RegionDetection = Tagged` (no geometric
+  stated in full so the content contract is visible here: `RegionDetection = Tagged` (no geometric
   table or list detection), `HonorArtifacts = false` (`/Artifact` content stays in the body),
   `IncludeImages = false` (image links are placed from the image extractor's results), and
-  `Text = null` (no Unicode normalization or ligature expansion). The page selection is applied per
+  `Text` = a `PdfTextExtractionOptions` with `HiddenText = Include` (hidden text is laid out like
+  visible text) and `AnnotationAppearances = None`, every other text option left at PdfKit's default
+  (no Unicode normalization or ligature expansion). The page selection is applied per
   call through `PageIndexes`.
 - **`PageTextCounts`** (`internal readonly record struct`) - the heading and paragraph counts emitted
   for one page.

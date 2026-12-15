@@ -1,7 +1,7 @@
 ---
 # System.Numerics.Tensors OTS Software Requirements
 #
-# Requirements for System.Numerics.Tensors, the Microsoft .NET library CanvasNet 0.3 depends on for
+# Requirements for System.Numerics.Tensors, the Microsoft .NET library CanvasNet depends on for
 # vectorized pixel arithmetic. No DocDown project references it directly and no type from it is
 # named anywhere in DocDown's own code: it is used only inside CanvasNet and is shipped transitively
 # with every package that references CanvasNet. Its evidence is therefore the DocDown tests that

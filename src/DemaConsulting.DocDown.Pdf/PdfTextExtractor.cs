@@ -66,16 +66,20 @@ internal static class PdfTextExtractor
     ///     appearance text is not mixed into the body, tables and lists are not detected from
     ///     geometry, text is not normalized, and <c>/Artifact</c> content stays in the body. Images
     ///     are not turned into figures, because the image links are placed per page from the image
-    ///     extractor's results.
+    ///     extractor's results. The hidden-text and annotation-appearance choices belong to PdfKit's
+    ///     text-extraction options, which the layout analysis applies while it reads each page; every
+    ///     other text-extraction option keeps PdfKit's default.
     /// </remarks>
     private static readonly PdfLayoutOptions LayoutOptions = PdfLayoutOptions.Default with
     {
-        HiddenText = PdfHiddenTextHandling.Include,
-        AnnotationAppearances = PdfAnnotationAppearanceKinds.None,
         RegionDetection = PdfLayoutRegionDetection.Tagged,
         HonorArtifacts = false,
         IncludeImages = false,
-        Text = null
+        Text = new PdfTextExtractionOptions
+        {
+            HiddenText = PdfHiddenTextHandling.Include,
+            AnnotationAppearances = PdfAnnotationAppearanceKinds.None
+        }
     };
 
     /// <summary>

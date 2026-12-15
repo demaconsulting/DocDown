@@ -17,7 +17,7 @@ image-encoding library.
 
 `DemaConsulting.DocDown.Pdf` also references `CanvasNet` directly, pinned in lockstep with `CanvasNet.Pdf`,
 because `CanvasNet.Pdf`'s single-image decoder is built on it: the decoder produces the PNG files of
-decoded embedded images. That package names no `CanvasNet` type itself. `CanvasNet` 0.3 depends on the
+decoded embedded images. That package names no `CanvasNet` type itself. `CanvasNet` depends on the
 Microsoft `System.Numerics.Tensors` package, which ships transitively with every package that references
 it (see *System.Numerics.Tensors*).
 

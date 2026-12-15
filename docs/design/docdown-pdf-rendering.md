@@ -107,7 +107,7 @@ machine-enforced by a reflection test over the package's exported types.
 - **DemaConsulting.DocDown.Pdf** — the managed text/embedded-image/metadata extractor this package delegates to.
   This is a project reference; it adds no native asset.
 - **CanvasNet.Pdf** (OTS) — the fully-managed PDF rasterization API: `PdfDocument.Open(PdfKit.PdfDocument)`
-  wraps an already-open PdfKit document without owning it, and `Render` produces a `Surface`. Version 0.3
+  wraps an already-open PdfKit document without owning it, and `Render` produces a `Surface`. It
   sizes a page by its crop box clipped to its media box, parses leniently, and fails closed for a document
   it cannot open, a wrong password, an exhausted limit, or a document with no usable page. Confined to
   `PageRenderer` and absent from the public API. See *CanvasNet.Pdf* under the OTS integration design.

@@ -2,7 +2,7 @@
 
 ### Purpose
 
-`System.Numerics.Tensors` is the Microsoft .NET library `CanvasNet` 0.3 depends on for vectorized pixel arithmetic.
+`System.Numerics.Tensors` is the Microsoft .NET library `CanvasNet` depends on for vectorized pixel arithmetic.
 No DocDown project references it directly and no DocDown code names any of its types: it is used only inside
 `CanvasNet` and shipped transitively with every DocDown package that references `CanvasNet` —
 `DemaConsulting.DocDown.Pdf`, `DemaConsulting.DocDown.Pdf.Rendering`, `DemaConsulting.DocDown.PowerPoint.Rendering`,

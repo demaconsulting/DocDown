@@ -5,7 +5,7 @@ Requirements for this OTS item are defined in the CanvasNet.Svg OTS Software Req
 
 ### Required Functionality
 
-CanvasNet.Svg is the managed SVG rendering library CanvasNet.Pptx 0.3 uses to draw a slide picture that carries an
+CanvasNet.Svg is the managed SVG rendering library CanvasNet.Pptx uses to draw a slide picture that carries an
 SVG. `DemaConsulting.DocDown.PowerPoint.Rendering` relies on it, through CanvasNet.Pptx, to draw a picture that
 carries only an SVG into the rendered slide, and on it carrying no native asset.
 

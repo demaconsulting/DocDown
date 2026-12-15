@@ -19,8 +19,8 @@ In `DemaConsulting.DocDown.Pdf.Rendering`:
   returning a `DemaConsulting.CanvasNet.Canvas.Surface`; the page size is the rotation-adjusted crop
   box clipped to the media box, converted to pixels as `pixels = points * dpi / 72`
 
-The page count comes from `PdfKit.Core` rather than from `PdfDocument.PageCount`, because `CanvasNet.Pdf`
-0.3 refuses a document with no usable page, whereas a valid zero-page document is an ordinary input
+The page count comes from `PdfKit.Core` rather than from `PdfDocument.PageCount`, because `CanvasNet.Pdf` refuses a
+document with no usable page (its stable `pdf-no-pages` code), whereas a valid zero-page document is an ordinary input
 whose page count is zero.
 
 In `DemaConsulting.DocDown.Pdf`:
@@ -42,7 +42,7 @@ its usage is confined to `PageRenderer`: a stateless, per-call open-render-dispo
 this package's own. In the base package its usage is confined to `PdfImageExtractor`, one decode call per
 listed image against the document the extraction already opened.
 
-**Version 0.3 behavior.** `CanvasNet.Pdf` 0.3 sizes a page by its crop box clipped to its media box,
+**Behavior relied on.** `CanvasNet.Pdf` sizes a page by its crop box clipped to its media box,
 parses damaged files leniently, and fails closed — throws — for a document it cannot open, a wrong or
 missing password, an exhausted resource limit, or a document with no usable page. `PageRenderer`'s
 caller isolates each such fault as a plain note. The image decoder never throws for content; every

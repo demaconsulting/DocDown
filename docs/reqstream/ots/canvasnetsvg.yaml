@@ -1,7 +1,7 @@
 ---
 # CanvasNet.Svg OTS Software Requirements
 #
-# Requirements for CanvasNet.Svg, the fully-managed SVG rendering library CanvasNet.Pptx 0.3 uses to
+# Requirements for CanvasNet.Svg, the fully-managed SVG rendering library CanvasNet.Pptx uses to
 # draw a slide picture that carries an SVG. DemaConsulting.DocDown.PowerPoint.Rendering references it
 # so the dependency resolves at the same pinned version at restore/publish time; no type from it is
 # named anywhere in DocDown's own code, so its evidence comes from the DocDown slide-rendering tests

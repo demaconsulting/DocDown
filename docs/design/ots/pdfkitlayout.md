@@ -12,9 +12,10 @@ it is the layout companion of `PdfKit.Core`, is fully managed with no dependency
 ### Features Used
 
 - `PdfLayoutAnalyzer.Analyze(PdfDocument, PdfLayoutOptions?, CancellationToken)`
-- `PdfLayoutOptions` with `PageIndexes`, `HiddenText` (`Include`), `AnnotationAppearances` (`None`),
-  `RegionDetection` (`Tagged`), `HonorArtifacts` (`false`), `IncludeImages` (`false`), and `Text` (`null`, so no
-  Unicode normalization or ligature expansion)
+- `PdfLayoutOptions` with `PageIndexes`, `RegionDetection` (`Tagged`), `HonorArtifacts` (`false`),
+  `IncludeImages` (`false`), and `Text`: a `PdfTextExtractionOptions` (from `PdfKit.Core`) with `HiddenText`
+  (`Include`) and `AnnotationAppearances` (`None`), every other text option at its default, so no Unicode
+  normalization or ligature expansion
 - `PdfLayoutDocument.Pages`; `PdfLayoutPage.PageIndex`, `Blocks`, `Decorations`, and `IsTruncated` (a page whose
   letters the analysis cut short at its 250 000-letter bound or a limit of `PdfKit.Core`'s text extraction, which
   `PdfTextExtractor` names in a plain note)
@@ -31,7 +32,7 @@ never gains a heading.
 once per extraction, over the selected pages of the already-open `PdfKit.Core` document, inside
 `PdfTextExtractor`. It holds no state between calls.
 
-**Version pinning.** Pinned to the same exact version as `PdfKit.Core` (`0.1.0-beta.6`), for the same reason.
+**Version pinning.** Pinned to the same exact version as `PdfKit.Core` (see the project file), for the same reason.
 
 **Containment as a risk control.** `PdfKit.Layout` types appear only in `PdfTextExtractor.cs` and in no public
 signature; the same reflection test that guards `PdfKit.Core` covers it.

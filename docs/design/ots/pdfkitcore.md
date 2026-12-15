@@ -5,7 +5,7 @@
 `DemaConsulting.PdfKit.Core` is the managed PDF parser `DemaConsulting.DocDown.Pdf` is built on, and the parser
 `DemaConsulting.DocDown.Pdf.Rendering` opens a document with before handing it to `CanvasNet.Pdf`. It was chosen
 because it is 100% managed with no native asset and no dependency of its own, ships real `net10.0` and `net11.0`
-assets, repairs damaged files where it can, and is the parser `CanvasNet.Pdf` 0.3 is itself built on, so the two
+assets, repairs damaged files where it can, and is the parser `CanvasNet.Pdf` is itself built on, so the two
 views of a file never disagree. It is MIT licensed, compatible with this repository's MIT license.
 
 It provides document opening (with the empty-password attempt and repair), page access, the document information
@@ -14,12 +14,14 @@ used to generate test fixtures.
 
 ### Features Used
 
-- `PdfDocument.Open(byte[], string?)`, `PdfDocument.Dispose`, `IsRepaired`, `Issues`, `PageCount`, and `Pages`
+- `PdfDocument.Open(ReadOnlyMemory<byte>, string?, PdfOpenOptions?)` (called with the buffered byte array),
+  `PdfDocument.Dispose`, `IsRepaired`, `Issues`, `PageCount`, and `Pages`
 - `PdfDocument.Info` (`Title`, `Author`, `Subject`, `Keywords`, `Creator`, `Producer`, and `Dictionary` for the raw
   `CreationDate` and `ModDate` strings, read with `PdfDictionary.Get<PdfString>` and `PdfString.ToText`)
-- `PdfPage.Index`, `PdfPage.Dictionary`, and `PdfPage.GetAnnotations(out IReadOnlyList<PdfAnnotationIssue>)`;
-  `PdfAnnotation.Subtype`, `Contents`, `Title`, and `Index`; `PdfAnnotationIssue.Index`; and `PdfArray`,
-  `PdfDictionary`, and `PdfName` to read a damaged annotation entry's `/Subtype`
+- `PdfPage.Index`, `PdfPage.Dictionary`, and `PdfPage.ReadAnnotations()` (a `PdfReadResult` deconstructed into the
+  annotations and their `PdfIssue` defects); `PdfAnnotation.Subtype`, `Contents`, `Title`, and `Index`;
+  `PdfIssue.Context["annotationIndex"]` (the damaged entry's position, absent for the `/Annots` value itself); and
+  `PdfArray`, `PdfDictionary`, and `PdfName` to read a damaged annotation entry's `/Subtype`
 - `PdfImageExtractor.Extract(PdfPage, PdfImageExtractionOptions?, CancellationToken)`, and on each
   `PdfPageImage`: `Width`, `Height`, `Filters`, `SoftMask` and `Mask` (whose presence rules out the JPEG fallback), and
   `Decode()` (`PdfStreamDecodeResult.Data` and `RemainingFilters`, used only for the JPEG fallback)
@@ -38,9 +40,9 @@ sequence per extraction: a document is opened from a buffered byte array, read, 
 `ExtractAsync` call (or a single `PageRenderer` call). There is no global initialization, no configuration object
 retained between calls, and no process-level state.
 
-**Version pinning.** The package reference is pinned to an exact version (`0.1.0-beta.6`) rather than a floating
+**Version pinning.** The package reference is pinned to an exact version (see the project file) rather than a floating
 minimum, because PdfKit is pre-1.0 and its public API may change on any pre-release. The pinned version is also the
-version `CanvasNet.Pdf` 0.3.0-beta.1 depends on, so a restore sees one version.
+version `CanvasNet.Pdf` itself depends on, so a restore sees one version.
 
 **Failure mapping.** `PdfDocumentExtractor` maps the outcomes that mean "this PDF cannot be read" onto exceptions Core
 turns into an unreadable result: a password exception, or an unsupported-feature exception whose `Code` is in the

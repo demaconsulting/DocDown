@@ -2,7 +2,7 @@
 
 ### Purpose
 
-`DemaConsulting.CanvasNet.Svg` is the managed SVG rendering library `CanvasNet.Pptx` 0.3 uses to draw a slide picture
+`DemaConsulting.CanvasNet.Svg` is the managed SVG rendering library `CanvasNet.Pptx` uses to draw a slide picture
 that carries an SVG. Current PowerPoint inserts icons and diagrams as SVG pictures, so a rendered slide is complete
 only if such pictures can be drawn. `DemaConsulting.DocDown.PowerPoint.Rendering` does not call it directly or name
 any of its types; it is referenced so the dependency resolves at restore and publish time at the same version as the
