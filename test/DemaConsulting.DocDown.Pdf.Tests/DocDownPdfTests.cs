@@ -607,6 +607,40 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves a PDF that needs a feature the parser does not support is returned as an unreadable
+    ///     result naming that feature, without an exception escaping to the caller and without being
+    ///     called encrypted.
+    /// </summary>
+    /// <remarks>
+    ///     The document is unencrypted; its catalog is in an object stream compressed with a filter
+    ///     the parser does not implement. The explanation must name that filter so the reader knows
+    ///     what the document needs, and must not blame encryption it does not have.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_UnsupportedFeaturePdf_ReturnsUnreadableResultNamingFeature()
+    {
+        // Arrange: an unencrypted document whose catalog is behind an unsupported filter
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "unsupported.pdf", PdfFixtures.WithUnsupportedObjectStreamFilter());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the failure is structured, names the unsupported feature, and does not claim encryption
+        Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
+        Assert.NotNull(result.Failure);
+        Assert.Null(result.ContentPath);
+        Assert.Contains("does not support", result.Failure.Explanation, StringComparison.Ordinal);
+        Assert.Contains("UnknownDecode", result.Failure.Explanation, StringComparison.Ordinal);
+        Assert.DoesNotContain("encrypted", result.Failure.Explanation, StringComparison.OrdinalIgnoreCase);
+
+        // Assert: the full layout is still written
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves a malformed PDF is returned as an unreadable result without an exception escaping to the caller.
     /// </summary>
     [Fact]

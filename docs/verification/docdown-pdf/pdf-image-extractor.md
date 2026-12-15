@@ -20,10 +20,11 @@ payloads, so the tests exercise the actual parser output the production code con
 
 - **Framework**: xUnit v3 under the .NET SDK, targeting net10.0 and net11.0
 - **Inputs**: pages from PDFs generated at test time, including fixtures carrying a lossless JPEG 2000
-  codestream with known pixels, a CMYK JPEG (stored plainly, inside a Flate layer, and behind an
-  unknown transport filter), a JPEG with an inverting `/Decode` array, a JPEG 2000 image that
-  understates its size, an inline image, a JBIG2 image, and a one-row image wider than the
-  decoder's 8192-pixel ceiling
+  codestream with known pixels, a CMYK JPEG (stored plainly, inside a Flate layer, behind an unknown
+  transport filter, and with a soft mask), a JPEG with an inverting `/Decode` array, a JPEG with a
+  soft mask of known opacity, a JPEG drawn through a tint transform the decoder does not support, a
+  JPEG 2000 image that understates its size, an inline image, a JBIG2 image, and a one-row image wider
+  than the decoder's 8192-pixel ceiling
 - **Assertions on PNG output**: by media type, transform, dimensions, and decoded pixels — never by
   PNG bytes, which may differ between .NET runtimes
 - **Filesystem**: none; all writes go to the recording sink
@@ -35,12 +36,14 @@ payloads, so the tests exercise the actual parser output the production code con
 
 Per IEC 62304 Section 5.5.2, a `PdfImageExtractor` unit test run passes when a stored JPEG that is
 faithful to the drawn image is handed to the sink unchanged and labeled as a passthrough; when a JPEG
-the page modifies when drawing it is decoded to PNG instead; when a compressed-sample image, and an
+the page modifies when drawing it is decoded to PNG instead, with a soft mask carried as the PNG's
+alpha channel; when a compressed-sample image, and an
 inline image, is handed over as PNG and labeled as decoded to PNG; when a JPEG 2000 codestream is
-decoded to a PNG with the codestream's size and pixels and no note; when a JPEG the decoder does not
-support is written as the exact JPEG file its stream holds (with any transport layer undone),
-labeled as a passthrough, with a note saying it was not decoded and why, and is reported as
-undecodable when no JPEG file can be read out of its stream; when
+decoded to a PNG with the codestream's size and pixels and no note; when a JPEG whose JPEG data the
+decoder does not support is written as the exact JPEG file its stream holds (with any transport layer
+undone), labeled as a passthrough, with a note saying it was not decoded and why, and is reported as
+undecodable when no JPEG file can be read out of its stream, when it carries a soft mask, or when the
+decoder refuses it for a reason other than its JPEG data; when
 each written image records truthful provenance fields; when an undecodable encoding produces a plain
 note naming the encoding, the decoder's reason, and the count; when size-based skips
 produce their own note, including a decoder refusal caused by the caller's limit for an image larger
@@ -112,6 +115,26 @@ the note is the decoding note naming `DCTDecode` and the decoder's reason (which
 filter), never the undecoded-JPEG note. Evidence for
 `DocDownPdf-PdfImageExtractor-PassesUnsupportedJpegThrough`.
 
+#### A JPEG refused for a reason other than its JPEG data is undecodable
+
+**Test**: `PdfImageExtractor_Extract_JpegUnsupportedForNonJpegReason_ReportsUndecodable`
+
+The JPEG data is decodable, but the page draws it through a DeviceN color space whose
+`/FunctionType 7` tint transform the decoder does not support, so the decoder reports an unsupported
+feature rather than unsupported JPEG data. Proves the stored JPEG file is not written and the note is
+the decoding note naming `DCTDecode`, the decoder's reason (which names the tint transform), and the
+image, never the undecoded-JPEG note. Evidence for
+`DocDownPdf-PdfImageExtractor-PassesUnsupportedJpegThrough` and
+`DocDown-OTS-CanvasNetPdf-ImageDecoding`.
+
+#### An unsupported JPEG with a soft mask is undecodable
+
+**Test**: `PdfImageExtractor_Extract_SoftMaskedUnsupportedJpeg_ReportsUndecodable`
+
+The CMYK JPEG carries a soft mask, which its JPEG file cannot carry. Proves nothing is written for it
+and the note is the decoding note naming `DCTDecode` and the decoder's CMYK reason, never the
+undecoded-JPEG note. Evidence for `DocDownPdf-PdfImageExtractor-PassesUnsupportedJpegThrough`.
+
 #### A JPEG the page draws differently from its stored file is decoded to PNG
 
 **Test**: `PdfImageExtractor_Extract_JpegWithDecodeInversion_DecodesToPngInsteadOfPassthrough`
@@ -120,6 +143,16 @@ The JPEG's image dictionary declares `/Decode [1 0 1 0 1 0]`, inverting every co
 image is handed over as an 8-by-8 `image/png` labeled as decoded to PNG, not as the stored JPEG
 bytes, with no note. Evidence for `DocDownPdf-PdfImageExtractor-DecodesNonFaithfulJpegToPng` and
 `DocDown-OTS-CanvasNetPdf-ImageDecoding`.
+
+#### A JPEG with a soft mask is decoded to PNG with the mask as alpha
+
+**Test**: `PdfImageExtractor_Extract_JpegWithSoftMask_DecodesToPngWithAlpha`
+
+The JPEG would be faithful on its own, but its `/SMask` makes the left half of the image transparent
+on the page. Proves the image is handed over as an 8-by-8 `image/png` labeled as decoded to PNG, not
+as the stored JPEG bytes, that its alpha channel matches the mask (transparent left, opaque right)
+when decoded, and that no note is recorded. Evidence for
+`DocDownPdf-PdfImageExtractor-DecodesNonFaithfulJpegToPng` and `DocDown-OTS-CanvasNetPdf-ImageDecoding`.
 
 #### An inline image is listed and decoded
 

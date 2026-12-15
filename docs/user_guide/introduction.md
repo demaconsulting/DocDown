@@ -537,9 +537,10 @@ The PDF backends still tell you what happened plainly:
 - **You chose an image-size limit.** Images skipped because of `MaxImageBytes` or
   `MaxImageDimensionPx` are called out plainly, so a user-chosen limit is not confused with a read
   failure.
-- **The PDF is encrypted or damaged beyond repair.** The result is `Unreadable`, and the failure
-  explanation says why the document could not be opened: it is encrypted, or it is so damaged that no
-  page could be recovered.
+- **The PDF is encrypted, needs an unsupported feature, or is damaged beyond repair.** The result is
+  `Unreadable`, and the failure explanation says why the document could not be opened: it is
+  encrypted; it uses a feature the PDF reader does not support (such as a compression filter it
+  cannot decode), which the explanation names; or it is so damaged that no page could be recovered.
 - **The PDF is damaged but repairable.** A truncated or partly corrupted file is repaired while it is
   read. The pages that could be recovered are extracted as usual, and a note says the document was
   repaired, how many pages were recovered, and what damage was found, so a partial extraction is never
@@ -563,13 +564,17 @@ Every image `manifest.json` lists records how it was produced:
   unchanged.
 - `decodedToPng` — the document stored compressed samples, or an image format many viewers cannot
   open such as JPEG 2000, so the image was decoded and re-encoded as PNG. A PDF JPEG that the page
-  changes when drawing it (for example by inverting its colors) is decoded too, because copying the
-  stored file would show a picture the page does not.
+  changes when drawing it (for example by inverting its colors, or by making parts of it transparent
+  with a mask) is decoded too, because copying the stored file would show a picture the page does not.
+  Any transparency becomes the PNG's alpha channel.
 
-A PDF JPEG that the image decoder cannot decode (for example CMYK or YCCK color) is still copied out
-unchanged as a `passthrough`, and a note says it was written without being decoded and why. An image
-that cannot be decoded at all (for example JBIG2) is not written; a note names its encoding and the
-reason.
+A PDF JPEG whose JPEG data the image decoder cannot decode (CMYK or YCCK color, RGB-component data,
+or a JPEG coding other than baseline or progressive) is still copied out unchanged as a
+`passthrough`, and a note says it was written without being decoded and why, as long as the page
+does not give it a transparency mask. Any other JPEG the decoder cannot handle (for example one drawn
+through a color space it does not support, or one with a mask) is not written, because its stored
+file is not what the page shows; a note names the reason. An image that cannot be decoded at all (for
+example JBIG2) is not written either; a note names its encoding and the reason.
 
 The distinction matters if you need an extracted image to stand for the original: only a
 `passthrough` image is byte-for-byte what the document contained.

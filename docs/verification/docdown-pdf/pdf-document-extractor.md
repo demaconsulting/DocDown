@@ -37,7 +37,8 @@ page-rendering environment facts are recorded; when a requested page range restr
 extraction and the reviewer comments reported from it; when reviewer annotations are reported as
 review comments located by page and an annotation-free document reports none; when the content
 inventory reports factual zero counts for text-free or page-less inputs; when parser
-faults, including a wrong or missing password, propagate for Core to convert into unreadable results;
+faults, including a wrong or missing password, propagate for Core to convert into unreadable results,
+naming encryption only for an encryption refusal and naming the unsupported feature for any other;
 when a document PdfKit repaired with pages recovered is extracted with a note stating the repair, and
 an intact document gets no such note; when an unreadable information dictionary leaves the extraction
 produced with the metadata absent and a note; and when the self-test cases report a
@@ -165,6 +166,17 @@ The fixture uses the standard security handler, which PdfKit implements, with a 
 extractor does not have. Proves PdfKit's `PdfPasswordException` is wrapped in an
 `InvalidDataException` whose message names encryption, with the parser's exception kept as the inner
 exception. Evidence for `DocDownPdf-PdfDocumentExtractor-MapsParserFailures`.
+
+#### An unsupported feature other than encryption is named, not called encryption
+
+**Test**: `PdfDocumentExtractor_ExtractAsync_UnsupportedFeatureDocument_PropagatesFeatureFaultForCore`
+
+The fixture is unencrypted; its catalog sits in an object stream compressed with `/UnknownDecode`,
+which PdfKit refuses with a `PdfUnsupportedFeatureException` carrying the `filter.unsupported` code —
+the same exception type it uses for an unsupported security handler. Proves the fault surfaces as an
+`InvalidDataException` whose message says the feature is not supported and names the filter and
+PdfKit's code, does not mention encryption, and keeps PdfKit's exception as the inner exception.
+Evidence for `DocDownPdf-PdfDocumentExtractor-MapsParserFailures`.
 
 #### A repaired document is extracted from its recovered pages with a note
 

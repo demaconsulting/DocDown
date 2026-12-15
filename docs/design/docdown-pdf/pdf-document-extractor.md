@@ -52,9 +52,15 @@ The instance is immutable after construction. All run-specific facts live in loc
   explanation.
 - **`OpenDocument`** (internal static) - opens the buffered bytes with `PdfKit.PdfDocument.Open`,
   which tries the empty password itself and repairs damaged structure where it can. A
-  `PdfPasswordException` or `PdfUnsupportedFeatureException` is rethrown as an
-  `InvalidDataException` whose message begins "The PDF is encrypted and could not be opened", with
-  the parser's exception as the inner exception, so the explanation always names encryption. A
+  `PdfPasswordException`, or a `PdfUnsupportedFeatureException` whose `Code` is in PdfKit's
+  `encryption` family (an unsupported security handler, algorithm version, or crypt filter method),
+  is rethrown as an `InvalidDataException` whose message begins "The PDF is encrypted and could not
+  be opened", with the parser's exception as the inner exception, so the explanation always names
+  encryption. Any other `PdfUnsupportedFeatureException` (for example `filter.unsupported` for a
+  stream filter PdfKit cannot decode) is rethrown as an `InvalidDataException` whose message begins
+  "The PDF uses a feature the PDF reader does not support" and names the exception's `Feature` and
+  `Code`, again with the parser's exception as the inner exception, so such a document is never
+  reported as encrypted. A
   document PdfKit had to repair (`IsRepaired`) and that has no page is disposed and rejected with an
   `InvalidDataException` naming the damage and PdfKit's issues, so a truncated file is unreadable
   rather than an empty extraction. A valid document that declares no pages is not repaired and is
@@ -113,9 +119,10 @@ The instance is immutable after construction. All run-specific facts live in loc
 ### Error Handling
 
 Null `source` or `context` arguments are rejected with `ArgumentNullException` as caller errors.
-Parser faults, including encrypted and malformed documents, propagate for Core to convert into
-`ExtractionOutcome.Unreadable` with the standard layout still written; `OpenDocument` only rewords
-encryption faults and turns a repaired document with no page into one. Two defects are handled
+Parser faults, including encrypted, unsupported, and malformed documents, propagate for Core to
+convert into `ExtractionOutcome.Unreadable` with the standard layout still written; `OpenDocument`
+only rewords encryption and unsupported-feature faults and turns a repaired document with no page into
+one. Two defects are handled
 locally rather than propagated, each with a plain note: a repaired document that yielded pages
 (`ReportRepairNote`), and an information dictionary PdfKit cannot load (`ReadInfo`), which costs
 only the metadata.

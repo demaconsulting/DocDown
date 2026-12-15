@@ -25,19 +25,16 @@ an image skipped for a size limit.
 
 ### Test fixtures are generated; the self-test probe and golden summaries are committed
 
-Every PDF the suite's tests use is built at test time, either through PdfKit's document writer (text,
-two-column, dense-page, JPEG, PNG, CMYK JPEG, and tagged-structure fixtures) or by assembling bytes
-in code where the writer has no typed builder for a case or the case needs exact or deliberately
-broken PDF syntax, such as encrypted, password-protected, review-annotated, JPEG 2000, JBIG2,
-inline-image, inverted-JPEG, truncated, and broken-information-dictionary fixtures; the malformed
-fixture is a truncated writer output. No test input PDF is committed. Image payloads are
-held as base64 constants, and the JPEG 2000 payload is a lossless codestream whose pixels are known,
-so a decoded PNG is checked by size and pixels rather than by bytes (PNG bytes may differ between
-.NET runtimes).
-The committed binary is the backend's self-test probe: a real PDF exported from Microsoft Word,
-embedded in the package so the self-test parses a document PdfKit did not write. The suite also
-commits golden `summary.txt` files under `golden/` (see below), which are text expectations rather
-than inputs.
+Every PDF the suite's tests use is built at test time, either through PdfKit's document writer (text, two-column,
+dense-page, JPEG, PNG, CMYK JPEG, and tagged-structure fixtures) or by assembling bytes in code where the writer has no
+typed builder for a case or the case needs exact or deliberately broken PDF syntax, such as encrypted,
+password-protected, unsupported-filter, review-annotated, JPEG 2000, JBIG2, inline-image, inverted-JPEG,
+soft-masked-JPEG, truncated, and broken-information-dictionary fixtures; the malformed fixture is a truncated writer
+output. No test input PDF is committed. Image payloads are held as base64 constants, and the JPEG 2000 payload is a
+lossless codestream whose pixels are known, so a decoded PNG is checked by size and pixels rather than by bytes (PNG
+bytes may differ between .NET runtimes). The committed binary is the backend's self-test probe: a real PDF exported from
+Microsoft Word, embedded in the package so the self-test parses a document PdfKit did not write. The suite also commits
+golden `summary.txt` files under `golden/` (see below), which are text expectations rather than inputs.
 
 ### Text assertions are property-based; summaries are golden
 
@@ -63,7 +60,8 @@ annotated PDF against committed files after normalizing machine-specific lines.
 Per IEC 62304 Section 5.7.2, a system-level `DemaConsulting.DocDown.Pdf` test run passes when:
 
 - Normal extractions return `ExtractionOutcome.Produced`, and no unexpected exception reaches the
-  caller. Encrypted documents and documents damaged beyond repair (no page recoverable) return
+  caller. Encrypted documents, documents needing a feature the parser does not support (with that feature
+  named rather than encryption blamed), and documents damaged beyond repair (no page recoverable) return
   `ExtractionOutcome.Unreadable`; a damaged document PdfKit repairs with at least one page recovered
   returns `ExtractionOutcome.Produced` from the recovered pages, with a note stating the repair.
 - Text drawn in an order other than reading order (two columns painted interleaved) is written in
@@ -80,7 +78,8 @@ Per IEC 62304 Section 5.7.2, a system-level `DemaConsulting.DocDown.Pdf` test ru
 - A scanned document with no glyphs still produces useful output and does not invent an extraction
   problem that did not occur.
 - An undecodable image and a size-limited image each produce a plain factual note naming what
-  happened; an unsupported JPEG is written as its original bytes with a note saying so.
+  happened; a JPEG whose JPEG data the decoder does not support is written as its original bytes with a
+  note saying so.
 - A document carrying reviewer annotations writes `review-comments.md`; a document with none writes
   no such artifact.
 - The golden summaries for representative scenarios match the committed files after normalizing
@@ -165,14 +164,14 @@ media type `image/png` in the manifest, counted as extracted, and not accompanie
 that extraction step completed successfully, while the JPEG beside it is still written as `.jpg`.
 Evidence for `DocDownPdf-EmbeddedImages` and `DocDownPdf-ImageProvenance`.
 
-### An unsupported JPEG is written as its original bytes with a note
+### A JPEG whose JPEG data is unsupported is written as its original bytes with a note
 
 **Test**: `DocDownPdf_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote`
 
-Proves a CMYK JPEG the decoder does not support is written as a `.jpg` byte-identical to the embedded
-source, labeled `passthrough` with media type `image/jpeg`, and accompanied by exactly one note — also
-persisted in the manifest — saying it was written undecoded and naming the decoder's CMYK reason.
-Evidence for `DocDownPdf-UnsupportedJpegUsesNote`.
+Proves a CMYK JPEG, whose JPEG data the decoder does not support, is written as a `.jpg`
+byte-identical to the embedded source, labeled `passthrough` with media type `image/jpeg`, and
+accompanied by exactly one note — also persisted in the manifest — saying it was written undecoded and
+naming the decoder's CMYK reason. Evidence for `DocDownPdf-UnsupportedJpegUsesNote`.
 
 ### An embedded JPEG is written in the document's own encoding
 
@@ -227,6 +226,15 @@ note rather than with any judgment about the document. Evidence for
 
 Proves an encrypted PDF becomes a structured unreadable result, carries an explanation naming encryption and the
 parser's own reason, and still writes the standard layout. Evidence for `DocDownPdf-ProtectedDocument`.
+
+### A document needing an unsupported feature returns an unreadable result naming it
+
+**Test**: `DocDownPdf_Extract_UnsupportedFeaturePdf_ReturnsUnreadableResultNamingFeature`
+
+Proves an unencrypted PDF whose catalog sits in an object stream compressed with a filter the parser
+does not implement becomes a structured unreadable result whose explanation says the feature is not
+supported and names the filter, does not claim the document is encrypted, and still writes the
+standard layout. Evidence for `DocDownPdf-UnsupportedFeatureDocument`.
 
 ### A malformed document returns an unreadable result with the full layout written
 

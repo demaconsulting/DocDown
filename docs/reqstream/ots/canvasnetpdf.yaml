@@ -47,10 +47,12 @@ sections:
               - PdfImageExtractor_AddImage_FlateImage_SetsDecodedToPngTransformHint
               - PdfImageExtractor_AddImage_JpxImage_SetsDecodedToPngTransformHint
               - PdfImageExtractor_Extract_JpegWithDecodeInversion_DecodesToPngInsteadOfPassthrough
+              - PdfImageExtractor_Extract_JpegWithSoftMask_DecodesToPngWithAlpha
               - PdfImageExtractor_Extract_InlineImage_ListsAndDecodesToPng
               - PdfImageExtractor_Extract_UndecodableEncoding_ReportsPlainNoteAndWritesNothingForIt
               - PdfImageExtractor_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote
               - PdfImageExtractor_Extract_UnsupportedJpegThatCannotBeRead_ReportsUndecodable
+              - PdfImageExtractor_Extract_JpegUnsupportedForNonJpegReason_ReportsUndecodable
               - PdfImageExtractor_Extract_ImageLargerThanDeclaredUnderCallerLimit_ReportsSizeSkip
               - PdfImageExtractor_Extract_ImageBeyondDecoderCeilingWithoutLimit_ReportsUndecodableWithReason
               - DocDownPdf_Extract_NonFaithfulJpeg_IsDecodedToPng

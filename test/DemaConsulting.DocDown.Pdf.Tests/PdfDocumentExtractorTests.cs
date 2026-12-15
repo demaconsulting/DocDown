@@ -434,6 +434,36 @@ public class PdfDocumentExtractorTests
     }
 
     /// <summary>
+    ///     Proves a document refused for an unsupported feature other than encryption surfaces as a
+    ///     fault naming that feature, never as an encryption fault.
+    /// </summary>
+    /// <remarks>
+    ///     The fixture is unencrypted; its catalog sits in an object stream compressed with a filter
+    ///     PdfKit does not implement, so PdfKit throws the same exception type it uses for an
+    ///     unsupported security handler, but with a filter code. Calling that encryption would send
+    ///     the reader looking for a password that does not exist, so the fault must name the filter
+    ///     and PdfKit's code, and keep PdfKit's exception as its cause.
+    /// </remarks>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_UnsupportedFeatureDocument_PropagatesFeatureFaultForCore()
+    {
+        // Arrange: an unencrypted document whose catalog is behind an unsupported filter
+        var sink = new RecordingSink();
+
+        // Act + Assert: the fault surfaces with an explanation naming the unsupported feature
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(
+            async () => await ExtractAsync(PdfFixtures.WithUnsupportedObjectStreamFilter(), sink));
+        Assert.Contains("does not support", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("UnknownDecode", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(global::DemaConsulting.PdfKit.PdfErrorCodes.FilterUnsupported, exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("encrypted", exception.Message, StringComparison.OrdinalIgnoreCase);
+
+        // Assert: the parser's unsupported-feature exception is kept as the cause
+        var cause = Assert.IsType<global::DemaConsulting.PdfKit.PdfUnsupportedFeatureException>(exception.InnerException);
+        Assert.Equal(global::DemaConsulting.PdfKit.PdfErrorCodes.FilterUnsupported, cause.Code);
+    }
+
+    /// <summary>
     ///     Proves a damaged document the parser repairs is extracted as far as it was recovered, with a
     ///     note saying it was repaired.
     /// </summary>

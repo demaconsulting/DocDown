@@ -952,6 +952,160 @@ public static class PdfFixtures
         Convert.FromBase64String(Jpeg2000Base64), "/Width 2 /Height 2 /Filter /JPXDecode ");
 
     /// <summary>
+    ///     Gets the opacity the soft mask of <see cref="WithSoftMaskedJpeg"/> gives a pixel.
+    /// </summary>
+    /// <param name="x">The zero-based column, 0 to 7.</param>
+    /// <param name="y">The zero-based row, 0 to 7; the mask does not vary by row.</param>
+    /// <returns>0 (fully transparent) for the left half of the image, 255 (opaque) for the right half.</returns>
+    /// <remarks>
+    ///     States the mask the fixture was written from, so a decoded image's alpha channel is checked
+    ///     against the true content of the source. Pure.
+    /// </remarks>
+    public static byte SoftMaskAlphaAt(int x, int y) => x < 4 ? (byte)0 : (byte)255;
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose otherwise faithful RGB JPEG carries a soft mask (<c>/SMask</c>).
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The stored stream is the complete source JPEG, but the soft mask makes the left half of the
+    ///     image transparent on the page (see <see cref="SoftMaskAlphaAt"/>). A JPEG file cannot carry
+    ///     that transparency, so copying it out would show an opaque picture the page does not draw;
+    ///     the honest delivery is a PNG whose alpha channel is the mask.
+    /// </remarks>
+    public static byte[] WithSoftMaskedJpeg() => SingleImageDocument(
+        SourceJpegBytes(),
+        "/Width 8 /Height 8 /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask 6 0 R /Filter /DCTDecode ",
+        SoftMaskObject());
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose CMYK JPEG, which the decoder does not support, carries a soft mask.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The decoder refuses the CMYK data, which would normally send the image to the JPEG
+    ///     fallback, but the stored JPEG file cannot carry the mask's transparency. Writing it would
+    ///     deliver an opaque picture the page does not draw, so the image must be reported as
+    ///     undecodable instead.
+    /// </remarks>
+    public static byte[] WithSoftMaskedUnsupportedJpeg() => SingleImageDocument(
+        SourceCmykJpegBytes(),
+        "/Width 8 /Height 8 /ColorSpace /DeviceCMYK /BitsPerComponent 8 /SMask 6 0 R /Filter /DCTDecode ",
+        SoftMaskObject());
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose RGB JPEG is drawn through a DeviceN color space with a tint
+    ///     transform the decoder does not support.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The JPEG data itself is the decodable source JPEG, but the page reinterprets its three
+    ///     components as colorants through a <c>/FunctionType 7</c> tint transform, which the decoder
+    ///     reports as an unsupported feature rather than unsupported JPEG data. The stored file does
+    ///     not show what the page draws, so it must not be written as a JPEG fallback; the image is
+    ///     reported as undecodable with the decoder's reason.
+    /// </remarks>
+    public static byte[] WithJpegThroughUnsupportedTintTransform() => SingleImageDocument(
+        SourceJpegBytes(),
+        "/Width 8 /Height 8 /ColorSpace [/DeviceN [/Cyan /Magenta /Yellow] /DeviceRGB "
+        + "<< /FunctionType 7 /Domain [0 1 0 1 0 1] /Range [0 1 0 1 0 1] >>] /BitsPerComponent 8 /Filter /DCTDecode ");
+
+    /// <summary>
+    ///     Assembles a minimal PDF whose catalog lives in an object stream compressed with a filter
+    ///     the parser does not implement.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     <para>
+    ///         The document is otherwise well formed and unencrypted: a cross-reference stream (PDF
+    ///         1.5) locates the catalog and page tree inside object stream 4, whose
+    ///         <c>/Filter /UnknownDecode</c> PdfKit cannot undo, so it refuses the document with an
+    ///         unsupported-feature exception naming the filter. That is the case the extractor must
+    ///         not report as encryption.
+    ///     </para>
+    ///     <para>
+    ///         PdfKit's document writer cannot produce an unknown filter, so the file is assembled byte
+    ///         by byte, with every offset computed from the bytes written rather than hard-coded.
+    ///     </para>
+    /// </remarks>
+    public static byte[] WithUnsupportedObjectStreamFilter()
+    {
+        // The object stream holds the catalog (object 1) and the page tree (object 2); its header
+        // gives each object's number and its offset from /First
+        const string catalog = "<< /Type /Catalog /Pages 2 0 R >>\n";
+        const string pages = "<< /Type /Pages /Kids [3 0 R] /Count 1 >>\n";
+        var header = string.Create(CultureInfo.InvariantCulture, $"1 0 2 {catalog.Length} ");
+        var objectStream = Encoding.ASCII.GetBytes(header + catalog + pages);
+
+        // Lay out the body, recording where each top-level object starts
+        var bytes = new List<byte>(Encoding.ASCII.GetBytes("%PDF-1.5\n"));
+        var pageOffset = bytes.Count;
+        bytes.AddRange(Encoding.ASCII.GetBytes(
+            "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n"));
+        var objectStreamOffset = bytes.Count;
+        bytes.AddRange(Encoding.ASCII.GetBytes(string.Create(
+            CultureInfo.InvariantCulture,
+            $"4 0 obj\n<< /Type /ObjStm /N 2 /First {header.Length} /Filter /UnknownDecode /Length {objectStream.Length} >>\nstream\n")));
+        bytes.AddRange(objectStream);
+        bytes.AddRange(Encoding.ASCII.GetBytes("\nendstream\nendobj\n"));
+        var xrefOffset = bytes.Count;
+
+        // The cross-reference stream: type 2 entries place objects 1 and 2 inside object stream 4
+        var rows = new List<byte>();
+        AppendXrefRow(rows, 0, 0, 255);
+        AppendXrefRow(rows, 2, 4, 0);
+        AppendXrefRow(rows, 2, 4, 1);
+        AppendXrefRow(rows, 1, pageOffset, 0);
+        AppendXrefRow(rows, 1, objectStreamOffset, 0);
+        AppendXrefRow(rows, 1, xrefOffset, 0);
+        bytes.AddRange(Encoding.ASCII.GetBytes(string.Create(
+            CultureInfo.InvariantCulture,
+            $"5 0 obj\n<< /Type /XRef /Size 6 /W [1 4 1] /Root 1 0 R /Length {rows.Count} >>\nstream\n")));
+        bytes.AddRange(rows);
+        bytes.AddRange(Encoding.ASCII.GetBytes(string.Create(
+            CultureInfo.InvariantCulture, $"\nendstream\nendobj\nstartxref\n{xrefOffset}\n%%EOF\n")));
+        return [.. bytes];
+    }
+
+    /// <summary>
+    ///     Appends one entry of a cross-reference stream with field widths <c>[1 4 1]</c>.
+    /// </summary>
+    /// <param name="rows">The entries written so far.</param>
+    /// <param name="type">The entry type: 0 free, 1 in use at an offset, 2 inside an object stream.</param>
+    /// <param name="second">The byte offset (type 1) or object stream number (type 2), big-endian.</param>
+    /// <param name="third">The generation (type 1) or index within the object stream (type 2).</param>
+    /// <remarks>Pure apart from the append.</remarks>
+    private static void AppendXrefRow(List<byte> rows, byte type, int second, byte third)
+    {
+        rows.Add(type);
+        rows.Add((byte)(second >> 24));
+        rows.Add((byte)(second >> 16));
+        rows.Add((byte)(second >> 8));
+        rows.Add((byte)second);
+        rows.Add(third);
+    }
+
+    /// <summary>
+    ///     Builds the soft-mask image object (object 6) the soft-masked JPEG fixtures refer to.
+    /// </summary>
+    /// <returns>The object's header and its uncompressed 8 by 8 grayscale samples.</returns>
+    /// <remarks>The samples follow <see cref="SoftMaskAlphaAt"/>. Pure apart from the allocation.</remarks>
+    private static (string Header, byte[]? Stream) SoftMaskObject()
+    {
+        var samples = new byte[64];
+        for (var index = 0; index < samples.Length; index++)
+        {
+            samples[index] = SoftMaskAlphaAt(index % 8, index / 8);
+        }
+
+        return (string.Create(
+                CultureInfo.InvariantCulture,
+                $"6 0 obj\n<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceGray "
+                + $"/BitsPerComponent 8 /Length {samples.Length} >>\nstream\n"),
+            samples);
+    }
+
+    /// <summary>
     ///     Assembles a one-page PDF whose only image is an inline image in the content stream.
     /// </summary>
     /// <returns>The bytes of the document.</returns>
@@ -1013,12 +1167,17 @@ public static class PdfFixtures
     ///     The image dictionary entries other than <c>/Type</c>, <c>/Subtype</c>, and <c>/Length</c>,
     ///     as PDF syntax with a trailing space.
     /// </param>
+    /// <param name="extraObjects">
+    ///     Further objects the image dictionary refers to (a soft mask, for example), numbered from 6
+    ///     in the order given.
+    /// </param>
     /// <returns>The assembled document bytes.</returns>
     /// <remarks>
     ///     Shared by the single-image fixtures whose point is one exact image dictionary, so each
     ///     states only the entries under test. Pure apart from the allocation.
     /// </remarks>
-    private static byte[] SingleImageDocument(byte[] data, string entries)
+    private static byte[] SingleImageDocument(
+        byte[] data, string entries, params (string Header, byte[]? Stream)[] extraObjects)
     {
         var content = "q 100 0 0 100 30 400 cm /Im1 Do Q\n"u8.ToArray();
 
@@ -1033,6 +1192,7 @@ public static class PdfFixtures
             ($"5 0 obj\n<< /Length {content.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", content)
         };
 
+        body.AddRange(extraObjects);
         return Assemble(body);
     }
     /// <summary>

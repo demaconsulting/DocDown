@@ -21,11 +21,12 @@ used to generate test fixtures.
   `PdfAnnotation.Subtype`, `Contents`, `Title`, and `Index`; `PdfAnnotationIssue.Index`; and `PdfArray`,
   `PdfDictionary`, and `PdfName` to read a damaged annotation entry's `/Subtype`
 - `PdfImageExtractor.Extract(PdfPage, PdfImageExtractionOptions?, CancellationToken)`, and on each
-  `PdfPageImage`: `Width`, `Height`, `Filters`, and `Decode()` (`PdfStreamDecodeResult.Data` and `RemainingFilters`,
-  used only for the JPEG fallback)
+  `PdfPageImage`: `Width`, `Height`, `Filters`, `SoftMask` and `Mask` (whose presence rules out the JPEG fallback), and
+  `Decode()` (`PdfStreamDecodeResult.Data` and `RemainingFilters`, used only for the JPEG fallback)
 - `PdfTextExtractor.Extract(PdfPage, PdfTextExtractionOptions?, CancellationToken)` — used only by the self-test to
   count the letters of the probe document's first page
-- The exceptions `PdfException`, `PdfFormatException`, `PdfPasswordException`, and `PdfUnsupportedFeatureException`
+- The exceptions `PdfException` (with its stable `Code`), `PdfFormatException`, `PdfPasswordException`, and
+  `PdfUnsupportedFeatureException` (with its `Feature`), and the `PdfErrorCodes` encryption family
 - `PdfDocument.Create`, `AddPage`, `PdfPage.MediaBox`/`CropBox`, `PdfContentBuilder`, `PdfImage.FromJpeg`/`FromPng`,
   `StructureBuilder`, and `ToArray` — used only to generate test fixtures, never on an extraction path
 
@@ -42,8 +43,11 @@ minimum, because PdfKit is pre-1.0 and its public API may change on any pre-rele
 version `CanvasNet.Pdf` 0.3.0-beta.1 depends on, so a restore sees one version.
 
 **Failure mapping.** `PdfDocumentExtractor` maps the outcomes that mean "this PDF cannot be read" onto exceptions Core
-turns into an unreadable result: a password or unsupported-encryption exception is wrapped in an
-`InvalidDataException` whose message names encryption, and a document that had to be repaired and yielded no page is
+turns into an unreadable result: a password exception, or an unsupported-feature exception whose `Code` is in the
+`encryption` family (`encryption.unsupported-handler`, `encryption.unsupported-version`,
+`encryption.unsupported-method`), is wrapped in an `InvalidDataException` whose message names encryption; any other
+unsupported-feature exception (for example `filter.unsupported`) is wrapped in one whose message names the feature
+and the code instead, never encryption; and a document that had to be repaired and yielded no page is
 rejected as damaged. A repaired document that yielded pages is extracted, and `IsRepaired`, `PageCount`, and `Issues`
 become a plain note stating the repair. A `PdfFormatException` from `PdfDocument.Info` (an information dictionary
 that cannot be loaded) costs only the metadata and becomes a plain note. Annotation reading never throws for

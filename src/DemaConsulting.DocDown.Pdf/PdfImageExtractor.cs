@@ -21,8 +21,10 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         single-image decoder (<see cref="PdfImageDecoder"/>) decides what each one can honestly
 ///         become: a JPEG whose stored bytes are a faithful image file on their own is passed through
 ///         unchanged, every other image it can decode — Flate, LZW, run-length, uncompressed samples,
-///         CCITT Group 4, JPEG 2000 — is decoded and re-encoded as PNG, and an image it cannot decode
-///         is reported with the decoder's own reason instead of being written.
+///         CCITT Group 4, JPEG 2000, and a JPEG the page draws differently from its file — is decoded
+///         and re-encoded as PNG, with any transparency mask the image carries as the PNG's alpha
+///         channel, and an image it cannot decode is reported with the decoder's own reason instead
+///         of being written.
 ///     </para>
 ///     <para>
 ///         <strong>Standing warning to any future maintainer: the stored bytes of a PDF image are,
@@ -34,14 +36,19 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         in nothing, which is the exact failure this unit exists to prevent.
 ///     </para>
 ///     <para>
-///         The single exception is a <c>DCTDecode</c> image the decoder reports as unsupported for
-///         any reason (for example CMYK or YCCK data, an arithmetic-coded, 12-bit, or lossless JPEG,
-///         or a filter in front of the JPEG layer it cannot undo). Its stored stream still ends in a
-///         complete JPEG file, so that file is written unchanged as <c>.jpg</c>, labeled a
-///         passthrough — which is exactly what happened to it — and named in a note that says it was
-///         passed through undecoded and why. That fallback is taken only when PdfKit can reduce the
-///         stream to nothing but its JPEG layer, so the bytes on disk are always the JPEG file
-///         itself; otherwise the image is reported as undecodable like any other.
+///         The single exception is a <c>DCTDecode</c> image whose JPEG data itself the decoder does
+///         not support (its <c>unsupported-jpeg</c> reason: CMYK or YCCK data, RGB-component data,
+///         or a JPEG coding other than baseline or progressive 8-bit Huffman). Such a JPEG file is
+///         still a complete image a JPEG viewer can show, so it is written unchanged as
+///         <c>.jpg</c>, labeled a passthrough — which is exactly what happened to it — and named in
+///         a note that says it was passed through undecoded and why. The fallback is narrow on
+///         purpose: it is not taken when the decoder refused the image for any other reason (an
+///         unsupported color space, tint transform, or filter, for example), because then the page
+///         draws the JPEG differently from how the file shows it; nor when the image carries a
+///         transparency mask, because the JPEG file alone cannot carry the mask's effect; nor unless
+///         PdfKit can reduce the stream to nothing but its JPEG layer, so the bytes on disk are
+///         always the JPEG file itself. In every one of those cases the image is reported as
+///         undecodable with the decoder's reason, like any other.
 ///     </para>
 ///     <para>
 ///         Images that cannot be delivered are counted, grouped by encoding and the decoder's
@@ -75,6 +82,16 @@ internal static class PdfImageExtractor
     ///     as a decoding failure.
     /// </remarks>
     private const string ImageTooLargeReasonCode = "image-too-large";
+
+    /// <summary>The decoder's reason code for JPEG data it cannot decode.</summary>
+    /// <remarks>
+    ///     CanvasNet.Pdf gives this code, and only this code, when the JPEG data itself is beyond it:
+    ///     CMYK or YCCK data, RGB-component data, or a coding other than baseline or progressive 8-bit
+    ///     Huffman. Every other unsupported result (a color space, tint transform, bit depth, or filter
+    ///     it cannot handle) has its own code, and it is only this one that leaves the stored JPEG
+    ///     file a faithful picture of the image, so it alone admits the JPEG fallback.
+    /// </remarks>
+    private const string UnsupportedJpegReasonCode = "unsupported-jpeg";
 
     /// <summary>The largest width or height, in pixels, the image decoder can produce.</summary>
     /// <remarks>
@@ -160,11 +177,14 @@ internal static class PdfImageExtractor
     /// <returns>The decoder options.</returns>
     /// <remarks>
     ///     <para>
-    ///         JPEG passthrough is allowed so a faithful JPEG keeps its own encoding. Masks are not
-    ///         applied, so an image is delivered as its own pixels and a masked JPEG is still passed
-    ///         through unchanged. The caller's dimension limit, when set, also bounds the decoded pixel
-    ///         count, which guards an image whose decoded size differs from its dictionary's declared
-    ///         size.
+    ///         JPEG passthrough is allowed so a faithful JPEG keeps its own encoding. Masks are
+    ///         applied: a soft mask, an explicit or color-key mask, or JPEG 2000 opacity becomes the
+    ///         PNG's alpha channel, so the image delivered is the image the page draws, transparency
+    ///         included. The decoder then never passes a masked JPEG through, because the JPEG file
+    ///         alone cannot carry the mask; such a JPEG is decoded to PNG instead. The caller's
+    ///         dimension limit, when set, also bounds the decoded pixel count (of the image and of
+    ///         its masks), which guards an image whose decoded size differs from its dictionary's
+    ///         declared size.
     ///     </para>
     ///     <para>
     ///         With no caller limit the pixel limit is left unset, which is the decoder's largest
@@ -177,7 +197,7 @@ internal static class PdfImageExtractor
     private static PdfImageDecodeOptions DecodeOptionsFor(ExtractionOptions options) => new()
     {
         AllowJpegPassthrough = true,
-        ApplyMasks = false,
+        ApplyMasks = true,
         MaxPixels = options.MaxImageDimensionPx is { } maxDimension ? (long)maxDimension * maxDimension : null
     };
 
@@ -274,9 +294,12 @@ internal static class PdfImageExtractor
     ///         type, so the bytes on disk and the name they are under always agree.
     ///     </para>
     ///     <para>
-    ///         An unsupported <c>DCTDecode</c> image takes the JPEG fallback described on this class.
-    ///         Every other unsuccessful status yields <see langword="null"/> and a recorded failure
-    ///         carrying the decoder's reason, except a too-large result under a caller-set dimension
+    ///         An unsupported <c>DCTDecode</c> image whose reason is <see cref="UnsupportedJpegReasonCode"/>
+    ///         and which carries no transparency mask takes the JPEG fallback described on this class
+    ///         (see <see cref="QualifiesForJpegFallback"/>). Every other unsuccessful status — including
+    ///         an <see cref="PdfImageDecodeStatus.Unsupported"/> <c>DCTDecode</c> image refused for
+    ///         any other reason — yields <see langword="null"/> and a recorded failure carrying the
+    ///         decoder's reason, except a too-large result under a caller-set dimension
     ///         limit for an image whose declared size is within the decoder's ceiling, which is that
     ///         limit at work and is recorded as a size skip. An image declaring a side beyond the
     ///         decoder's ceiling (<see cref="DecoderMaxSidePx"/>) was admitted by the caller's limit
@@ -313,10 +336,8 @@ internal static class PdfImageExtractor
         var encoding = EncodingOf(image);
         var reason = ReasonOf(result);
 
-        // A JPEG the decoder does not support is still a complete JPEG file: write it unchanged
-        if (result.Status == PdfImageDecodeStatus.Unsupported
-            && string.Equals(encoding, DctDecodeFilter, StringComparison.Ordinal)
-            && TryReadJpegFile(image) is { } original)
+        // JPEG data the decoder cannot decode is still a complete JPEG file: write it unchanged
+        if (QualifiesForJpegFallback(result, encoding, image) && TryReadJpegFile(image) is { } original)
         {
             return new EncodedImage(original, "image/jpeg", ImageTransform.Passthrough, width, height, reason);
         }
@@ -324,6 +345,39 @@ internal static class PdfImageExtractor
         accounting.RecordUndecodable(encoding, reason, reference);
         return null;
     }
+
+    /// <summary>
+    ///     Decides whether an undelivered image may be written as its stored JPEG file.
+    /// </summary>
+    /// <param name="result">The decoder's unsuccessful result for the image.</param>
+    /// <param name="encoding">The image's effective filter name (see <see cref="EncodingOf"/>).</param>
+    /// <param name="image">The image the result belongs to.</param>
+    /// <returns>
+    ///     <see langword="true"/> when the stored JPEG file would be a faithful picture of the image;
+    ///     <see langword="false"/> when writing it would show something the page does not draw.
+    /// </returns>
+    /// <remarks>
+    ///     <para>
+    ///         Writing the stored file is honest only when the decoder's sole objection is the JPEG
+    ///         data itself (<see cref="UnsupportedJpegReasonCode"/>): any other unsupported reason —
+    ///         an unsupported color space, tint transform, or filter — means the page reinterprets
+    ///         the JPEG when drawing it, so the file on its own would misrepresent the image. A
+    ///         <c>/SMask</c> or <c>/Mask</c> likewise changes what the page draws (the decoder would
+    ///         have applied it as transparency), and a JPEG file cannot carry it, so a masked image
+    ///         never qualifies either.
+    ///     </para>
+    ///     <para>
+    ///         This is the only decision the fallback takes on the decoder's result; whether the
+    ///         stream can actually be reduced to the JPEG file is checked separately by
+    ///         <see cref="TryReadJpegFile"/>. Pure.
+    ///     </para>
+    /// </remarks>
+    private static bool QualifiesForJpegFallback(PdfImageDecodeResult result, string encoding, PdfPageImage image) =>
+        result.Status == PdfImageDecodeStatus.Unsupported
+        && string.Equals(result.ReasonCode, UnsupportedJpegReasonCode, StringComparison.Ordinal)
+        && string.Equals(encoding, DctDecodeFilter, StringComparison.Ordinal)
+        && image.SoftMask is null
+        && image.Mask is null;
 
     /// <summary>
     ///     Reads the complete JPEG file stored in a <c>DCTDecode</c> image.

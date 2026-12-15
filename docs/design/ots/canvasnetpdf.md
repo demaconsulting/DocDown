@@ -49,10 +49,11 @@ caller isolates each such fault as a plain note. The image decoder never throws 
 image it cannot deliver is reported with a stable reason code and a plain-language reason, which
 `PdfImageExtractor` carries into its note. The decoder passes a JPEG through only when it judges the
 stored file faithful to the drawn image, and decodes any other JPEG it can (for example one with a
-`/Decode` inversion) to PNG. Some JPEG data is not yet decodable — CMYK, YCCK, and RGB-component data
-(CanvasNet issue #248), and arithmetic-coded, 12-bit, or lossless JPEG; for any `DCTDecode` image the
-decoder reports as `Unsupported`, `PdfImageExtractor` writes the stored JPEG file unchanged and says
-so in a note.
+`/Decode` inversion, or one with a soft, explicit, or color-key mask, which becomes the PNG's alpha channel) to PNG.
+Some JPEG data is not yet decodable — CMYK, YCCK, and RGB-component data
+(CanvasNet issue #248), and arithmetic-coded, 12-bit, or lossless JPEG — and is reported with the reason code
+`unsupported-jpeg`. Only for that code, on a `DCTDecode` image with no mask, does `PdfImageExtractor` write the stored
+JPEG file unchanged and say so in a note; a `DCTDecode` image refused with any other code is reported as undecodable.
 
 **Version pinning.** The package reference is pinned to an exact version rather than a floating
 minimum, for the same reason `DemaConsulting.DocDown.Pdf` pins PdfKit — a floating reference could pick up a

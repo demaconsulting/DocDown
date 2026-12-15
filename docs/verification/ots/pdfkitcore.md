@@ -10,8 +10,8 @@ PdfKit.Core is the managed PDF parser `DemaConsulting.DocDown.Pdf` is built on a
 pages without native binaries; list the images each page draws, image XObjects and inline images alike, with their
 dimensions, filters, and stored data; read annotations with their subtype, contents, and author while reporting
 unreadable entries rather than failing; expose the document information dictionary and page count and signal a
-dictionary it cannot load; and signal an encrypted document it cannot open, and a repair it had to make, rather than
-returning corrupt content silently.
+dictionary it cannot load; and signal an encrypted document it cannot open, a feature it does not support (with a code
+that tells the two apart), and a repair it had to make, rather than returning corrupt content silently.
 
 ### Verification Approach
 
@@ -32,9 +32,9 @@ The evidence is produced by the standard `DemaConsulting.DocDown.Pdf` and `DemaC
 test runs — xUnit v3 under the .NET SDK, targeting net10.0 and net11.0, across the CI operating-system matrix — and by
 the FileAssert package checks run against the packed tool package. Every fixture is a PDF generated at test time — by
 PdfKit.Core's own writer, or assembled object by object where the writer has no typed builder for a case or the case
-needs exact or deliberately broken syntax (encryption, review annotations, inline and JPEG 2000 images, JBIG2, a
-truncated file, a broken information dictionary) — so the evidence depends on no committed binary and no network
-access.
+needs exact or deliberately broken syntax (encryption, an unsupported object-stream filter, review annotations,
+inline and JPEG 2000 images, JBIG2, a truncated file, a broken information dictionary) — so the evidence depends on no
+committed binary and no network access.
 
 ### Test Scenarios
 
@@ -98,6 +98,7 @@ extracting the page. Evidence for `DocDown-OTS-PdfKitCore-DocumentMetadata`.
 
 **Tests**: `PdfDocumentExtractor_ExtractAsync_EncryptedDocument_PropagatesParserFaultForCore`,
 `PdfDocumentExtractor_ExtractAsync_PasswordProtectedDocument_PropagatesEncryptionFaultForCore`,
+`PdfDocumentExtractor_ExtractAsync_UnsupportedFeatureDocument_PropagatesFeatureFaultForCore`,
 `PdfDocumentExtractor_ExtractAsync_MalformedDocument_PropagatesParserFaultForCore`,
 `PdfDocumentExtractor_ExtractAsync_RepairedDocumentWithPages_ExtractsRecoveredPagesWithRepairNote`,
 `PdfDocumentExtractor_ExtractAsync_IntactDocument_RecordsNoRepairNote`,
@@ -105,11 +106,14 @@ extracting the page. Evidence for `DocDown-OTS-PdfKitCore-DocumentMetadata`.
 
 The first two prove the parser raises a typed exception — a `PdfException` for a security handler it does not
 implement, a `PdfPasswordException` for the standard handler with an unknown password — which the extractor keeps as
-the inner exception of its encryption explanation. The third proves a truncated file with no recoverable page is
-reported as repaired with no page, which the extractor turns into an unreadable result. The fourth and sixth prove a
+the inner exception of its encryption explanation. The third proves an unencrypted document whose catalog sits behind
+a stream filter the parser does not implement raises a `PdfUnsupportedFeatureException` with the `filter.unsupported`
+code, not an `encryption` code, which the extractor keeps as the inner exception of an explanation naming the filter.
+The fourth proves a truncated file with no recoverable page is reported as repaired with no page, which the extractor
+turns into an unreadable result. The fifth and seventh prove a
 two-page file cut off after its first page is repaired with that page recovered and a page-tree issue recorded, which
 the extractor turns into a produced extraction of the recovered page with a note quoting the issue, at the unit and
-system level; the fifth proves an intact file is not reported as repaired. Evidence for
+system level; the sixth proves an intact file is not reported as repaired. Evidence for
 `DocDown-OTS-PdfKitCore-ProtectedDocuments`.
 
 #### The shipped package carries no native asset

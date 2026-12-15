@@ -32,8 +32,8 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         Adverse documents are not translated into results here. Core catches any exception a
 ///         backend throws and converts it into an
 ///         <see cref="ExtractionOutcome.Unreadable"/> result carrying the parser's explanation, so
-///         an encrypted or malformed PDF surfaces as extraction data rather than as an exception
-///         reaching the caller. PdfKit repairs damaged files where it can; the one repair outcome
+///         an encrypted, malformed, or unsupported PDF surfaces as extraction data rather than as an
+///         exception reaching the caller. PdfKit repairs damaged files where it can; the one repair outcome
 ///         that is not a readable document — a file rebuilt with no page at all — is turned into
 ///         the same kind of failure here (see <see cref="OpenDocument"/>). A repaired document that
 ///         did yield pages is extracted as far as it was recovered, and a plain note says it was
@@ -54,6 +54,18 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     ///     bury the message. The count of the remainder is always stated.
     /// </remarks>
     private const int MaxQuotedIssues = 5;
+
+    /// <summary>The prefix of every PdfKit error code in the encryption family.</summary>
+    /// <remarks>
+    ///     PdfKit's codes are dot-separated, family first, and its documentation directs a consumer to
+    ///     match the family for codes it does not know. The family covers the unsupported security
+    ///     handler, algorithm version, and crypt filter method codes PdfKit throws today
+    ///     (<see cref="PdfErrorCodes.EncryptionUnsupportedHandler"/>,
+    ///     <see cref="PdfErrorCodes.EncryptionUnsupportedVersion"/>, and
+    ///     <see cref="PdfErrorCodes.EncryptionUnsupportedMethod"/>) and any finer encryption code a
+    ///     later version adds, while no code outside it can be mistaken for encryption.
+    /// </remarks>
+    private const string EncryptionCodeFamily = "encryption.";
 
     /// <summary>
     ///     Creates a PDF extractor ready to register with a <see cref="DocDownBuilder"/>.
@@ -107,8 +119,8 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
         // Buffer the source: a stream source is not guaranteed seekable, and the parser needs to seek
         var bytes = await ReadSourceAsync(source, cancellationToken).ConfigureAwait(false);
 
-        // Any parser fault from here on — encrypted, malformed, truncated — propagates to Core, which
-        // converts it into a structured failure that still writes the full layout
+        // Any parser fault from here on — encrypted, unsupported, malformed, truncated — propagates to
+        // Core, which converts it into a structured failure that still writes the full layout
         using var document = OpenDocument(bytes);
 
         var pages = SelectPages(document, options.Pages);
@@ -183,16 +195,22 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     /// <param name="bytes">The full document bytes.</param>
     /// <returns>The opened document; the caller disposes it.</returns>
     /// <exception cref="InvalidDataException">
-    ///     Thrown when the document is encrypted with a password or handler PdfKit cannot satisfy, or
-    ///     when PdfKit had to rebuild the file's structure and recovered no page from it.
+    ///     Thrown when the document is encrypted with a password or handler PdfKit cannot satisfy;
+    ///     when it uses another feature PdfKit does not support, with a message naming that feature;
+    ///     or when PdfKit had to rebuild the file's structure and recovered no page from it.
     /// </exception>
     /// <exception cref="PdfFormatException">Thrown when the bytes cannot be read as a PDF at all.</exception>
     /// <remarks>
     ///     <para>
     ///         PdfKit tries the empty password itself, so a document protected only by an owner
-    ///         password opens as it always has. Its password and unsupported-encryption exceptions
-    ///         are wrapped so the explanation Core records always names encryption, whatever wording
-    ///         the parser uses for the specific handler.
+    ///         password opens as it always has. Its password exception, and an unsupported-feature
+    ///         exception whose code is in PdfKit's <c>encryption</c> family (an unsupported security
+    ///         handler, algorithm version, or crypt filter method), are wrapped so the explanation
+    ///         Core records always names encryption, whatever wording the parser uses for the specific
+    ///         handler. Any other unsupported-feature exception — a stream filter PdfKit cannot decode,
+    ///         for example — has nothing to do with encryption, so it is wrapped with an explanation
+    ///         naming the unsupported feature and PdfKit's code instead; calling it encryption would
+    ///         send the reader looking for a password that does not exist.
     ///     </para>
     ///     <para>
     ///         PdfKit repairs a damaged cross-reference table by scanning the file, which can rescue a
@@ -211,10 +229,17 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
         {
             document = PdfDocument.Open(bytes);
         }
-        catch (Exception exception) when (exception is PdfPasswordException or PdfUnsupportedFeatureException)
+        catch (PdfPasswordException exception)
         {
-            throw new InvalidDataException(
-                $"The PDF is encrypted and could not be opened: {exception.Message}", exception);
+            throw EncryptionFault(exception);
+        }
+        catch (PdfUnsupportedFeatureException exception) when (IsEncryptionFeature(exception))
+        {
+            throw EncryptionFault(exception);
+        }
+        catch (PdfUnsupportedFeatureException exception)
+        {
+            throw UnsupportedFeatureFault(exception);
         }
 
         if (document.IsRepaired && document.PageCount == 0)
@@ -227,6 +252,56 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
         }
 
         return document;
+    }
+
+    /// <summary>
+    ///     Decides whether an unsupported-feature exception is PdfKit refusing the document's encryption.
+    /// </summary>
+    /// <param name="exception">The exception PdfKit threw while opening the document.</param>
+    /// <returns><see langword="true"/> when its code is in PdfKit's encryption family.</returns>
+    /// <remarks>
+    ///     The exception type alone says only that a feature is unsupported; its stable code says
+    ///     which kind, whereas its message is prose that may change between releases. Pure.
+    /// </remarks>
+    private static bool IsEncryptionFeature(PdfUnsupportedFeatureException exception) =>
+        exception.Code.StartsWith(EncryptionCodeFamily, StringComparison.Ordinal);
+
+    /// <summary>
+    ///     Wraps a PdfKit encryption refusal in the fault Core records as an unreadable result.
+    /// </summary>
+    /// <param name="exception">The password or unsupported-encryption exception PdfKit threw.</param>
+    /// <returns>A fault whose message names encryption, with PdfKit's exception as its cause.</returns>
+    /// <remarks>
+    ///     The fixed opening words are what let a reader recognize encryption whatever handler-specific
+    ///     wording PdfKit uses; PdfKit's own message follows so the specific handler is not lost. Pure.
+    /// </remarks>
+    private static InvalidDataException EncryptionFault(PdfException exception) =>
+        new($"The PDF is encrypted and could not be opened: {exception.Message}", exception);
+
+    /// <summary>
+    ///     Wraps a PdfKit refusal of a feature other than encryption in the fault Core records as an
+    ///     unreadable result.
+    /// </summary>
+    /// <param name="exception">The unsupported-feature exception PdfKit threw.</param>
+    /// <returns>
+    ///     A fault whose message names the unsupported feature and PdfKit's code, with PdfKit's
+    ///     exception as its cause.
+    /// </returns>
+    /// <remarks>
+    ///     The feature (for example a stream filter name) comes from the file and is named first,
+    ///     with PdfKit's stable code beside it, so the explanation says exactly what the reader lacks
+    ///     even if PdfKit's prose changes; PdfKit's message follows. When PdfKit does not know the
+    ///     feature's name, the code alone identifies it. Pure.
+    /// </remarks>
+    private static InvalidDataException UnsupportedFeatureFault(PdfUnsupportedFeatureException exception)
+    {
+        var feature = string.IsNullOrWhiteSpace(exception.Feature)
+            ? exception.Code
+            : $"{exception.Feature.Trim()}, {exception.Code}";
+        return new InvalidDataException(
+            $"The PDF uses a feature the PDF reader does not support ({feature}) and could not be opened: "
+            + exception.Message,
+            exception);
     }
 
     /// <summary>

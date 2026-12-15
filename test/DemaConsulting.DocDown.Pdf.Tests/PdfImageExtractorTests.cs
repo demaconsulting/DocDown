@@ -301,6 +301,107 @@ public class PdfImageExtractorTests
     }
 
     /// <summary>
+    ///     Proves a JPEG with a soft mask is delivered as a PNG whose alpha channel is the mask, not
+    ///     as the stored JPEG file.
+    /// </summary>
+    /// <remarks>
+    ///     The JPEG on its own would pass through, but its <c>/SMask</c> makes half of it transparent
+    ///     on the page. A JPEG file cannot carry that, so the faithful delivery is a PNG with the mask
+    ///     as alpha, labeled as decoded; its alpha is checked against the mask the fixture holds.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_JpegWithSoftMask_DecodesToPngWithAlpha()
+    {
+        // Arrange: a document whose RGB JPEG carries a soft mask
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(PdfFixtures.WithSoftMaskedJpeg(), sink);
+
+        // Assert: the image is written as a decoded PNG, not as the stored JPEG bytes
+        Assert.Equal(1, result.Written);
+        var recorded = Assert.Single(sink.Images);
+        Assert.Equal("image/png", recorded.Hint.MediaType);
+        Assert.Equal(ImageTransform.DecodedToPng, recorded.Hint.Transform);
+        Assert.NotEqual(PdfFixtures.SourceJpegBytes(), recorded.Content);
+
+        // Assert: and its alpha channel is the soft mask, transparent left and opaque right
+        using var surface = PngCodec.Load(new MemoryStream(recorded.Content));
+        Assert.Equal(8, surface.Width);
+        Assert.Equal(8, surface.Height);
+        foreach (var (x, y) in new[] { (0, 0), (3, 7), (4, 0), (7, 7) })
+        {
+            Assert.Equal(PdfFixtures.SoftMaskAlphaAt(x, y), surface[x, y].A);
+        }
+
+        // Assert: decoding is ordinary delivery, with nothing to explain
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves a JPEG the decoder refuses for a reason other than its JPEG data is reported as
+    ///     undecodable rather than written as its stored JPEG file.
+    /// </summary>
+    /// <remarks>
+    ///     The JPEG data is decodable, but the page draws it through a DeviceN color space whose tint
+    ///     transform the decoder does not support, so the decoder reports an unsupported feature, not
+    ///     unsupported JPEG data. The stored file does not show what the page draws, so the JPEG
+    ///     fallback must not be taken; the note carries the decoder's reason instead.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_JpegUnsupportedForNonJpegReason_ReportsUndecodable()
+    {
+        // Arrange: a document whose JPEG is drawn through an unsupported tint transform
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(PdfFixtures.WithJpegThroughUnsupportedTintTransform(), sink);
+
+        // Assert: nothing is written for it
+        Assert.Equal(1, result.Found);
+        Assert.Equal(0, result.Written);
+        Assert.Empty(sink.Images);
+
+        // Assert: and the note is a decoding note naming the encoding and the decoder's reason
+        var note = SingleNoteMessage(sink);
+        Assert.Contains("could not be decoded", note, StringComparison.Ordinal);
+        Assert.Contains("DCTDecode (", note, StringComparison.Ordinal);
+        Assert.Contains("FunctionType 7", note, StringComparison.Ordinal);
+        Assert.Contains("page 1 image 1", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("undecoded JPEG bytes", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves an unsupported JPEG that carries a soft mask is reported as undecodable rather than
+    ///     written as its stored JPEG file.
+    /// </summary>
+    /// <remarks>
+    ///     The decoder cannot decode the CMYK data, and the stored JPEG file cannot carry the mask's
+    ///     transparency, so writing it would deliver an opaque picture the page does not draw.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_SoftMaskedUnsupportedJpeg_ReportsUndecodable()
+    {
+        // Arrange: a document whose CMYK JPEG carries a soft mask
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(PdfFixtures.WithSoftMaskedUnsupportedJpeg(), sink);
+
+        // Assert: nothing is written for it
+        Assert.Equal(1, result.Found);
+        Assert.Equal(0, result.Written);
+        Assert.Empty(sink.Images);
+
+        // Assert: and the note is a decoding note with the decoder's CMYK reason, not the undecoded-JPEG note
+        var note = SingleNoteMessage(sink);
+        Assert.Contains("could not be decoded", note, StringComparison.Ordinal);
+        Assert.Contains("DCTDecode (", note, StringComparison.Ordinal);
+        Assert.Contains("CMYK", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("undecoded JPEG bytes", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Proves the caller's byte limit applies to an unsupported JPEG's fallback bytes, as a size skip.
     /// </summary>
     /// <remarks>

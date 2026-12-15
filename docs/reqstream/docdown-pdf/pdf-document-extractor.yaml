@@ -144,19 +144,25 @@ sections:
             title: >-
               PdfDocumentExtractor shall surface a parser fault with its explanation, including a
               damaged document from which no page can be recovered, rather than suppressing it or
-              returning a successful outcome.
+              returning a successful outcome; and shall name encryption in that explanation only when
+              the parser refused the document's encryption, naming the unsupported feature instead
+              when the parser refused another feature it does not support.
             justification: |
               The engine converts a backend fault into an unreadable result that still writes the full
               output layout. Suppressing the fault here would discard the parser's own explanation and
               report a success that did not happen. The parser repairs damaged files where it can; a
               repair that recovers no page is not a readable document, so it is surfaced the same way
-              rather than reported as an empty extraction.
+              rather than reported as an empty extraction. The parser signals an unsupported security
+              handler and an unsupported stream filter with the same kind of fault, so the explanation
+              must follow the parser's stated cause: calling a filter problem encryption would send
+              the reader looking for a password that does not exist.
             children:
               - DocDown-OTS-PdfKitCore-ProtectedDocuments
             tests:
               - PdfDocumentExtractor_ExtractAsync_MalformedDocument_PropagatesParserFaultForCore
               - PdfDocumentExtractor_ExtractAsync_EncryptedDocument_PropagatesParserFaultForCore
               - PdfDocumentExtractor_ExtractAsync_PasswordProtectedDocument_PropagatesEncryptionFaultForCore
+              - PdfDocumentExtractor_ExtractAsync_UnsupportedFeatureDocument_PropagatesFeatureFaultForCore
 
           - id: DocDownPdf-PdfDocumentExtractor-NotesRepairedDocument
             title: >-

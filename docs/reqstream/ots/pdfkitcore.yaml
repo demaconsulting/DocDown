@@ -82,15 +82,18 @@ sections:
 
           - id: DocDown-OTS-PdfKitCore-ProtectedDocuments
             title: >-
-              PdfKit.Core shall signal an encrypted document it cannot open with a typed exception, and
-              shall repair a damaged document where it can while reporting that it repaired it, the
-              pages it recovered, and the issues it found, rather than returning partial or corrupt
-              content silently.
+              PdfKit.Core shall signal an encrypted document it cannot open, and a document needing a
+              feature it does not support, with a typed exception whose stable code tells the two
+              apart, and shall repair a damaged document where it can while reporting that it repaired
+              it, the pages it recovered, and the issues it found, rather than returning partial or
+              corrupt content silently.
             justification: |
               A parser that returned whatever it could scrape from an unreadable document without
               saying so would make honest reporting impossible: this package would report a successful
               extraction of content that is not what the document says. A typed signal for encryption
-              is what lets that failure be structured and attributed. The repair flag, the recovered
+              is what lets that failure be structured and attributed, and its stable code is what lets
+              an unsupported security handler be told apart from another unsupported feature, such as
+              a stream filter, that the same exception type reports. The repair flag, the recovered
               page count, and the issue list are what let a damaged file with no recoverable page be
               reported unreadable, and one with recovered pages be extracted with a note stating the
               repair, instead of passing either off as a complete document.
@@ -98,6 +101,7 @@ sections:
             tests:
               - PdfDocumentExtractor_ExtractAsync_EncryptedDocument_PropagatesParserFaultForCore
               - PdfDocumentExtractor_ExtractAsync_PasswordProtectedDocument_PropagatesEncryptionFaultForCore
+              - PdfDocumentExtractor_ExtractAsync_UnsupportedFeatureDocument_PropagatesFeatureFaultForCore
               - PdfDocumentExtractor_ExtractAsync_MalformedDocument_PropagatesParserFaultForCore
               - PdfDocumentExtractor_ExtractAsync_RepairedDocumentWithPages_ExtractsRecoveredPagesWithRepairNote
               - PdfDocumentExtractor_ExtractAsync_IntactDocument_RecordsNoRepairNote
