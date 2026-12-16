@@ -35,10 +35,12 @@ dependencies, so the `DemaConsulting.DocDown.Pdf` build-output test is not cited
 The evidence is produced by the standard `DemaConsulting.DocDown.Pdf` and `DemaConsulting.DocDown.Pdf.Rendering`
 test runs — xUnit v3 under the .NET SDK, targeting net10.0 and net11.0, across the CI operating-system matrix — and by
 the FileAssert package checks run against the packed tool package. Every fixture is a PDF generated at test time — by
-PdfKit.Core's own writer, or assembled object by object where the writer has no typed builder for a case or the case
-needs exact or deliberately broken syntax (encryption, an unsupported object-stream filter, review annotations,
-inline and JPEG 2000 images, JBIG2, a truncated file, a broken information dictionary) — so the evidence depends on no
-committed binary and no network access.
+PdfKit.Core's own writer, including its standard-handler encryption and its typed review-annotation builders, or
+assembled object by object where the writer has no typed builder for a case or the case needs exact or deliberately
+broken syntax (a public-key security handler, which the writer deliberately cannot write; an unsupported object-stream
+filter; damaged annotations; a broken page tree; inline and JPEG 2000 images; JBIG2; a truncated file; a broken
+information dictionary) — so the evidence depends on no committed binary and no network access. The writer's
+encrypted output is not byte-deterministic, which no test depends on.
 
 ### Test Scenarios
 
@@ -148,20 +150,24 @@ extracting the page. Evidence for `DocDown-OTS-PdfKitCore-DocumentMetadata`.
 
 **Tests**: `PdfDocumentExtractor_ExtractAsync_EncryptedDocument_PropagatesParserFaultForCore`,
 `PdfDocumentExtractor_ExtractAsync_PasswordProtectedDocument_PropagatesEncryptionFaultForCore`,
+`PdfDocumentExtractor_ExtractAsync_EmptyUserPasswordDocument_ExtractsContent`,
 `PdfDocumentExtractor_ExtractAsync_UnsupportedFeatureDocument_PropagatesFeatureFaultForCore`,
 `PdfDocumentExtractor_ExtractAsync_RepairedDocumentWithPages_ExtractsRecoveredPagesWithRepairNote`,
 `PdfDocumentExtractor_ExtractAsync_IntactDocument_RecordsNoRepairNote`,
 `DocDownPdf_Extract_TruncatedPdf_ExtractsRecoveredPagesWithRepairNote`
 
 The first two prove the parser raises a typed exception — a `PdfException` for a security handler it does not
-implement, a `PdfPasswordException` for the standard handler with an unknown password — which the extractor keeps as
-the inner exception of its encryption explanation. The third proves an unencrypted document whose catalog sits behind
-a stream filter the parser does not implement raises a `PdfUnsupportedFeatureException` with the `filter.unsupported`
-code, not an `encryption` code, which the extractor keeps as the inner exception of an explanation naming the filter.
-The fourth and sixth prove a two-page file cut off after its first page is repaired with that page recovered and a
-page-tree issue recorded, which the extractor turns into a produced extraction of the recovered page with a note
-quoting the issue, at the unit and system level; the fifth proves an intact file is not reported as repaired. Evidence
-for `DocDown-OTS-PdfKitCore-ProtectedDocuments`.
+implement, a `PdfPasswordException` for an AES-256 file, written by the parser's own writer under the standard
+handler, whose user password is not empty — which the extractor keeps as the inner exception of its encryption
+explanation. DocDown never supplies a password, so the parser's failed attempt with the empty password is the only
+wrong-password case; no other is claimed. The third proves the parser opens a file of the same kind whose user password
+is empty without one being supplied, so its page and text are extracted. The fourth proves an unencrypted document
+whose catalog sits behind a stream filter the parser does not implement raises a `PdfUnsupportedFeatureException` with
+the `filter.unsupported` code, not an `encryption` code, which the extractor keeps as the inner exception of an
+explanation naming the filter. The fifth and seventh prove a two-page file cut off after its first page is repaired
+with that page recovered and a page-tree issue recorded, which the extractor turns into a produced extraction of the
+recovered page with a note quoting the issue, at the unit and system level; the sixth proves an intact file is not
+reported as repaired. Evidence for `DocDown-OTS-PdfKitCore-ProtectedDocuments`.
 
 #### Unrecoverable page tree
 

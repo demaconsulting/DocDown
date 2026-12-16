@@ -26,9 +26,10 @@ limit.
 ### Test fixtures are generated; the self-test probe and golden summaries are committed
 
 Every PDF the suite's tests use is built at test time, either through PdfKit's document writer (text, two-column,
-dense-page, JPEG, PNG, CMYK JPEG, and tagged-structure fixtures) or by assembling bytes in code where the writer has no
-typed builder for a case or the case needs exact or deliberately broken PDF syntax, such as encrypted,
-password-protected, unsupported-filter, review-annotated, JPEG 2000, JBIG2, inline-image, inverted-JPEG,
+dense-page, JPEG, PNG, CMYK JPEG, tagged-structure, password-protected and empty-user-password, and review-annotated
+fixtures) or by assembling bytes in code where the writer has no typed builder for a case or the case needs exact or
+deliberately broken PDF syntax, such as public-key encrypted, unsupported-filter, damaged-annotation, broken page-tree,
+JPEG 2000, JBIG2, inline-image, inverted-JPEG,
 soft-masked-JPEG, Flate sample and PNG-predictor, truncated, and broken-information-dictionary fixtures; the malformed
 fixture is a truncated writer output. No test input PDF is committed. Image payloads are held as base64 constants, and
 the JPEG 2000 payload is a lossless codestream whose pixels are known, so a decoded PNG is checked by size and pixels

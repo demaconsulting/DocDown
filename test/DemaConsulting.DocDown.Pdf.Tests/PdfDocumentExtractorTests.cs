@@ -467,10 +467,11 @@ public class PdfDocumentExtractorTests
     ///     encryption fault for Core to convert.
     /// </summary>
     /// <remarks>
-    ///     The standard security handler is one PdfKit implements, so this is the ordinary
-    ///     password-protected PDF: PdfKit tries the empty password, finds it wrong, and refuses. The
-    ///     fault must name encryption whatever the parser's own wording, and keep the parser's
-    ///     exception as its cause.
+    ///     The fixture is written by PdfKit with AES-256 encryption under the standard security
+    ///     handler, which PdfKit implements, so this is the ordinary password-protected PDF: PdfKit
+    ///     tries the empty password, finds it wrong, and refuses. DocDown never supplies a password,
+    ///     so that failed attempt is the only wrong-password case there is. The fault must name
+    ///     encryption whatever the parser's own wording, and keep the parser's exception as its cause.
     /// </remarks>
     [Fact]
     public async Task PdfDocumentExtractor_ExtractAsync_PasswordProtectedDocument_PropagatesEncryptionFaultForCore()
@@ -485,6 +486,33 @@ public class PdfDocumentExtractorTests
 
         // Assert: the parser's password exception is kept as the cause
         Assert.IsType<global::DemaConsulting.PdfKit.PdfPasswordException>(exception.InnerException);
+    }
+
+    /// <summary>
+    ///     Proves an encrypted document whose user password is empty is extracted like any other.
+    /// </summary>
+    /// <remarks>
+    ///     The fixture is written by PdfKit with AES-256 encryption, an empty user password, and an
+    ///     owner password. PdfKit tries the empty password itself, so the document opens without one
+    ///     being supplied, and its encryption must neither fault the extraction nor hide its text.
+    /// </remarks>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_EmptyUserPasswordDocument_ExtractsContent()
+    {
+        // Arrange: a document encrypted with an empty user password and an owner password
+        var sink = new RecordingSink();
+
+        // Act: extract it
+        var outcome = await ExtractAsync(PdfFixtures.EmptyUserPassword(), sink);
+
+        // Assert: the extraction is produced, its one page reported and its text written
+        Assert.Equal(ExtractionOutcome.Produced, outcome);
+        Assert.Equal(1, Assert.Single(sink.DocumentInfos).PageCount);
+        var markdown = Assert.Single(sink.ContentWrites);
+        Assert.Contains(PdfFixtures.EmptyUserPasswordText, markdown, StringComparison.Ordinal);
+
+        // Assert: and nothing about the extraction mentions encryption
+        Assert.DoesNotContain(sink.Notes, note => note.Message.Contains("encrypt", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>

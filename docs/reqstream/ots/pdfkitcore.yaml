@@ -158,7 +158,8 @@ sections:
             title: >-
               PdfKit.Core shall signal an encrypted document it cannot open, and a document needing a
               feature it does not support, with a typed exception whose stable code tells the two
-              apart, and shall repair a damaged document where it can while reporting that it repaired
+              apart, shall open a document whose user password is empty without one being supplied,
+              and shall repair a damaged document where it can while reporting that it repaired
               it, the pages it recovered, and the issues it found, rather than returning partial or
               corrupt content silently.
             justification: |
@@ -176,6 +177,7 @@ sections:
             tests:
               - PdfDocumentExtractor_ExtractAsync_EncryptedDocument_PropagatesParserFaultForCore
               - PdfDocumentExtractor_ExtractAsync_PasswordProtectedDocument_PropagatesEncryptionFaultForCore
+              - PdfDocumentExtractor_ExtractAsync_EmptyUserPasswordDocument_ExtractsContent
               - PdfDocumentExtractor_ExtractAsync_UnsupportedFeatureDocument_PropagatesFeatureFaultForCore
               - PdfDocumentExtractor_ExtractAsync_RepairedDocumentWithPages_ExtractsRecoveredPagesWithRepairNote
               - PdfDocumentExtractor_ExtractAsync_IntactDocument_RecordsNoRepairNote

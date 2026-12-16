@@ -37,7 +37,8 @@ page-rendering environment facts are recorded; when a requested page range restr
 extraction and the reviewer comments reported from it; when reviewer annotations are reported as
 review comments located by page and an annotation-free document reports none; when the content
 inventory reports factual zero counts for text-free or page-less inputs; when parser
-faults, including a missing password, propagate for Core to convert into unreadable results,
+faults, including a missing password, propagate for Core to convert into unreadable results, while a
+document whose user password is empty is extracted like any other,
 naming encryption only for an encryption refusal and naming the unsupported feature for any other;
 when a document from which PdfKit reports no page could be recovered, repaired or intact, propagates
 as a damage fault naming the loss, while a valid document declaring no pages is extracted with zero
@@ -181,10 +182,23 @@ prove the extractor follows PdfKit's own page-loss report. Evidence for
 
 **Test**: `PdfDocumentExtractor_ExtractAsync_PasswordProtectedDocument_PropagatesEncryptionFaultForCore`
 
-The fixture uses the standard security handler, which PdfKit implements, with a user password the
-extractor does not have. Proves PdfKit's `PdfPasswordException` is wrapped in an
-`InvalidDataException` whose message names encryption, with the parser's exception kept as the inner
-exception. Evidence for `DocDownPdf-PdfDocumentExtractor-MapsParserFailures`.
+The fixture is written by PdfKit's own writer with AES-256 encryption under the standard security
+handler, which PdfKit implements, and a user password the extractor does not have. Proves PdfKit's
+`PdfPasswordException` is wrapped in an `InvalidDataException` whose message names encryption, with
+the parser's exception kept as the inner exception. There is no separate wrong-password scenario:
+DocDown never supplies a password, so PdfKit's failed attempt with the empty password is the only way
+a password can be wrong, and it is this scenario. Evidence for
+`DocDownPdf-PdfDocumentExtractor-MapsParserFailures`.
+
+#### A document whose user password is empty is extracted
+
+**Test**: `PdfDocumentExtractor_ExtractAsync_EmptyUserPasswordDocument_ExtractsContent`
+
+The fixture is written by PdfKit's own writer with AES-256 encryption, an empty user password, and an
+owner password. Proves the extraction is produced with its one page reported and its text written,
+and that no note mentions encryption, because PdfKit opens such a document with the empty password
+itself. No requirement of this unit is claimed for it: it is the downstream evidence that PdfKit.Core
+opens such a document, cited in the PdfKit.Core verification.
 
 #### An unsupported feature other than encryption is named, not called encryption
 

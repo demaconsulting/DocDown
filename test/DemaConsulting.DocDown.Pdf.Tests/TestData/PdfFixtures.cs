@@ -352,7 +352,10 @@ public static class PdfFixtures
     ///     form is the only place <see cref="AnnotationAppearanceLine"/> exists. DocDown keeps
     ///     annotation appearances out of the page body, so only the page text may reach the markdown.
     ///     Built with PdfKit's writer: the appearance is a form XObject, and the annotation dictionary
-    ///     is added through the document's object model and listed in the page's <c>/Annots</c>.
+    ///     is added through the document's object model and listed in the page's <c>/Annots</c>. The
+    ///     typed <c>AddFreeTextAnnotation</c> builder is deliberately not used: it requires
+    ///     <c>/Contents</c> and draws its own appearance from it, so the text would no longer exist
+    ///     only in the appearance and the negative assertion this fixture supports would be weakened.
     /// </remarks>
     public static byte[] WithAnnotationAppearanceText()
     {
@@ -466,8 +469,9 @@ public static class PdfFixtures
     /// </summary>
     /// <returns>The bytes of the protected document.</returns>
     /// <remarks>
-    ///     PdfKit's document writer cannot produce an encrypted document, so this fixture is
-    ///     assembled byte by byte instead — still entirely in code, so nothing binary is committed.
+    ///     PdfKit's writer writes only the Standard security handler; it deliberately cannot write a
+    ///     public-key (<c>/Adobe.PubSec</c>) handler, so this fixture is assembled byte by byte — still
+    ///     entirely in code, so nothing binary is committed.
     ///     The trailer names a public-key security handler the parser does not implement, which is
     ///     exactly the situation a password-protected or rights-managed PDF puts a reader in: the file
     ///     is structurally valid but its content cannot be reached. The extractor must turn that into
@@ -1066,87 +1070,85 @@ public static class PdfFixtures
     }
 
     /// <summary>
-    ///     Assembles a two-page PDF carrying annotations that span every case the filter decides.
+    ///     Builds a two-page PDF carrying annotations that span every case the filter decides.
     /// </summary>
     /// <returns>The bytes of the annotated document.</returns>
     /// <remarks>
     ///     <para>
-    ///         PdfKit's document writer has typed builders only for link annotations (see upstream
-    ///         demaconsulting/PdfKit#47). <c>Text</c>, <c>FreeText</c>, and <c>Highlight</c>
-    ///         annotations can still be written through its object model — a <c>PdfDictionary</c>
-    ///         added with <c>AddObject</c> and listed in the page's <c>/Annots</c> — but this fixture
-    ///         is assembled byte by byte like the awkward-image ones instead, because the hexadecimal
-    ///         author string and the exact dictionary entries each case depends on are then stated
-    ///         verbatim. It is still entirely in code, so the repository stays text-only and no sample
-    ///         document of uncertain provenance is committed. The object layout is a plain catalog,
-    ///         two pages each with a short text stream so the document also has ordinary content, and
-    ///         one annotation dictionary per case.
+    ///         Built with PdfKit's typed review-annotation builders (<c>AddTextAnnotation</c>,
+    ///         <c>AddHighlightAnnotation</c>, <c>AddFreeTextAnnotation</c>) and its link builder, as a
+    ///         real producer writes them, so each annotation carries the appearance stream, print
+    ///         flag, and dates such a producer writes. Two entries the builders do not write are set
+    ///         through the annotation's live dictionary: the hexadecimal author string, because the
+    ///         builders write literal strings and the hexadecimal form is the case under test, and the
+    ///         author of the link, which has no author option. Every creation date and name is fixed
+    ///         so the fixture's bytes are the same on every run. The document has no information
+    ///         dictionary entries, so it declares no author or modification date of its own. It is
+    ///         still entirely in code, so the repository stays text-only.
     ///     </para>
     ///     <para>
     ///         The annotations are chosen so that each exercises exactly one decision: a named
     ///         commentary annotation, an unnamed one, one whose author is stored as a hexadecimal
     ///         string, a <c>Link</c> that carries text but is not commentary, a <c>Highlight</c> with
-    ///         no remark, a <c>Highlight</c> with one, an empty <c>Popup</c>, and a second-page
-    ///         annotation that proves page attribution. Together they make the inclusion rule
-    ///         falsifiable rather than merely demonstrated.
+    ///         no remark, a <c>Highlight</c> with one and a <c>Popup</c> with no text of its own, and
+    ///         a second-page annotation that proves page attribution. Together they make the
+    ///         inclusion rule falsifiable rather than merely demonstrated.
     ///     </para>
     /// </remarks>
     public static byte[] WithAnnotations()
     {
-        var firstPageText = "BT /F1 18 Tf 72 700 Td (Annotated page one.) Tj ET\n"u8.ToArray();
-        var secondPageText = "BT /F1 18 Tf 72 700 Td (Annotated page two.) Tj ET\n"u8.ToArray();
+        using var document = PdfDocument.Create();
+        var first = AddLetterPage(document, "Annotated page one.");
+        var second = AddLetterPage(document, "Annotated page two.");
 
-        var body = new List<(string Header, byte[]? Stream)>
-        {
-            ("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n", null),
-            ("2 0 obj\n<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>\nendobj\n", null),
-            ("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 13 0 R "
-             + "/Resources << /Font << /F1 15 0 R >> >> "
-             + "/Annots [5 0 R 6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R] >>\nendobj\n", null),
-            ("4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 14 0 R "
-             + "/Resources << /Font << /F1 15 0 R >> >> /Annots [12 0 R] >>\nendobj\n", null),
+        // A named sticky note: the ordinary case, author in a literal string
+        first.AddTextAnnotation(
+            new PdfRectangle(100, 700, 120, 720),
+            "Section 2 needs a citation.",
+            new PdfTextAnnotationOptions { Markup = ReviewMarkup("docdown-note-1", "Alice Reviewer") });
 
-            // A named sticky note: the ordinary case, author in a literal string
-            ("5 0 obj\n<< /Type /Annot /Subtype /Text /Rect [100 700 120 720] /T (Alice Reviewer) "
-             + "/Contents (Section 2 needs a citation.) >>\nendobj\n", null),
+        // The same kind of note with no author at all: the author must come back absent
+        first.AddTextAnnotation(
+            new PdfRectangle(140, 700, 160, 720),
+            "Typo in the second paragraph.",
+            new PdfTextAnnotationOptions { Markup = ReviewMarkup("docdown-note-2", null) });
 
-            // The same kind of note with no /T entry at all: the author must come back absent
-            ("6 0 obj\n<< /Type /Annot /Subtype /Text /Rect [140 700 160 720] "
-             + "/Contents (Typo in the second paragraph.) >>\nendobj\n", null),
+        // An author stored as a hexadecimal string, which the builders never write: "Bob Hex"
+        var hexNote = first.AddTextAnnotation(
+            new PdfRectangle(180, 700, 200, 720),
+            "Check the table alignment.",
+            new PdfTextAnnotationOptions { Markup = ReviewMarkup("docdown-note-3", null) });
+        hexNote.Dictionary["T"] = new PdfString("Bob Hex"u8.ToArray(), PdfStringFormat.Hexadecimal);
 
-            // An author stored as a hexadecimal string: "Bob Hex"
-            ("7 0 obj\n<< /Type /Annot /Subtype /Text /Rect [180 700 200 720] /T <426F6220486578> "
-             + "/Contents (Check the table alignment.) >>\nendobj\n", null),
+        // A link that carries text and an author: excluded by type, which text alone would not achieve
+        var link = first.AddLinkAnnotation(
+            new PdfRectangle(220, 700, 320, 720), new Uri("https://example.com/appendix"), "Jump to the appendix.");
+        document.Resolve<PdfDictionary>(link)!["T"] = PdfString.FromText("Alice Reviewer");
 
-            // A link that carries text: excluded by type, which text alone would not achieve
-            ("8 0 obj\n<< /Type /Annot /Subtype /Link /Rect [220 700 320 720] /T (Alice Reviewer) "
-             + "/Contents (Jump to the appendix.) >>\nendobj\n", null),
+        // A bare highlight: an included type with no remark, excluded by the content rule
+        first.AddHighlightAnnotation(
+            [new PdfRectangle(100, 650, 200, 670)],
+            string.Empty,
+            ReviewMarkup("docdown-highlight-1", "Alice Reviewer"));
 
-            // A bare highlight: an included type with no remark, excluded by the content rule
-            ("9 0 obj\n<< /Type /Annot /Subtype /Highlight /Rect [100 650 200 670] /T (Alice Reviewer) "
-             + "/Contents () >>\nendobj\n", null),
+        // A highlight with a remark attached, the case that must survive the content rule, and its
+        // popup window, which has no text of its own and is excluded so the remark is not duplicated
+        first.AddHighlightAnnotation(
+            [new PdfRectangle(100, 600, 200, 620)],
+            "This claim needs evidence.",
+            ReviewMarkup("docdown-highlight-2", "Carol Editor") with { IncludePopup = true });
 
-            // A highlight with a remark attached: the case that must survive the content rule
-            ("10 0 obj\n<< /Type /Annot /Subtype /Highlight /Rect [100 600 200 620] /T (Carol Editor) "
-             + "/Contents (This claim needs evidence.) >>\nendobj\n", null),
+        // The second page's remark, which proves comments are attributed to the right page
+        second.AddFreeTextAnnotation(
+            new PdfRectangle(100, 500, 300, 540),
+            "Rewrite this conclusion.",
+            new PdfFreeTextAnnotationOptions { Markup = ReviewMarkup("docdown-free-text-1", "Dave Approver") });
 
-            // A popup window with no text of its own: excluded, so a parent's remark is not duplicated
-            ("11 0 obj\n<< /Type /Annot /Subtype /Popup /Rect [300 600 500 700] /Contents () >>\nendobj\n", null),
-
-            // The second page's remark, which proves comments are attributed to the right page
-            ("12 0 obj\n<< /Type /Annot /Subtype /FreeText /Rect [100 500 300 540] /T (Dave Approver) "
-             + "/Contents (Rewrite this conclusion.) >>\nendobj\n", null),
-
-            ($"13 0 obj\n<< /Length {firstPageText.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", firstPageText),
-            ($"14 0 obj\n<< /Length {secondPageText.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", secondPageText),
-            ("15 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n", null)
-        };
-
-        return Assemble(body);
+        return document.ToArray();
     }
 
     /// <summary>
-    ///     Assembles a single-page PDF whose <c>Popup</c> annotation repeats the <c>/Contents</c> of
+    ///     Builds a single-page PDF whose <c>Popup</c> annotation repeats the <c>/Contents</c> of
     ///     the <c>Text</c> annotation it belongs to.
     /// </summary>
     /// <returns>The bytes of the document.</returns>
@@ -1156,36 +1158,34 @@ public static class PdfFixtures
     ///     remark appears twice. This fixture exists to characterize that — to make it a reviewable,
     ///     asserted behavior rather than an untested corner — not to assert it is desirable.
     ///     Deduplicating would require resolving the popup's <c>/Parent</c> indirect reference, and a
-    ///     text match would drop a reviewer who genuinely repeated themselves.
+    ///     text match would drop a reviewer who genuinely repeated themselves. The note and its popup
+    ///     are written by PdfKit's typed builder; the copied author and text are then set on the
+    ///     popup's live dictionary, because that producer quirk is deliberately not something the
+    ///     builder writes.
     /// </remarks>
     public static byte[] WithPopupDuplicatingParent()
     {
-        var pageText = "BT /F1 18 Tf 72 700 Td (Page with a duplicating popup.) Tj ET\n"u8.ToArray();
+        using var document = PdfDocument.Create();
+        var page = AddLetterPage(document, "Page with a duplicating popup.");
 
-        var body = new List<(string Header, byte[]? Stream)>
-        {
-            ("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n", null),
-            ("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n", null),
-            ("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 6 0 R "
-             + "/Resources << /Font << /F1 7 0 R >> >> /Annots [4 0 R 5 0 R] >>\nendobj\n", null),
+        // The parent sticky note, with the popup that displays it
+        var note = page.AddTextAnnotation(
+            new PdfRectangle(100, 700, 120, 720),
+            "Section 2 needs a citation.",
+            new PdfTextAnnotationOptions
+            {
+                Markup = ReviewMarkup("docdown-note-1", "Alice Reviewer") with { IncludePopup = true }
+            });
 
-            // The parent sticky note, naming its popup
-            ("4 0 obj\n<< /Type /Annot /Subtype /Text /Rect [100 700 120 720] /T (Alice Reviewer) "
-             + "/Popup 5 0 R /Contents (Section 2 needs a citation.) >>\nendobj\n", null),
-
-            // The popup that displays it, carrying a copy of the same words and the same author
-            ("5 0 obj\n<< /Type /Annot /Subtype /Popup /Rect [300 600 500 700] /Parent 4 0 R "
-             + "/T (Alice Reviewer) /Contents (Section 2 needs a citation.) >>\nendobj\n", null),
-
-            ($"6 0 obj\n<< /Length {pageText.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", pageText),
-            ("7 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n", null)
-        };
-
-        return Assemble(body);
+        // The popup carries a copy of the same words and the same author, as some producers write
+        var popup = note.Popup!.Dictionary;
+        popup["T"] = PdfString.FromText("Alice Reviewer");
+        popup["Contents"] = PdfString.FromText("Section 2 needs a citation.");
+        return document.ToArray();
     }
 
     /// <summary>
-    ///     Assembles a single-page PDF whose one annotation's <c>/Contents</c> carries leading and
+    ///     Builds a single-page PDF whose one annotation's <c>/Contents</c> carries leading and
     ///     trailing spaces.
     /// </summary>
     /// <returns>The bytes of the document.</returns>
@@ -1193,28 +1193,19 @@ public static class PdfFixtures
     ///     Proves the extractor reports a comment's body exactly as the document records it: the
     ///     blankness check must reject a whitespace-only body without trimming a body that is merely
     ///     padded, because <c>manifest.json</c> promises the text verbatim, the same promise every
-    ///     other backend keeps.
+    ///     other backend keeps. Written by PdfKit's typed note builder, which keeps the padding.
     /// </remarks>
     public static byte[] WithPaddedAnnotationBody()
     {
-        var pageText = "BT /F1 18 Tf 72 700 Td (Page with a padded remark.) Tj ET\n"u8.ToArray();
+        using var document = PdfDocument.Create();
+        var page = AddLetterPage(document, "Page with a padded remark.");
 
-        var body = new List<(string Header, byte[]? Stream)>
-        {
-            ("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n", null),
-            ("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n", null),
-            ("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R "
-             + "/Resources << /Font << /F1 6 0 R >> >> /Annots [4 0 R] >>\nendobj\n", null),
-
-            // A remark padded with leading and trailing spaces, which must survive untrimmed
-            ("4 0 obj\n<< /Type /Annot /Subtype /Text /Rect [100 700 120 720] /T (Pat Reviewer) "
-             + "/Contents (  Leave the spacing exactly as typed.  ) >>\nendobj\n", null),
-
-            ($"5 0 obj\n<< /Length {pageText.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", pageText),
-            ("6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n", null)
-        };
-
-        return Assemble(body);
+        // A remark padded with leading and trailing spaces, which must survive untrimmed
+        page.AddTextAnnotation(
+            new PdfRectangle(100, 700, 120, 720),
+            "  Leave the spacing exactly as typed.  ",
+            new PdfTextAnnotationOptions { Markup = ReviewMarkup("docdown-note-1", "Pat Reviewer") });
+        return document.ToArray();
     }
 
     /// <summary>
@@ -1226,7 +1217,8 @@ public static class PdfFixtures
     ///     the shape a truncated or partially overwritten file leaves behind; the second page carries
     ///     an ordinary reviewer note. The damage is confined to one page on purpose: that is what
     ///     makes it possible to show a broken comment costs the reader only that page's comments
-    ///     rather than the document's text or the comments on any other page.
+    ///     rather than the document's text or the comments on any other page. Assembled byte by byte,
+    ///     because PdfKit's writer refuses to write a dangling reference.
     /// </remarks>
     public static byte[] WithUnreadableAnnotations()
     {
@@ -1258,6 +1250,7 @@ public static class PdfFixtures
     /// <returns>The bytes of the document.</returns>
     /// <remarks>
     ///     Lets a test hand the parser a dictionary whose entries are malformed in a chosen way.
+    ///     Assembled byte by byte, because PdfKit's typed builders only write well-formed annotations.
     /// </remarks>
     public static byte[] WithRawAnnotation(string annotationDictionary)
     {
@@ -1450,32 +1443,62 @@ public static class PdfFixtures
     }
 
     /// <summary>
-    ///     Assembles a minimal PDF protected by the standard security handler with an unknown user
-    ///     password.
+    ///     Builds a one-page PDF protected by the standard security handler with a user password the
+    ///     caller does not have.
     /// </summary>
     /// <returns>The bytes of the protected document.</returns>
     /// <remarks>
-    ///     PdfKit's document writer cannot produce an encrypted document, so this fixture is
-    ///     assembled byte by byte. Unlike <see cref="Encrypted"/>, whose handler PdfKit does not
-    ///     implement, this one uses the standard password handler PdfKit does implement; its
-    ///     <c>/U</c> value matches no password PdfKit can try, so opening it needs a password the
-    ///     caller never gave. That is the ordinary password-protected PDF.
+    ///     <para>
+    ///         Written by PdfKit's own writer with AES-256 encryption. Unlike <see cref="Encrypted"/>,
+    ///         whose handler PdfKit does not implement, this one uses the standard password handler
+    ///         PdfKit does implement; the user password is not empty, so PdfKit's own attempt with the
+    ///         empty password fails and opening it needs a password the caller never gave. That is
+    ///         the ordinary password-protected PDF.
+    ///     </para>
+    ///     <para>
+    ///         There is no separate wrong-password case: DocDown never supplies a password, so PdfKit's
+    ///         failed empty-password attempt is the only way a password can be wrong here, and it is
+    ///         this case. The output is not byte-deterministic — the initialization vectors, the file
+    ///         key, and the file identifier are random on every save — which no test depends on.
+    ///     </para>
     /// </remarks>
-    public static byte[] PasswordProtected()
-    {
-        var owner = new string('A', 64);
-        var user = new string('B', 64);
-        var body = new List<(string Header, byte[]? Stream)>
-        {
-            ("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n", null),
-            ("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n", null),
-            ("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n", null),
-            ($"4 0 obj\n<< /Filter /Standard /V 1 /R 2 /O <{owner}> /U <{user}> /P -4 >>\nendobj\n", null)
-        };
+    public static byte[] PasswordProtected() => EncryptedTextDocument(
+        "DocDown Password Protected", "Protected page text.", PdfEncryptionOptions.Aes256("docdown-user", "docdown-owner"));
 
-        return Assemble(
-            body,
-            "/Encrypt 4 0 R /ID [<0102030405060708090A0B0C0D0E0F10> <0102030405060708090A0B0C0D0E0F10>] ");
+    /// <summary>Gets the page text of <see cref="EmptyUserPassword"/>.</summary>
+    /// <remarks>Exposed so a test asserts against the text the fixture actually drew.</remarks>
+    public static string EmptyUserPasswordText => "Readable without a password.";
+
+    /// <summary>
+    ///     Builds a one-page PDF encrypted with the standard security handler whose user password is
+    ///     empty and whose owner password is not.
+    /// </summary>
+    /// <returns>The bytes of the encrypted document.</returns>
+    /// <remarks>
+    ///     Written by PdfKit's own writer with AES-256 encryption. Anyone may open the file, because
+    ///     the empty user password opens it; only the owner password grants every permission. PdfKit
+    ///     tries the empty password itself, so the extractor must read the page like any other. Not
+    ///     byte-deterministic, for the same reason as <see cref="PasswordProtected"/>.
+    /// </remarks>
+    public static byte[] EmptyUserPassword() => EncryptedTextDocument(
+        "DocDown Empty User Password", EmptyUserPasswordText, PdfEncryptionOptions.Aes256(string.Empty, "docdown-owner"));
+
+    /// <summary>
+    ///     Builds a one-page text document and saves it encrypted.
+    /// </summary>
+    /// <param name="title">The document title to record.</param>
+    /// <param name="text">The page's one line of text.</param>
+    /// <param name="encryption">How PdfKit's writer encrypts the saved file.</param>
+    /// <returns>The bytes of the encrypted document.</returns>
+    /// <remarks>Shared by the encrypted fixtures PdfKit's writer can produce. Not byte-deterministic.</remarks>
+    private static byte[] EncryptedTextDocument(string title, string text, PdfEncryptionOptions encryption)
+    {
+        using var document = NewDocument(title);
+        var page = document.AddPage(PdfPageSize.A4);
+        var content = page.BeginContent();
+        ShowText(content, text, 18, 72, 700);
+        content.Finish();
+        return document.ToArray(new PdfSaveOptions { Encryption = encryption });
     }
 
     /// <summary>
@@ -1839,7 +1862,8 @@ public static class PdfFixtures
     /// <remarks>
     ///     The page's <c>/Annots</c> array holds a reference to an object that does not exist,
     ///     followed by an ordinary sticky note. PdfKit skips the first entry and still reads the
-    ///     second, so the readable comment must survive on the same page as the damage.
+    ///     second, so the readable comment must survive on the same page as the damage. Assembled
+    ///     byte by byte, because PdfKit's writer refuses to write a dangling reference.
     /// </remarks>
     public static byte[] WithDamagedAndReadableAnnotationsOnOnePage()
     {
@@ -1957,6 +1981,39 @@ public static class PdfFixtures
         ArgumentNullException.ThrowIfNull(bytes);
         return PdfDocument.Open(bytes);
     }
+
+    /// <summary>
+    ///     Adds a US Letter page carrying one line of Helvetica text to a document.
+    /// </summary>
+    /// <param name="document">The document to add the page to.</param>
+    /// <param name="text">The page's one line of text, drawn at 18 points near the top.</param>
+    /// <returns>The new page, its content finished.</returns>
+    /// <remarks>Shared by the annotated fixtures, which add their annotations to the page afterwards. Side effect: adds a page.</remarks>
+    private static PdfPage AddLetterPage(PdfDocument document, string text)
+    {
+        var page = document.AddPage(PdfPageSize.Letter);
+        var content = page.BeginContent();
+        ShowText(content, text, 18, 72, 700);
+        content.Finish();
+        return page;
+    }
+
+    /// <summary>
+    ///     Gets the markup entries of one review annotation, with a fixed name and creation date.
+    /// </summary>
+    /// <param name="name">The annotation's unique name (<c>/NM</c>).</param>
+    /// <param name="author">The author (<c>/T</c>), or <see langword="null"/> for none.</param>
+    /// <returns>The options.</returns>
+    /// <remarks>
+    ///     The builders otherwise stamp the time of the call and a generated name, so fixing both keeps
+    ///     the annotated fixtures' bytes the same on every run. Pure.
+    /// </remarks>
+    private static PdfMarkupAnnotationOptions ReviewMarkup(string name, string? author) => new()
+    {
+        Author = author,
+        Name = name,
+        CreationDate = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)
+    };
 
     /// <summary>
     ///     Builds a one-page A4 document with fixed metadata from a content-drawing callback.

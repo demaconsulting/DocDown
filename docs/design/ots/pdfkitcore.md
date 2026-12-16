@@ -38,7 +38,12 @@ typed annotations, a raw-letter text extractor, and a document writer used to ge
 - The exceptions `PdfException` (with its stable `Code`), `PdfFormatException`, `PdfPasswordException`, and
   `PdfUnsupportedFeatureException` (with its `Feature`), and the `PdfErrorCodes` encryption family
 - `PdfDocument.Create`, `AddPage`, `PdfPage.MediaBox`/`CropBox`, `PdfContentBuilder`, `PdfImage.FromJpeg`/`FromPng`,
-  `StructureBuilder`, and `ToArray` — used only to generate test fixtures, never on an extraction path
+  `StructureBuilder`, and `ToArray`, including `PdfSaveOptions.Encryption` with `PdfEncryptionOptions.Aes256`; the
+  typed annotation builders `PdfPage.AddTextAnnotation`, `AddFreeTextAnnotation`, `AddHighlightAnnotation`, and
+  `AddLinkAnnotation` with `PdfMarkupAnnotationOptions`, `PdfTextAnnotationOptions`, and
+  `PdfFreeTextAnnotationOptions`; and `PdfDocument.Resolve`, `PdfAnnotation.Dictionary`, and
+  `PdfString(…, PdfStringFormat.Hexadecimal)` for the entries those builders do not write — used only to generate test
+  fixtures, never on an extraction path
 
 ### Integration Pattern
 
