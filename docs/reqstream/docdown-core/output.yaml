@@ -75,7 +75,7 @@ sections:
               - DocDownCore-Output-ManifestWriter-NotesSerialized
               - DocDownCore-Output-ManifestWriter-FeatureDetailAndKindSerialized
             tests:
-              - Output_ManifestContent_Written_ParsesWithSchemaVersionThreePointTwo
+              - Output_ManifestContent_Written_ParsesWithSchemaVersionThreePointThree
 
           - id: DocDownCore-Output-ReviewComments
             title: >-
@@ -234,8 +234,9 @@ sections:
           - id: DocDownCore-Output-ImageProvenance
             title: The subsystem shall record how each extracted image was produced.
             justification: |
-              A consumer may need to distinguish the document's own stored image bytes from a
-              decoded and re-encoded image representation.
+              A consumer may need to distinguish the document's own stored image bytes from the
+              document's own compressed image data in a new container, and either from a decoded and
+              re-encoded image representation.
             children:
               - DocDownCore-Output-ExtractionSink-ImageTransformRecorded
               - DocDownCore-Output-ExtractionSink-ImageDescriptionRecorded

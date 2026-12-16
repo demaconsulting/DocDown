@@ -35,9 +35,9 @@ per image.
 
 **Test**: `Output_SummaryContent_Written_ContainsMandatorySections`
 
-#### The manifest parses as schema version 3.2
+#### The manifest parses as schema version 3.3
 
-**Test**: `Output_ManifestContent_Written_ParsesWithSchemaVersionThreePointTwo`
+**Test**: `Output_ManifestContent_Written_ParsesWithSchemaVersionThreePointThree`
 
 #### Written text produces content.md
 
@@ -73,6 +73,9 @@ summary layout block, and is serialized into the manifest alongside the claimed 
 #### Image provenance is recorded per image
 
 **Test**: `Output_ImageProvenance_MixedTransforms_ManifestRecordsEachHonestly`
+
+Proves a passthrough, a decoded-to-PNG, and a rewrapped-to-PNG image written through the output pipeline are
+each recorded in the manifest with their own transform, in allocation order.
 
 #### Image referrers and the template flag are recorded per image
 

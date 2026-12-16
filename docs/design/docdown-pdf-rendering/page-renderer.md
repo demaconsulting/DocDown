@@ -28,10 +28,10 @@ all of them before returning.
   raster is the page's visible area), and encodes
   the resulting `Surface` to PNG bytes with `PngCodec.Save`. Rejects a null document up front. Any
   fault during open, render, or encode surfaces as a thrown exception the caller isolates per page.
-- **`GetPageCount(byte[] pdf)`** — opens the bytes with `PdfKit.PdfDocument.Open` and returns its
-  `PageCount`. The count comes from PdfKit rather than from CanvasNet.Pdf because CanvasNet.Pdf 0.3
-  refuses a document with no usable page, whereas a valid zero-page document is an ordinary input
-  whose page count is zero. Rejects a null document up front.
+- **`GetPageCount(byte[] pdf)`** — opens the bytes with `PdfKit.PdfDocument.Open` and returns its `PageCount`. The count
+  comes from PdfKit rather than from CanvasNet.Pdf because CanvasNet.Pdf refuses a document with no usable page (its
+  stable `pdf-no-pages` code), whereas a valid zero-page document is an ordinary input whose page count is zero. Rejects
+  a null document up front.
 
 The renderer still opens the document once per call rather than sharing the document the delegated
 `DemaConsulting.DocDown.Pdf` extraction opened: the shared page-rendering pipeline (the
@@ -43,7 +43,7 @@ document would be a change to that pipeline, not to this unit.
 
 `Render` and `GetPageCount` deliberately do not catch: they let any fault from opening, rendering, or
 encoding propagate so the extractor can isolate it per page and turn it into a plain note.
-CanvasNet.Pdf 0.3 fails closed — throws — for a document it cannot open, a wrong or missing
+CanvasNet.Pdf fails closed — throws — for a document it cannot open, a wrong or missing
 password, an exhausted resource limit, or a document with no usable page.
 
 ### Dependencies

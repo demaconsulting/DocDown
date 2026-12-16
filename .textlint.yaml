@@ -222,6 +222,23 @@ words:
   - Annot
   - Annots
 
+  # The PDF stream dictionary key /DecodeParms (a filter's decoding parameters) as the PDF
+  # specification spells it. It appears verbatim in hand-assembled test fixtures. A specification
+  # token, not a misspelling.
+  - Parms
+
+  # PNG chunk types as the PNG specification spells them (image data, image end, and palette),
+  # named where a test or design compares a written PNG's image data with the stream a PDF stored.
+  # Specification tokens, not misspellings; IHDR is listed above.
+  - IDAT
+  - IEND
+  - PLTE
+
+  # Paeth, the name of PNG row filter type 4 (after Alan W. Paeth, whose predictor it is), named
+  # where the integrity check of an exported PNG bounds the row filter types. A specification
+  # term, not a misspelling.
+  - Paeth
+
   # 'Textless' describes a Word comment element that carries no text runs at all — a schema-valid
   # but empty w:comment. The word names the condition the reader guards against precisely and
   # appears in the requirement identifier for that guard. A regular English '-less' formation, not

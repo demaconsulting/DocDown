@@ -37,6 +37,16 @@
 # satisfied, because the image decoder (CanvasNet.Pdf) now decodes JPEG 2000, and a PNG every
 # consumer can open serves a reader better than a codestream many viewers cannot read. The
 # replacement is DocDownPdf-PdfImageExtractor-DecodesJpeg2000ToPng.
+#
+# SUPERSEDED REQUIREMENT: DocDownPdf-PdfImageExtractor-PassesUnsupportedJpegThrough
+# required a JPEG whose JPEG data the decoder could not decode (CMYK or YCCK data, for example) to be
+# written as its original JPEG bytes with a note. It is superseded, not satisfied, because the image
+# decoder (CanvasNet.Pdf) now decodes CMYK and YCCK JPEG data, so such an image is delivered decoded
+# like any other JPEG whose stored file is not faithful on its own
+# (DocDownPdf-PdfImageExtractor-DecodesNonFaithfulJpegToPng). The JPEG variants the decoder still
+# cannot decode (arithmetic-coded, 12-bit, lossless, hierarchical) cannot be shown by typical viewers
+# either, so they are reported as undecodable rather than written; the replacement is
+# DocDownPdf-PdfImageExtractor-ReportsUndecodableJpeg.
 
 sections:
   - title: DocDownPdf Requirements
@@ -52,7 +62,7 @@ sections:
               and re-encoding it would cost quality and time for no gain, and would make any claim
               that the output is the document's own image untrue.
             children:
-              - DocDown-OTS-CanvasNetPdf-ImageDecoding
+              - DocDown-OTS-CanvasNetPdf-JpegPassthrough
             tests:
               - PdfImageExtractor_AddImage_DctImage_SetsPassthroughTransformHint
               - PdfImageExtractor_Extract_JpegImage_WritesSourceEncodingWithoutNote
@@ -60,19 +70,116 @@ sections:
           - id: DocDownPdf-PdfImageExtractor-DecodesNonFaithfulJpegToPng
             title: >-
               PdfImageExtractor shall decode to a PNG, and report as decoded, a JPEG image whose stored
-              file does not on its own represent the image the page draws, carrying any transparency
-              mask of the image as the PNG's alpha channel.
+              file does not on its own represent the image the page draws, including a JPEG holding
+              CMYK or YCCK data, carrying any transparency mask of the image as the PNG's alpha
+              channel.
             justification: |
               A page can change a JPEG as it draws it, for example by inverting its colors with a
               decode array, reinterpreting its color space, or making parts of it transparent with a
-              mask. Passing the stored file through would deliver a picture the document never
-              showed, and a JPEG file cannot carry transparency at all, so such an image is decoded
-              as the page draws it, transparency included, and labeled as the re-encoding it is.
+              mask; and a typical viewer of a CMYK or YCCK JPEG file cannot be relied on to show the
+              colors the page draws. Passing the stored file through would deliver a picture the
+              document never showed, and a JPEG file cannot carry transparency at all, so such an
+              image is decoded as the page draws it, transparency included, and labeled as the
+              re-encoding it is.
             children:
+              - DocDown-OTS-CanvasNetPdf-JpegPassthrough
               - DocDown-OTS-CanvasNetPdf-ImageDecoding
             tests:
               - PdfImageExtractor_Extract_JpegWithDecodeInversion_DecodesToPngInsteadOfPassthrough
               - PdfImageExtractor_Extract_JpegWithSoftMask_DecodesToPngWithAlpha
+              - PdfImageExtractor_Extract_CmykJpeg_DecodesToPngWithoutNote
+              - PdfImageExtractor_Extract_SoftMaskedCmykJpeg_DecodesToPngWithAlpha
+
+          - id: DocDownPdf-PdfImageExtractor-ExportsLosslessPng
+            title: >-
+              PdfImageExtractor shall write an image whose stored compressed data a PNG file can carry
+              unchanged, as the page draws it, as a PNG whose image data is byte-identical to that
+              stored data.
+            justification: |
+              Flate-compressed samples with a PNG predictor are exactly what a PNG file stores, so
+              copying them into a PNG container delivers the document's pixels with nothing decoded,
+              re-encoded, or approximated: the most faithful image DocDown can deliver short of the
+              document's own bytes. How the written PNG was produced is reported per image under
+              DocDownPdf-PdfImageExtractor-RecordsTransformProvenance.
+            children:
+              - DocDown-OTS-PdfKitCore-ImageExport
+            tests:
+              - PdfImageExtractor_Extract_FlatePredictorImage_WritesPngWhoseImageDataIsTheStreamData
+              - PdfImageExtractor_Extract_WriterEmbeddedPng_WritesRewrappedPngOfTheSourcePixels
+              - PdfImageExtractor_Extract_FlatePredictorIndexedImage_WritesRewrappedPaletteImage
+              - PdfImageExtractor_Extract_FlatePredictorGrayImage_WritesRewrappedGrayImage
+              - PdfImageExtractor_Extract_FlatePredictorImageWithExactColorKey_WritesRewrappedPngWithTransparency
+
+          - id: DocDownPdf-PdfImageExtractor-DecodesWhatPngCannotCarry
+            title: >-
+              PdfImageExtractor shall decode, rather than rewrap, an image whose stored data a PNG file
+              could carry only by dropping what the page applies to it: a soft mask, a stencil or
+              color-key mask a PNG cannot express, or a decode array.
+            justification: |
+              Rewrapping such an image would make a PNG that shows something the page does not: the
+              stored samples without their transparency, or with their colors un-inverted. Decoding it
+              delivers the image as the page draws it, the mask as the PNG's alpha channel and the
+              decode array applied.
+            children:
+              - DocDown-OTS-PdfKitCore-ImageExportRefusal
+              - DocDown-OTS-CanvasNetPdf-ImageDecoding
+            tests:
+              - PdfImageExtractor_Extract_FlatePredictorImageWithSoftMask_DecodesToPngWithAlpha
+              - PdfImageExtractor_Extract_FlatePredictorImageWithStencilMask_DecodesToPngWithAlpha
+              - PdfImageExtractor_Extract_FlatePredictorImageWithColorKeyRange_DecodesToPngWithAlpha
+              - PdfImageExtractor_Extract_FlatePredictorImageWithDecodeArray_DecodesInvertedPng
+
+          - id: DocDownPdf-PdfImageExtractor-RewrapsOnlyWholeUndamagedData
+            title: >-
+              PdfImageExtractor shall not write as a rewrapped PNG an image whose stored data is not a
+              whole, undamaged image, and shall hand such an image to the decoder instead.
+            justification: |
+              A damaged stream carried unchanged into a PNG makes a file that viewers show damaged (a
+              truncated stream) or that strict PNG readers reject (a wrong or missing zlib checksum, or
+              a row tagged with an unknown filter type). The decoder delivers such an image as a PDF
+              viewer would show it, or explains why it cannot, so the reader never receives a broken
+              file presented as lossless.
+            children:
+              - DocDown-OTS-CanvasNetPdf-ImageDecoding
+              - DocDown-OTS-CanvasNetPdf-UndecodableReasons
+            tests:
+              - PdfImageExtractor_Extract_FlatePredictorImageWithTruncatedData_ReportsUndecodableNotWritten
+              - PdfImageExtractor_Extract_FlatePredictorImageWithBadChecksum_DecodesToPngNotRewrapped
+              - PdfImageExtractor_Extract_FlatePredictorImageWithoutChecksum_DecodesToPngNotRewrapped
+              - PdfImageExtractor_Extract_FlatePredictorImageWithBadRowFilter_ReportsUndecodableNotRewrapped
+
+          - id: DocDownPdf-PdfImageExtractor-RewrapsOnlyWithinDecodeLimits
+            title: >-
+              PdfImageExtractor shall not write as a rewrapped PNG an image whose pixel count exceeds
+              the decode budget or the decoder's hard per-image cap, and shall report it as it reports
+              such an image when it is decoded.
+            justification: |
+              The decode budget guards the host against a document that declares an enormous image,
+              and the caller's dimension limit is a policy about which images to deliver. Neither may
+              depend on how an image happens to be stored: an image refused for its size when decoded
+              must be refused, with the same note, when its stored data could have been rewrapped.
+            children:
+              - DocDown-OTS-CanvasNetPdf-PixelBudget
+            tests:
+              - PdfImageExtractor_Extract_FlatePredictorImageBeyondDecoderPixelBudgetWithoutLimit_ReportsBudgetNotExported
+              - PdfImageExtractor_Extract_FlatePredictorImageBeyondDecoderHardCapWithinCallerLimit_ReportsUndecodableNotExported
+
+          - id: DocDownPdf-PdfImageExtractor-WritesOnlyPngOrJpeg
+            title: >-
+              PdfImageExtractor shall decode to PNG, rather than write as a JPEG 2000 or TIFF file, an
+              image whose stored data could be carried unchanged in such a file.
+            justification: |
+              PdfKit can wrap JPEG 2000 and CCITT data in JPEG 2000 and TIFF files without decoding
+              them, but many viewers and image libraries open neither format. A PNG every consumer
+              can read serves the reader better than a lossless file few can open, so only a PNG is
+              ever taken from the export; a JPEG export is not used either, because whether a stored
+              JPEG is a faithful picture is the image decoder's decision.
+            children:
+              - DocDown-OTS-CanvasNetPdf-ImageDecoding
+            tests:
+              - PdfImageExtractor_Extract_CcittImageExportableAsTiff_DecodesToPngNotTiff
+              - PdfImageExtractor_Extract_Jpeg2000Image_WritesPngWithoutNote
+              - PdfImageExtractor_Extract_CmykJpeg_DecodesToPngWithoutNote
 
           - id: DocDownPdf-PdfImageExtractor-DecodesToPng
             title: >-
@@ -88,6 +195,32 @@ sections:
             tests:
               - PdfImageExtractor_AddImage_FlateImage_SetsDecodedToPngTransformHint
               - PdfImageExtractor_Extract_InlineImage_ListsAndDecodesToPng
+              - PdfImageExtractor_Extract_CcittGroup3Image_DecodesToPng
+              - PdfImageExtractor_Extract_CcittGroup3TwoDimensionalImage_DecodesToPng
+              - PdfImageExtractor_Extract_CcittGroup4Image_DecodesToPng
+
+          - id: DocDownPdf-PdfImageExtractor-DecodesLargeImages
+            title: >-
+              PdfImageExtractor shall decode an image of any width or height whose pixel count is within
+              the decoder's default pixel budget when no caller dimension limit is set, and, when one is
+              set, every image within that limit on both sides whose pixel count is within the
+              decoder's hard per-image cap.
+            justification: |
+              Wide panoramas, long strip charts, and tall scanned drawings routinely exceed a few
+              thousand pixels on one side while holding a modest number of pixels. With no caller
+              limit, refusing them for their shape would lose content the host can easily afford to
+              decode; the pixel budget is what bounds the memory a decode needs, and the decoder's
+              default guards against a document that declares an enormous image. A caller who sets a
+              dimension limit has chosen a limit on each side, which still skips a larger image
+              (DocDownPdf-PdfImageExtractor-HonorsSizeLimits); the square of that limit then becomes
+              the pixel budget, so no image the limit admits is refused for its pixel count short of
+              the decoder's hard cap.
+            children:
+              - DocDown-OTS-CanvasNetPdf-ImageDecoding
+              - DocDown-OTS-CanvasNetPdf-PixelBudget
+            tests:
+              - PdfImageExtractor_Extract_VeryWideImageWithoutLimit_DecodesToPng
+              - PdfImageExtractor_Extract_VeryWideImageWithinCallerLimit_DecodesToPng
 
           - id: DocDownPdf-PdfImageExtractor-DecodesJpeg2000ToPng
             title: >-
@@ -103,35 +236,24 @@ sections:
               - PdfImageExtractor_AddImage_JpxImage_SetsDecodedToPngTransformHint
               - PdfImageExtractor_Extract_Jpeg2000Image_WritesPngWithoutNote
 
-          - id: DocDownPdf-PdfImageExtractor-PassesUnsupportedJpegThrough
+          - id: DocDownPdf-PdfImageExtractor-ReportsUndecodableJpeg
             title: >-
-              PdfImageExtractor shall write a JPEG image whose JPEG data the decoder cannot decode, and
-              that carries no transparency mask, as the original JPEG file its stream holds, report it
-              as a passthrough, and record a note naming the decoder's reason; and shall report as
-              undecodable, with the decoder's reason, a JPEG image the decoder refuses for any other
-              reason, one that carries a transparency mask, and one from whose stream no JPEG file can
-              be read.
+              PdfImageExtractor shall not write, and shall report as undecodable with the decoder's
+              reason, a JPEG image the decoder can neither pass through unchanged nor decode.
             justification: |
-              When the decoder's only objection is the JPEG data itself (for example CMYK or YCCK
-              data, or a JPEG coding the decoder lacks), the stored stream holds a complete JPEG file
-              that shows what the page draws, so writing that file unchanged loses nothing and keeps
-              the image available. The note is what keeps the record honest: the image reached the
-              consumer without any decoder having checked it. When the decoder refuses the image for
-              another reason, such as a color space or tint transform it cannot apply, the page draws
-              the JPEG differently from how the file shows it; and a transparency mask changes what
-              the page draws in a way a JPEG file cannot carry. Writing the file in either case would
-              deliver a picture the document never showed, so the image is reported as lost instead.
-              When a transport layer in front of the JPEG cannot be undone, the bytes are not a JPEG
-              file, so writing them would mislabel them.
+              The decoder passes a JPEG through only when its stored file faithfully shows what the
+              page draws, and decodes every other JPEG it can. What remains is JPEG data no decoder
+              available to DocDown can read (an arithmetic-coded, 12-bit, lossless, or hierarchical
+              coding, which typical viewers cannot show either) or a JPEG the page reinterprets in a
+              way the decoder cannot apply, such as an unsupported tint transform. Writing the stored
+              bytes would deliver a file that opens in nothing or a picture the document never
+              showed, so the image is reported as a counted, explained loss instead.
             children:
-              - DocDown-OTS-PdfKitCore-ImageListing
-              - DocDown-OTS-CanvasNetPdf-ImageDecoding
+              - DocDown-OTS-CanvasNetPdf-JpegPassthrough
+              - DocDown-OTS-CanvasNetPdf-UndecodableReasons
             tests:
-              - PdfImageExtractor_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote
-              - PdfImageExtractor_Extract_FlateWrappedUnsupportedJpeg_WritesUnwrappedJpegWithNote
-              - PdfImageExtractor_Extract_UnsupportedJpegThatCannotBeRead_ReportsUndecodable
+              - PdfImageExtractor_Extract_ArithmeticCodedJpeg_ReportsUndecodableWithReason
               - PdfImageExtractor_Extract_JpegUnsupportedForNonJpegReason_ReportsUndecodable
-              - PdfImageExtractor_Extract_SoftMaskedUnsupportedJpeg_ReportsUndecodable
 
           - id: DocDownPdf-PdfImageExtractor-RecordsTransformProvenance
             title: PdfImageExtractor shall report, for every image it writes, how it produced the bytes.
@@ -142,6 +264,7 @@ sections:
             tests:
               - PdfImageExtractor_AddImage_DctImage_SetsPassthroughTransformHint
               - PdfImageExtractor_AddImage_FlateImage_SetsDecodedToPngTransformHint
+              - PdfImageExtractor_AddImage_FlatePredictorImage_SetsRewrappedToPngTransformHint
 
           - id: DocDownPdf-PdfImageExtractor-ReportsImageHints
             title: >-
@@ -162,9 +285,11 @@ sections:
               An image this extractor cannot decode is the case where silence would be easiest and
               most damaging: the output would look complete while missing content. Naming the encoding
               and count tells a reader both how much was lost and what kind of image caused it.
+            children:
+              - DocDown-OTS-CanvasNetPdf-UndecodableReasons
             tests:
               - PdfImageExtractor_Extract_UndecodableEncoding_ReportsPlainNoteAndWritesNothingForIt
-              - PdfImageExtractor_Extract_ImageBeyondDecoderCeilingWithoutLimit_ReportsUndecodableWithReason
+              - PdfImageExtractor_Extract_ImageBeyondDecoderPixelBudgetWithoutLimit_ReportsUndecodableWithReason
 
           - id: DocDownPdf-PdfImageExtractor-HonorsSuppression
             title: PdfImageExtractor shall attempt no image extraction when embedded images are disabled.
@@ -194,12 +319,13 @@ sections:
               A size skip is undone by relaxing an option the caller chose; a decoding failure is a
               property of the document. Reporting them as one condition would tell a reader to try a
               remedy that cannot work, or hide one that would.
+            children:
+              - DocDown-OTS-CanvasNetPdf-PixelBudget
             tests:
               - PdfImageExtractor_Extract_ImageOverByteLimit_ReportsSizeNoteDistinctFromDecodeFailure
               - PdfImageExtractor_Extract_ImageOverDimensionLimit_ReportsCountedSizeNote
               - PdfImageExtractor_Extract_ImageLargerThanDeclaredUnderCallerLimit_ReportsSizeSkip
-              - PdfImageExtractor_Extract_UnsupportedJpegOverByteLimit_ReportsSizeSkipOnly
-              - PdfImageExtractor_Extract_ImageBeyondDecoderCeilingWithinCallerLimit_ReportsUndecodableNotSizeSkip
+              - PdfImageExtractor_Extract_ImageBeyondDecoderHardCapWithinCallerLimit_ReportsUndecodableNotSizeSkip
 
           - id: DocDownPdf-PdfImageExtractor-RejectsNullSink
             title: PdfImageExtractor shall reject a missing sink.

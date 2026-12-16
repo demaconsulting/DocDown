@@ -173,7 +173,7 @@ out/
   extracted, and Could not read. When an unreadable result is written to the layout, `summary.txt`
   also includes a Failure section. The Could not read section contains the recorded notes or the
   sentence `Nothing was left incomplete.`
-- **`manifest.json`** — the machine-readable twin of `summary.txt`. Its schema version is `3.2`.
+- **`manifest.json`** — the machine-readable twin of `summary.txt`. Its schema version is `3.3`.
   It carries a `notes` string array, a `reviewComments` array, and preserves the content inventory,
   image provenance, and
   metadata-facing details. It describes the document that was extracted and nothing else: there is
@@ -530,10 +530,13 @@ The PDF backends still tell you what happened plainly:
   a note.
 - **An image could not be decoded.** The remaining images are still extracted, and a note records
   the image-decoding failure.
-- **An image is too large to decode.** The image-decoding library decodes at most 8192 pixels on a
-  side. An embedded image wider or taller than that is not written, and a note names it with the
-  decoder's reason; `MaxImageDimensionPx` (`--max-image-dim`) cannot raise this ceiling, only set a
-  lower one. A JPEG passed through unchanged is not affected, because it is not decoded.
+- **An image is too large to decode.** An embedded image of any width or height is decoded as long as
+  its pixel count fits the decode budget. Without a dimension limit the budget is the image-decoding
+  library's default of 67,108,864 pixels, a guard against a document that declares an
+  enormous image; a larger image is not written, and a note names it with the decoder's reason.
+  Setting `MaxImageDimensionPx` (`--max-image-dim`) to N makes the budget N by N pixels, so it can
+  raise the budget as well as lower it, up to the library's hard limit of 536,870,897 pixels for one
+  image. A JPEG passed through unchanged is not affected, because it is not decoded.
 - **You chose an image-size limit.** Images skipped because of `MaxImageBytes` or
   `MaxImageDimensionPx` are called out plainly, so a user-chosen limit is not confused with a read
   failure.
@@ -562,22 +565,28 @@ Every image `manifest.json` lists records how it was produced:
 - `passthrough` — the bytes are exactly what the document stored. A JPEG embedded in a PDF is
   usually already a complete JPEG file that shows exactly what the page draws, so it is copied out
   unchanged.
+- `rewrappedToPng` — the document stored its image data in exactly the form a PNG file holds (a
+  PDF image compressed with Flate and a PNG predictor, the way PDF writers usually store a PNG), so
+  that data was copied unchanged into a new PNG file: nothing was decoded or re-encoded, and the
+  image is lossless, but the PNG headers around the data are new. An image whose mask or color
+  adjustment a PNG file cannot carry, or whose stored data is damaged, is decoded instead. This value
+  was added in manifest schema 3.3.
 - `decodedToPng` — the document stored compressed samples, or an image format many viewers cannot
   open such as JPEG 2000, so the image was decoded and re-encoded as PNG. A PDF JPEG that the page
   changes when drawing it (for example by inverting its colors, or by making parts of it transparent
-  with a mask) is decoded too, because copying the stored file would show a picture the page does not.
-  Any transparency becomes the PNG's alpha channel.
+  with a mask) is decoded too, because copying the stored file would show a picture the page does not,
+  and so is a CMYK or YCCK JPEG, whose colors a typical viewer does not show as the page does. Any
+  transparency becomes the PNG's alpha channel.
 
-A PDF JPEG whose JPEG data the image decoder cannot decode (CMYK or YCCK color, RGB-component data,
-or a JPEG coding other than baseline or progressive) is still copied out unchanged as a
-`passthrough`, and a note says it was written without being decoded and why, as long as the page
-does not give it a transparency mask. Any other JPEG the decoder cannot handle (for example one drawn
-through a color space it does not support, or one with a mask) is not written, because its stored
-file is not what the page shows; a note names the reason. An image that cannot be decoded at all (for
-example JBIG2) is not written either; a note names its encoding and the reason.
+A PDF JPEG the image decoder can neither copy out nor decode — a JPEG coding other than baseline or
+progressive (for example arithmetic-coded, 12-bit, or lossless), which typical viewers cannot open
+either, or one drawn through a color space the decoder does not support — is not written, because
+its stored file would not show what the page draws; a note names the reason. An image that cannot be
+decoded at all (for example JBIG2) is not written either; a note names its encoding and the reason.
 
 The distinction matters if you need an extracted image to stand for the original: only a
-`passthrough` image is byte-for-byte what the document contained.
+`passthrough` image is byte-for-byte what the document contained, and a `rewrappedToPng` image
+carries the document's compressed image data byte for byte inside a new PNG file.
 
 Each image also records where it is referenced, so `images/` stays connected to the narrative in
 `content.md`:
@@ -684,7 +693,7 @@ rendered, so emitting it would add noise. It is never silent. `summary.txt` and 
 `Contains 1 table of contents skipped (N entries not rendered in content.md; M tracked changes inside,
 listed in review-comments.md)`, and tracked changes inside it are still counted and listed in
 `review-comments.md` with a location such as `table of contents (omitted from content.md), entry 3`.
-The manifest change is additive (the `detail` field of content features), so the schema stays 3.2.
+The `detail` field of content features that carries this is an additive manifest change, introduced in schema 3.2.
 
 To get the accepted view instead (inserted text kept, deleted text dropped), pass
 `--accept-changes` on the command line or set `ExtractionOptions.AcceptTrackedChanges` to `true`.
@@ -1079,7 +1088,7 @@ The tool provides the standard DEMA command-line vocabulary plus DocDown's extra
 | `--page-range <a-b>` | Restrict extraction to a page range; `a` must not exceed `b` |
 | `--dpi <#>` | Page render DPI (range 36-1200) |
 | `--no-images` | Do not extract embedded images |
-| `--max-image-dim <#>` | Skip images exceeding this pixel dimension (cannot raise the 8192-pixel decode limit) |
+| `--max-image-dim <#>` | Skip images exceeding this pixel dimension; also sets a PDF's decode budget to its square |
 | `--max-image-bytes <#>` | Skip images exceeding this byte size |
 | `--accept-changes` | Word only: show the accepted view, not redline markup |
 | `--overwrite <clean\|overwrite>` | Scratch folder policy (`clean` is the default) |

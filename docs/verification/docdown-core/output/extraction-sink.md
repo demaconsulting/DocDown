@@ -88,10 +88,11 @@ dropped unless the backend marked the feature as looked for.
 ##### Image transform provenance is recorded
 
 **Tests**: `ExtractionSink_AddImageAsync_NoTransformReported_RecordsPassthrough`,
-`ExtractionSink_AddImageAsync_DecodedToPngReported_RecordsTransform`
+`ExtractionSink_AddImageAsync_DecodedToPngReported_RecordsTransform`,
+`ExtractionSink_AddImageAsync_RewrappedToPngReported_RecordsTransform`
 
-Proves an image added with no reported transform is recorded as a passthrough and a reported transform is
-preserved verbatim.
+Proves an image added with no reported transform is recorded as a passthrough and a reported transform —
+decoded to PNG or rewrapped to PNG — is preserved verbatim, the rewrapped image named for its PNG media type.
 
 ##### Image description and referrer metadata are recorded
 

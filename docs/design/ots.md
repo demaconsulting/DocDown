@@ -63,7 +63,7 @@ OTS items fall into two categories:
 | CanvasNet.Charts | PowerPoint rendering | Draws a slide's native charts inside CanvasNet.Pptx; never called |
 | CanvasNet.Pdf | Pdf; Pdf rendering | Managed embedded-image decoder and PDF rasterization API |
 | CanvasNet.Pptx | PowerPoint rendering | Fully-managed PowerPoint rasterization API |
-| CanvasNet.Svg | PowerPoint rendering | Draws a slide's SVG-only pictures inside CanvasNet.Pptx; never called |
+| CanvasNet.Svg | PowerPoint rendering | Draws a slide's SVG pictures (preferred over any raster fallback) |
 | CanvasNet.Vsdx | Visio rendering | Fully-managed Visio rasterization API |
 | HelpCards | Tool | Built-in help library: serves `docdown help` from embedded cards |
 | Open XML SDK | Office | Reads Word, Excel, and PowerPoint documents |

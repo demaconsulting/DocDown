@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text.Json;
+using DemaConsulting.CanvasNet.Codecs;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.Pdf;
 using DemaConsulting.DocDown.Pdf.Tests.TestData;
@@ -21,7 +22,7 @@ namespace DemaConsulting.DocDown.Pdf.Tests;
 ///     <para>
 ///         An incomplete step is treated as the common case, not the exception. A PDF extractor that
 ///         ships no renderer records a note on every page-rendering request; a scanned document has
-///         no text to find; a JBIG2 image cannot be decoded, and a CMYK JPEG is written undecoded; a
+///         no text to find; a JBIG2 image cannot be decoded; a
 ///         truncated file yields only the pages its repair recovered. Most rows below therefore
 ///         assert an honest, explained outcome rather than a clean success — which is what the
 ///         library promises.
@@ -256,15 +257,19 @@ public class DocDownPdfTests
     }
 
     /// <summary>
-    ///     Proves a Flate-compressed image is labeled as decoded to PNG, not as a passthrough.
+    ///     Proves a Flate-compressed sample image is labeled as decoded to PNG, not as a passthrough.
     /// </summary>
+    /// <remarks>
+    ///     The stream uses no PNG predictor, so no image format stores it as it is and it must be
+    ///     decoded and re-encoded.
+    /// </remarks>
     [Fact]
-    public async Task DocDownPdf_Extract_FlateImage_IsLabeledDecodedToPng()
+    public async Task DocDownPdf_Extract_FlateSampleImage_IsLabeledDecodedToPng()
     {
         // Arrange: a generated document whose image is stored as compressed samples, not as a file
         using var temp = new TempScratch();
         var engine = BuildEngine();
-        var input = WriteFixture(temp, "png.pdf", PdfFixtures.WithEmbeddedPng());
+        var input = WriteFixture(temp, "flate.pdf", PdfFixtures.WithFlateSampleImage());
         var scratch = Path.Join(temp.Path, "out");
 
         // Act: extract with the default preserve-encoding image policy
@@ -278,6 +283,55 @@ public class DocDownPdfTests
         Assert.Equal("image/png", entry.GetProperty("mediaType").GetString());
         Assert.Equal("decodedToPng", entry.GetProperty("transform").GetString());
         Assert.NotEqual("passthrough", entry.GetProperty("transform").GetString());
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves an image whose Flate data uses a PNG predictor is written losslessly as a PNG whose
+    ///     image data is byte-identical to the stream the PDF stored, labeled as rewrapped.
+    /// </summary>
+    /// <remarks>
+    ///     The expected bytes are computed by the fixture from the known pixels, independently of the
+    ///     extractor, so a PNG produced by decoding and re-encoding — whose compressed data would
+    ///     differ — fails on the bytes rather than passing on the label. The pixels are also checked,
+    ///     so the file is proven to be a viewable PNG of the right image, not just a container.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_FlatePredictorImage_WritesLosslessPngLabeledRewrapped()
+    {
+        // Arrange: a generated document whose RGB image is Flate data with a PNG predictor
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "predictor.pdf", PdfFixtures.WithFlatePredictorImage());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: one PNG is written, and its image data is exactly the stream the PDF stored
+        var written = Assert.Single(Directory.GetFiles(Path.Join(scratch, "images")));
+        Assert.EndsWith(".png", written, StringComparison.Ordinal);
+        var png = await File.ReadAllBytesAsync(written, Ct);
+        Assert.Equal(PdfFixtures.FlatePredictorStreamBytes(), PngChunks.ImageData(png));
+
+        // Assert: and the file shows the image's known pixels
+        using var surface = PngCodec.Load(new MemoryStream(png));
+        Assert.Equal((8, 8), (surface.Width, surface.Height));
+        foreach (var (x, y) in new[] { (0, 0), (7, 0), (0, 7), (7, 7), (3, 5) })
+        {
+            var pixel = surface[x, y];
+            Assert.Equal(PdfFixtures.FlateRgbPixelAt(x, y), (pixel.R, pixel.G, pixel.B));
+        }
+
+        // Assert: the manifest calls it a rewrapped PNG — neither the document's own bytes nor a decode
+        using var manifest = await ReadManifestAsync(scratch);
+        var entry = Assert.Single(manifest.RootElement.GetProperty("images").EnumerateArray().ToList());
+        Assert.Equal("image/png", entry.GetProperty("mediaType").GetString());
+        Assert.Equal("rewrappedToPng", entry.GetProperty("transform").GetString());
+
+        // Assert: the run is produced with nothing to explain
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Empty(result.Notes);
         ContractAssert.LayoutPresent(scratch);
     }
 
@@ -356,45 +410,41 @@ public class DocDownPdfTests
     }
 
     /// <summary>
-    ///     Proves a JPEG the decoder does not support is written as its original bytes with a note.
+    ///     Proves a CMYK JPEG is decoded to a PNG, labeled as decoded, with no note.
     /// </summary>
     /// <remarks>
-    ///     The agreed interim behavior while the image decoder cannot decode CMYK and YCCK JPEG data:
-    ///     the stored stream is still a complete JPEG file, so it is written unchanged and labeled a
-    ///     passthrough, and a note tells the reader it reached them undecoded and why.
+    ///     The stored stream is a complete JPEG file, but CMYK data is not shown faithfully by a
+    ///     typical viewer, so the document's image is delivered as a PNG converted to RGB and the
+    ///     manifest says it was decoded rather than passed through.
     /// </remarks>
     [Fact]
-    public async Task DocDownPdf_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote()
+    public async Task DocDownPdf_Extract_CmykJpeg_IsDecodedToPngWithoutNote()
     {
         // Arrange: a document whose only image is a CMYK JPEG
         using var temp = new TempScratch();
         var engine = BuildEngine();
-        var input = WriteFixture(temp, "cmyk.pdf", PdfFixtures.WithUnsupportedJpeg());
+        var input = WriteFixture(temp, "cmyk.pdf", PdfFixtures.WithCmykJpeg());
         var scratch = Path.Join(temp.Path, "out");
 
         // Act: extract the document
         var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
 
-        // Assert: the JPEG on disk is the document's own bytes, unchanged
+        // Assert: the image on disk is a PNG, not the document's stored JPEG
         var written = Assert.Single(Directory.GetFiles(Path.Join(scratch, "images")));
-        Assert.EndsWith(".jpg", written, StringComparison.Ordinal);
-        Assert.Equal(PdfFixtures.SourceCmykJpegBytes(), await File.ReadAllBytesAsync(written, Ct));
+        Assert.EndsWith(".png", written, StringComparison.Ordinal);
+        Assert.NotEqual(PdfFixtures.SourceCmykJpegBytes(), await File.ReadAllBytesAsync(written, Ct));
 
-        // Assert: the manifest states the passthrough it genuinely was
+        // Assert: the manifest states the decoding it genuinely was
         using var manifest = await ReadManifestAsync(scratch);
         var entry = Assert.Single(manifest.RootElement.GetProperty("images").EnumerateArray().ToList());
-        Assert.Equal("image/jpeg", entry.GetProperty("mediaType").GetString());
-        Assert.Equal("passthrough", entry.GetProperty("transform").GetString());
+        Assert.Equal("image/png", entry.GetProperty("mediaType").GetString());
+        Assert.Equal("decodedToPng", entry.GetProperty("transform").GetString());
 
-        // Assert: the run is produced, with one note saying the JPEG was not decoded, and why
+        // Assert: the run is produced with nothing to explain
         Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
-        var note = Assert.Single(result.Notes).Message;
-        Assert.Contains("undecoded", note, StringComparison.Ordinal);
-        Assert.Contains("CMYK", note, StringComparison.Ordinal);
-        Assert.Equal(note, Assert.Single(manifest.RootElement.GetProperty("notes").EnumerateArray()).GetString());
+        Assert.Empty(result.Notes);
         ContractAssert.LayoutPresent(scratch);
     }
-
     /// <summary>
     ///     Proves an embedded JPEG is written in the encoding the document stored it in.
     /// </summary>
@@ -838,9 +888,10 @@ public class DocDownPdfTests
     [InlineData("multiPage")]
     [InlineData("jpeg")]
     [InlineData("png")]
+    [InlineData("flatePredictor")]
     [InlineData("undecodable")]
     [InlineData("jpeg2000")]
-    [InlineData("unsupportedJpeg")]
+    [InlineData("cmykJpeg")]
     [InlineData("scanned")]
     [InlineData("zeroPage")]
     [InlineData("malformed")]
@@ -1046,9 +1097,10 @@ public class DocDownPdfTests
         "multiPage" => PdfFixtures.MultiPage(3),
         "jpeg" => PdfFixtures.WithEmbeddedJpeg(),
         "png" => PdfFixtures.WithEmbeddedPng(),
+        "flatePredictor" => PdfFixtures.WithFlatePredictorImage(),
         "undecodable" => PdfFixtures.WithUndecodableImage(),
         "jpeg2000" => PdfFixtures.WithJpeg2000Image(),
-        "unsupportedJpeg" => PdfFixtures.WithUnsupportedJpeg(),
+        "cmykJpeg" => PdfFixtures.WithCmykJpeg(),
         "scanned" => PdfFixtures.NoTextLayer(),
         "zeroPage" => PdfFixtures.ZeroPage(),
         "malformed" => PdfFixtures.Malformed(),

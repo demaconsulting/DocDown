@@ -504,11 +504,13 @@ public sealed record ImageHint(string? PreferredName, string MediaType,
 ///         throws on any member it has not been taught to serialize.
 ///     </para>
 ///     <para>
-///         The set is exactly two members because there are exactly two ways bytes reach
-///         <c>images/</c>: either the source document's stored bytes are already a complete image
-///         file and are written unchanged, or the source samples must be decoded and re-encoded as
-///         PNG to be usable. A third member would itself be a documented value that nothing can produce,
-///         which is the defect this enumeration exists to prevent.
+///         The set is exactly three members because there are exactly three ways bytes reach
+///         <c>images/</c>: the source document's stored bytes are already a complete image file and
+///         are written unchanged; the document's compressed image data is already what an image
+///         format stores, and is carried unchanged inside a new PNG container with no pixel decoded;
+///         or the source samples must be decoded and re-encoded as PNG to be usable. A further
+///         member would itself be a documented value that nothing can produce, which is the defect
+///         this enumeration exists to prevent.
 ///     </para>
 /// </remarks>
 public enum ImageTransform
@@ -526,5 +528,20 @@ public enum ImageTransform
     ///     example a compressed sample buffer — so the written bytes are a new encoding rather
     ///     than the stored ones.
     /// </remarks>
-    DecodedToPng
+    DecodedToPng,
+
+    /// <summary>
+    ///     The source's compressed image data was copied unchanged into a new PNG file; no pixel was
+    ///     decoded or re-encoded.
+    /// </summary>
+    /// <remarks>
+    ///     Reported by an extractor whose source stores image data a PNG can carry as it is — for
+    ///     example Flate-compressed samples with a PNG predictor — so the written file is lossless and
+    ///     its image data is byte-identical to the stored data, yet the file as a whole is not the
+    ///     document's bytes: the PNG headers around that data are new. That is why it is neither
+    ///     <see cref="Passthrough"/>, which promises the document's exact bytes, nor
+    ///     <see cref="DecodedToPng"/>, which says pixels were decoded. Appended last so the existing
+    ///     members keep their numeric values.
+    /// </remarks>
+    RewrappedToPng
 }

@@ -33,26 +33,77 @@ sections:
 
           - id: DocDown-OTS-CanvasNetPdf-ImageDecoding
             title: >-
-              CanvasNet.Pdf shall decode one embedded image listed by PdfKit to a PNG, pass a faithful
-              JPEG through unchanged, and report a stable reason for an image it cannot deliver.
+              CanvasNet.Pdf shall decode one embedded image listed by PdfKit to a PNG of the image the
+              page draws, with its masks applied, for Flate samples, JPEG 2000, CMYK and YCCK JPEG data,
+              and CCITT Group 3 (one- and two-dimensional) and Group 4 data.
             justification: |
               DemaConsulting.DocDown.Pdf's embedded-image capability is delivered through
-              `PdfImageDecoder.Decode`: it decides whether an image's own JPEG bytes can be written as
-              they are, decodes every other supported encoding (including JPEG 2000) to PNG, and
-              explains every image it cannot deliver. The capability is only as truthful as that
-              decision and that explanation.
+              `PdfImageDecoder.Decode`: every image that is not passed through or rewrapped reaches a
+              consumer only as the PNG the decoder makes of it. The capability is only as truthful as
+              the decoder's ability to produce the pixels the page draws, transparency included, for
+              each of the encodings DocDown relies on it to decode.
+            tags: [ots]
+            tests:
+              - PdfImageExtractor_AddImage_FlateImage_SetsDecodedToPngTransformHint
+              - PdfImageExtractor_AddImage_JpxImage_SetsDecodedToPngTransformHint
+              - PdfImageExtractor_Extract_JpegWithSoftMask_DecodesToPngWithAlpha
+              - PdfImageExtractor_Extract_InlineImage_ListsAndDecodesToPng
+              - PdfImageExtractor_Extract_CmykJpeg_DecodesToPngWithoutNote
+              - PdfImageExtractor_Extract_SoftMaskedCmykJpeg_DecodesToPngWithAlpha
+              - PdfImageExtractor_Extract_CcittGroup3Image_DecodesToPng
+              - PdfImageExtractor_Extract_CcittGroup3TwoDimensionalImage_DecodesToPng
+              - PdfImageExtractor_Extract_CcittGroup4Image_DecodesToPng
+              - DocDownPdf_Extract_CmykJpeg_IsDecodedToPngWithoutNote
+
+          - id: DocDown-OTS-CanvasNetPdf-JpegPassthrough
+            title: >-
+              CanvasNet.Pdf shall return a JPEG image's stored bytes unchanged only when that JPEG file
+              faithfully represents the image the page draws, and decode any other JPEG it can.
+            justification: |
+              DemaConsulting.DocDown.Pdf writes an embedded JPEG as the document's own bytes exactly
+              when the decoder passes it through, so the passthrough label is truthful only if the
+              decoder refuses to pass through a JPEG the page inverts, masks, or reinterprets, or whose
+              CMYK or YCCK data a typical viewer cannot be relied on to show as the page does.
             tags: [ots]
             tests:
               - PdfImageExtractor_AddImage_DctImage_SetsPassthroughTransformHint
-              - PdfImageExtractor_AddImage_FlateImage_SetsDecodedToPngTransformHint
-              - PdfImageExtractor_AddImage_JpxImage_SetsDecodedToPngTransformHint
               - PdfImageExtractor_Extract_JpegWithDecodeInversion_DecodesToPngInsteadOfPassthrough
               - PdfImageExtractor_Extract_JpegWithSoftMask_DecodesToPngWithAlpha
-              - PdfImageExtractor_Extract_InlineImage_ListsAndDecodesToPng
-              - PdfImageExtractor_Extract_UndecodableEncoding_ReportsPlainNoteAndWritesNothingForIt
-              - PdfImageExtractor_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote
-              - PdfImageExtractor_Extract_UnsupportedJpegThatCannotBeRead_ReportsUndecodable
-              - PdfImageExtractor_Extract_JpegUnsupportedForNonJpegReason_ReportsUndecodable
-              - PdfImageExtractor_Extract_ImageLargerThanDeclaredUnderCallerLimit_ReportsSizeSkip
-              - PdfImageExtractor_Extract_ImageBeyondDecoderCeilingWithoutLimit_ReportsUndecodableWithReason
+              - PdfImageExtractor_Extract_CmykJpeg_DecodesToPngWithoutNote
               - DocDownPdf_Extract_NonFaithfulJpeg_IsDecodedToPng
+
+          - id: DocDown-OTS-CanvasNetPdf-PixelBudget
+            title: >-
+              CanvasNet.Pdf shall limit a decode by its pixel count rather than by its width or height,
+              to a default budget unless given one, and never beyond its hard per-image cap.
+            justification: |
+              DemaConsulting.DocDown.Pdf decodes images of any shape and relies on the decoder's pixel
+              budget, raised to the square of a caller's dimension limit when one is set, to guard the
+              host against a document that declares an enormous image. That guard holds only if the
+              decoder applies the budget to the declared and the real pixel count alike, never refuses
+              an image for one long side, and refuses an image beyond its hard cap whatever budget it
+              is given.
+            tags: [ots]
+            tests:
+              - PdfImageExtractor_Extract_VeryWideImageWithoutLimit_DecodesToPng
+              - PdfImageExtractor_Extract_VeryWideImageWithinCallerLimit_DecodesToPng
+              - PdfImageExtractor_Extract_ImageLargerThanDeclaredUnderCallerLimit_ReportsSizeSkip
+              - PdfImageExtractor_Extract_ImageBeyondDecoderPixelBudgetWithoutLimit_ReportsUndecodableWithReason
+              - PdfImageExtractor_Extract_ImageBeyondDecoderHardCapWithinCallerLimit_ReportsUndecodableNotSizeSkip
+
+          - id: DocDown-OTS-CanvasNetPdf-UndecodableReasons
+            title: >-
+              CanvasNet.Pdf shall report, without throwing, a stable reason code and a plain-language
+              reason for every embedded image it cannot deliver.
+            justification: |
+              DemaConsulting.DocDown.Pdf explains every image it does not write in a note that quotes
+              the decoder's reason, and tells a caller-limit skip apart from a decoding failure by the
+              decoder's reason code. An exception, or a missing or unstable reason, would turn one
+              undecodable image into a lost extraction or an unexplained gap.
+            tags: [ots]
+            tests:
+              - PdfImageExtractor_Extract_UndecodableEncoding_ReportsPlainNoteAndWritesNothingForIt
+              - PdfImageExtractor_Extract_ArithmeticCodedJpeg_ReportsUndecodableWithReason
+              - PdfImageExtractor_Extract_JpegUnsupportedForNonJpegReason_ReportsUndecodable
+              - PdfImageExtractor_Extract_ImageBeyondDecoderPixelBudgetWithoutLimit_ReportsUndecodableWithReason
+              - PdfImageExtractor_Extract_FlatePredictorImageWithTruncatedData_ReportsUndecodableNotWritten

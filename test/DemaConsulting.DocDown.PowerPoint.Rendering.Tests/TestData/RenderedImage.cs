@@ -55,7 +55,8 @@ public static class RenderedImage
     public static bool IsBlue(byte red, byte green, byte blue) => blue > 200 && red < 60 && green < 60;
 
     /// <summary>
-    ///     Tests whether a pixel is strongly red: the color the fixtures' raster fallback is filled with.
+    ///     Tests whether a pixel is strongly red: the color the fixtures' raster fallback is filled with,
+    ///     which must not appear where the picture's SVG is drawn instead.
     /// </summary>
     /// <param name="red">The red channel.</param>
     /// <param name="green">The green channel.</param>

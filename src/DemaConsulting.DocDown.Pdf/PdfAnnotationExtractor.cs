@@ -236,7 +236,7 @@ internal static class PdfAnnotationExtractor
         try
         {
             var pageNumber = page.Index + 1;
-            var annotations = page.GetAnnotations(out var issues);
+            var (annotations, issues) = page.ReadAnnotations();
             comments = annotations
                 .Select(annotation => ToReviewComment(annotation, pageNumber))
                 .OfType<PdfReviewAnnotation>()
@@ -282,16 +282,39 @@ internal static class PdfAnnotationExtractor
     ///     treated as an unknown type.
     /// </remarks>
     private static bool IsKnownNonCommentary(
-        PdfDocument document, PdfPage page, IReadOnlyList<PdfAnnotation> annotations, PdfAnnotationIssue issue)
+        PdfDocument document, PdfPage page, IReadOnlyList<PdfAnnotation> annotations, PdfIssue issue)
     {
-        if (issue.Index < 0)
+        var index = AnnotationIndexOf(issue);
+        if (index < 0)
         {
             return false;
         }
 
-        var subtype = annotations.FirstOrDefault(annotation => annotation.Index == issue.Index)?.Subtype?.Value
-                      ?? ReadRawSubtype(document, page, issue.Index);
+        var subtype = annotations.FirstOrDefault(annotation => annotation.Index == index)?.Subtype?.Value
+                      ?? ReadRawSubtype(document, page, index);
         return subtype is not null && !CommentaryAnnotationTypes.Contains(subtype);
+    }
+
+    /// <summary>
+    ///     Reads the <c>/Annots</c> position an annotation issue refers to.
+    /// </summary>
+    /// <param name="issue">The defect PdfKit reported while reading a page's annotations.</param>
+    /// <returns>
+    ///     The zero-based position of the damaged entry, or <c>-1</c> when the issue concerns the
+    ///     <c>/Annots</c> value itself or names no readable position.
+    /// </returns>
+    /// <remarks>
+    ///     PdfKit records the position as the <c>annotationIndex</c> context entry, as invariant
+    ///     decimal text, and omits it for a defect of the <c>/Annots</c> array as a whole. Treating an
+    ///     absent or unparsable entry as <c>-1</c> keeps such a defect counted as possible commentary
+    ///     loss, never as a known non-commentary entry. Pure; reads only the issue.
+    /// </remarks>
+    private static int AnnotationIndexOf(PdfIssue issue)
+    {
+        return issue.Context.TryGetValue("annotationIndex", out var text)
+               && int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index)
+            ? index
+            : -1;
     }
 
     /// <summary>

@@ -42,10 +42,18 @@ public static class ManifestWriter
     ///         takes nothing away from a <c>3.0</c> consumer. Raised to <c>3.2</c> when the optional
     ///         <c>detail</c> member of a content feature and the <c>kind</c> member of a review
     ///         comment entry (which now also records tracked changes) were added, which again takes
-    ///         nothing away from an earlier consumer.
+    ///         nothing away from an earlier consumer. Raised to <c>3.3</c> when the
+    ///         <c>rewrappedToPng</c> value of an image's <c>transform</c> was added: a new value of an
+    ///         existing member is an addition too, and raising the version lets a consumer pinned to
+    ///         <c>3.2</c>, which was promised only <c>passthrough</c> and <c>decodedToPng</c>, tell
+    ///         the two manifests apart; both earlier values keep exactly their meaning.
+    ///     </para>
+    ///     <para>
+    ///         Internal rather than private so the engine's self-test checks a written manifest
+    ///         against this one statement of the version instead of a copy that could drift from it.
     ///     </para>
     /// </remarks>
-    private const string SchemaVersion = "3.2";
+    internal const string SchemaVersion = "3.3";
 
     /// <summary>The fixed relative name of the manifest file.</summary>
     /// <remarks>Part of the invariant output contract; never varies.</remarks>
@@ -314,6 +322,7 @@ public static class ManifestWriter
     {
         ImageTransform.Passthrough => "passthrough",
         ImageTransform.DecodedToPng => "decodedToPng",
+        ImageTransform.RewrappedToPng => "rewrappedToPng",
         _ => throw new ArgumentOutOfRangeException(nameof(transform), transform, "Unmapped image transform.")
     };
 }

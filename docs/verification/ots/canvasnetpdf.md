@@ -9,8 +9,8 @@ CanvasNet.Pdf is the managed rasterization API `DemaConsulting.DocDown.Pdf.Rende
 single-image decoder `DemaConsulting.DocDown.Pdf` decodes embedded images with. It must rasterize a PDF page's visible
 area to an in-memory surface at a requested DPI through a fully managed API, with no native asset and no
 runtime-identifier-specific resolution, and it must decode one embedded image listed by PdfKit to a PNG, pass a JPEG
-through unchanged only when its stored file is faithful to the drawn image, and report a stable reason for an image it
-cannot deliver.
+through unchanged only when its stored file is faithful to the drawn image, limit a decode by its pixel count rather
+than by its width or height, and report a stable reason for an image it cannot deliver.
 
 ### Verification Approach
 
@@ -51,32 +51,65 @@ named outside `PageRenderer.cs`. Evidence for `DocDown-OTS-CanvasNetPdf`.
 
 #### Single-image decoding
 
-**Tests**: `PdfImageExtractor_AddImage_DctImage_SetsPassthroughTransformHint`,
-`PdfImageExtractor_AddImage_FlateImage_SetsDecodedToPngTransformHint`,
+**Tests**: `PdfImageExtractor_AddImage_FlateImage_SetsDecodedToPngTransformHint`,
 `PdfImageExtractor_AddImage_JpxImage_SetsDecodedToPngTransformHint`,
-`PdfImageExtractor_Extract_JpegWithDecodeInversion_DecodesToPngInsteadOfPassthrough`,
 `PdfImageExtractor_Extract_JpegWithSoftMask_DecodesToPngWithAlpha`,
 `PdfImageExtractor_Extract_InlineImage_ListsAndDecodesToPng`,
-`PdfImageExtractor_Extract_UndecodableEncoding_ReportsPlainNoteAndWritesNothingForIt`,
-`PdfImageExtractor_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote`,
-`PdfImageExtractor_Extract_UnsupportedJpegThatCannotBeRead_ReportsUndecodable`,
-`PdfImageExtractor_Extract_JpegUnsupportedForNonJpegReason_ReportsUndecodable`,
-`PdfImageExtractor_Extract_ImageLargerThanDeclaredUnderCallerLimit_ReportsSizeSkip`,
-`PdfImageExtractor_Extract_ImageBeyondDecoderCeilingWithoutLimit_ReportsUndecodableWithReason`,
+`PdfImageExtractor_Extract_CmykJpeg_DecodesToPngWithoutNote`,
+`PdfImageExtractor_Extract_SoftMaskedCmykJpeg_DecodesToPngWithAlpha`,
+`PdfImageExtractor_Extract_CcittGroup3Image_DecodesToPng`,
+`PdfImageExtractor_Extract_CcittGroup3TwoDimensionalImage_DecodesToPng`,
+`PdfImageExtractor_Extract_CcittGroup4Image_DecodesToPng`,
+`DocDownPdf_Extract_CmykJpeg_IsDecodedToPngWithoutNote`
+
+These prove, in order of the list: a Flate sample buffer and a lossless JPEG 2000 codestream are decoded to PNG files of
+the image's size (the JPEG 2000 one checked pixel by pixel, because PNG bytes can differ between .NET runtimes); a JPEG
+with a soft mask is decoded, with masks applied, to a PNG whose alpha channel is the mask; an inline image is decoded
+to its known pixels; a CMYK JPEG is decoded to PNG, also when it carries a soft mask, which becomes the alpha channel;
+a CCITT Group 3 one-dimensional image, a Group 3 image mixing one- and two-dimensional rows (`/K 4`), and a Group 4
+image (`/K -1`), each hand-coded from the same known rows, are decoded to exactly those pixels; and a CMYK JPEG is
+decoded end to end through the engine. Within `DemaConsulting.DocDown.Pdf`, no CanvasNet.Pdf type is named outside
+`PdfImageExtractor.cs`. Evidence for `DocDown-OTS-CanvasNetPdf-ImageDecoding`.
+
+#### JPEG passthrough only when faithful
+
+**Tests**: `PdfImageExtractor_AddImage_DctImage_SetsPassthroughTransformHint`,
+`PdfImageExtractor_Extract_JpegWithDecodeInversion_DecodesToPngInsteadOfPassthrough`,
+`PdfImageExtractor_Extract_JpegWithSoftMask_DecodesToPngWithAlpha`,
+`PdfImageExtractor_Extract_CmykJpeg_DecodesToPngWithoutNote`,
 `DocDownPdf_Extract_NonFaithfulJpeg_IsDecodedToPng`
 
-These prove, in order of the list: a faithful JPEG is returned as its exact source bytes; a Flate sample buffer and a
-lossless JPEG 2000 codestream are decoded to PNG files of the image's size (the JPEG 2000 one checked pixel by pixel,
-because PNG bytes can differ between .NET runtimes); a JPEG with a `/Decode` inversion is decoded rather than passed
-through; a JPEG with a soft mask is decoded, with masks applied, to a PNG whose alpha channel is the mask; an inline
-image is decoded to its known pixels; a JBIG2 image is reported with the decoder's reason rather than thrown; a CMYK
-JPEG is reported as unsupported with a reason naming CMYK; a transport filter the decoder does not implement is
-reported as unsupported with a reason naming it; a JPEG drawn through a tint transform the decoder does not support is
-reported with a reason other than unsupported JPEG data, naming the transform; an image larger than it declares is
-refused as too large under the pixel limit derived from the caller's limit; an image beyond the 8192-pixel ceiling is
-refused with the decoder's reason; and a non-faithful JPEG is decoded end to end through the engine. Within
-`DemaConsulting.DocDown.Pdf`, no CanvasNet.Pdf type is named outside `PdfImageExtractor.cs`. Evidence for
-`DocDown-OTS-CanvasNetPdf-ImageDecoding`.
+The first proves a faithful JPEG is returned as its exact source bytes. The others prove a JPEG the page changes or a
+typical viewer cannot show faithfully is decoded rather than passed through: one with a `/Decode` inversion, one with a
+soft mask, and one holding CMYK data, the inversion case also end to end through the engine. Evidence for
+`DocDown-OTS-CanvasNetPdf-JpegPassthrough`.
+
+#### Decodes limited by pixel count
+
+**Tests**: `PdfImageExtractor_Extract_VeryWideImageWithoutLimit_DecodesToPng`,
+`PdfImageExtractor_Extract_VeryWideImageWithinCallerLimit_DecodesToPng`,
+`PdfImageExtractor_Extract_ImageLargerThanDeclaredUnderCallerLimit_ReportsSizeSkip`,
+`PdfImageExtractor_Extract_ImageBeyondDecoderPixelBudgetWithoutLimit_ReportsUndecodableWithReason`,
+`PdfImageExtractor_Extract_ImageBeyondDecoderHardCapWithinCallerLimit_ReportsUndecodableNotSizeSkip`
+
+These prove an image 9000 pixels wide is decoded with and without a caller limit, because only the pixel count is
+limited; an image larger than it declares is refused as too large under the pixel limit derived from the caller's
+limit; an image beyond the default pixel budget is refused when no limit is given; and one beyond the hard cap is
+refused even under a caller limit whose square exceeds the cap. Evidence for `DocDown-OTS-CanvasNetPdf-PixelBudget`.
+
+#### A stable reason for every image not delivered
+
+**Tests**: `PdfImageExtractor_Extract_UndecodableEncoding_ReportsPlainNoteAndWritesNothingForIt`,
+`PdfImageExtractor_Extract_ArithmeticCodedJpeg_ReportsUndecodableWithReason`,
+`PdfImageExtractor_Extract_JpegUnsupportedForNonJpegReason_ReportsUndecodable`,
+`PdfImageExtractor_Extract_ImageBeyondDecoderPixelBudgetWithoutLimit_ReportsUndecodableWithReason`,
+`PdfImageExtractor_Extract_FlatePredictorImageWithTruncatedData_ReportsUndecodableNotWritten`
+
+These prove the decoder reports, rather than throws, every image it cannot deliver, with a reason the note quotes: a
+JBIG2 image with a reason stating its filter is not supported, an arithmetic-coded JPEG as unsupported JPEG data, a JPEG
+drawn through a tint transform the decoder does not support with a reason naming the transform, an image beyond the
+default pixel budget with a reason stating the budget, and a truncated Flate stream with a reason naming the truncation.
+Evidence for `DocDown-OTS-CanvasNetPdf-UndecodableReasons`.
 
 #### The shipped package carries no native asset
 

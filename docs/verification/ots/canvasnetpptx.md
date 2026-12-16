@@ -46,14 +46,14 @@ for `DocDown-OTS-CanvasNetPptx`.
 
 #### A slide's pictures and charts are drawn
 
-**Tests**: `SlideRenderer_Render_SvgPictureWithRasterFallback_DrawsThePicture`,
+**Tests**: `SlideRenderer_Render_SvgPictureWithRasterFallback_DrawsTheSvgNotTheFallback`,
 `DocDownPowerPointRendering_Render_SvgAndChartSlides_RendersGraphicsAndExtractsContent`
 
-The first renders a picture shaped as PowerPoint writes an inserted SVG — a raster fallback plus the SVG in an
-`svgBlip` extension — and finds the picture drawn from its fallback, as CanvasNet.Pptx does when a fallback is
-present. The second runs the full engine over the probe presentation with an Office-shaped SVG picture, an SVG-only
-picture, and a native chart appended, and finds each slide's graphic on its page image. Evidence for
-`DocDown-OTS-CanvasNetPptx`.
+The first renders a picture shaped as PowerPoint writes an inserted SVG — a red raster fallback plus a blue SVG in an
+`svgBlip` extension — and finds the picture drawn from its SVG with none of the fallback's red, as CanvasNet.Pptx does
+by default for a picture that carries an SVG. The second runs the full engine over the probe presentation with an
+Office-shaped SVG picture, an SVG-only picture, and a native chart appended, and finds each slide's graphic on its page
+image. Evidence for `DocDown-OTS-CanvasNetPptx`.
 
 #### The shipped package carries no native asset
 

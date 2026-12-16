@@ -23,11 +23,12 @@ The system is flat: it has no subsystems. Five units divide the work.
   analysis, writes the headings a tagged document declares, emits page markers, places image links
   under the page they came from, counts the headings and paragraphs it wrote, and notes any page
   whose text a layout limit cut short.
-- **PdfImageExtractor** lists the images each selected page draws, decodes each one through
-  CanvasNet.Pdf's single-image decoder (a JPEG whose stored file faithfully represents the drawn image
+- **PdfImageExtractor** lists the images each selected page draws, writes an image a PNG can carry
+  losslessly as PdfKit's PNG export of its stored data (labeled rewrapped to PNG), decodes every other
+  one through CanvasNet.Pdf's single-image decoder (a JPEG whose stored file faithfully represents the drawn image
   is passed through; every other image it can decode, including a JPEG the page modifies when drawing
-  it, becomes a PNG), counts every image found before any decision is taken, and emits plain notes for
-  undecodable images, JPEGs written undecoded, and size-limit skips.
+  it and a CMYK or YCCK JPEG, becomes a PNG), counts every image found before any decision is taken,
+  and emits plain notes for undecodable images and size-limit skips.
 - **PdfAnnotationExtractor** reads the reviewer commentary a PDF carries as annotations, applies a
   documented list of annotation types that count as commentary, skips annotations carrying no text,
   resolves each remark's author from the annotation dictionary, and returns the author, body, and
@@ -72,8 +73,8 @@ Additional interface constraints:
 - **DemaConsulting.DocDown.Core** - the extraction contract, sink interfaces, options, metadata model, note model,
   and output layout. See the *DemaConsulting.DocDown.Core System Design*.
 - **PdfKit.Core** (OTS) - managed PDF parsing (with repair), page access, the document-information
-  dictionary, annotations, and the list of images each page draws. See *PdfKit.Core* in the OTS
-  integration design.
+  dictionary, annotations, the list of images each page draws, and the lossless export of a
+  PNG-compatible image's stored data into a PNG file. See *PdfKit.Core* in the OTS integration design.
 - **PdfKit.Layout** (OTS) - word, block, and reading-order analysis and the heading levels of tagged
   structure. See *PdfKit.Layout* in the OTS integration design.
 - **CanvasNet.Pdf** (OTS) - `PdfImageDecoder`, which decodes one embedded image to a PNG or passes a
@@ -143,17 +144,18 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   page yields paragraphs only, never a heading guessed from appearance.
 - **Truthful image naming.** The extension and media type always describe the bytes written. A
   `DCTDecode` image whose stored bytes are a JPEG file that faithfully represents the drawn image is
-  written through unchanged; a JPEG the page modifies when drawing it (a `/Decode` inversion, a
+  written through unchanged; an image whose Flate data uses a PNG predictor, inflates intact with a
+  matching checksum, and carries no mask or decode array a PNG cannot express, is written as a PNG
+  whose image data is that stored data, unchanged, and labeled rewrapped to PNG — neither the
+  document's own file nor a decode; a JPEG the page modifies when drawing it (a `/Decode` inversion, a
   non-device color space, a transparency mask, and the like), JPEG 2000, and every other encoding the
-  decoder supports are decoded to PNG, with any mask as the PNG's alpha channel. A `DCTDecode` image
-  whose JPEG data itself the decoder does not support (CMYK, YCCK, or RGB-component data, or a JPEG
-  coding it lacks) and that carries no mask still holds a complete JPEG file that shows what the page
-  draws, so that file is written through unchanged with a note, provided PdfKit can reduce the stream
-  to it; a `DCTDecode` image the decoder refuses for any other reason, and any other image that cannot
-  be decoded, is reported with a note naming the decoder's reason.
+  decoder supports (including CMYK and YCCK JPEG data) are decoded to PNG, with any mask as the PNG's
+  alpha channel. An image the decoder cannot deliver — including a JPEG coding it cannot read, which
+  typical viewers cannot show either — is not written and is reported with a note naming the
+  decoder's reason; its stored bytes are never written under a name that would misrepresent them.
 - **Notes are reserved for incomplete steps.** A note is emitted only when DocDown attempted a step
-  and could not complete it — including decoding, for a JPEG written undecoded. An image decoded or
-  passed through successfully is counted as extracted and carries no extra note.
+  and could not complete it. An image decoded or passed through successfully is counted as extracted
+  and carries no extra note.
 - **Commentary is separated from content.** Reviewer annotations are reported through the
   review-comment channel and never written into `content.md`. A remark describes the document rather
   than belonging to it, and a reader who cannot tell the two apart cannot trust either.

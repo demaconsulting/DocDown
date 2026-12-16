@@ -367,7 +367,7 @@ public class DocDownCoreTests
     [Fact]
     public async Task DocDownCore_Extract_ImageProvenance_ManifestRecordsTransformPerImage()
     {
-        // Arrange: a backend scripted to add one verbatim image and one re-encoded image
+        // Arrange: a backend scripted to add a verbatim, a re-encoded, and a rewrapped image
         using var temp = new TempScratch();
         var engine = BuildEngine(new StubExtractor
         {
@@ -388,11 +388,13 @@ public class DocDownCoreTests
         Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
         using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Join(scratch, "manifest.json"), Ct));
         var images = manifest.RootElement.GetProperty("images");
-        Assert.Equal(2, images.GetArrayLength());
+        Assert.Equal(3, images.GetArrayLength());
         Assert.Equal("passthrough", images[0].GetProperty("transform").GetString());
         Assert.Equal("image/jpeg", images[0].GetProperty("mediaType").GetString());
         Assert.Equal("decodedToPng", images[1].GetProperty("transform").GetString());
         Assert.Equal("image/png", images[1].GetProperty("mediaType").GetString());
+        Assert.Equal("rewrappedToPng", images[2].GetProperty("transform").GetString());
+        Assert.Equal("image/png", images[2].GetProperty("mediaType").GetString());
         ContractAssert.LayoutPresent(scratch);
     }
 
@@ -487,7 +489,7 @@ public class DocDownCoreTests
     }
 
     /// <summary>
-    ///     Writes text plus one passthrough image and one decoded-to-PNG image through the sink.
+    ///     Writes text plus one passthrough, one decoded-to-PNG, and one rewrapped-to-PNG image through the sink.
     /// </summary>
     /// <param name="source">The source document.</param>
     /// <param name="context">The extraction context to write through.</param>
@@ -497,17 +499,25 @@ public class DocDownCoreTests
         IExtractionContext context)
     {
         _ = source;
-        await context.Sink.WriteContentAsync("# Document\n\nTwo images.\n", context.CancellationToken);
+        await context.Sink.WriteContentAsync("# Document\n\nThree images.\n", context.CancellationToken);
 
         using (var first = new MemoryStream([10, 20, 30, 40], writable: false))
         {
             await context.Sink.AddImageAsync(first, new ImageHint("photo", "image/jpeg"), context.CancellationToken);
         }
 
-        using var second = new MemoryStream([11, 21, 31, 41], writable: false);
+        using (var second = new MemoryStream([11, 21, 31, 41], writable: false))
+        {
+            await context.Sink.AddImageAsync(
+                second,
+                new ImageHint("chart", "image/png", Transform: ImageTransform.DecodedToPng),
+                context.CancellationToken);
+        }
+
+        using var third = new MemoryStream([12, 22, 32, 42], writable: false);
         await context.Sink.AddImageAsync(
-            second,
-            new ImageHint("chart", "image/png", Transform: ImageTransform.DecodedToPng),
+            third,
+            new ImageHint("scan", "image/png", Transform: ImageTransform.RewrappedToPng),
             context.CancellationToken);
 
         return ExtractionOutcome.Produced;

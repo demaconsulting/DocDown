@@ -20,8 +20,8 @@ from internal calls, which keeps the system evidence at the same surface a consu
 The suite now treats ordinary document absences as inventory questions, not as failure signals. A
 zero-page PDF is expected to report zero counted features. A scanned page with no glyphs is expected
 to produce image-backed output without an extraction note. Plain notes are reserved for attempted
-steps that could not complete, such as an undecodable image, a JPEG written without being decoded, or
-an image skipped for a size limit.
+steps that could not complete, such as an undecodable image or an image skipped for a size
+limit.
 
 ### Test fixtures are generated; the self-test probe and golden summaries are committed
 
@@ -29,12 +29,14 @@ Every PDF the suite's tests use is built at test time, either through PdfKit's d
 dense-page, JPEG, PNG, CMYK JPEG, and tagged-structure fixtures) or by assembling bytes in code where the writer has no
 typed builder for a case or the case needs exact or deliberately broken PDF syntax, such as encrypted,
 password-protected, unsupported-filter, review-annotated, JPEG 2000, JBIG2, inline-image, inverted-JPEG,
-soft-masked-JPEG, truncated, and broken-information-dictionary fixtures; the malformed fixture is a truncated writer
-output. No test input PDF is committed. Image payloads are held as base64 constants, and the JPEG 2000 payload is a
-lossless codestream whose pixels are known, so a decoded PNG is checked by size and pixels rather than by bytes (PNG
-bytes may differ between .NET runtimes). The committed binary is the backend's self-test probe: a real PDF exported from
-Microsoft Word, embedded in the package so the self-test parses a document PdfKit did not write. The suite also commits
-golden `summary.txt` files under `golden/` (see below), which are text expectations rather than inputs.
+soft-masked-JPEG, Flate sample and PNG-predictor, truncated, and broken-information-dictionary fixtures; the malformed
+fixture is a truncated writer output. No test input PDF is committed. Image payloads are held as base64 constants, and
+the JPEG 2000 payload is a lossless codestream whose pixels are known, so a decoded PNG is checked by size and pixels
+rather than by bytes (PNG bytes may differ between .NET runtimes). A rewrapped PNG is the exception: no codec produced
+its image data, so that data is compared byte for byte with the stream the fixture stored. The committed binary is the
+backend's self-test probe: a real PDF exported from Microsoft Word, embedded in the package so the self-test parses a
+document PdfKit did not write. The suite also commits golden `summary.txt` files under `golden/` (see below), which are
+text expectations rather than inputs.
 
 ### Text assertions are property-based; summaries are golden
 
@@ -142,10 +144,22 @@ truthful media type and passthrough transform. Evidence for `DocDownPdf-Embedded
 
 ### A compressed-sample image is labeled as decoded to PNG
 
-**Test**: `DocDownPdf_Extract_FlateImage_IsLabeledDecodedToPng`
+**Test**: `DocDownPdf_Extract_FlateSampleImage_IsLabeledDecodedToPng`
 
-Proves a sample-backed image is written as PNG and labeled as a decode-and-re-encode rather than as
-a passthrough. Evidence for `DocDownPdf-EmbeddedImages` and `DocDownPdf-ImageProvenance`.
+Proves an image stored as Flate data without a PNG predictor is written as PNG and labeled as a
+decode-and-re-encode rather than as a passthrough. Evidence for `DocDownPdf-EmbeddedImages` and
+`DocDownPdf-ImageProvenance`.
+
+### A PNG-predictor image is written losslessly and labeled as rewrapped
+
+**Test**: `DocDownPdf_Extract_FlatePredictorImage_WritesLosslessPngLabeledRewrapped`
+
+Runs the full engine over a document whose 8-by-8 RGB image is Flate data with a PNG predictor.
+Proves exactly one `.png` is written to `images/`, that its concatenated `IDAT` data is
+byte-identical to the stream the fixture computed from the known pixels (independently of PdfKit and
+of DocDown), that it decodes to those pixels, that the manifest records it with media type
+`image/png` and transform `rewrappedToPng`, and that the run is produced with no note. Evidence for
+`DocDownPdf-LosslessPngImages` and `DocDownPdf-ImageProvenance`.
 
 ### An undecodable image becomes a plain note naming the encoding
 
@@ -164,14 +178,13 @@ media type `image/png` in the manifest, counted as extracted, and not accompanie
 that extraction step completed successfully, while the JPEG beside it is still written as `.jpg`.
 Evidence for `DocDownPdf-EmbeddedImages` and `DocDownPdf-ImageProvenance`.
 
-### A JPEG whose JPEG data is unsupported is written as its original bytes with a note
+### A CMYK JPEG is decoded to PNG
 
-**Test**: `DocDownPdf_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote`
+**Test**: `DocDownPdf_Extract_CmykJpeg_IsDecodedToPngWithoutNote`
 
-Proves a CMYK JPEG, whose JPEG data the decoder does not support, is written as a `.jpg`
-byte-identical to the embedded source, labeled `passthrough` with media type `image/jpeg`, and
-accompanied by exactly one note — also persisted in the manifest — saying it was written undecoded and
-naming the decoder's CMYK reason. Evidence for `DocDownPdf-UnsupportedJpegUsesNote`.
+Proves a CMYK JPEG is written as a `.png` that is not the embedded JPEG's bytes, labeled
+`decodedToPng` with media type `image/png` in the manifest, with the run produced and no note.
+Evidence for `DocDownPdf-ImagesKeepSourceEncoding`.
 
 ### An embedded JPEG is written in the document's own encoding
 

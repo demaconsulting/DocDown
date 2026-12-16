@@ -22,10 +22,9 @@ namespace DemaConsulting.DocDown.Pdf.Rendering;
 ///         — and hands that document to CanvasNet.Pdf through its non-owning
 ///         <c>PdfDocument.Open(PdfKit.PdfDocument)</c> wrapper, so the page count and the pages
 ///         rendered are read by the same parser, though each call parses the file afresh.
-///         CanvasNet.Pdf 0.3 sizes a page by its crop box
-///         clipped to its media box, parses damaged files leniently, and fails closed (throws) for a
-///         document it cannot open, a wrong or missing password, an exhausted resource limit, or a
-///         document with no usable page.
+///         CanvasNet.Pdf sizes a page by its crop box clipped to its media box, parses damaged
+///         files leniently, and fails closed (throws) for a document it cannot open, a wrong or
+///         missing password, an exhausted resource limit, or a document with no usable page.
 ///     </para>
 ///     <para>
 ///         <strong>No process-wide lock guards these calls.</strong> CanvasNet.Pdf and PdfKit are
@@ -84,10 +83,11 @@ internal static class PageRenderer
     ///     Kept here rather than in the caller so this type stays the package's single rasterization
     ///     seam: the count is read by the same parser, PdfKit, that <see cref="Render"/> opens the
     ///     document with, though each call opens and parses the document on its own.
-    ///     The count is read from PdfKit rather than from CanvasNet.Pdf because CanvasNet.Pdf 0.3
-    ///     refuses a document with no page, whereas a valid zero-page document is an ordinary input
-    ///     whose honest page count is zero. Any parsing fault surfaces here as a thrown exception; the
-    ///     caller isolates it and reports a note rather than failing the extraction.
+    ///     The count is read from PdfKit rather than from CanvasNet.Pdf because CanvasNet.Pdf
+    ///     refuses a document with no page (its stable <c>pdf-no-pages</c> error code), whereas a
+    ///     valid zero-page document is an ordinary input whose honest page count is zero. Any
+    ///     parsing fault surfaces here as a thrown exception; the caller isolates it and reports a
+    ///     note rather than failing the extraction.
     /// </remarks>
     public static int GetPageCount(byte[] pdf)
     {

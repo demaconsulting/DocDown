@@ -33,16 +33,54 @@ sections:
               alike, with their dimensions, filters, and stored data.
             justification: |
               Honest image extraction starts from the list of images and the encoding of each: the
-              decoder needs the image to decode it, and the JPEG fallback needs the stored JPEG bytes
-              themselves. An image missing from the list would be lost without any note.
+              decoder needs the image and the document it came from to decode it. An image missing
+              from the list would be lost without any note.
             tags: [ots]
             tests:
               - PdfImageExtractor_AddImage_DctImage_SetsPassthroughTransformHint
               - PdfImageExtractor_AddImage_AnyImage_PopulatesHintProvenanceFields
-              - PdfImageExtractor_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote
-              - PdfImageExtractor_Extract_FlateWrappedUnsupportedJpeg_WritesUnwrappedJpegWithNote
+              - PdfImageExtractor_Extract_CmykJpeg_DecodesToPngWithoutNote
               - PdfImageExtractor_Extract_UndecodableEncoding_ReportsPlainNoteAndWritesNothingForIt
               - PdfImageExtractor_Extract_InlineImage_ListsAndDecodesToPng
+
+          - id: DocDown-OTS-PdfKitCore-ImageExport
+            title: >-
+              PdfKit.Core shall make a complete PNG file from an image whose Flate data uses a PNG
+              predictor without decoding it, keeping the compressed data byte-identical in the file.
+            justification: |
+              DemaConsulting.DocDown.Pdf's lossless PNG delivery is PdfKit.Core's
+              PdfPageImage.TryExportFile: DocDown writes the file it returns and labels it rewrapped
+              to PNG. That label is truthful only if the image data inside the file really is the
+              stream the PDF stored, in a PNG container that shows the image's pixels, palette, and
+              exact color key as the page does. PdfKit does not inflate the data it exports, so the
+              integrity of the stored stream is checked by DocDown itself
+              (DocDownPdf-PdfImageExtractor-RewrapsOnlyWholeUndamagedData) and is not claimed of
+              PdfKit here.
+            tags: [ots]
+            tests:
+              - PdfImageExtractor_Extract_FlatePredictorImage_WritesPngWhoseImageDataIsTheStreamData
+              - PdfImageExtractor_Extract_WriterEmbeddedPng_WritesRewrappedPngOfTheSourcePixels
+              - PdfImageExtractor_Extract_FlatePredictorIndexedImage_WritesRewrappedPaletteImage
+              - PdfImageExtractor_Extract_FlatePredictorGrayImage_WritesRewrappedGrayImage
+              - PdfImageExtractor_Extract_FlatePredictorImageWithExactColorKey_WritesRewrappedPngWithTransparency
+              - DocDownPdf_Extract_FlatePredictorImage_WritesLosslessPngLabeledRewrapped
+
+          - id: DocDown-OTS-PdfKitCore-ImageExportRefusal
+            title: >-
+              PdfKit.Core shall refuse to make an image file for an image a PNG cannot carry as the page
+              draws it: one with a soft mask, a stencil or color-key mask the PNG cannot express, or a
+              non-default decode array.
+            justification: |
+              The refusal is what sends such an image to the decoder instead of into a rewrapped PNG
+              that would show the stored samples without the transparency or the color inversion the
+              page applies. DemaConsulting.DocDown.Pdf does not inspect masks or decode arrays itself;
+              it relies on the export to refuse such an image.
+            tags: [ots]
+            tests:
+              - PdfImageExtractor_Extract_FlatePredictorImageWithSoftMask_DecodesToPngWithAlpha
+              - PdfImageExtractor_Extract_FlatePredictorImageWithStencilMask_DecodesToPngWithAlpha
+              - PdfImageExtractor_Extract_FlatePredictorImageWithColorKeyRange_DecodesToPngWithAlpha
+              - PdfImageExtractor_Extract_FlatePredictorImageWithDecodeArray_DecodesInvertedPng
 
           - id: DocDown-OTS-PdfKitCore-Annotations
             title: >-

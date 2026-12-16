@@ -33,9 +33,10 @@ pages on request:
 
 - Text: Every page in reading order, as Markdown paragraphs and headings in content.md.
 - Embedded images: In images/, linked from the text. A JPEG image is copied unchanged (.jpg) when the
-  file shows exactly what the page draws; JPEG 2000, other images, and a JPEG the page changes (for
-  example inverts or makes partly transparent) are decoded to PNG, keeping any transparency. An
-  image that cannot be decoded is listed as a note.
+  file shows exactly what the page draws; an image stored the way a PNG file stores it is copied
+  losslessly into a PNG; JPEG 2000, CMYK JPEG, other images, and a JPEG the page changes (for example
+  inverts or makes partly transparent) are decoded to PNG, keeping any transparency. An image that
+  cannot be decoded is listed as a note.
 - Annotations: Reviewer comments, in review-comments.md, located by page, such as `Page 12`.
 - Metadata: Title, author, dates, and the page count.
 - Page images: With --pages, from the `pdf-rendering` backend (more in [[page-images]]).
@@ -56,6 +57,7 @@ or one so damaged that no page can be recovered, cannot be read: the tool
 prints why and exits 1. A damaged file that can be repaired is extracted
 from the pages recovered, with a note saying so.
 
-The image-decoding library decodes at most 8192 pixels on a side. A larger
-embedded image is not written and is listed as a note; --max-image-dim
-cannot raise this ceiling. A JPEG copied unchanged is not affected.
+An embedded image of any width or height is decoded within a pixel budget:
+about 67 million pixels by default, or N x N with --max-image-dim N. A larger
+image is not written and is listed as a note. A JPEG copied unchanged is not
+affected.

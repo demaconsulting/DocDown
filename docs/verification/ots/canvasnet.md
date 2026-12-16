@@ -40,7 +40,7 @@ None depends on network access.
 **Tests**: `PdfImageExtractor_AddImage_FlateImage_SetsDecodedToPngTransformHint`,
 `PdfImageExtractor_AddImage_JpxImage_SetsDecodedToPngTransformHint`,
 `PdfImageExtractor_Extract_InlineImage_ListsAndDecodesToPng`,
-`DocDownPdf_Extract_FlateImage_IsLabeledDecodedToPng`
+`DocDownPdf_Extract_FlateSampleImage_IsLabeledDecodedToPng`
 
 The decoder fills a CanvasNet surface with each image's pixels and encodes it with CanvasNet's PNG codec. The unit
 tests decode the written PNG and check its size and, for the JPEG 2000 and inline images, its pixels against the known

@@ -2,7 +2,7 @@
 
 ### Purpose
 
-`DemaConsulting.CanvasNet.Svg` is the managed SVG rendering library `CanvasNet.Pptx` 0.3 uses to draw a slide picture
+`DemaConsulting.CanvasNet.Svg` is the managed SVG rendering library `CanvasNet.Pptx` uses to draw a slide picture
 that carries an SVG. Current PowerPoint inserts icons and diagrams as SVG pictures, so a rendered slide is complete
 only if such pictures can be drawn. `DemaConsulting.DocDown.PowerPoint.Rendering` does not call it directly or name
 any of its types; it is referenced so the dependency resolves at restore and publish time at the same version as the
@@ -12,10 +12,11 @@ managed with no native asset and MIT licensed, compatible with this repository's
 ### Features Used
 
 DocDown relies on one behavior, reached through `CanvasNet.Pptx`'s `Render`: drawing the SVG of a slide picture
-(`<p:pic>` whose `a:blip` carries an `svgBlip` extension) into the rendered slide. `CanvasNet.Pptx` draws a
-picture's raster fallback when the `a:blip` names one, as PowerPoint writes for an inserted SVG, and hands the SVG to
-`CanvasNet.Svg` when the picture carries no raster fallback. No member of `CanvasNet.Svg` is called from this
-package's code.
+(`<p:pic>` whose `a:blip` carries an `svgBlip` extension) into the rendered slide. `CanvasNet.Pptx` hands the SVG
+to `CanvasNet.Svg` whenever a picture carries one — in preference to the raster fallback the `a:blip` names beside it,
+as PowerPoint writes for an inserted SVG — so the slide shows the vector picture the author inserted, sharp at any
+DPI, rather than a fixed-resolution copy. DocDown uses `CanvasNet.Pptx`'s default render options, which prefer the
+SVG. No member of `CanvasNet.Svg` is called from this package's code.
 
 ### Integration Pattern
 

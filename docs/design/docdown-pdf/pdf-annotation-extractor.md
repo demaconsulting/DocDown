@@ -42,7 +42,7 @@ caller rather than to this unit.
   `review-comments.md` renders comments as reported and a reader scanning it expects to travel
   through the document rather than to jump about it. Preconditions: all arguments non-null.
 - **`TryReadPageComments`** (private) - reads and converts one page's annotations through PdfKit's
-  `PdfPage.GetAnnotations(out issues)` inside a single guard, reporting failure as data rather than
+  `PdfPage.ReadAnnotations()` inside a single guard, reporting failure as data rather than
   as an exception. PdfKit never throws for malformed annotation data: an entry it cannot read (no
   valid `/Rect`, a dangling reference, a value that is not a dictionary) is skipped and reported as
   an issue. A page with an issue keeps the comments that were read and is classified by
@@ -55,6 +55,10 @@ caller rather than to this unit.
   type outside the commentary table counts; an unknown type, or an issue about the `/Annots` array
   itself, is treated as possible commentary, because claiming that no comment was lost must never be
   a guess.
+- **`AnnotationIndexOf`** (private) - reads the issue's `/Annots` position from PdfKit's
+  `annotationIndex` context entry (invariant decimal text), yielding `-1` when the entry is absent
+  (a defect of the `/Annots` value itself) or unparsable, so such an issue is never counted as a
+  known non-commentary entry.
 - **`ReadRawSubtype`** (private) - follows the page's `/Annots` entry through the document and reads
   its `/Subtype` name, yielding `null` when the entry or its type cannot be read.
 - **`ToReviewComment`** (private) - judges and converts in one step, so a returned comment's body is
@@ -143,7 +147,8 @@ facts about the document, not shortfalls.
 
 ### Dependencies
 
-- **PdfKit.Core** (OTS) - `PdfPage.Index`, `PdfPage.GetAnnotations(out IReadOnlyList<PdfAnnotationIssue>)`,
+- **PdfKit.Core** (OTS) - `PdfPage.Index`, `PdfPage.ReadAnnotations()` (annotations together with
+  `PdfIssue` defects whose `Context["annotationIndex"]` names the damaged entry),
   `PdfAnnotation.Subtype`, `PdfAnnotation.Contents`, `PdfAnnotation.Title`, and `PdfAnnotation.Index`;
   `PdfPage.Dictionary`, `PdfArray`, `PdfDictionary`, and `PdfName` to read a damaged entry's type,
   with the open `PdfDocument` resolving references.

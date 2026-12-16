@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using DemaConsulting.PdfKit;
+using DemaConsulting.PdfKit.Objects;
 
 namespace DemaConsulting.DocDown.Pdf.Tests.TestData;
 
@@ -23,8 +24,8 @@ namespace DemaConsulting.DocDown.Pdf.Tests.TestData;
 ///         sequence embedded as a DCTDecode image, so a test can compare the extracted file against
 ///         the true input rather than against the extractor's own output — which is what turns the
 ///         passthrough provenance claim into a falsifiable assertion instead of a tautology.
-///         <see cref="SourceCmykJpegBytes"/> plays the same role for the JPEG the decoder does not
-///         support, and <see cref="Jpeg2000PixelAt"/> states the pixels the JPEG 2000 codestream
+///         <see cref="SourceCmykJpegBytes"/> is the CMYK JPEG the decoder must decode rather than
+///         pass through, and <see cref="Jpeg2000PixelAt"/> states the pixels the JPEG 2000 codestream
 ///         holds, so its decoded PNG can be checked by content rather than by bytes (PNG bytes may
 ///         differ between .NET runtimes).
 ///     </para>
@@ -36,12 +37,36 @@ namespace DemaConsulting.DocDown.Pdf.Tests.TestData;
 /// </remarks>
 public static class PdfFixtures
 {
-    /// <summary>The declared width, in pixels, of the image <see cref="WithOversizedImage"/> embeds.</summary>
+    /// <summary>The declared width, in pixels, of the image <see cref="WithVeryWideImage"/> embeds.</summary>
     /// <remarks>
-    ///     Just beyond the image decoder's per-side ceiling of 8192 pixels, so the image is too large
-    ///     for the decoder whatever pixel limit it is given, while one row of it stays tiny.
+    ///     Far wider than any width a side-length limit would plausibly admit, so the fixture proves
+    ///     the image decoder places no limit on a side by itself, while one row of it stays tiny.
     /// </remarks>
-    public const int OversizedImageWidth = 9000;
+    public const int VeryWideImageWidth = 9000;
+
+    /// <summary>The declared width and height, in pixels, of the image <see cref="WithImageBeyondDecoderPixelBudget"/> embeds.</summary>
+    /// <remarks>
+    ///     9000 by 9000 is 81,000,000 pixels: beyond the decoder's default pixel budget of
+    ///     67,108,864 pixels, yet well within its hard per-image cap.
+    /// </remarks>
+    public const int BeyondPixelBudgetSide = 9000;
+
+    /// <summary>The declared width, in pixels, of the image <see cref="WithImageBeyondDecoderHardCap"/> embeds.</summary>
+    /// <remarks>
+    ///     With <see cref="BeyondHardCapHeight"/> it declares 600,000,000 pixels, more than the
+    ///     decoder's hard per-image cap of 536,870,897 pixels, whatever pixel limit it is given.
+    /// </remarks>
+    public const int BeyondHardCapWidth = 30000;
+
+    /// <summary>The declared height, in pixels, of the image <see cref="WithImageBeyondDecoderHardCap"/> embeds.</summary>
+    /// <remarks>See <see cref="BeyondHardCapWidth"/>.</remarks>
+    public const int BeyondHardCapHeight = 20000;
+
+    /// <summary>The line <see cref="WithInvisibleText"/> draws in the invisible text rendering mode.</summary>
+    public const string InvisibleTextLine = "Recognized text layer beneath the scan";
+
+    /// <summary>The line drawn only in the appearance stream of the annotation <see cref="WithAnnotationAppearanceText"/> adds.</summary>
+    public const string AnnotationAppearanceLine = "Approved by the review board";
 
     /// <summary>An 8x8 baseline JPEG, embedded verbatim as a DCTDecode image.</summary>
     /// <remarks>
@@ -64,20 +89,28 @@ public static class PdfFixtures
 
     /// <summary>An 8x8 opaque RGB PNG, embedded through PdfKit's PNG path, which stores it as compressed samples.</summary>
     /// <remarks>
-    ///     Deliberately a different encoding from the JPEG fixture: a PDF stores this as a
-    ///     Flate-compressed sample buffer rather than as an image file, so recovering it necessarily
-    ///     means decoding and re-encoding — the case that must be labeled <c>decodedToPng</c>. It has
-    ///     no alpha channel, because PdfKit's writer embeds only opaque PNG images.
+    ///     Deliberately a different encoding from the JPEG fixture: PdfKit's writer stores the PNG's
+    ///     compressed image data as a Flate stream with a PNG predictor rather than as an image file,
+    ///     so the stored bytes alone are not a PNG — yet they are exactly what a PNG file carries, so
+    ///     the extractor can write them unchanged inside a new PNG container, labeled
+    ///     <c>rewrappedToPng</c>. It has no alpha channel, because PdfKit's writer embeds only opaque
+    ///     PNG images.
     /// </remarks>
     private const string PngBase64 =
         "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAF0lEQVR4nGNkYGhQYGDARCwgAhsYnBIAaG8CXsbfrCgAAAAASUVORK5CYII=";
+    /// <summary>The image dictionary entries of the PNG-predictor fixtures, as PDF syntax with a trailing space.</summary>
+    /// <remarks>Shared so the variants differ from the lossless fixture only in the entry under test.</remarks>
+    private const string FlatePredictorEntries =
+        "/Width 8 /Height 8 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode "
+        + "/DecodeParms << /Predictor 15 /Colors 3 /BitsPerComponent 8 /Columns 8 >> ";
 
-    /// <summary>An 8x8 four-component (CMYK) baseline JPEG, which the image decoder does not support.</summary>
+    /// <summary>An 8x8 four-component (CMYK) baseline JPEG.</summary>
     /// <remarks>
-    ///     Embedded verbatim as a DCTDecode image with a <c>DeviceCMYK</c> color space. The decoder
-    ///     reports it as unsupported, so the extractor must write these exact bytes as the JPEG they
-    ///     are and say so in a note. Exposed through <see cref="SourceCmykJpegBytes"/> for the
-    ///     byte-identity assertion.
+    ///     Embedded verbatim as a DCTDecode image with a <c>DeviceCMYK</c> color space. A typical
+    ///     viewer of the JPEG file alone cannot be trusted to show CMYK data as the page does, so the
+    ///     decoder converts it to RGB and the extractor must deliver a decoded PNG, never these bytes.
+    ///     Exposed through <see cref="SourceCmykJpegBytes"/> so a test can prove the written image is
+    ///     not the stored file.
     /// </remarks>
     private const string CmykJpegBase64 =
         "/9j/7gAOQWRvYmUAZAAAAAAA/9sAQwADAgIDAgIDAwMDBAMDBAUIBQUEBAUKBwcGCAwKDAwLCgsLDQ4SEA0OEQ4LCxAW"
@@ -109,14 +142,22 @@ public static class PdfFixtures
     public static byte[] SourceJpegBytes() => Convert.FromBase64String(JpegBase64);
 
     /// <summary>
-    ///     Gets the exact bytes of the CMYK JPEG the unsupported-JPEG fixture embeds.
+    ///     Gets the exact bytes of the CMYK JPEG the CMYK-JPEG fixtures embed.
     /// </summary>
     /// <returns>A fresh copy of the source CMYK JPEG bytes.</returns>
     /// <remarks>
-    ///     The reference side of the assertion that an unsupported JPEG is written as its original,
-    ///     unchanged bytes.
+    ///     The reference side of the assertion that a CMYK JPEG is decoded rather than written as its
+    ///     stored bytes, and the source the arithmetic-coded fixture is derived from.
     /// </remarks>
     public static byte[] SourceCmykJpegBytes() => Convert.FromBase64String(CmykJpegBase64);
+
+    /// <summary>
+    ///     Gets the PNG file <see cref="WithEmbeddedPng"/> embeds, so its pixels can be compared with
+    ///     what the extractor writes.
+    /// </summary>
+    /// <returns>A fresh copy of the PNG bytes.</returns>
+    /// <remarks>A new array on every call, so a test cannot disturb another through it. Pure apart from the allocation.</remarks>
+    public static byte[] SourcePngBytes() => Convert.FromBase64String(PngBase64);
 
     /// <summary>
     ///     Gets the color the JPEG 2000 fixture's codestream holds at a pixel.
@@ -186,25 +227,26 @@ public static class PdfFixtures
     /// </summary>
     /// <returns>The bytes of the built document.</returns>
     /// <remarks>
-    ///     The decode-and-re-encode case: the embedded stream is a sample buffer rather than an image
-    ///     file, so producing a usable artifact requires re-encoding and must be labeled as such.
+    ///     The lossless case as a real PDF writer produces it: the embedded stream is the PNG's
+    ///     compressed image data with a PNG predictor, so a usable PNG is made by carrying it
+    ///     unchanged into a new PNG container, with no pixel decoded (see <see cref="SourcePngBytes"/>).
     /// </remarks>
     public static byte[] WithEmbeddedPng() => Build("DocDown Embedded Png", (_, content) =>
     {
         ShowText(content, "A document with a chart.", 12, 40, 700);
-        content.DrawImage(PdfImage.FromPng(Convert.FromBase64String(PngBase64)), 30, 400, 100, 100);
+        content.DrawImage(PdfImage.FromPng(SourcePngBytes()), 30, 400, 100, 100);
     });
 
     /// <summary>
-    ///     Builds a one-page PDF embedding a CMYK JPEG the image decoder does not support, plus text.
+    ///     Builds a one-page PDF embedding a CMYK JPEG, plus text.
     /// </summary>
     /// <returns>The bytes of the built document.</returns>
     /// <remarks>
-    ///     The JPEG fallback case: the decoder cannot decode four-component JPEG data, yet the stored
-    ///     stream is still a complete JPEG file, so the extractor writes it unchanged and notes that it
-    ///     was not decoded.
+    ///     The CMYK case: the stored stream is a complete JPEG file, but its four-component data is
+    ///     not a faithful picture for a typical viewer, so the extractor must deliver it decoded to
+    ///     PNG with nothing to explain.
     /// </remarks>
-    public static byte[] WithUnsupportedJpeg() => Build("DocDown Cmyk Jpeg", (_, content) =>
+    public static byte[] WithCmykJpeg() => Build("DocDown Cmyk Jpeg", (_, content) =>
     {
         ShowText(content, "A document with a print-ready photograph.", 12, 40, 700);
         content.DrawImage(PdfImage.FromJpeg(SourceCmykJpegBytes()), 30, 400, 100, 100);
@@ -279,6 +321,65 @@ public static class PdfFixtures
             ShowText(content, "Printed copies are uncontrolled", 9, 40, 30);
         }
     });
+
+    /// <summary>
+    ///     Builds a one-page PDF with one line of visible text and one line drawn invisibly.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The hidden-text case: the second line is shown in text rendering mode 3 (neither filled
+    ///     nor stroked), the way a scanned page carries its recognized text layer under the scan.
+    ///     DocDown keeps hidden text in the page content, so both lines must reach the markdown.
+    /// </remarks>
+    public static byte[] WithInvisibleText() => Build("DocDown Invisible Text", (_, content) =>
+    {
+        ShowText(content, "The quick brown fox jumps over the lazy dog.", 12, 40, 700);
+        content.BeginText()
+            .SetFont(PdfStandardFont.Helvetica, 12)
+            .SetTextRenderingMode(PdfTextRenderingMode.Invisible)
+            .MoveText(40, 660)
+            .ShowText(InvisibleTextLine)
+            .EndText();
+    });
+
+    /// <summary>
+    ///     Builds a one-page PDF with one line of page text and a FreeText annotation whose text
+    ///     exists only in the annotation's appearance stream.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The annotation-appearance case: the annotation has no <c>/Contents</c>, so its appearance
+    ///     form is the only place <see cref="AnnotationAppearanceLine"/> exists. DocDown keeps
+    ///     annotation appearances out of the page body, so only the page text may reach the markdown.
+    ///     Built with PdfKit's writer: the appearance is a form XObject, and the annotation dictionary
+    ///     is added through the document's object model and listed in the page's <c>/Annots</c>.
+    /// </remarks>
+    public static byte[] WithAnnotationAppearanceText()
+    {
+        using var document = NewDocument("DocDown Annotation Appearance Text");
+        var page = document.AddPage(PdfPageSize.A4);
+        var content = page.BeginContent();
+        ShowText(content, "The quick brown fox jumps over the lazy dog.", 12, 40, 700);
+        content.Finish();
+
+        // The appearance stream draws the annotation's only text
+        var appearance = document.CreateFormXObject(new PdfRectangle(0, 0, 260, 30), null, null);
+        var form = appearance.BeginContent();
+        ShowText(form, AnnotationAppearanceLine, 12, 4, 10);
+        form.Finish();
+
+        // The FreeText annotation shows that appearance below the page text
+        var annotation = new PdfDictionary
+        {
+            ["Type"] = PdfName.Of("Annot"),
+            ["Subtype"] = PdfName.Of("FreeText"),
+            ["Rect"] = new PdfArray([new PdfInteger(40), new PdfInteger(600), new PdfInteger(300), new PdfInteger(630)]),
+            ["DA"] = PdfString.FromText("/F1 12 Tf 0 g"),
+            ["AP"] = new PdfDictionary { ["N"] = appearance.Reference! }
+        };
+        page.Dictionary["Annots"] = new PdfArray([document.AddObject(annotation)]);
+        return document.ToArray();
+    }
 
     /// <summary>
     ///     Builds a multi-page PDF whose pages repeat an unmarked running header and footer.
@@ -449,40 +550,450 @@ public static class PdfFixtures
 
     /// <summary>
     ///     Assembles a one-page PDF holding one Flate-compressed grayscale image a single pixel high
-    ///     and <see cref="OversizedImageWidth"/> pixels wide.
+    ///     and <see cref="VeryWideImageWidth"/> pixels wide.
     /// </summary>
     /// <returns>The bytes of the built document.</returns>
     /// <remarks>
-    ///     The image decoder cannot produce an image wider or taller than 8192 pixels, whatever pixel
-    ///     limit it is given. One row of samples is enough to cross that per-side ceiling, so this
-    ///     fixture exercises it while staying a few kilobytes in memory rather than a large file.
-    ///     Assembled by hand so the declared width is exact; nothing binary is committed.
+    ///     The image decoder limits the pixel count of an image, not its width or height, so a
+    ///     9000-pixel-wide row is well within its default budget and must be delivered. One row of
+    ///     samples keeps the image a few kilobytes in memory. Assembled by hand so the declared width
+    ///     is exact; nothing binary is committed.
     /// </remarks>
-    public static byte[] WithOversizedImage()
+    public static byte[] WithVeryWideImage() => FlateGrayImageDocument(VeryWideImageWidth, 1, VeryWideImageWidth);
+
+    /// <summary>
+    ///     Assembles a one-page PDF holding one Flate-compressed grayscale image that declares
+    ///     <see cref="BeyondPixelBudgetSide"/> by <see cref="BeyondPixelBudgetSide"/> pixels.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     Beyond the decoder's default pixel budget but within its hard cap. The decoder checks the
+    ///     declared size before reading any data, so the stream holds only a token row of samples and
+    ///     the fixture stays tiny.
+    /// </remarks>
+    public static byte[] WithImageBeyondDecoderPixelBudget() =>
+        FlateGrayImageDocument(BeyondPixelBudgetSide, BeyondPixelBudgetSide, 16);
+
+    /// <summary>
+    ///     Assembles a one-page PDF holding one Flate-compressed grayscale image that declares
+    ///     <see cref="BeyondHardCapWidth"/> by <see cref="BeyondHardCapHeight"/> pixels.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     Beyond the decoder's hard per-image cap, which no pixel limit raises. As with
+    ///     <see cref="WithImageBeyondDecoderPixelBudget"/> the stream holds only a token row of
+    ///     samples, because the declared size is refused before any data is read.
+    /// </remarks>
+    public static byte[] WithImageBeyondDecoderHardCap() =>
+        FlateGrayImageDocument(BeyondHardCapWidth, BeyondHardCapHeight, 16);
+
+    /// <summary>
+    ///     Assembles a one-page PDF holding one intact 1-bit grayscale PNG-predictor image of
+    ///     <see cref="BeyondPixelBudgetSide"/> by <see cref="BeyondPixelBudgetSide"/> pixels.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     Unlike <see cref="WithImageBeyondDecoderPixelBudget"/>, the stream holds every row of the
+    ///     declared size, each a filter-type byte of None and all-black samples, as a complete zlib
+    ///     stream: PdfKit can carry it unchanged into a PNG whose data inflates to exactly the rows
+    ///     declared. Only the decode budget then keeps the image from the lossless export. One bit per
+    ///     sample keeps the rows at about ten megabytes, and the zeros compress to a few kilobytes.
+    /// </remarks>
+    public static byte[] WithFlatePredictorImageBeyondDecoderPixelBudget() =>
+        FlatePredictorBlackImageDocument(BeyondPixelBudgetSide, BeyondPixelBudgetSide);
+
+    /// <summary>
+    ///     Assembles a one-page PDF holding one intact 1-bit grayscale PNG-predictor image of
+    ///     <see cref="BeyondHardCapWidth"/> by <see cref="BeyondHardCapHeight"/> pixels.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     Beyond the decoder's hard per-image cap, with every declared row present as in
+    ///     <see cref="WithFlatePredictorImageBeyondDecoderPixelBudget"/>, so a caller limit that
+    ///     admits it would let the lossless export deliver an image the decoder refuses unless the
+    ///     export is held to the same hard cap. One bit per sample keeps the rows at about 75
+    ///     megabytes, which compress to well under a megabyte.
+    /// </remarks>
+    public static byte[] WithFlatePredictorImageBeyondDecoderHardCap() =>
+        FlatePredictorBlackImageDocument(BeyondHardCapWidth, BeyondHardCapHeight);
+
+    /// <summary>
+    ///     Assembles a one-page PDF holding one all-black 1-bit grayscale image stored as complete
+    ///     Flate data with a PNG predictor.
+    /// </summary>
+    /// <param name="width">The width in pixels.</param>
+    /// <param name="height">The height in pixels.</param>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The rows are written to the compressor one at a time, so the uncompressed image is never
+    ///     held in memory at once. Pure apart from the allocation.
+    /// </remarks>
+    private static byte[] FlatePredictorBlackImageDocument(int width, int height)
     {
-        // One row of mid-gray samples, Flate-compressed as the image's only filter
+        // Each row is a None filter-type byte and the packed zero (black) samples of one bit each
+        var row = new byte[1 + ((width + 7) / 8)];
         using var compressed = new MemoryStream();
         using (var zlib = new ZLibStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
         {
-            zlib.Write(Enumerable.Repeat((byte)0x80, OversizedImageWidth).ToArray());
+            for (var index = 0; index < height; index++)
+            {
+                zlib.Write(row);
+            }
         }
 
-        var samples = compressed.ToArray();
-        var content = "q 500 0 0 10 30 400 cm /Im1 Do Q\n"u8.ToArray();
-        var width = OversizedImageWidth.ToString(CultureInfo.InvariantCulture);
+        return SingleImageDocument(
+            compressed.ToArray(),
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"/Width {width} /Height {height} /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /FlateDecode "
+                + $"/DecodeParms << /Predictor 15 /Colors 1 /BitsPerComponent 1 /Columns {width} >> "));
+    }
 
-        var body = new List<(string Header, byte[]? Stream)>
+    /// <summary>
+    ///     Assembles a one-page PDF holding one Flate-compressed 8-bit grayscale image of a declared size.
+    /// </summary>
+    /// <param name="width">The declared width in pixels.</param>
+    /// <param name="height">The declared height in pixels.</param>
+    /// <param name="sampleCount">The number of mid-gray samples actually stored.</param>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     Shared by the size fixtures so they differ only in the declared size and the stored sample
+    ///     count. The stream uses no PNG predictor, so a PNG file cannot carry it unchanged and it
+    ///     always reaches the image decoder, whose limits these fixtures exercise. Pure apart from
+    ///     the allocation.
+    /// </remarks>
+    private static byte[] FlateGrayImageDocument(int width, int height, int sampleCount)
+    {
+        // Mid-gray samples, Flate-compressed as the image's only filter
+        var samples = Deflate(Enumerable.Repeat((byte)0x80, sampleCount).ToArray());
+        return SingleImageDocument(
+            samples,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"/Width {width} /Height {height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode "));
+    }
+
+    /// <summary>
+    ///     Compresses bytes into a zlib stream, the encoding of a PDF <c>FlateDecode</c> filter.
+    /// </summary>
+    /// <param name="data">The bytes to compress.</param>
+    /// <returns>The zlib-wrapped deflate stream.</returns>
+    /// <remarks>Shared by every hand-built Flate fixture. Pure apart from the allocation.</remarks>
+    private static byte[] Deflate(byte[] data)
+    {
+        using var compressed = new MemoryStream();
+        using (var zlib = new ZLibStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
         {
-            ("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n", null),
-            ("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n", null),
-            ("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R "
-             + "/Resources << /XObject << /Im1 4 0 R >> >> >>\nendobj\n", null),
-            ($"4 0 obj\n<< /Type /XObject /Subtype /Image /Width {width} /Height 1 /ColorSpace /DeviceGray "
-             + $"/BitsPerComponent 8 /Filter /FlateDecode /Length {samples.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", samples),
-            ($"5 0 obj\n<< /Length {content.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", content)
-        };
+            zlib.Write(data);
+        }
 
-        return Assemble(body);
+        return compressed.ToArray();
+    }
+
+    /// <summary>
+    ///     Gets the color the hand-built Flate RGB fixtures hold at a pixel.
+    /// </summary>
+    /// <param name="x">The zero-based column, 0 to 7.</param>
+    /// <param name="y">The zero-based row, 0 to 7.</param>
+    /// <returns>The red, green, and blue samples: a horizontal red ramp, a vertical green ramp, and constant blue.</returns>
+    /// <remarks>
+    ///     States the pixels the fixtures were written from, so a written PNG is checked against the
+    ///     true content of the source rather than against the extractor's own output. Pure.
+    /// </remarks>
+    public static (byte R, byte G, byte B) FlateRgbPixelAt(int x, int y) =>
+        ((byte)(x * 32), (byte)(y * 32), 0x80);
+
+    /// <summary>
+    ///     Gets the exact compressed stream the PNG-predictor fixtures store as their image data.
+    /// </summary>
+    /// <returns>
+    ///     The zlib stream of the 8 by 8 RGB samples of <see cref="FlateRgbPixelAt"/>, each row
+    ///     prefixed with its PNG filter-type byte (None for even rows, Up for odd rows).
+    /// </returns>
+    /// <remarks>
+    ///     This is the reference side of the lossless-export assertion: it is computed here from the
+    ///     known pixels, independently of PdfKit, so a test can require the written PNG's image data
+    ///     to be byte-identical to it. Two filter types are mixed so the data is a genuine PNG
+    ///     predictor stream rather than plain samples with zero bytes in front. Deterministic for a
+    ///     given runtime, which is all the comparison needs because both sides use the same bytes.
+    ///     Pure apart from the allocation.
+    /// </remarks>
+    public static byte[] FlatePredictorStreamBytes() => Deflate(PredictedRgbRows());
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose 8 by 8 RGB image is Flate data with a PNG predictor.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The lossless case: a PNG file stores exactly this kind of data, so PdfKit can carry the
+    ///     stream unchanged as the PNG's image data (<see cref="FlatePredictorStreamBytes"/>), and the
+    ///     extractor must write that PNG and label it rewrapped rather than decode it.
+    /// </remarks>
+    public static byte[] WithFlatePredictorImage() => SingleImageDocument(
+        FlatePredictorStreamBytes(), FlatePredictorEntries);
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose PNG-predictor RGB image carries a soft mask.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     A PNG file cannot carry a separate soft mask, so PdfKit refuses the export and the image
+    ///     must be decoded, the mask becoming the PNG's alpha channel (see <see cref="SoftMaskAlphaAt"/>).
+    /// </remarks>
+    public static byte[] WithFlatePredictorImageWithSoftMask() => SingleImageDocument(
+        FlatePredictorStreamBytes(), FlatePredictorEntries + "/SMask 6 0 R ", SoftMaskObject());
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose PNG-predictor RGB image carries an explicit stencil mask.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The <c>/Mask</c> stream is a 1-bit stencil whose set bits mask out the left half of the
+    ///     image (see <see cref="SoftMaskAlphaAt"/>, which states the same transparency). A PNG file
+    ///     cannot carry a separate mask image, so PdfKit refuses the export and the image must be
+    ///     decoded, the stencil becoming the PNG's alpha channel.
+    /// </remarks>
+    public static byte[] WithFlatePredictorImageWithStencilMask() => SingleImageDocument(
+        FlatePredictorStreamBytes(),
+        FlatePredictorEntries + "/Mask 6 0 R ",
+        ("6 0 obj\n<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /ImageMask true /Length 8 >>\nstream\n",
+            Enumerable.Repeat((byte)0xF0, 8).ToArray()));
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose PNG-predictor RGB image declares an inverting <c>/Decode</c> array.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     A PNG file has no decode array, so the stored samples rewrapped would show the colors
+    ///     un-inverted. PdfKit refuses the export and the image must be decoded as the page draws it.
+    /// </remarks>
+    public static byte[] WithFlatePredictorImageWithDecodeArray() => SingleImageDocument(
+        FlatePredictorStreamBytes(), FlatePredictorEntries + "/Decode [1 0 1 0 1 0] ");
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose PNG-predictor RGB image carries a color-key mask range.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The mask makes transparent every pixel whose red sample is 0 to 40 (the two leftmost
+    ///     columns, see <see cref="FlateRgbPixelAt"/>), for any green and blue. A PNG transparency
+    ///     chunk names exact colors only, never a range, so PdfKit refuses the export and the image
+    ///     must be decoded with the mask as its alpha channel.
+    /// </remarks>
+    public static byte[] WithFlatePredictorImageWithColorKeyRange() => SingleImageDocument(
+        FlatePredictorStreamBytes(), FlatePredictorEntries + "/Mask [0 40 0 255 0 255] ");
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose PNG-predictor RGB image has lost the second half of its stream.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     PdfKit does not inflate data it exports, so it would carry this damaged stream into a PNG
+    ///     that viewers show damaged. The extractor must detect that the data does not hold the whole
+    ///     image and not write such a PNG; the image decoder then reports it as undecodable.
+    /// </remarks>
+    public static byte[] WithFlatePredictorImageWithTruncatedData()
+    {
+        var stream = FlatePredictorStreamBytes();
+        return SingleImageDocument(stream[..(stream.Length / 2)], FlatePredictorEntries);
+    }
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose PNG-predictor RGB image ends with a wrong zlib checksum.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The stream is <see cref="FlatePredictorStreamBytes"/> with its four Adler-32 bytes
+    ///     inverted, so every row inflates but the checksum does not match. PdfKit would carry it
+    ///     into a PNG that strict PNG readers reject; the image decoder recovers the pixels as a PDF
+    ///     viewer does, so the image must be decoded instead.
+    /// </remarks>
+    public static byte[] WithFlatePredictorImageWithBadChecksum()
+    {
+        var stream = FlatePredictorStreamBytes();
+        for (var index = stream.Length - 4; index < stream.Length; index++)
+        {
+            stream[index] ^= 0xFF;
+        }
+
+        return SingleImageDocument(stream, FlatePredictorEntries);
+    }
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose PNG-predictor RGB image has lost only its zlib checksum.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The stream is <see cref="FlatePredictorStreamBytes"/> without its last four bytes: every
+    ///     row inflates, but the stream never ends with the Adler-32 checksum, which a strict PNG
+    ///     reader requires and a lenient inflate does not miss. The image must be decoded instead.
+    /// </remarks>
+    public static byte[] WithFlatePredictorImageWithoutChecksum() =>
+        SingleImageDocument(FlatePredictorStreamBytes()[..^4], FlatePredictorEntries);
+    /// <summary>
+    ///     Assembles a one-page PDF whose PNG-predictor RGB image tags one row with an unknown filter type.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The fourth row's filter-type byte is 7, which PNG does not define, in an otherwise intact
+    ///     stream with a correct checksum. A PNG carrying this data would be rejected by every PNG
+    ///     reader, so the extractor must not write it as a rewrapped PNG.
+    /// </remarks>
+    public static byte[] WithFlatePredictorImageWithBadRowFilter()
+    {
+        var rows = PredictedRgbRows();
+        rows[3 * (1 + (8 * 3))] = 7;
+        return SingleImageDocument(Deflate(rows), FlatePredictorEntries);
+    }
+
+    /// <summary>
+    ///     Gets the color the hand-built palette fixture holds at a pixel.
+    /// </summary>
+    /// <param name="x">The zero-based column, 0 to 7.</param>
+    /// <param name="y">The zero-based row, 0 to 7.</param>
+    /// <returns>The red, green, and blue samples: a checkerboard of red and blue.</returns>
+    /// <remarks>Pure.</remarks>
+    public static (byte R, byte G, byte B) IndexedPixelAt(int x, int y) =>
+        (x + y) % 2 == 0 ? ((byte)255, (byte)0, (byte)0) : ((byte)0, (byte)0, (byte)255);
+
+    /// <summary>
+    ///     Gets the exact compressed stream the palette fixture stores as its image data.
+    /// </summary>
+    /// <returns>The zlib stream of the predicted palette indices of <see cref="IndexedPixelAt"/>.</returns>
+    /// <remarks>
+    ///     Index 0 is red and index 1 blue. Computed independently of PdfKit, as
+    ///     <see cref="FlatePredictorStreamBytes"/> is. Pure apart from the allocation.
+    /// </remarks>
+    public static byte[] IndexedPredictorStreamBytes() =>
+        Deflate(PredictedRows(8, (x, y) => (x + y) % 2 == 0 ? (byte)0 : (byte)1));
+    /// <summary>
+    ///     Assembles a one-page PDF whose 8 by 8 palette image is Flate data with a PNG predictor.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The <c>/Indexed</c> color space has a two-entry <c>DeviceRGB</c> lookup (red, blue) and one
+    ///     8-bit index per pixel (see <see cref="IndexedPixelAt"/>). A PNG palette image carries
+    ///     exactly this, so PdfKit exports it with the lookup as a <c>PLTE</c> chunk and the stream
+    ///     unchanged, and the extractor must write it labeled rewrapped.
+    /// </remarks>
+    public static byte[] WithFlatePredictorIndexedImage() => SingleImageDocument(
+        IndexedPredictorStreamBytes(),
+        "/Width 8 /Height 8 /ColorSpace [/Indexed /DeviceRGB 1 <FF00000000FF>] /BitsPerComponent 8 "
+        + "/Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 1 /BitsPerComponent 8 /Columns 8 >> ");
+
+    /// <summary>
+    ///     Gets the gray level the hand-built grayscale fixture holds at a pixel.
+    /// </summary>
+    /// <param name="x">The zero-based column, 0 to 7.</param>
+    /// <param name="y">The zero-based row, 0 to 7.</param>
+    /// <returns>The gray sample, a ramp along the rows.</returns>
+    /// <remarks>Pure.</remarks>
+    public static byte GrayPixelAt(int x, int y) => (byte)(((y * 8) + x) * 4);
+
+    /// <summary>
+    ///     Gets the exact compressed stream the grayscale fixture stores as its image data.
+    /// </summary>
+    /// <returns>The zlib stream of the predicted samples of <see cref="GrayPixelAt"/>.</returns>
+    /// <remarks>
+    ///     Computed independently of PdfKit, as <see cref="FlatePredictorStreamBytes"/> is. Pure
+    ///     apart from the allocation.
+    /// </remarks>
+    public static byte[] GrayPredictorStreamBytes() => Deflate(PredictedRows(8, GrayPixelAt));
+    /// <summary>
+    ///     Assembles a one-page PDF whose 8 by 8 grayscale image is Flate data with a PNG predictor.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     A <c>DeviceGray</c> image with one 8-bit sample per pixel (see <see cref="GrayPixelAt"/>),
+    ///     which a grayscale PNG carries unchanged.
+    /// </remarks>
+    public static byte[] WithFlatePredictorGrayImage() => SingleImageDocument(
+        GrayPredictorStreamBytes(),
+        "/Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode "
+        + "/DecodeParms << /Predictor 15 /Colors 1 /BitsPerComponent 8 /Columns 8 >> ");
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose PNG-predictor RGB image carries a color-key mask of one exact color.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The mask makes transparent only the color (0, 0, 128), which is the top-left pixel of
+    ///     <see cref="FlateRgbPixelAt"/>. A PNG transparency chunk names exactly one color, so PdfKit
+    ///     can export this image with a <c>tRNS</c> chunk and the stream unchanged.
+    /// </remarks>
+    public static byte[] WithFlatePredictorImageWithExactColorKey() => SingleImageDocument(
+        FlatePredictorStreamBytes(), FlatePredictorEntries + "/Mask [0 0 0 0 128 128] ");
+    /// <summary>
+    ///     Assembles a one-page PDF whose 8 by 8 RGB image is Flate data without a predictor.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The compressed-sample case: without a PNG predictor no image format stores this data as it
+    ///     is, so PdfKit refuses the export and the image must be decoded and re-encoded as PNG, and
+    ///     labeled as such.
+    /// </remarks>
+    public static byte[] WithFlateSampleImage()
+    {
+        var samples = new byte[8 * 8 * 3];
+        for (var index = 0; index < 64; index++)
+        {
+            var (red, green, blue) = FlateRgbPixelAt(index % 8, index / 8);
+            samples[index * 3] = red;
+            samples[(index * 3) + 1] = green;
+            samples[(index * 3) + 2] = blue;
+        }
+
+        return SingleImageDocument(
+            Deflate(samples), "/Width 8 /Height 8 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode ");
+    }
+
+
+    /// <summary>
+    ///     Builds the PNG-predicted rows of the 8 by 8 RGB samples of <see cref="FlateRgbPixelAt"/>.
+    /// </summary>
+    /// <returns>Each row's filter-type byte followed by its 24 filtered sample bytes.</returns>
+    /// <remarks>
+    ///     Even rows use filter type 0 (None) and odd rows type 2 (Up: each byte minus the byte above
+    ///     it, modulo 256). Pure apart from the allocation.
+    /// </remarks>
+    private static byte[] PredictedRgbRows() => PredictedRows(
+        8 * 3,
+        (index, y) =>
+        {
+            var (red, green, blue) = FlateRgbPixelAt(index / 3, y);
+            return (index % 3) switch
+            {
+                0 => red,
+                1 => green,
+                _ => blue
+            };
+        });
+
+    /// <summary>
+    ///     Builds the PNG-predicted rows of 8 rows of 8-bit samples.
+    /// </summary>
+    /// <param name="rowBytes">The number of sample bytes in one row.</param>
+    /// <param name="sampleAt">The sample byte at a zero-based index within a row and a zero-based row.</param>
+    /// <returns>Each row's filter-type byte followed by its filtered sample bytes.</returns>
+    /// <remarks>
+    ///     Even rows use filter type 0 (None) and odd rows type 2 (Up: each byte minus the byte above
+    ///     it, modulo 256), so every predictor fixture is a genuine mix of filter types. Pure apart
+    ///     from the allocation.
+    /// </remarks>
+    private static byte[] PredictedRows(int rowBytes, Func<int, int, byte> sampleAt)
+    {
+        var rows = new List<byte>();
+        for (var y = 0; y < 8; y++)
+        {
+            var up = y % 2 == 1;
+            rows.Add(up ? (byte)2 : (byte)0);
+            for (var index = 0; index < rowBytes; index++)
+            {
+                rows.Add(up ? unchecked((byte)(sampleAt(index, y) - sampleAt(index, y - 1))) : sampleAt(index, y));
+            }
+        }
+
+        return [.. rows];
     }
 
     /// <summary>
@@ -903,42 +1414,6 @@ public static class PdfFixtures
         "/Width 8 /Height 8 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Decode [1 0 1 0 1 0] /Filter /DCTDecode ");
 
     /// <summary>
-    ///     Assembles a one-page PDF whose unsupported CMYK JPEG is stored inside a Flate layer.
-    /// </summary>
-    /// <returns>The bytes of the document.</returns>
-    /// <remarks>
-    ///     The filter chain is <c>[/FlateDecode /DCTDecode]</c>: the JPEG file is compressed again
-    ///     for transport. Undoing the Flate layer leaves exactly the source CMYK JPEG, so the fallback
-    ///     must write those bytes, not the compressed stream.
-    /// </remarks>
-    public static byte[] WithFlateWrappedUnsupportedJpeg()
-    {
-        using var compressed = new MemoryStream();
-        using (var zlib = new ZLibStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
-        {
-            zlib.Write(SourceCmykJpegBytes());
-        }
-
-        return SingleImageDocument(
-            compressed.ToArray(),
-            "/Width 8 /Height 8 /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter [/FlateDecode /DCTDecode] ");
-    }
-
-    /// <summary>
-    ///     Assembles a one-page PDF whose JPEG is wrapped in a transport filter nothing implements.
-    /// </summary>
-    /// <returns>The bytes of the document.</returns>
-    /// <remarks>
-    ///     The filter chain is <c>[/UnknownDecode /DCTDecode]</c>. The decoder reports the image as
-    ///     unsupported, which would normally send a <c>DCTDecode</c> image to the JPEG fallback, but
-    ///     the unknown layer cannot be undone, so no JPEG file can be read out of the stream. The
-    ///     image must be reported as undecodable rather than written as bytes that are not a JPEG.
-    /// </remarks>
-    public static byte[] WithUnreadableUnsupportedJpeg() => SingleImageDocument(
-        SourceCmykJpegBytes(),
-        "/Width 8 /Height 8 /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter [/UnknownDecode /DCTDecode] ");
-
-    /// <summary>
     ///     Assembles a one-page PDF whose JPEG 2000 image declares a smaller size than it holds.
     /// </summary>
     /// <returns>The bytes of the document.</returns>
@@ -979,19 +1454,168 @@ public static class PdfFixtures
         SoftMaskObject());
 
     /// <summary>
-    ///     Assembles a one-page PDF whose CMYK JPEG, which the decoder does not support, carries a soft mask.
+    ///     Assembles a one-page PDF whose CMYK JPEG carries a soft mask.
     /// </summary>
     /// <returns>The bytes of the document.</returns>
     /// <remarks>
-    ///     The decoder refuses the CMYK data, which would normally send the image to the JPEG
-    ///     fallback, but the stored JPEG file cannot carry the mask's transparency. Writing it would
-    ///     deliver an opaque picture the page does not draw, so the image must be reported as
-    ///     undecodable instead.
+    ///     Neither the CMYK data nor the mask's transparency survives in the stored JPEG file, so the
+    ///     faithful delivery is a decoded PNG whose color is converted to RGB and whose alpha channel
+    ///     is the mask (see <see cref="SoftMaskAlphaAt"/>).
     /// </remarks>
-    public static byte[] WithSoftMaskedUnsupportedJpeg() => SingleImageDocument(
+    public static byte[] WithSoftMaskedCmykJpeg() => SingleImageDocument(
         SourceCmykJpegBytes(),
         "/Width 8 /Height 8 /ColorSpace /DeviceCMYK /BitsPerComponent 8 /SMask 6 0 R /Filter /DCTDecode ",
         SoftMaskObject());
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose JPEG declares an arithmetic-coded frame.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The source CMYK JPEG with its baseline start-of-frame marker (<c>FFC0</c>) rewritten as an
+    ///     arithmetic-coded one (<c>FFC9</c>). The decoder supports only baseline and progressive
+    ///     8-bit Huffman JPEG data, and typical viewers cannot show arithmetic-coded JPEGs either, so
+    ///     the image must be reported as undecodable with the decoder's reason — never written as its
+    ///     stored bytes.
+    /// </remarks>
+    public static byte[] WithArithmeticCodedJpeg()
+    {
+        var jpeg = SourceCmykJpegBytes();
+        var frame = jpeg.AsSpan().IndexOf([(byte)0xFF, (byte)0xC0]);
+        jpeg[frame + 1] = 0xC9;
+        return SingleImageDocument(
+            jpeg, "/Width 8 /Height 8 /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter /DCTDecode ");
+    }
+
+    /// <summary>
+    ///     Gets the gray level the CCITT fixtures hold at a pixel.
+    /// </summary>
+    /// <param name="x">The zero-based column, 0 to 7.</param>
+    /// <param name="y">The zero-based row, 0 to 7; the image does not vary by row.</param>
+    /// <returns>255 (white) for the left half of the image, 0 (black) for the right half.</returns>
+    /// <remarks>States the rows the fixtures were coded from. Pure.</remarks>
+    public static byte CcittGrayAt(int x, int y) => x < 4 ? (byte)255 : (byte)0;
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose 8 by 8 black-and-white image is CCITT Group 3 one-dimensional data.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     Each row is coded as a white run of four (<c>1011</c>) followed by a black run of four
+    ///     (<c>011</c>), with no end-of-line codes, under <c>/K 0</c> (see <see cref="CcittGrayAt"/>).
+    ///     The bit string is coded by hand because nothing in the test dependencies writes CCITT data.
+    /// </remarks>
+    public static byte[] WithCcittGroup3Image() => SingleImageDocument(
+        CcittRows(endOfLine: false),
+        "/Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /CCITTFaxDecode "
+        + "/DecodeParms << /K 0 /Columns 8 /Rows 8 >> ");
+    /// <summary>
+    ///     Assembles a one-page PDF whose 8 by 8 black-and-white image is CCITT Group 3 one-dimensional
+    ///     data with an end-of-line code before every row.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The same rows as <see cref="WithCcittGroup3Image"/>, declared with <c>/EndOfLine true</c>.
+    ///     PdfKit can carry this data unchanged in a TIFF file, which many consumers cannot open, so the
+    ///     extractor must not write that TIFF; it must decode the image to PNG instead.
+    /// </remarks>
+    public static byte[] WithCcittGroup3EndOfLineImage() => SingleImageDocument(
+        CcittRows(endOfLine: true),
+        "/Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /CCITTFaxDecode "
+        + "/DecodeParms << /K 0 /Columns 8 /Rows 8 /EndOfLine true >> ");
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose 8 by 8 black-and-white image is CCITT Group 4 data.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The same rows as <see cref="WithCcittGroup3Image"/> (see <see cref="CcittGrayAt"/>), coded
+    ///     two-dimensionally under <c>/K -1</c> and ended with the end-of-block code. The first row,
+    ///     coded against the imaginary all-white row above the image, is a horizontal-mode pair of runs
+    ///     (<c>001</c>, a white run of four <c>1011</c>, a black run of four <c>011</c>); every later row
+    ///     repeats the row above, so its two changes are each coded in vertical mode with no offset
+    ///     (<c>1</c>). The bit string is coded by hand because nothing in the test dependencies
+    ///     writes CCITT data.
+    /// </remarks>
+    public static byte[] WithCcittGroup4Image()
+    {
+        var bits = new StringBuilder("0011011011");
+        for (var row = 1; row < 8; row++)
+        {
+            bits.Append("11");
+        }
+
+        return SingleImageDocument(
+            PackBits(bits.Append("000000000001000000000001")),
+            "/Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /CCITTFaxDecode "
+            + "/DecodeParms << /K -1 /Columns 8 /Rows 8 >> ");
+    }
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose 8 by 8 black-and-white image is CCITT Group 3
+    ///     two-dimensional data.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The same rows as <see cref="WithCcittGroup3Image"/> (see <see cref="CcittGrayAt"/>), coded
+    ///     under <c>/K 4</c>: each row starts with a tag bit, <c>1</c> for a one-dimensional row and
+    ///     <c>0</c> for a two-dimensional one, and a one-dimensional row is followed by at most three
+    ///     two-dimensional rows. Rows 1 and 5 are coded one-dimensionally, as a white run of four
+    ///     (<c>1011</c>) and a black run of four (<c>011</c>); every other row repeats the row above,
+    ///     so its two changes are each coded in vertical mode with no offset (<c>1</c>).
+    /// </remarks>
+    public static byte[] WithCcittGroup3TwoDimensionalImage()
+    {
+        var bits = new StringBuilder();
+        for (var row = 0; row < 8; row++)
+        {
+            bits.Append(row % 4 == 0 ? "1" + "1011" + "011" : "0" + "11");
+        }
+
+        return SingleImageDocument(
+            PackBits(bits),
+            "/Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /CCITTFaxDecode "
+            + "/DecodeParms << /K 4 /Columns 8 /Rows 8 >> ");
+    }
+
+    /// <summary>
+    ///     Codes the eight rows of the CCITT fixtures as Group 3 one-dimensional data.
+    /// </summary>
+    /// <param name="endOfLine">Whether each row is preceded by an end-of-line code (<c>000000000001</c>).</param>
+    /// <returns>The coded bits, packed most significant bit first and zero-padded to a whole byte.</returns>
+    /// <remarks>Pure apart from the allocation.</remarks>
+    private static byte[] CcittRows(bool endOfLine)
+    {
+        var bits = new StringBuilder();
+        for (var row = 0; row < 8; row++)
+        {
+            bits.Append(endOfLine ? "000000000001" : string.Empty).Append("1011").Append("011");
+        }
+
+        return PackBits(bits);
+    }
+
+    /// <summary>
+    ///     Packs a string of <c>0</c> and <c>1</c> characters into bytes.
+    /// </summary>
+    /// <param name="bits">The bits, most significant first; padded here with zeros to a whole byte.</param>
+    /// <returns>The packed bytes.</returns>
+    /// <remarks>Shared by the hand-coded CCITT fixtures. Mutates <paramref name="bits"/> by padding it.</remarks>
+    private static byte[] PackBits(StringBuilder bits)
+    {
+        while (bits.Length % 8 != 0)
+        {
+            bits.Append('0');
+        }
+
+        var bytes = new byte[bits.Length / 8];
+        for (var index = 0; index < bytes.Length; index++)
+        {
+            bytes[index] = Convert.ToByte(bits.ToString(index * 8, 8), 2);
+        }
+
+        return bytes;
+    }
 
     /// <summary>
     ///     Assembles a one-page PDF whose RGB JPEG is drawn through a DeviceN color space with a tint
@@ -1001,9 +1625,8 @@ public static class PdfFixtures
     /// <remarks>
     ///     The JPEG data itself is the decodable source JPEG, but the page reinterprets its three
     ///     components as colorants through a <c>/FunctionType 7</c> tint transform, which the decoder
-    ///     reports as an unsupported feature rather than unsupported JPEG data. The stored file does
-    ///     not show what the page draws, so it must not be written as a JPEG fallback; the image is
-    ///     reported as undecodable with the decoder's reason.
+    ///     reports as an unsupported feature. The stored file does not show what the page draws, so it
+    ///     must not be written; the image is reported as undecodable with the decoder's reason.
     /// </remarks>
     public static byte[] WithJpegThroughUnsupportedTintTransform() => SingleImageDocument(
         SourceJpegBytes(),

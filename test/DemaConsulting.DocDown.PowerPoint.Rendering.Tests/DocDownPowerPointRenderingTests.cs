@@ -73,9 +73,10 @@ public class DocDownPowerPointRenderingTests
     /// </summary>
     /// <remarks>
     ///     The page images are read pixel by pixel: the SVG-only picture must appear in the SVG's
-    ///     blue, the Office-shaped picture must be drawn, and the chart page must carry its colored
-    ///     columns. The managed extraction reads no chart data from a slide today, so for the chart
-    ///     slide only its text is asserted.
+    ///     blue, the Office-shaped picture must be drawn in the SVG's blue with no red from its
+    ///     raster fallback, and the chart page must carry its colored columns. The managed
+    ///     extraction reads no chart data from a slide today, so for the chart slide only its text
+    ///     is asserted.
     /// </remarks>
     [Fact]
     public async Task DocDownPowerPointRendering_Render_SvgAndChartSlides_RendersGraphicsAndExtractsContent()
@@ -99,7 +100,8 @@ public class DocDownPowerPointRenderingTests
         var withFallback = await ReadPageAsync(scratch, PptxRenderingFixtures.SvgWithFallbackSlideIndex);
         var svgOnly = await ReadPageAsync(scratch, PptxRenderingFixtures.SvgOnlySlideIndex);
         var chart = await ReadPageAsync(scratch, PptxRenderingFixtures.ChartSlideIndex);
-        Assert.True(RenderedImage.CountPixels(withFallback, RenderedImage.IsColored) > 0, "the Office-shaped picture page is blank");
+        Assert.True(RenderedImage.CountPixels(withFallback, RenderedImage.IsBlue) > 0, "the Office-shaped picture was not drawn from its SVG");
+        Assert.Equal(0, RenderedImage.CountPixels(withFallback, RenderedImage.IsRed));
         Assert.True(RenderedImage.CountPixels(svgOnly, RenderedImage.IsBlue) > 0, "the SVG-only picture was not drawn from its SVG");
         Assert.Equal(PptxRenderingFixtures.ChartValues.Count, RenderedImage.MeasureColoredBars(chart).Count);
 

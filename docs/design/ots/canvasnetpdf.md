@@ -19,8 +19,8 @@ In `DemaConsulting.DocDown.Pdf.Rendering`:
   returning a `DemaConsulting.CanvasNet.Canvas.Surface`; the page size is the rotation-adjusted crop
   box clipped to the media box, converted to pixels as `pixels = points * dpi / 72`
 
-The page count comes from `PdfKit.Core` rather than from `PdfDocument.PageCount`, because `CanvasNet.Pdf`
-0.3 refuses a document with no usable page, whereas a valid zero-page document is an ordinary input
+The page count comes from `PdfKit.Core` rather than from `PdfDocument.PageCount`, because `CanvasNet.Pdf` refuses a
+document with no usable page (its stable `pdf-no-pages` code), whereas a valid zero-page document is an ordinary input
 whose page count is zero.
 
 In `DemaConsulting.DocDown.Pdf`:
@@ -42,18 +42,30 @@ its usage is confined to `PageRenderer`: a stateless, per-call open-render-dispo
 this package's own. In the base package its usage is confined to `PdfImageExtractor`, one decode call per
 listed image against the document the extraction already opened.
 
-**Version 0.3 behavior.** `CanvasNet.Pdf` 0.3 sizes a page by its crop box clipped to its media box,
+**Behavior relied on.** `CanvasNet.Pdf` sizes a page by its crop box clipped to its media box,
 parses damaged files leniently, and fails closed — throws — for a document it cannot open, a wrong or
 missing password, an exhausted resource limit, or a document with no usable page. `PageRenderer`'s
-caller isolates each such fault as a plain note. The image decoder never throws for content; every
-image it cannot deliver is reported with a stable reason code and a plain-language reason, which
-`PdfImageExtractor` carries into its note. The decoder passes a JPEG through only when it judges the
-stored file faithful to the drawn image, and decodes any other JPEG it can (for example one with a
-`/Decode` inversion, or one with a soft, explicit, or color-key mask, which becomes the PNG's alpha channel) to PNG.
-Some JPEG data is not yet decodable — CMYK, YCCK, and RGB-component data
-(CanvasNet issue #248), and arithmetic-coded, 12-bit, or lossless JPEG — and is reported with the reason code
-`unsupported-jpeg`. Only for that code, on a `DCTDecode` image with no mask, does `PdfImageExtractor` write the stored
-JPEG file unchanged and say so in a note; a `DCTDecode` image refused with any other code is reported as undecodable.
+caller isolates each such fault as a plain note. When painting a page it draws a stencil mask in the
+current fill color, draws inline images, and converts CMYK to RGB the same way the image decoder does.
+
+The image decoder never throws for content; every image it cannot deliver is reported with a stable
+reason code (for example `unsupported-filter`, `unsupported-jpeg`, `invalid-image-data`,
+`invalid-compressed-data`, or `image-too-large`) and a plain-language reason that always ends with a
+period, which `PdfImageExtractor` quotes mid-sentence in its note without that period. The decoder
+passes a JPEG through only when it judges the stored file faithful to the drawn image, and decodes
+any other JPEG it can to PNG — for example one with a `/Decode` inversion, one with a soft,
+explicit, or color-key mask (which becomes the PNG's alpha channel), and CMYK, YCCK, or
+RGB-component data (reported as the `cmyk-to-rgb` conversion). It also decodes CCITT Group 3 (one-
+and two-dimensional) and Group 4 data. JPEG data that is not baseline or progressive 8-bit Huffman
+(arithmetic-coded, 12-bit, lossless, hierarchical) is reported with the reason code
+`unsupported-jpeg`, and JBIG2 data (CanvasNet issue #234) with `unsupported-filter`;
+`PdfImageExtractor` reports both as undecodable and writes nothing for them.
+
+A decode is limited by its pixel count, never by its width or height alone. `MaxPixels` left unset
+selects the default budget of 67,108,864 pixels per image or mask; a value raises or lowers it, up to
+a hard cap of 536,870,897 pixels that no value raises. The declared size is checked before any data
+is read, so an oversized image costs no decode work. A passed-through JPEG is not subject to the
+budget.
 
 **Version pinning.** The package reference is pinned to an exact version rather than a floating
 minimum, for the same reason `DemaConsulting.DocDown.Pdf` pins PdfKit — a floating reference could pick up a

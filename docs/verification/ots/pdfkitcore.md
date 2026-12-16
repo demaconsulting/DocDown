@@ -6,12 +6,14 @@ for this OTS item are defined in the PdfKit.Core OTS Software Requirements docum
 ### Required Functionality
 
 PdfKit.Core is the managed PDF parser `DemaConsulting.DocDown.Pdf` is built on and that
-`DemaConsulting.DocDown.Pdf.Rendering` opens documents with. It must parse PDF documents and give access to their
-pages without native binaries; list the images each page draws, image XObjects and inline images alike, with their
-dimensions, filters, and stored data; read annotations with their subtype, contents, and author while reporting
-unreadable entries rather than failing; expose the document information dictionary and page count and signal a
-dictionary it cannot load; and signal an encrypted document it cannot open, a feature it does not support (with a code
-that tells the two apart), and a repair it had to make, rather than returning corrupt content silently.
+`DemaConsulting.DocDown.Pdf.Rendering` opens documents with. It must parse PDF documents and give access to their pages
+without native binaries; list the images each page draws, image XObjects and inline images alike, with their dimensions,
+filters, and stored data; make a lossless PNG file from an image whose Flate data uses a PNG predictor, keeping that
+data byte-identical, and refuse an image a PNG cannot carry as the page draws it; read annotations with their subtype,
+contents, and author while reporting unreadable entries rather than failing; expose the document information dictionary
+and page count and signal a dictionary it cannot load; and signal an encrypted document it cannot open, a feature it
+does not support (with a code that tells the two apart), and a repair it had to make, rather than returning corrupt
+content silently.
 
 ### Verification Approach
 
@@ -52,17 +54,52 @@ declares no pages. Evidence for `DocDown-OTS-PdfKitCore`.
 
 **Tests**: `PdfImageExtractor_AddImage_DctImage_SetsPassthroughTransformHint`,
 `PdfImageExtractor_AddImage_AnyImage_PopulatesHintProvenanceFields`,
-`PdfImageExtractor_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote`,
-`PdfImageExtractor_Extract_FlateWrappedUnsupportedJpeg_WritesUnwrappedJpegWithNote`,
+`PdfImageExtractor_Extract_CmykJpeg_DecodesToPngWithoutNote`,
 `PdfImageExtractor_Extract_UndecodableEncoding_ReportsPlainNoteAndWritesNothingForIt`,
 `PdfImageExtractor_Extract_InlineImage_ListsAndDecodesToPng`
 
-Together these prove the parser lists every drawn image with its declared dimensions (8 by 8) and its filter chain;
-that the stored JPEG bytes it exposes for the fallback are byte-identical to the embedded CMYK JPEG, including after it
-undoes a Flate layer in front of the JPEG; that an image with an encoding nothing can decode (JBIG2) is still listed —
-two found, one written — rather than dropped; and that an inline image written in the content stream (`BI` ... `ID` ...
-`EI`) is listed and its samples delivered, decoding to the known checkerboard. Evidence for
+Together these prove the parser lists every drawn image with its declared dimensions (8 by 8), its filter chain, and its
+stored data (the passed-through JPEG is byte-identical to the embedded source, and a CMYK JPEG listed with its
+`DeviceCMYK` dictionary is decoded through the document it came from); that an image with an encoding nothing can decode
+(JBIG2) is still listed — two found, one written — rather than dropped; and that an inline image written in the content
+stream (`BI` ... `ID` ... `EI`) is listed and its samples delivered, decoding to the known checkerboard. Evidence for
 `DocDown-OTS-PdfKitCore-ImageListing`.
+
+#### Lossless image export
+
+**Tests**: `PdfImageExtractor_Extract_FlatePredictorImage_WritesPngWhoseImageDataIsTheStreamData`,
+`PdfImageExtractor_Extract_WriterEmbeddedPng_WritesRewrappedPngOfTheSourcePixels`,
+`PdfImageExtractor_Extract_FlatePredictorIndexedImage_WritesRewrappedPaletteImage`,
+`PdfImageExtractor_Extract_FlatePredictorGrayImage_WritesRewrappedGrayImage`,
+`PdfImageExtractor_Extract_FlatePredictorImageWithExactColorKey_WritesRewrappedPngWithTransparency`,
+`DocDownPdf_Extract_FlatePredictorImage_WritesLosslessPngLabeledRewrapped`
+
+The first proves that for an 8-by-8 RGB image stored as Flate data with a PNG predictor, the PNG PdfKit.Core exports
+carries the stored stream as its image data byte for byte — compared with the stream the fixture computed from the
+known pixels, independently of PdfKit — in a minimal `IHDR`, `IDAT`, `IEND` container, and decodes to those
+pixels. The second proves the same for a PNG PdfKit.Core's own writer embedded, checked pixel by pixel against the
+source PNG. The next three prove the export of the other layouts a PNG carries: a palette image exported with its
+lookup as a `PLTE` chunk, a grayscale image, and an image with a one-color color-key mask exported with a `tRNS`
+chunk that makes exactly that color transparent, each with the stored stream as its image data. The system test
+proves the lossless PNG reaches `images/` with its stored data intact and the manifest label `rewrappedToPng`.
+Evidence for `DocDown-OTS-PdfKitCore-ImageExport`.
+
+PdfKit.Core does not check the compressed data it exports: it carries a truncated stream, or one whose zlib checksum
+is wrong, into a PNG without detecting either (PdfKit issue #51 asks for the export to validate the data itself).
+That limit is not claimed of PdfKit.Core here. DocDown's own integrity check, which keeps such a PNG from being
+written, is verified at the unit level under `DocDownPdf-PdfImageExtractor-RewrapsOnlyWholeUndamagedData` (see
+*PdfImageExtractor Verification Design*).
+
+#### Refusal of an image a PNG cannot carry
+
+**Tests**: `PdfImageExtractor_Extract_FlatePredictorImageWithSoftMask_DecodesToPngWithAlpha`,
+`PdfImageExtractor_Extract_FlatePredictorImageWithStencilMask_DecodesToPngWithAlpha`,
+`PdfImageExtractor_Extract_FlatePredictorImageWithColorKeyRange_DecodesToPngWithAlpha`,
+`PdfImageExtractor_Extract_FlatePredictorImageWithDecodeArray_DecodesInvertedPng`
+
+These prove the export is refused — the image is delivered decoded rather than rewrapped — for a PNG-predictor image
+with a soft mask, an explicit stencil mask, a color-key range, and an inverting decode array, each decoded with the
+transparency or inversion the page applies. Evidence for `DocDown-OTS-PdfKitCore-ImageExportRefusal`.
 
 #### Annotations
 

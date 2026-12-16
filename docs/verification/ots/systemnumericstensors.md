@@ -5,7 +5,7 @@ Requirements for this OTS item are defined in the System.Numerics.Tensors OTS So
 
 ### Required Functionality
 
-System.Numerics.Tensors is the Microsoft library CanvasNet 0.3 depends on. No DocDown code calls it; DocDown relies
+System.Numerics.Tensors is the Microsoft library CanvasNet depends on. No DocDown code calls it; DocDown relies
 on the pixel work CanvasNet does with it — image decoding and page and slide rasterization — and on it shipping as a
 managed assembly with no native asset.
 
