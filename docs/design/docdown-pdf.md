@@ -23,8 +23,9 @@ The system is flat: it has no subsystems. Five units divide the work.
   analysis, writes the headings a tagged document declares, emits page markers, places image links
   under the page they came from, counts the headings and paragraphs it wrote, and notes any page
   whose text a layout limit cut short.
-- **PdfImageExtractor** lists the images each selected page draws, decodes each one through
-  CanvasNet.Pdf's single-image decoder (a JPEG whose stored file faithfully represents the drawn image
+- **PdfImageExtractor** lists the images each selected page draws, writes an image a PNG can carry
+  losslessly as PdfKit's PNG export of its stored data (labeled rewrapped to PNG), decodes every other
+  one through CanvasNet.Pdf's single-image decoder (a JPEG whose stored file faithfully represents the drawn image
   is passed through; every other image it can decode, including a JPEG the page modifies when drawing
   it and a CMYK or YCCK JPEG, becomes a PNG), counts every image found before any decision is taken,
   and emits plain notes for undecodable images and size-limit skips.
@@ -143,7 +144,10 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   page yields paragraphs only, never a heading guessed from appearance.
 - **Truthful image naming.** The extension and media type always describe the bytes written. A
   `DCTDecode` image whose stored bytes are a JPEG file that faithfully represents the drawn image is
-  written through unchanged; a JPEG the page modifies when drawing it (a `/Decode` inversion, a
+  written through unchanged; an image whose Flate data uses a PNG predictor, inflates intact with a
+  matching checksum, and carries no mask or decode array a PNG cannot express, is written as a PNG
+  whose image data is that stored data, unchanged, and labeled rewrapped to PNG — neither the
+  document's own file nor a decode; a JPEG the page modifies when drawing it (a `/Decode` inversion, a
   non-device color space, a transparency mask, and the like), JPEG 2000, and every other encoding the
   decoder supports (including CMYK and YCCK JPEG data) are decoded to PNG, with any mask as the PNG's
   alpha channel. An image the decoder cannot deliver — including a JPEG coding it cannot read, which

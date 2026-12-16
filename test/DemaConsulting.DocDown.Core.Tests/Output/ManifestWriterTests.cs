@@ -19,18 +19,18 @@ public class ManifestWriterTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     /// <summary>
-    ///     Proves the manifest declares schema version 3.2.
+    ///     Proves the manifest declares schema version 3.3.
     /// </summary>
     [Fact]
-    public async Task ManifestWriter_WriteAsync_AnyRun_DeclaresSchemaVersionThreePointTwo()
+    public async Task ManifestWriter_WriteAsync_AnyRun_DeclaresSchemaVersionThreePointThree()
     {
         // Arrange / Act: a produced text run serialized to a manifest
         using var temp = new TempScratch();
         var folder = await RunProducedAsync(temp, WriteText);
         using var document = await ParseManifestAsync(folder);
 
-        // Assert: the reduced manifest shape pins the 3.2 schema
-        Assert.Equal("3.2", document.RootElement.GetProperty("schemaVersion").GetString());
+        // Assert: the reduced manifest shape pins the 3.3 schema
+        Assert.Equal("3.3", document.RootElement.GetProperty("schemaVersion").GetString());
     }
 
     /// <summary>
@@ -337,6 +337,24 @@ public class ManifestWriterTests
     }
 
     /// <summary>
+    ///     Proves an image whose compressed data was carried unchanged into a new PNG container
+    ///     reaches the manifest as the camelCase <c>rewrappedToPng</c> value.
+    /// </summary>
+    [Fact]
+    public async Task ManifestWriter_WriteAsync_RewrappedToPngImage_SerializesCamelCaseTransform()
+    {
+        // Arrange / Act: a run whose single image was rewrapped into a PNG without decoding
+        using var temp = new TempScratch();
+        var folder = await RunProducedAsync(temp, WriteRewrappedImage);
+        using var document = await ParseManifestAsync(folder);
+
+        // Assert: the image transform is serialized with its own camelCase value
+        var image = Assert.Single(document.RootElement.GetProperty("images").EnumerateArray().ToList());
+        Assert.Equal("rewrappedToPng", image.GetProperty("transform").GetString());
+        Assert.Equal("image/png", image.GetProperty("mediaType").GetString());
+    }
+
+    /// <summary>
     ///     Proves image referrer sets, template provenance, and descriptions reach the manifest.
     /// </summary>
     [Fact]
@@ -465,6 +483,21 @@ public class ManifestWriterTests
         await sink.AddImageAsync(
             bytes,
             new ImageHint("figure", "image/png", Transform: ImageTransform.DecodedToPng),
+            CancellationToken.None);
+    }
+
+    /// <summary>
+    ///     Writes text plus one image whose compressed data was rewrapped into a PNG container.
+    /// </summary>
+    /// <param name="sink">The sink to write through.</param>
+    /// <returns>A task that completes when the writes finish.</returns>
+    private static async ValueTask WriteRewrappedImage(IExtractionSink sink)
+    {
+        await sink.WriteContentAsync("# Document\n\nWith a rewrapped image.\n", CancellationToken.None);
+        using var bytes = new MemoryStream([2, 7, 1, 8, 2], writable: false);
+        await sink.AddImageAsync(
+            bytes,
+            new ImageHint("figure", "image/png", Transform: ImageTransform.RewrappedToPng),
             CancellationToken.None);
     }
 }

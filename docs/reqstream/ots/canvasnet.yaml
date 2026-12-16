@@ -35,7 +35,7 @@ sections:
               - PdfImageExtractor_AddImage_FlateImage_SetsDecodedToPngTransformHint
               - PdfImageExtractor_AddImage_JpxImage_SetsDecodedToPngTransformHint
               - PdfImageExtractor_Extract_InlineImage_ListsAndDecodesToPng
-              - DocDownPdf_Extract_FlateImage_IsLabeledDecodedToPng
+              - DocDownPdf_Extract_FlateSampleImage_IsLabeledDecodedToPng
               - PageRenderer_Render_SinglePage_ReturnsValidPng
               - PageRenderer_Render_CropBoxPartlyOutsideMediaBox_SizesToVisibleArea
               - PdfPageRenderingExtractor_ExtractAsync_RenderRequested_WritesPagePngs

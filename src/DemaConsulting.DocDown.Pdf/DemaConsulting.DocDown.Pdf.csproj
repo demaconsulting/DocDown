@@ -61,7 +61,8 @@
   <!-- Runtime Dependencies -->
   <ItemGroup>
     <!-- DemaConsulting.PdfKit.Core is the managed PDF parser this package is built on (document
-         open, pages, document information, annotations, and the image listing), and
+         open, pages, document information, annotations, the image listing, and the lossless
+         export of a PNG-compatible image's stored data into a PNG file), and
          DemaConsulting.PdfKit.Layout supplies the word, block, reading-order, and tagged-heading
          analysis the text extractor renders from. Both are pinned to an exact version because
          PdfKit is pre-1.0 and its public API may change on any pre-release; a floating reference

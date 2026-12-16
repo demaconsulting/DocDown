@@ -13,13 +13,16 @@
 # manifest schema 2.0 no longer carries a completeness verdict.
 #
 # SCHEMA VERSION HISTORY: DocDownCore-Output-ManifestWriter-SchemaVersion is an active requirement
-# (not superseded) that tracks the declared schema version, currently 3.2. The declared value moved
+# (not superseded) that tracks the declared schema version, currently 3.3. The declared value moved
 # from 2.0 to 3.0 when the digests, environment block, and requested-options echo were removed,
 # because a consumer pinned to 2.0 would otherwise meet a manifest missing fields that schema
 # promised. It moved to 3.1 when the reviewComments array and reviewCommentsPath were added: a purely
 # additive change raises the minor version because a consumer pinned to 3.0 still finds everything
 # 3.0 promised. It moved to 3.2 when the optional feature detail and the review-comment kind were
-# added, again purely additive.
+# added, again purely additive. It moved to 3.3 when the rewrappedToPng value of an image's transform
+# was added: a new value of an existing field is an addition too, so passthrough and decodedToPng keep
+# exactly what they meant, and raising the minor version lets a consumer pinned to 3.2, which was
+# promised only those two values, tell the manifests apart.
 
 sections:
   - title: DocDownCore Requirements
@@ -29,14 +32,14 @@ sections:
           - title: ManifestWriter Requirements
             requirements:
               - id: DocDownCore-Output-ManifestWriter-SchemaVersion
-                title: ManifestWriter shall declare manifest schema version 3.2.
+                title: ManifestWriter shall declare manifest schema version 3.3.
                 justification: |
                   Machine consumers need an explicit schema version before they act on the file.
                   The minor version is raised for a purely additive change, so a consumer pinned to
                   3.0 still finds everything 3.0 promised; the major version is reserved for a
                   removal, which is the change that can actually break such a consumer.
                 tests:
-                  - ManifestWriter_WriteAsync_AnyRun_DeclaresSchemaVersionThreePointTwo
+                  - ManifestWriter_WriteAsync_AnyRun_DeclaresSchemaVersionThreePointThree
 
               - id: DocDownCore-Output-ManifestWriter-FeatureDetailAndKindSerialized
                 title: >-
@@ -114,6 +117,7 @@ sections:
                   machine-comparable vocabulary.
                 tests:
                   - ManifestWriter_WriteAsync_DecodedToPngImage_SerializesCamelCaseTransform
+                  - ManifestWriter_WriteAsync_RewrappedToPngImage_SerializesCamelCaseTransform
 
               - id: DocDownCore-Output-ManifestWriter-ImageReferrerFields
                 title: >-

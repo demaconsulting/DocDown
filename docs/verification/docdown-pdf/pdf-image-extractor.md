@@ -24,10 +24,15 @@ payloads, so the tests exercise the actual parser output the production code con
   JPEG, a JPEG with an inverting `/Decode` array, a JPEG with a soft mask of known opacity, a JPEG
   drawn through a tint transform the decoder does not support, a JPEG 2000 image that understates its
   size, a CCITT Group 3 image with known pixels, an inline image, a JBIG2 image, a one-row image 9000
-  pixels wide, an image declaring more pixels than the decoder's default budget, and an image
-  declaring more pixels than its hard per-image cap
+  pixels wide, an image declaring more pixels than the decoder's default budget, an image
+  declaring more pixels than its hard per-image cap, an 8-by-8 RGB image of known pixels stored as
+  Flate data with a PNG predictor (plainly, with a soft mask, with a stencil mask, with a color-key
+  range, with an inverting `/Decode` array, and with its stream cut in half), the same pixels as Flate
+  data without a predictor, a PNG embedded by PdfKit's own writer, and a CCITT Group 3 image with
+  end-of-line codes
 - **Assertions on PNG output**: by media type, transform, dimensions, and decoded pixels — never by
-  PNG bytes, which may differ between .NET runtimes
+  the bytes of a decoded PNG, which may differ between .NET runtimes. A rewrapped PNG's image data is
+  compared byte for byte with the stream the fixture stored, because no codec produced it
 - **Filesystem**: none; all writes go to the recording sink
 - **Mocking**: the sink is a test double; the parser (PdfKit) and the image decoder (CanvasNet.Pdf) are
   real
@@ -38,7 +43,15 @@ payloads, so the tests exercise the actual parser output the production code con
 Per IEC 62304 Section 5.5.2, a `PdfImageExtractor` unit test run passes when a stored JPEG that is
 faithful to the drawn image is handed to the sink unchanged and labeled as a passthrough; when a JPEG
 the page modifies when drawing it is decoded to PNG instead, with a soft mask carried as the PNG's
-alpha channel; when a compressed-sample image, and an
+alpha channel; when an image whose Flate data uses a PNG predictor is handed over as a PNG whose image data is
+byte-identical to the stored stream, showing the image's pixels and labeled as rewrapped to PNG, for an
+RGB, a palette, and a grayscale image and for one whose one-color color key becomes a `tRNS` chunk; when
+such an image carrying a soft mask, a stencil mask, a color-key range, or an inverting decode array is
+decoded instead, with the transparency or inversion the page applies; when such an image whose stream
+is truncated, or has a row tagged with an unknown filter type, is not written and is reported as
+undecodable; when such an image whose zlib checksum is wrong or missing is decoded to a valid PNG
+instead of rewrapped; when a CCITT image PdfKit could wrap in a
+TIFF file is decoded to PNG instead; when a compressed-sample image, and an
 inline image, is handed over as PNG and labeled as decoded to PNG; when a JPEG 2000 codestream is
 decoded to a PNG with the codestream's size and pixels and no note; when a CMYK JPEG, with or without
 a soft mask, is decoded to PNG (the mask as alpha) rather than written as its stored bytes; when a
@@ -68,10 +81,91 @@ passthrough. Evidence for `DocDownPdf-PdfImageExtractor-JpegPassthrough` and
 
 **Test**: `PdfImageExtractor_AddImage_FlateImage_SetsDecodedToPngTransformHint`
 
-Proves a sample-backed image is written as a decodable 8-by-8 PNG and labeled as a
-decode-and-re-encode. Evidence for
+Proves an image stored as Flate data without a PNG predictor, which no image format stores as it is,
+is written as an 8-by-8 PNG of its known pixels and labeled as a decode-and-re-encode. Evidence for
 `DocDownPdf-PdfImageExtractor-DecodesToPng` and
 `DocDownPdf-PdfImageExtractor-RecordsTransformProvenance`.
+
+#### A PNG-predictor image is written losslessly as a rewrapped PNG
+
+**Tests**: `PdfImageExtractor_Extract_FlatePredictorImage_WritesPngWhoseImageDataIsTheStreamData`,
+`PdfImageExtractor_AddImage_FlatePredictorImage_SetsRewrappedToPngTransformHint`,
+`PdfImageExtractor_Extract_WriterEmbeddedPng_WritesRewrappedPngOfTheSourcePixels`
+
+Prove an 8-by-8 RGB image stored as Flate data with a PNG predictor (rows mixing the None and Up
+filters) is handed over as an `image/png` whose concatenated `IDAT` data equals, byte for byte, the
+stream the fixture computed from the known pixels independently of PdfKit and of this unit, in a
+container of exactly `IHDR`, `IDAT`, and `IEND`; that it decodes to those pixels, carries no note,
+and is labeled `RewrappedToPng` with its 8-by-8 size; and that a PNG PdfKit's own writer embedded is
+likewise written as a rewrapped PNG whose every pixel matches the source PNG. Evidence for
+`DocDownPdf-PdfImageExtractor-ExportsLosslessPng` and
+`DocDownPdf-PdfImageExtractor-RecordsTransformProvenance`.
+
+#### Palette, grayscale, and exactly color-keyed PNG-predictor images are written losslessly
+
+**Tests**: `PdfImageExtractor_Extract_FlatePredictorIndexedImage_WritesRewrappedPaletteImage`,
+`PdfImageExtractor_Extract_FlatePredictorGrayImage_WritesRewrappedGrayImage`,
+`PdfImageExtractor_Extract_FlatePredictorImageWithExactColorKey_WritesRewrappedPngWithTransparency`
+
+An 8-by-8 `/Indexed` image with a two-entry RGB lookup and one index per pixel, an 8-by-8
+`DeviceGray` image, and the RGB predictor image with a `/Mask` naming one exact color. Prove each is
+labeled `RewrappedToPng` with no note and carries its stored stream as its image data: the palette
+image in an `IHDR`, `PLTE`, `IDAT`, `IEND` container showing the colors its indices select (which
+exercises the one-channel row length of the integrity check), the grayscale image showing its known
+gray levels, and the color-keyed image with a `tRNS` chunk that makes only the keyed pixel
+transparent. Evidence for `DocDownPdf-PdfImageExtractor-ExportsLosslessPng`.
+
+#### A PNG-predictor image a PNG cannot carry as drawn is decoded instead
+
+**Tests**: `PdfImageExtractor_Extract_FlatePredictorImageWithSoftMask_DecodesToPngWithAlpha`,
+`PdfImageExtractor_Extract_FlatePredictorImageWithStencilMask_DecodesToPngWithAlpha`,
+`PdfImageExtractor_Extract_FlatePredictorImageWithColorKeyRange_DecodesToPngWithAlpha`,
+`PdfImageExtractor_Extract_FlatePredictorImageWithDecodeArray_DecodesInvertedPng`
+
+The same predictor stream with a soft mask, with an explicit stencil mask, with a color-key range, and
+with an inverting `/Decode` array. Prove each is labeled `DecodedToPng` — so the lossless export was
+not used — with no note, and decodes with the left half transparent (soft and stencil masks), the two
+keyed columns transparent (color-key range), or every sample inverted (decode array). Evidence for
+`DocDownPdf-PdfImageExtractor-ExportsLosslessPng`.
+
+#### A truncated PNG-predictor image is not written as a damaged PNG
+
+**Test**: `PdfImageExtractor_Extract_FlatePredictorImageWithTruncatedData_ReportsUndecodableNotWritten`
+
+The predictor stream has lost its second half; PdfKit would still export it, because it does not
+inflate the data. Proves nothing is written and the note is the decoding note naming `FlateDecode`
+and the image and carrying the decoder's reason, which names the truncation, so the integrity check
+sent the image to the decoder, which refused it. Evidence for
+`DocDownPdf-PdfImageExtractor-ExportsLosslessPng`.
+
+#### A PNG-predictor image with a damaged checksum is decoded, not rewrapped
+
+**Tests**: `PdfImageExtractor_Extract_FlatePredictorImageWithBadChecksum_DecodesToPngNotRewrapped`,
+`PdfImageExtractor_Extract_FlatePredictorImageWithoutChecksum_DecodesToPngNotRewrapped`
+
+The predictor stream with its four Adler-32 bytes inverted, and the same stream without them. Every
+row inflates in both, so a length check alone would accept the export, and strict PNG readers would
+reject the PNG PdfKit makes. Prove each image is written as a PNG labeled `DecodedToPng` whose own
+image data inflates with a matching checksum; the bad-checksum image carries no note and shows the
+image's known pixels, recovered by the decoder as a PDF viewer does, and the image without a checksum
+is not written with its stored stream. Evidence for `DocDownPdf-PdfImageExtractor-ExportsLosslessPng`.
+
+#### A PNG-predictor image with an unknown row filter type is not rewrapped
+
+**Test**: `PdfImageExtractor_Extract_FlatePredictorImageWithBadRowFilter_ReportsUndecodableNotRewrapped`
+
+The predictor stream with its fourth row tagged with filter type 7, which PNG does not define, and a
+correct checksum. Proves nothing is written and the decoding note names `FlateDecode` and the image,
+so the integrity check's row-tag check, not the checksum, kept the PNG every reader rejects from being
+written. Evidence for `DocDownPdf-PdfImageExtractor-ExportsLosslessPng`.
+
+#### A CCITT image exportable as TIFF is decoded to PNG
+
+**Test**: `PdfImageExtractor_Extract_CcittImageExportableAsTiff_DecodesToPngNotTiff`
+
+The CCITT Group 3 rows with end-of-line codes, which PdfKit can wrap in a TIFF file. Proves the image
+is written as an `image/png` labeled `DecodedToPng`, with no note, decoding to white left and black
+right. Evidence for `DocDownPdf-PdfImageExtractor-WritesOnlyPngOrJpeg`.
 
 #### Provenance fields are populated
 
@@ -95,8 +189,10 @@ point. Evidence for `DocDownPdf-PdfImageExtractor-DecodesJpeg2000ToPng`.
 
 Prove a CMYK JPEG is handed over as an 8-by-8 `image/png` labeled as decoded to PNG — not as the
 stored JPEG bytes — with no note, and that a CMYK JPEG carrying a soft mask decodes to a PNG whose
-alpha matches the mask (transparent left, opaque right). Evidence for
-`DocDownPdf-PdfImageExtractor-DecodesNonFaithfulJpegToPng` and `DocDown-OTS-CanvasNetPdf-ImageDecoding`.
+alpha matches the mask (transparent left, opaque right). PdfKit could export the CMYK JPEG as a JPEG
+file; the first test also shows that export is not used. Evidence for
+`DocDownPdf-PdfImageExtractor-DecodesNonFaithfulJpegToPng`, `DocDownPdf-PdfImageExtractor-WritesOnlyPngOrJpeg`,
+and `DocDown-OTS-CanvasNetPdf-ImageDecoding`.
 
 #### A JPEG the decoder cannot read is undecodable, not written
 
@@ -209,8 +305,9 @@ undecodable note, never the caller's size-limit note. Evidence for
 
 Prove a JPEG is delivered in the encoding the document stored it in, and a JPEG 2000 codestream beside
 a JPEG is delivered as a PNG, each with no note, because nothing was attempted that could not
-complete. Evidence for `DocDownPdf-PdfImageExtractor-JpegPassthrough` and
-`DocDownPdf-PdfImageExtractor-DecodesJpeg2000ToPng`.
+complete. The JPEG 2000 codestream is one PdfKit could carry unchanged in a `.jp2` file, so the PNG
+also shows that export is not written. Evidence for `DocDownPdf-PdfImageExtractor-JpegPassthrough`,
+`DocDownPdf-PdfImageExtractor-DecodesJpeg2000ToPng`, and `DocDownPdf-PdfImageExtractor-WritesOnlyPngOrJpeg`.
 
 #### Disabling embedded images attempts nothing
 

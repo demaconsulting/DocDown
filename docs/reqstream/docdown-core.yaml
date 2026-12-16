@@ -323,8 +323,9 @@ sections:
         title: The library shall record, for every extracted image, how that image was produced.
         tags: [system]
         justification: |
-          Image provenance matters whenever a consumer needs to distinguish the document's own bytes
-          from a decoded and re-encoded image representation.
+          Image provenance matters whenever a consumer needs to distinguish the document's own bytes,
+          the document's own compressed image data in a new container, and a decoded and re-encoded
+          image representation.
         children:
           - DocDownCore-Output-ImageProvenance
         tests:

@@ -150,7 +150,8 @@ Proves the built-in case names are `core.layout-invariance` and `core.manifest-s
 **Test**: `DocDownCore_Extract_ImageProvenance_ManifestRecordsTransformPerImage`
 
 Proves the manifest records each image's transform individually rather than flattening provenance to a
-single run-level claim.
+single run-level claim: a passthrough JPEG, a decoded-to-PNG image, and a rewrapped-to-PNG image each keep
+their own label and media type.
 
 ### Image referrers, the scalar alias, and the template flag reach the manifest
 

@@ -70,7 +70,7 @@ self-reported metadata, content features, notes, review comments, and environmen
 `ReviewCommentsWriter` writes `review-comments.md` only when the document carries reviewer comments,
 so the file's absence states that no review was found rather than an empty file asserting an empty
 review. `MetadataWriter` always writes `metadata.json`, omitting blank metadata fields while
-preserving authored values and their provenance. `ManifestWriter` emits schema version `3.2`, which
+preserving authored values and their provenance. `ManifestWriter` emits schema version `3.3`, which
 records the tool, scratch folder, source, selected extractor, document metadata,
 content features, image/page/part inventories, reviewer comments, notes, and any unreadable failure.
 `SummaryWriter` emits the fixed plain-text sections: title and gist, header, optional failure,
@@ -88,6 +88,9 @@ chapters:
   `LookedFor` zero-count case.
 - **`ImageHint`**, **`ImageTransform`**, **`ImageTextCandidate`**, **`ImageTextConfidence`**,
   **`ImageTextSource`**, and **`SelectedImageText`** — the image naming and provenance model.
+  `ImageTransform` is the closed set of ways bytes reach `images/`: `Passthrough` (the document's own
+  bytes), `RewrappedToPng` (the document's compressed image data unchanged in a new PNG container), and
+  `DecodedToPng` (decoded and re-encoded as PNG).
 - **`ContentPart`** and **`ContentPartKind`** — buffered content part identity.
 - **`ExtractionEnvironment`** and **`EnvironmentFact`** — runtime context for the run.
 - **`MetadataWriter`** — static helper that writes `metadata.json` with per-field provenance.

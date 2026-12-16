@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text.Json;
+using DemaConsulting.CanvasNet.Codecs;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.Pdf;
 using DemaConsulting.DocDown.Pdf.Tests.TestData;
@@ -256,15 +257,19 @@ public class DocDownPdfTests
     }
 
     /// <summary>
-    ///     Proves a Flate-compressed image is labeled as decoded to PNG, not as a passthrough.
+    ///     Proves a Flate-compressed sample image is labeled as decoded to PNG, not as a passthrough.
     /// </summary>
+    /// <remarks>
+    ///     The stream uses no PNG predictor, so no image format stores it as it is and it must be
+    ///     decoded and re-encoded.
+    /// </remarks>
     [Fact]
-    public async Task DocDownPdf_Extract_FlateImage_IsLabeledDecodedToPng()
+    public async Task DocDownPdf_Extract_FlateSampleImage_IsLabeledDecodedToPng()
     {
         // Arrange: a generated document whose image is stored as compressed samples, not as a file
         using var temp = new TempScratch();
         var engine = BuildEngine();
-        var input = WriteFixture(temp, "png.pdf", PdfFixtures.WithEmbeddedPng());
+        var input = WriteFixture(temp, "flate.pdf", PdfFixtures.WithFlateSampleImage());
         var scratch = Path.Join(temp.Path, "out");
 
         // Act: extract with the default preserve-encoding image policy
@@ -278,6 +283,55 @@ public class DocDownPdfTests
         Assert.Equal("image/png", entry.GetProperty("mediaType").GetString());
         Assert.Equal("decodedToPng", entry.GetProperty("transform").GetString());
         Assert.NotEqual("passthrough", entry.GetProperty("transform").GetString());
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves an image whose Flate data uses a PNG predictor is written losslessly as a PNG whose
+    ///     image data is byte-identical to the stream the PDF stored, labeled as rewrapped.
+    /// </summary>
+    /// <remarks>
+    ///     The expected bytes are computed by the fixture from the known pixels, independently of the
+    ///     extractor, so a PNG produced by decoding and re-encoding — whose compressed data would
+    ///     differ — fails on the bytes rather than passing on the label. The pixels are also checked,
+    ///     so the file is proven to be a viewable PNG of the right image, not just a container.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_FlatePredictorImage_WritesLosslessPngLabeledRewrapped()
+    {
+        // Arrange: a generated document whose RGB image is Flate data with a PNG predictor
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "predictor.pdf", PdfFixtures.WithFlatePredictorImage());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: one PNG is written, and its image data is exactly the stream the PDF stored
+        var written = Assert.Single(Directory.GetFiles(Path.Join(scratch, "images")));
+        Assert.EndsWith(".png", written, StringComparison.Ordinal);
+        var png = await File.ReadAllBytesAsync(written, Ct);
+        Assert.Equal(PdfFixtures.FlatePredictorStreamBytes(), PngChunks.ImageData(png));
+
+        // Assert: and the file shows the image's known pixels
+        using var surface = PngCodec.Load(new MemoryStream(png));
+        Assert.Equal((8, 8), (surface.Width, surface.Height));
+        foreach (var (x, y) in new[] { (0, 0), (7, 0), (0, 7), (7, 7), (3, 5) })
+        {
+            var pixel = surface[x, y];
+            Assert.Equal(PdfFixtures.FlateRgbPixelAt(x, y), (pixel.R, pixel.G, pixel.B));
+        }
+
+        // Assert: the manifest calls it a rewrapped PNG — neither the document's own bytes nor a decode
+        using var manifest = await ReadManifestAsync(scratch);
+        var entry = Assert.Single(manifest.RootElement.GetProperty("images").EnumerateArray().ToList());
+        Assert.Equal("image/png", entry.GetProperty("mediaType").GetString());
+        Assert.Equal("rewrappedToPng", entry.GetProperty("transform").GetString());
+
+        // Assert: the run is produced with nothing to explain
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Empty(result.Notes);
         ContractAssert.LayoutPresent(scratch);
     }
 
@@ -834,6 +888,7 @@ public class DocDownPdfTests
     [InlineData("multiPage")]
     [InlineData("jpeg")]
     [InlineData("png")]
+    [InlineData("flatePredictor")]
     [InlineData("undecodable")]
     [InlineData("jpeg2000")]
     [InlineData("cmykJpeg")]
@@ -1042,6 +1097,7 @@ public class DocDownPdfTests
         "multiPage" => PdfFixtures.MultiPage(3),
         "jpeg" => PdfFixtures.WithEmbeddedJpeg(),
         "png" => PdfFixtures.WithEmbeddedPng(),
+        "flatePredictor" => PdfFixtures.WithFlatePredictorImage(),
         "undecodable" => PdfFixtures.WithUndecodableImage(),
         "jpeg2000" => PdfFixtures.WithJpeg2000Image(),
         "cmykJpeg" => PdfFixtures.WithCmykJpeg(),

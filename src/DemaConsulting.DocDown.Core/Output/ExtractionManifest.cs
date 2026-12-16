@@ -6,7 +6,7 @@ namespace DemaConsulting.DocDown.Core;
 ///     The root data-transfer object for <c>manifest.json</c>: the machine-readable twin of the
 ///     human-readable summary.
 /// </summary>
-/// <param name="SchemaVersion">The manifest schema version (for example <c>3.2</c>).</param>
+/// <param name="SchemaVersion">The manifest schema version (for example <c>3.3</c>).</param>
 /// <param name="Tool">Identifies the tool and package that produced the manifest.</param>
 /// <param name="ScratchFolder">The absolute scratch folder the extraction wrote to.</param>
 /// <param name="ExtractedAtUtc">The extraction timestamp in ISO-8601 UTC form.</param>

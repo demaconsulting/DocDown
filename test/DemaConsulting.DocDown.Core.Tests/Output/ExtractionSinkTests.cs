@@ -442,6 +442,28 @@ public class ExtractionSinkTests
     }
 
     /// <summary>
+    ///     Proves a rewrapped-to-PNG transform reported by the extractor is preserved verbatim on the
+    ///     image record, distinct from both a passthrough and a decode.
+    /// </summary>
+    [Fact]
+    public async Task ExtractionSink_AddImageAsync_RewrappedToPngReported_RecordsTransform()
+    {
+        // Arrange: a sink over a prepared scratch folder
+        using var temp = new TempScratch();
+        var sink = NewSink(temp, new ExtractionOptions());
+        using var stream = new MemoryStream([7, 8, 9], writable: false);
+
+        // Act: add an image the extractor carried unchanged into a new PNG container
+        await sink.AddImageAsync(
+            stream, new ImageHint("image", "image/png", Transform: ImageTransform.RewrappedToPng), Ct);
+
+        // Assert: the claim is recorded as reported, and the file is named for its PNG media type
+        var image = Assert.Single(sink.Images);
+        Assert.Equal(ImageTransform.RewrappedToPng, image.Transform);
+        Assert.EndsWith(".png", image.Path, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Proves the descriptive text, its provenance, the source reference, and the template flag are
     ///     recorded on the image record.
     /// </summary>

@@ -14,7 +14,7 @@ package DocDownPdf_PdfImageExtractor {
         }
     }
 
-    // Enumerates each page's drawn images and their stored bytes and filters through PdfKit
+    // Enumerates each page's drawn images and their stored bytes and filters through PdfKit, and exports a PNG-compatible image losslessly
     dependency PdfImageExtractor to PdfKitCore;
     // Decodes each listed image to PNG, or passes a JPEG through, with CanvasNet.Pdf's single-image decoder
     dependency PdfImageExtractor to CanvasNetPdf;

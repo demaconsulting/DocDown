@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using DemaConsulting.CanvasNet.Codecs;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.Pdf.Tests.TestData;
@@ -47,6 +48,10 @@ public class PdfImageExtractorTests
     /// <summary>
     ///     Proves a compressed-sample image is re-encoded and labeled as such.
     /// </summary>
+    /// <remarks>
+    ///     The Flate stream uses no PNG predictor, so no image format stores it as it is: the lossless
+    ///     export is refused and the image is decoded.
+    /// </remarks>
     [Fact]
     public async Task PdfImageExtractor_AddImage_FlateImage_SetsDecodedToPngTransformHint()
     {
@@ -54,7 +59,7 @@ public class PdfImageExtractorTests
         var sink = new RecordingSink();
 
         // Act: extract its images
-        var result = await ExtractAsync(PdfFixtures.WithEmbeddedPng(), sink);
+        var result = await ExtractAsync(PdfFixtures.WithFlateSampleImage(), sink);
 
         // Assert: the bytes handed over are a PNG and are labeled as the re-encoding they are
         Assert.Equal(1, result.Written);
@@ -63,10 +68,426 @@ public class PdfImageExtractorTests
         Assert.Equal(ImageTransform.DecodedToPng, recorded.Hint.Transform);
         Assert.NotEqual(ImageTransform.Passthrough, recorded.Hint.Transform);
 
-        // Assert: and they really are a PNG of the embedded image's size
+        // Assert: and they really are a PNG of the embedded image's size and pixels
+        AssertFlateRgbPixels(recorded.Content);
+    }
+
+    /// <summary>
+    ///     Proves an image whose Flate data uses a PNG predictor is written as a PNG whose image data
+    ///     is byte-identical to the stored stream, with no pixel decoded.
+    /// </summary>
+    /// <remarks>
+    ///     The expected bytes come from the fixture, computed from the known pixels independently of
+    ///     PdfKit and of this unit, so a PNG re-encoded from decoded pixels — whose compressed data
+    ///     would differ — fails on the bytes.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_FlatePredictorImage_WritesPngWhoseImageDataIsTheStreamData()
+    {
+        // Arrange: a document whose RGB image is Flate data with a PNG predictor
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(PdfFixtures.WithFlatePredictorImage(), sink);
+
+        // Assert: one PNG is written, with nothing to explain
+        Assert.Equal(1, result.Written);
+        var recorded = Assert.Single(sink.Images);
+        Assert.Equal("image/png", recorded.Hint.MediaType);
+        Assert.Empty(sink.Notes);
+
+        // Assert: its image data is exactly the stream the PDF stored, inside a minimal PNG container
+        Assert.Equal(PdfFixtures.FlatePredictorStreamBytes(), PngChunks.ImageData(recorded.Content));
+        Assert.Equal(["IHDR", "IDAT", "IEND"], PngChunks.Types(recorded.Content));
+
+        // Assert: and it shows the image's known pixels
+        AssertFlateRgbPixels(recorded.Content);
+    }
+
+    /// <summary>
+    ///     Proves a losslessly exported PNG is labeled as rewrapped, with the image's size.
+    /// </summary>
+    [Fact]
+    public async Task PdfImageExtractor_AddImage_FlatePredictorImage_SetsRewrappedToPngTransformHint()
+    {
+        // Arrange: a document whose RGB image is Flate data with a PNG predictor
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        await ExtractAsync(PdfFixtures.WithFlatePredictorImage(), sink);
+
+        // Assert: the label is neither a passthrough of the document's bytes nor a decode
+        var hint = Assert.Single(sink.Images).Hint;
+        Assert.Equal(ImageTransform.RewrappedToPng, hint.Transform);
+        Assert.Equal(8, hint.WidthPx);
+        Assert.Equal(8, hint.HeightPx);
+    }
+
+    /// <summary>
+    ///     Proves a PNG that PdfKit's own writer embedded is written back losslessly, showing the
+    ///     source PNG's pixels.
+    /// </summary>
+    /// <remarks>
+    ///     The realistic producer case: a PDF writer stores a PNG's compressed data with a PNG
+    ///     predictor, so the extractor recovers a PNG without decoding it.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_WriterEmbeddedPng_WritesRewrappedPngOfTheSourcePixels()
+    {
+        // Arrange: a document built by PdfKit's writer from a known PNG
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        await ExtractAsync(PdfFixtures.WithEmbeddedPng(), sink);
+
+        // Assert: the image is a rewrapped PNG
+        var recorded = Assert.Single(sink.Images);
+        Assert.Equal("image/png", recorded.Hint.MediaType);
+        Assert.Equal(ImageTransform.RewrappedToPng, recorded.Hint.Transform);
+        Assert.Empty(sink.Notes);
+
+        // Assert: and every pixel matches the source PNG the document was built from
+        using var expected = PngCodec.Load(new MemoryStream(PdfFixtures.SourcePngBytes()));
+        using var actual = PngCodec.Load(new MemoryStream(recorded.Content));
+        Assert.Equal((expected.Width, expected.Height), (actual.Width, actual.Height));
+        for (var y = 0; y < expected.Height; y++)
+        {
+            for (var x = 0; x < expected.Width; x++)
+            {
+                Assert.Equal(
+                    (expected[x, y].R, expected[x, y].G, expected[x, y].B),
+                    (actual[x, y].R, actual[x, y].G, actual[x, y].B));
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Proves a PNG-predictor image with a soft mask is decoded with the mask as alpha rather
+    ///     than exported without it.
+    /// </summary>
+    /// <remarks>
+    ///     A PNG cannot carry a separate soft mask, so PdfKit refuses the export; were it accepted,
+    ///     the image would be labeled rewrapped and lose its transparency.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_FlatePredictorImageWithSoftMask_DecodesToPngWithAlpha()
+    {
+        // Arrange: a PNG-predictor image carrying a soft mask
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        await ExtractAsync(PdfFixtures.WithFlatePredictorImageWithSoftMask(), sink);
+
+        // Assert: the image is decoded, and its alpha channel is the mask
+        AssertDecodedWithLeftHalfTransparent(sink);
+    }
+
+    /// <summary>
+    ///     Proves a PNG-predictor image with an explicit stencil mask is decoded with the mask as
+    ///     alpha rather than exported without it.
+    /// </summary>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_FlatePredictorImageWithStencilMask_DecodesToPngWithAlpha()
+    {
+        // Arrange: a PNG-predictor image carrying a stencil /Mask stream
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        await ExtractAsync(PdfFixtures.WithFlatePredictorImageWithStencilMask(), sink);
+
+        // Assert: the image is decoded, and its alpha channel is the stencil
+        AssertDecodedWithLeftHalfTransparent(sink);
+    }
+
+    /// <summary>
+    ///     Proves a PNG-predictor image with a color-key mask range is decoded with the mask as alpha.
+    /// </summary>
+    /// <remarks>
+    ///     A PNG transparency chunk names exact colors only, so a range is a mask a PNG cannot
+    ///     represent and the export is refused.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_FlatePredictorImageWithColorKeyRange_DecodesToPngWithAlpha()
+    {
+        // Arrange: a PNG-predictor image whose color-key mask hides the two leftmost columns
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        await ExtractAsync(PdfFixtures.WithFlatePredictorImageWithColorKeyRange(), sink);
+
+        // Assert: the image is decoded, not rewrapped
+        var recorded = Assert.Single(sink.Images);
+        Assert.Equal(ImageTransform.DecodedToPng, recorded.Hint.Transform);
+        Assert.Empty(sink.Notes);
+
+        // Assert: and the keyed columns are transparent while the rest stay opaque
         using var surface = PngCodec.Load(new MemoryStream(recorded.Content));
-        Assert.Equal(8, surface.Width);
-        Assert.Equal(8, surface.Height);
+        foreach (var (x, y) in new[] { (0, 0), (1, 7), (2, 0), (7, 7) })
+        {
+            Assert.Equal(x < 2 ? 0 : 255, surface[x, y].A);
+        }
+    }
+
+    /// <summary>
+    ///     Proves a PNG-predictor image with an inverting <c>/Decode</c> array is decoded as the page
+    ///     draws it rather than exported with its colors un-inverted.
+    /// </summary>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_FlatePredictorImageWithDecodeArray_DecodesInvertedPng()
+    {
+        // Arrange: a PNG-predictor image whose decode array inverts every component
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        await ExtractAsync(PdfFixtures.WithFlatePredictorImageWithDecodeArray(), sink);
+
+        // Assert: the image is decoded, not rewrapped
+        var recorded = Assert.Single(sink.Images);
+        Assert.Equal(ImageTransform.DecodedToPng, recorded.Hint.Transform);
+        Assert.Empty(sink.Notes);
+
+        // Assert: and its pixels are the inverted samples the page shows
+        using var surface = PngCodec.Load(new MemoryStream(recorded.Content));
+        foreach (var (x, y) in new[] { (0, 0), (7, 0), (0, 7), (3, 5) })
+        {
+            var (red, green, blue) = PdfFixtures.FlateRgbPixelAt(x, y);
+            Assert.Equal(((byte)(255 - red), (byte)(255 - green), (byte)(255 - blue)), (surface[x, y].R, surface[x, y].G, surface[x, y].B));
+        }
+    }
+
+    /// <summary>
+    ///     Proves a PNG-predictor image whose stream is truncated is not written as a damaged PNG and
+    ///     is reported as undecodable with the decoder's reason.
+    /// </summary>
+    /// <remarks>
+    ///     PdfKit does not inflate the data it exports, so it would make a PNG from this stream that
+    ///     viewers show damaged. This unit checks the inflated data holds the whole image before
+    ///     accepting an export, so the truncation reaches the decoder, which reports it.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_FlatePredictorImageWithTruncatedData_ReportsUndecodableNotWritten()
+    {
+        // Arrange: a PNG-predictor image that has lost the second half of its stream
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(PdfFixtures.WithFlatePredictorImageWithTruncatedData(), sink);
+
+        // Assert: nothing is written for it
+        Assert.Equal(1, result.Found);
+        Assert.Equal(0, result.Written);
+        Assert.Empty(sink.Images);
+
+        // Assert: and the note is a decoding note naming the encoding, a reason, and the image
+        var note = SingleNoteMessage(sink);
+        Assert.Contains("could not be decoded", note, StringComparison.Ordinal);
+        Assert.Contains("FlateDecode (", note, StringComparison.Ordinal);
+        Assert.Contains("page 1 image 1", note, StringComparison.Ordinal);
+
+        // Assert: and the reason is the decoder's own, which names the truncation
+        Assert.Contains("truncated", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a PNG-predictor image whose stream ends with a wrong zlib checksum is decoded to a
+    ///     valid PNG rather than rewrapped into one strict PNG readers reject.
+    /// </summary>
+    /// <remarks>
+    ///     Every row inflates, so a length check alone would accept the export; PdfKit does not
+    ///     verify the checksum either. The image decoder recovers the pixels as a PDF viewer does,
+    ///     so the delivered PNG must be the decoded one, and its own image data must pass a
+    ///     checksum-verifying inflate.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_FlatePredictorImageWithBadChecksum_DecodesToPngNotRewrapped()
+    {
+        // Arrange: a PNG-predictor image whose Adler-32 checksum is wrong
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(PdfFixtures.WithFlatePredictorImageWithBadChecksum(), sink);
+
+        // Assert: one PNG is written, decoded rather than rewrapped, with nothing to explain
+        Assert.Equal(1, result.Written);
+        var recorded = Assert.Single(sink.Images);
+        Assert.Equal("image/png", recorded.Hint.MediaType);
+        Assert.Equal(ImageTransform.DecodedToPng, recorded.Hint.Transform);
+        Assert.Empty(sink.Notes);
+
+        // Assert: its image data is a valid zlib stream, and it shows the image's known pixels
+        AssertImageDataInflatesWithValidChecksum(recorded.Content);
+        AssertFlateRgbPixels(recorded.Content);
+    }
+
+    /// <summary>
+    ///     Proves a PNG-predictor image whose stream lacks its zlib checksum is not rewrapped.
+    /// </summary>
+    /// <remarks>
+    ///     .NET's inflate accepts a stream that stops before its checksum, so this proves the unit's
+    ///     own comparison of the computed checksum with the stream's last four bytes. The image is
+    ///     still delivered, by the decoder, as a PNG with a valid stream.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_FlatePredictorImageWithoutChecksum_DecodesToPngNotRewrapped()
+    {
+        // Arrange: a PNG-predictor image whose stream stops before its Adler-32 checksum
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        await ExtractAsync(PdfFixtures.WithFlatePredictorImageWithoutChecksum(), sink);
+
+        // Assert: the image is decoded rather than rewrapped, and its own stream is valid
+        var recorded = Assert.Single(sink.Images);
+        Assert.Equal(ImageTransform.DecodedToPng, recorded.Hint.Transform);
+        AssertImageDataInflatesWithValidChecksum(recorded.Content);
+        Assert.NotEqual(PdfFixtures.FlatePredictorStreamBytes()[..^4], PngChunks.ImageData(recorded.Content));
+    }
+    /// <summary>
+    ///     Proves a PNG-predictor image with a row tagged by an unknown filter type is not written as
+    ///     a rewrapped PNG.
+    /// </summary>
+    /// <remarks>
+    ///     The stream is otherwise intact and its checksum correct, so only the row-tag check stops
+    ///     the export; every PNG reader rejects such a row. The decoder then reports the image.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_FlatePredictorImageWithBadRowFilter_ReportsUndecodableNotRewrapped()
+    {
+        // Arrange: a PNG-predictor image whose fourth row is tagged with filter type 7
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(PdfFixtures.WithFlatePredictorImageWithBadRowFilter(), sink);
+
+        // Assert: nothing is written for it
+        Assert.Equal(1, result.Found);
+        Assert.Equal(0, result.Written);
+        Assert.Empty(sink.Images);
+
+        // Assert: and the note is a decoding note naming the encoding and the image
+        var note = SingleNoteMessage(sink);
+        Assert.Contains("could not be decoded", note, StringComparison.Ordinal);
+        Assert.Contains("FlateDecode (", note, StringComparison.Ordinal);
+        Assert.Contains("page 1 image 1", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a PNG-predictor palette image is written as a rewrapped PNG palette image.
+    /// </summary>
+    /// <remarks>
+    ///     A palette image has one sample, the index, per pixel, so this exercises the one-channel
+    ///     row length of the integrity check with a color image.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_FlatePredictorIndexedImage_WritesRewrappedPaletteImage()
+    {
+        // Arrange: a PNG-predictor image in an /Indexed color space
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        await ExtractAsync(PdfFixtures.WithFlatePredictorIndexedImage(), sink);
+
+        // Assert: one rewrapped PNG with a palette, carrying the stored stream unchanged
+        var recorded = Assert.Single(sink.Images);
+        Assert.Equal(ImageTransform.RewrappedToPng, recorded.Hint.Transform);
+        Assert.Empty(sink.Notes);
+        Assert.Equal(["IHDR", "PLTE", "IDAT", "IEND"], PngChunks.Types(recorded.Content));
+        Assert.Equal(PdfFixtures.IndexedPredictorStreamBytes(), PngChunks.ImageData(recorded.Content));
+
+        // Assert: and it shows the palette colors the indices select
+        using var surface = PngCodec.Load(new MemoryStream(recorded.Content));
+        foreach (var (x, y) in new[] { (0, 0), (1, 0), (0, 7), (7, 7), (3, 5) })
+        {
+            Assert.Equal(PdfFixtures.IndexedPixelAt(x, y), (surface[x, y].R, surface[x, y].G, surface[x, y].B));
+        }
+    }
+
+    /// <summary>
+    ///     Proves a PNG-predictor grayscale image is written as a rewrapped grayscale PNG.
+    /// </summary>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_FlatePredictorGrayImage_WritesRewrappedGrayImage()
+    {
+        // Arrange: a PNG-predictor image in DeviceGray
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        await ExtractAsync(PdfFixtures.WithFlatePredictorGrayImage(), sink);
+
+        // Assert: one rewrapped PNG carrying the stored stream unchanged
+        var recorded = Assert.Single(sink.Images);
+        Assert.Equal(ImageTransform.RewrappedToPng, recorded.Hint.Transform);
+        Assert.Empty(sink.Notes);
+        Assert.Equal(PdfFixtures.GrayPredictorStreamBytes(), PngChunks.ImageData(recorded.Content));
+
+        // Assert: and it shows the known gray levels
+        using var surface = PngCodec.Load(new MemoryStream(recorded.Content));
+        foreach (var (x, y) in new[] { (0, 0), (7, 0), (0, 7), (7, 7), (3, 5) })
+        {
+            var gray = PdfFixtures.GrayPixelAt(x, y);
+            Assert.Equal((gray, gray, gray), (surface[x, y].R, surface[x, y].G, surface[x, y].B));
+        }
+    }
+
+    /// <summary>
+    ///     Proves a PNG-predictor image with a color-key mask of one exact color is written as a
+    ///     rewrapped PNG whose transparency chunk keys that color.
+    /// </summary>
+    /// <remarks>
+    ///     Unlike a key range, one exact color is what a PNG <c>tRNS</c> chunk expresses, so the
+    ///     export keeps the image's transparency and needs no decode.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_FlatePredictorImageWithExactColorKey_WritesRewrappedPngWithTransparency()
+    {
+        // Arrange: a PNG-predictor image whose color key hides only its top-left color
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        await ExtractAsync(PdfFixtures.WithFlatePredictorImageWithExactColorKey(), sink);
+
+        // Assert: one rewrapped PNG with a transparency chunk, carrying the stored stream unchanged
+        var recorded = Assert.Single(sink.Images);
+        Assert.Equal(ImageTransform.RewrappedToPng, recorded.Hint.Transform);
+        Assert.Empty(sink.Notes);
+        Assert.Contains("tRNS", PngChunks.Types(recorded.Content));
+        Assert.Equal(PdfFixtures.FlatePredictorStreamBytes(), PngChunks.ImageData(recorded.Content));
+
+        // Assert: and only the keyed pixel is transparent
+        using var surface = PngCodec.Load(new MemoryStream(recorded.Content));
+        foreach (var (x, y) in new[] { (0, 0), (1, 0), (0, 1), (7, 7) })
+        {
+            Assert.Equal(x == 0 && y == 0 ? 0 : 255, surface[x, y].A);
+        }
+    }
+    /// <summary>
+    ///     Proves a CCITT image PdfKit could wrap in a TIFF file is decoded to PNG instead.
+    /// </summary>
+    /// <remarks>
+    ///     Only a PNG export is ever written: many consumers cannot open a TIFF file, so the export is
+    ///     discarded and the image decoded.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_CcittImageExportableAsTiff_DecodesToPngNotTiff()
+    {
+        // Arrange: a CCITT Group 3 image with end-of-line codes, which PdfKit can export as TIFF
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        await ExtractAsync(PdfFixtures.WithCcittGroup3EndOfLineImage(), sink);
+
+        // Assert: the image is a decoded PNG, never a TIFF
+        var recorded = Assert.Single(sink.Images);
+        Assert.Equal("image/png", recorded.Hint.MediaType);
+        Assert.Equal(ImageTransform.DecodedToPng, recorded.Hint.Transform);
+        Assert.Empty(sink.Notes);
+
+        // Assert: and its pixels are the coded rows, white left and black right
+        using var surface = PngCodec.Load(new MemoryStream(recorded.Content));
+        foreach (var (x, y) in new[] { (0, 0), (3, 4), (4, 0), (7, 7) })
+        {
+            Assert.Equal(PdfFixtures.CcittGrayAt(x, y), surface[x, y].R);
+        }
     }
 
     /// <summary>
@@ -707,6 +1128,54 @@ public class PdfImageExtractorTests
     /// <returns>The single recorded note message.</returns>
     /// <remarks>Used where one scenario is expected to explain itself with exactly one note.</remarks>
     private static string SingleNoteMessage(RecordingSink sink) => Assert.Single(sink.Notes).Message;
+
+    /// <summary>
+    ///     Asserts a PNG is the 8 by 8 image of <see cref="PdfFixtures.FlateRgbPixelAt"/>.
+    /// </summary>
+    /// <param name="png">The PNG bytes to check.</param>
+    /// <remarks>Checks corners and an interior point, by decoded pixels rather than by bytes.</remarks>
+    private static void AssertFlateRgbPixels(byte[] png)
+    {
+        using var surface = PngCodec.Load(new MemoryStream(png));
+        Assert.Equal((8, 8), (surface.Width, surface.Height));
+        foreach (var (x, y) in new[] { (0, 0), (7, 0), (0, 7), (7, 7), (3, 5) })
+        {
+            Assert.Equal(PdfFixtures.FlateRgbPixelAt(x, y), (surface[x, y].R, surface[x, y].G, surface[x, y].B));
+        }
+    }
+
+    /// <summary>
+    ///     Asserts the image data of a PNG is a zlib stream that inflates with a matching checksum.
+    /// </summary>
+    /// <param name="png">The PNG bytes to check.</param>
+    /// <remarks>
+    ///     <see cref="ZLibStream"/> verifies the Adler-32 checksum at the end of the stream and throws
+    ///     on a mismatch, as strict PNG readers do, so this stands in for one.
+    /// </remarks>
+    private static void AssertImageDataInflatesWithValidChecksum(byte[] png)
+    {
+        using var zlib = new ZLibStream(new MemoryStream(PngChunks.ImageData(png)), CompressionMode.Decompress);
+        zlib.CopyTo(Stream.Null);
+    }
+    /// <summary>
+    ///     Asserts the single recorded image was decoded to a PNG whose alpha channel makes its left
+    ///     half transparent and its right half opaque, with no note.
+    /// </summary>
+    /// <param name="sink">The sink the image was recorded into.</param>
+    /// <remarks>Shared by the masked-predictor tests, whose masks all state <see cref="PdfFixtures.SoftMaskAlphaAt"/>.</remarks>
+    private static void AssertDecodedWithLeftHalfTransparent(RecordingSink sink)
+    {
+        var recorded = Assert.Single(sink.Images);
+        Assert.Equal("image/png", recorded.Hint.MediaType);
+        Assert.Equal(ImageTransform.DecodedToPng, recorded.Hint.Transform);
+        Assert.Empty(sink.Notes);
+
+        using var surface = PngCodec.Load(new MemoryStream(recorded.Content));
+        foreach (var (x, y) in new[] { (0, 0), (3, 7), (4, 0), (7, 7) })
+        {
+            Assert.Equal(PdfFixtures.SoftMaskAlphaAt(x, y), surface[x, y].A);
+        }
+    }
 
     /// <summary>
     ///     Reads the width and height a PNG file declares in its header.

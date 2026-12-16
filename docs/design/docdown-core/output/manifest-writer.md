@@ -17,7 +17,7 @@ serialized object uses only strings, numbers, booleans, nulls, and lists.
 
 #### On-disk format
 
-`manifest.json` is emitted with schema version `3.2`, `\n` line endings, and UTF-8 without a byte
+`manifest.json` is emitted with schema version `3.3`, `\n` line endings, and UTF-8 without a byte
 order mark. The top-level shape contains:
 
 - `schemaVersion`
@@ -37,7 +37,7 @@ order mark. The top-level shape contains:
 - `notes`
 - `failure`
 
-The file contains only the schema 3.2 top-level fields listed above. Schema 3.0 dropped the
+The file contains only the schema 3.3 top-level fields listed above. Schema 3.0 dropped the
 `environment` block, the `requestedOptions` echo, and every SHA-256 digest, because the manifest
 describes the document that was extracted rather than the machine that ran the extraction or the
 arguments the caller supplied; `summary.txt` keeps its Environment section. The selected extractor
@@ -49,7 +49,10 @@ serialized, possibly empty, while `reviewCommentsPath` is null unless the condit
 actually written. Schema 3.2 added the optional `detail` member of a content feature (omitted when absent, used for
 the authors and date range of tracked changes) and the `kind` member of a reviewer-comment entry (`comment` or
 `revision`, because tracked changes are recorded alongside comments); both are additive, so a consumer pinned to 3.1
-still finds everything 3.1 promised.
+still finds everything 3.1 promised. Schema 3.3 added the `rewrappedToPng` value of an image's `transform`, for a
+PNG whose image data is the document's own compressed data in a new PNG container. A new value of an existing field
+is an addition too: `passthrough` and `decodedToPng` keep exactly the meaning 3.2 gave them, and raising the minor
+version lets a consumer pinned to 3.2, which was promised only those two values, tell the manifests apart.
 
 #### Key Methods
 
@@ -61,7 +64,8 @@ still finds everything 3.1 promised.
   **`BuildImages`**, **`BuildPages`**, **`BuildParts`**, **`BuildReviewComments`**, **`BuildNotes`**,
   and **`BuildFailure`** — focused mapping helpers.
 - **`FormatTimestamp`**, **`OutcomeString`**, **`BasisString`**, and **`TransformString`** —
-  projection helpers for stable schema strings.
+  projection helpers for stable schema strings. `TransformString` maps `ImageTransform.Passthrough`
+  to `passthrough`, `DecodedToPng` to `decodedToPng`, and `RewrappedToPng` to `rewrappedToPng`.
 
 #### Error Handling
 

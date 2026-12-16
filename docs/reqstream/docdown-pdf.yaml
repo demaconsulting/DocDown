@@ -66,8 +66,9 @@
 # DocDownPdf-PdfImageExtractor-WritesJpeg2000Passthrough); a JPEG is passed through unchanged only
 # when its stored file faithfully represents the drawn image, and is otherwise decoded to PNG
 # (DocDownPdf-ImagesKeepSourceEncoding); a JPEG the decoder can neither pass through nor decode is
-# reported as undecodable rather than written (DocDownPdf-UndecodableImagesUseNotes); headings come
-# from the heading
+# reported as undecodable rather than written (DocDownPdf-UndecodableImagesUseNotes); an image whose
+# Flate data uses a PNG predictor is written losslessly as a PNG carrying that data unchanged and
+# labeled rewrapped rather than decoded (DocDownPdf-LosslessPngImages); headings come from the heading
 # levels PdfKit derives from tagged structure (DocDownPdf-PdfTextExtractor-RendersTaggedHeadings);
 # a damaged PDF that PdfKit repairs with at least one page recovered is extracted with a note
 # rather than reported unreadable (DocDownPdf-RepairedDocumentUsesNote); a page whose text a
@@ -150,6 +151,7 @@ sections:
           - DocDownPdf-PdfImageExtractor-DecodesNonFaithfulJpegToPng
           - DocDownPdf-PdfImageExtractor-DecodesToPng
           - DocDownPdf-PdfImageExtractor-DecodesJpeg2000ToPng
+          - DocDownPdf-PdfImageExtractor-WritesOnlyPngOrJpeg
           - DocDownPdf-PdfImageExtractor-DecodesLargeImages
           - DocDownPdf-PdfTextExtractor-LinksImages
           - DocDownPdf-PdfImageExtractor-ReportsImageHints
@@ -162,25 +164,46 @@ sections:
           - DocDown-OTS-SystemNumericsTensors
         tests:
           - DocDownPdf_Extract_DctImage_RoundTripsByteIdenticalAsPassthrough
-          - DocDownPdf_Extract_FlateImage_IsLabeledDecodedToPng
+          - DocDownPdf_Extract_FlateSampleImage_IsLabeledDecodedToPng
           - DocDownPdf_Extract_Jpeg2000Image_IsDecodedToPng
 
       - id: DocDownPdf-ImageProvenance
         title: >-
           The system shall state, for every image it extracts, whether the bytes were passed through
-          unchanged or decoded and re-encoded.
+          unchanged, carried unchanged into a new PNG file, or decoded and re-encoded.
         tags: [system]
         justification: |
           A consumer deciding whether an extracted image is usable as evidence of the original needs
           to know whether it is the original. Describing a re-encoding as an unchanged copy would be
           false in the machine-readable record, and a record that is false anywhere is hard to rely
-          on anywhere.
+          on anywhere; so would describing a new PNG file around the document's own image data as
+          either the document's bytes or a decode.
         children:
           - DocDownPdf-PdfImageExtractor-RecordsTransformProvenance
         tests:
           - DocDownPdf_Extract_DctImage_RoundTripsByteIdenticalAsPassthrough
-          - DocDownPdf_Extract_FlateImage_IsLabeledDecodedToPng
+          - DocDownPdf_Extract_FlateSampleImage_IsLabeledDecodedToPng
+          - DocDownPdf_Extract_FlatePredictorImage_WritesLosslessPngLabeledRewrapped
           - DocDownPdf_Extract_Jpeg2000Image_IsDecodedToPng
+
+      - id: DocDownPdf-LosslessPngImages
+        title: >-
+          The system shall write an embedded image whose stored compressed data a PNG file can carry
+          unchanged as a PNG whose image data is byte-identical to the data the PDF stored, and
+          record it as rewrapped to PNG.
+        tags: [system]
+        justification: |
+          A PDF commonly stores a picture as Flate-compressed samples with a PNG predictor — the
+          very data a PNG file holds. Carrying that data unchanged into a PNG delivers the
+          document's own pixels losslessly, with no decode and no re-encode that could alter them,
+          and the manifest says exactly that: the image data is the document's, the PNG container
+          around it is new. An image the PNG could not carry as the page draws it, or whose stored
+          data is damaged, is decoded or reported as before.
+        children:
+          - DocDownPdf-PdfImageExtractor-ExportsLosslessPng
+          - DocDown-OTS-PdfKitCore-ImageExport
+        tests:
+          - DocDownPdf_Extract_FlatePredictorImage_WritesLosslessPngLabeledRewrapped
 
       - id: DocDownPdf-ReviewComments
         title: >-

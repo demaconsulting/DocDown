@@ -33,9 +33,10 @@ pages on request:
 
 - Text: Every page in reading order, as Markdown paragraphs and headings in content.md.
 - Embedded images: In images/, linked from the text. A JPEG image is copied unchanged (.jpg) when the
-  file shows exactly what the page draws; JPEG 2000, CMYK JPEG, other images, and a JPEG the page
-  changes (for example inverts or makes partly transparent) are decoded to PNG, keeping any
-  transparency. An image that cannot be decoded is listed as a note.
+  file shows exactly what the page draws; an image stored the way a PNG file stores it is copied
+  losslessly into a PNG; JPEG 2000, CMYK JPEG, other images, and a JPEG the page changes (for example
+  inverts or makes partly transparent) are decoded to PNG, keeping any transparency. An image that
+  cannot be decoded is listed as a note.
 - Annotations: Reviewer comments, in review-comments.md, located by page, such as `Page 12`.
 - Metadata: Title, author, dates, and the page count.
 - Page images: With --pages, from the `pdf-rendering` backend (more in [[page-images]]).

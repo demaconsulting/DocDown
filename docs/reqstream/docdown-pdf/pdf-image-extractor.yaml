@@ -89,6 +89,59 @@ sections:
               - PdfImageExtractor_Extract_CmykJpeg_DecodesToPngWithoutNote
               - PdfImageExtractor_Extract_SoftMaskedCmykJpeg_DecodesToPngWithAlpha
 
+          - id: DocDownPdf-PdfImageExtractor-ExportsLosslessPng
+            title: >-
+              PdfImageExtractor shall write an image whose stored compressed data a PNG file can carry
+              unchanged as a PNG whose image data is byte-identical to that stored data, report it as
+              rewrapped to PNG, and decode instead any image whose stored data is not a whole,
+              undamaged image or that the PNG cannot carry as the page draws it.
+            justification: |
+              Flate-compressed samples with a PNG predictor are exactly what a PNG file stores, so
+              copying them into a PNG container delivers the document's pixels with nothing decoded,
+              re-encoded, or approximated: the most faithful image DocDown can deliver short of the
+              document's own bytes. Reporting it as rewrapped keeps the provenance honest — the image
+              data is the document's own, the file around it is new. A soft mask, a stencil or
+              color-key mask a PNG cannot express, or a decode array would make that PNG show
+              something the page does not, and a damaged stream would make a PNG that viewers show
+              damaged (a truncated stream) or that strict PNG readers reject (a wrong zlib checksum, a
+              missing checksum, or a row tagged with an unknown filter type); such an image is decoded
+              instead, so the decoder delivers it as the page draws it or explains why it cannot.
+            children:
+              - DocDown-OTS-PdfKitCore-ImageExport
+              - DocDown-OTS-CanvasNetPdf-ImageDecoding
+            tests:
+              - PdfImageExtractor_Extract_FlatePredictorImage_WritesPngWhoseImageDataIsTheStreamData
+              - PdfImageExtractor_AddImage_FlatePredictorImage_SetsRewrappedToPngTransformHint
+              - PdfImageExtractor_Extract_WriterEmbeddedPng_WritesRewrappedPngOfTheSourcePixels
+              - PdfImageExtractor_Extract_FlatePredictorIndexedImage_WritesRewrappedPaletteImage
+              - PdfImageExtractor_Extract_FlatePredictorGrayImage_WritesRewrappedGrayImage
+              - PdfImageExtractor_Extract_FlatePredictorImageWithExactColorKey_WritesRewrappedPngWithTransparency
+              - PdfImageExtractor_Extract_FlatePredictorImageWithSoftMask_DecodesToPngWithAlpha
+              - PdfImageExtractor_Extract_FlatePredictorImageWithStencilMask_DecodesToPngWithAlpha
+              - PdfImageExtractor_Extract_FlatePredictorImageWithColorKeyRange_DecodesToPngWithAlpha
+              - PdfImageExtractor_Extract_FlatePredictorImageWithDecodeArray_DecodesInvertedPng
+              - PdfImageExtractor_Extract_FlatePredictorImageWithTruncatedData_ReportsUndecodableNotWritten
+              - PdfImageExtractor_Extract_FlatePredictorImageWithBadChecksum_DecodesToPngNotRewrapped
+              - PdfImageExtractor_Extract_FlatePredictorImageWithoutChecksum_DecodesToPngNotRewrapped
+              - PdfImageExtractor_Extract_FlatePredictorImageWithBadRowFilter_ReportsUndecodableNotRewrapped
+
+          - id: DocDownPdf-PdfImageExtractor-WritesOnlyPngOrJpeg
+            title: >-
+              PdfImageExtractor shall decode to PNG, rather than write as a JPEG 2000 or TIFF file, an
+              image whose stored data could be carried unchanged in such a file.
+            justification: |
+              PdfKit can wrap JPEG 2000 and CCITT data in JPEG 2000 and TIFF files without decoding
+              them, but many viewers and image libraries open neither format. A PNG every consumer
+              can read serves the reader better than a lossless file few can open, so only a PNG is
+              ever taken from the export; a JPEG export is not used either, because whether a stored
+              JPEG is a faithful picture is the image decoder's decision.
+            children:
+              - DocDown-OTS-CanvasNetPdf-ImageDecoding
+            tests:
+              - PdfImageExtractor_Extract_CcittImageExportableAsTiff_DecodesToPngNotTiff
+              - PdfImageExtractor_Extract_Jpeg2000Image_WritesPngWithoutNote
+              - PdfImageExtractor_Extract_CmykJpeg_DecodesToPngWithoutNote
+
           - id: DocDownPdf-PdfImageExtractor-DecodesToPng
             title: >-
               PdfImageExtractor shall produce a usable image file from an image stored as compressed
@@ -164,6 +217,7 @@ sections:
             tests:
               - PdfImageExtractor_AddImage_DctImage_SetsPassthroughTransformHint
               - PdfImageExtractor_AddImage_FlateImage_SetsDecodedToPngTransformHint
+              - PdfImageExtractor_AddImage_FlatePredictorImage_SetsRewrappedToPngTransformHint
 
           - id: DocDownPdf-PdfImageExtractor-ReportsImageHints
             title: >-

@@ -261,21 +261,29 @@ public partial class ScratchFolderTests
     }
 
     /// <summary>
-    ///     Proves a folder written under the newer additive schema is still recognized and its
+    ///     Proves a folder written under any newer additive schema is still recognized and its
     ///     conditional review-comments artifact is accounted for.
     /// </summary>
-    [Fact]
-    public void ScratchFolder_Prepare_PriorRunWithReviewComments_IsRecognizedAndCleaned()
+    /// <param name="schemaVersion">The additive schema version the prior run declared.</param>
+    /// <remarks>
+    ///     Covers each minor version raised since <c>3.0</c>, including the current one, so a folder
+    ///     a previous release wrote and a folder this release writes are both reusable.
+    /// </remarks>
+    [Theory]
+    [InlineData("3.1")]
+    [InlineData("3.2")]
+    [InlineData("3.3")]
+    public void ScratchFolder_Prepare_PriorRunWithReviewComments_IsRecognizedAndCleaned(string schemaVersion)
     {
-        // Arrange: a prior run that declared the 3.1 schema and wrote the conditional artifact
+        // Arrange: a prior run that declared the schema and wrote the conditional artifact
         using var temp = new TempScratch();
-        var target = Path.Join(temp.Path, "prior-3-1-run");
+        var target = Path.Join(temp.Path, "prior-run");
         Directory.CreateDirectory(target);
         File.WriteAllText(Path.Join(target, "summary.txt"), "summary");
         File.WriteAllText(Path.Join(target, "review-comments.md"), "# Review comments\n\n- **Ada** (Page 1): A remark.\n");
         File.WriteAllText(
             Path.Join(target, "manifest.json"),
-            DocDownManifest(target, schemaVersion: "3.1", reviewCommentsPath: "review-comments.md"));
+            DocDownManifest(target, schemaVersion: schemaVersion, reviewCommentsPath: "review-comments.md"));
 
         // Act: prepare over the proven DocDown folder
         var folder = ScratchFolder.Prepare(target, ScratchFolderMode.CleanIfDocDownFolder);

@@ -173,7 +173,7 @@ out/
   extracted, and Could not read. When an unreadable result is written to the layout, `summary.txt`
   also includes a Failure section. The Could not read section contains the recorded notes or the
   sentence `Nothing was left incomplete.`
-- **`manifest.json`** — the machine-readable twin of `summary.txt`. Its schema version is `3.2`.
+- **`manifest.json`** — the machine-readable twin of `summary.txt`. Its schema version is `3.3`.
   It carries a `notes` string array, a `reviewComments` array, and preserves the content inventory,
   image provenance, and
   metadata-facing details. It describes the document that was extracted and nothing else: there is
@@ -565,6 +565,12 @@ Every image `manifest.json` lists records how it was produced:
 - `passthrough` — the bytes are exactly what the document stored. A JPEG embedded in a PDF is
   usually already a complete JPEG file that shows exactly what the page draws, so it is copied out
   unchanged.
+- `rewrappedToPng` — the document stored its image data in exactly the form a PNG file holds (a
+  PDF image compressed with Flate and a PNG predictor, the way PDF writers usually store a PNG), so
+  that data was copied unchanged into a new PNG file: nothing was decoded or re-encoded, and the
+  image is lossless, but the PNG headers around the data are new. An image whose mask or color
+  adjustment a PNG file cannot carry, or whose stored data is damaged, is decoded instead. This value
+  was added in manifest schema 3.3.
 - `decodedToPng` — the document stored compressed samples, or an image format many viewers cannot
   open such as JPEG 2000, so the image was decoded and re-encoded as PNG. A PDF JPEG that the page
   changes when drawing it (for example by inverting its colors, or by making parts of it transparent
@@ -579,7 +585,8 @@ its stored file would not show what the page draws; a note names the reason. An 
 decoded at all (for example JBIG2) is not written either; a note names its encoding and the reason.
 
 The distinction matters if you need an extracted image to stand for the original: only a
-`passthrough` image is byte-for-byte what the document contained.
+`passthrough` image is byte-for-byte what the document contained, and a `rewrappedToPng` image
+carries the document's compressed image data byte for byte inside a new PNG file.
 
 Each image also records where it is referenced, so `images/` stays connected to the narrative in
 `content.md`:
@@ -686,7 +693,7 @@ rendered, so emitting it would add noise. It is never silent. `summary.txt` and 
 `Contains 1 table of contents skipped (N entries not rendered in content.md; M tracked changes inside,
 listed in review-comments.md)`, and tracked changes inside it are still counted and listed in
 `review-comments.md` with a location such as `table of contents (omitted from content.md), entry 3`.
-The manifest change is additive (the `detail` field of content features), so the schema stays 3.2.
+The `detail` field of content features that carries this is an additive manifest change, introduced in schema 3.2.
 
 To get the accepted view instead (inserted text kept, deleted text dropped), pass
 `--accept-changes` on the command line or set `ExtractionOptions.AcceptTrackedChanges` to `true`.

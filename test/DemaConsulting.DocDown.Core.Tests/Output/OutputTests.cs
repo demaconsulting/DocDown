@@ -63,7 +63,7 @@ public class OutputTests
     ///     Proves the manifest parses and declares the new schema version.
     /// </summary>
     [Fact]
-    public async Task Output_ManifestContent_Written_ParsesWithSchemaVersionThreePointTwo()
+    public async Task Output_ManifestContent_Written_ParsesWithSchemaVersionThreePointThree()
     {
         // Arrange: a scratch folder and a simple text write
         using var temp = new TempScratch();
@@ -75,7 +75,7 @@ public class OutputTests
         var root = document.RootElement;
 
         // Assert: the manifest uses the reduced schema and omits the removed artifacts block
-        Assert.Equal("3.2", root.GetProperty("schemaVersion").GetString());
+        Assert.Equal("3.3", root.GetProperty("schemaVersion").GetString());
         Assert.True(root.TryGetProperty("status", out _));
         Assert.True(root.TryGetProperty("notes", out _));
         Assert.False(root.TryGetProperty("artifacts", out _));
@@ -241,24 +241,25 @@ public class OutputTests
     }
 
     /// <summary>
-    ///     Proves two images with different provenance are each recorded honestly in the manifest.
+    ///     Proves three images with different provenance are each recorded honestly in the manifest.
     /// </summary>
     [Fact]
     public async Task Output_ImageProvenance_MixedTransforms_ManifestRecordsEachHonestly()
     {
-        // Arrange: a scratch folder and a write that adds one passthrough and one re-encoded image
+        // Arrange: a scratch folder and a write that adds a passthrough, a re-encoded, and a rewrapped image
         using var temp = new TempScratch();
         var scratch = Path.Join(temp.Path, "out");
 
         // Act: run the output pipeline
         await RunPipelineAsync(temp, scratch, WriteMixedTransformImages);
 
-        // Assert: the two images are labeled distinctly in allocation order
+        // Assert: the three images are labeled distinctly in allocation order
         using var document = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Join(scratch, "manifest.json"), Ct));
         var images = document.RootElement.GetProperty("images");
-        Assert.Equal(2, images.GetArrayLength());
+        Assert.Equal(3, images.GetArrayLength());
         Assert.Equal("passthrough", images[0].GetProperty("transform").GetString());
         Assert.Equal("decodedToPng", images[1].GetProperty("transform").GetString());
+        Assert.Equal("rewrappedToPng", images[2].GetProperty("transform").GetString());
     }
 
     /// <summary>
@@ -375,22 +376,30 @@ public class OutputTests
     }
 
     /// <summary>
-    ///     Writes one passthrough image and one re-encoded image.
+    ///     Writes one passthrough image, one re-encoded image, and one rewrapped image.
     /// </summary>
     /// <param name="sink">The sink to write through.</param>
     /// <returns>A task that completes when the writes finish.</returns>
     private static async ValueTask WriteMixedTransformImages(IExtractionSink sink)
     {
-        await sink.WriteContentAsync("# Document\n\nTwo images.\n", CancellationToken.None);
+        await sink.WriteContentAsync("# Document\n\nThree images.\n", CancellationToken.None);
         using (var one = new MemoryStream([10, 20, 30, 40], writable: false))
         {
             await sink.AddImageAsync(one, new ImageHint("photo", "image/jpeg"), CancellationToken.None);
         }
 
-        using var two = new MemoryStream([11, 21, 31, 41], writable: false);
+        using (var two = new MemoryStream([11, 21, 31, 41], writable: false))
+        {
+            await sink.AddImageAsync(
+                two,
+                new ImageHint("chart", "image/png", Transform: ImageTransform.DecodedToPng),
+                CancellationToken.None);
+        }
+
+        using var three = new MemoryStream([12, 22, 32, 42], writable: false);
         await sink.AddImageAsync(
-            two,
-            new ImageHint("chart", "image/png", Transform: ImageTransform.DecodedToPng),
+            three,
+            new ImageHint("scan", "image/png", Transform: ImageTransform.RewrappedToPng),
             CancellationToken.None);
     }
 

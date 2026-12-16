@@ -47,7 +47,7 @@ is the file to read first:
 ## Files
 
 - summary.txt: What was extracted and what could not be read; read it first.
-- manifest.json: The machine-readable twin of summary.txt (schema version 3.2).
+- manifest.json: The machine-readable twin of summary.txt (schema version 3.3).
 - metadata.json: The metadata that the document asserts about itself, such as author and dates, with the source of each
   value.
 - content.md: The text as Markdown, in reading order, with links to the files in images/. An Excel workbook keeps one

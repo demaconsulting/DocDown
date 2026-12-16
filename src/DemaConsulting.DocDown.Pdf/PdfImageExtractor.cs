@@ -1,4 +1,6 @@
+using System.Buffers.Binary;
 using System.Globalization;
+using System.IO.Compression;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.PdfKit;
 using PdfImageDecodeOptions = DemaConsulting.CanvasNet.Pdf.PdfImageDecodeOptions;
@@ -17,14 +19,21 @@ namespace DemaConsulting.DocDown.Pdf;
 ///     <para>
 ///         The central design decision is that this unit never writes bytes under an extension that
 ///         misrepresents them and never describes bytes as something they are not. PdfKit lists the
-///         images each page draws (image XObjects and inline images alike), and CanvasNet.Pdf's
-///         single-image decoder (<see cref="PdfImageDecoder"/>) decides what each one can honestly
-///         become: a JPEG whose stored bytes are a faithful image file on their own is passed through
-///         unchanged, every other image it can decode — Flate, LZW, run-length, uncompressed samples,
-///         CCITT Group 3 and Group 4, JPEG 2000, CMYK and YCCK JPEG data, and a JPEG the page draws
-///         differently from its file — is decoded and re-encoded as PNG, with any transparency mask
-///         the image carries as the PNG's alpha channel, and an image it cannot decode is reported
-///         with the decoder's own reason instead of being written.
+///         images each page draws (image XObjects and inline images alike). An image whose stored
+///         compressed data a PNG file can carry unchanged — Flate data with a PNG predictor, and no
+///         mask, decode array, or color space a PNG cannot express — is first exported by PdfKit
+///         into a PNG container with no pixel decoded, and written losslessly, labeled
+///         <see cref="ImageTransform.RewrappedToPng"/>. Only a PNG export is ever written: PdfKit
+///         would also wrap a JPEG, JPEG 2000, or CCITT image in a JPEG, JPEG 2000, or TIFF file, but
+///         many consumers cannot open the latter two, and whether a stored JPEG is faithful is the
+///         decoder's decision, so those exports are discarded. Every other image goes to
+///         CanvasNet.Pdf's single-image decoder (<see cref="PdfImageDecoder"/>), which decides what
+///         it can honestly become: a JPEG whose stored bytes are a faithful image file on their own
+///         is passed through unchanged, every other image it can decode — Flate, LZW, run-length,
+///         uncompressed samples, CCITT Group 3 and Group 4, JPEG 2000, CMYK and YCCK JPEG data, and
+///         a JPEG the page draws differently from its file — is decoded and re-encoded as PNG, with
+///         any transparency mask the image carries as the PNG's alpha channel, and an image it
+///         cannot decode is reported with the decoder's own reason instead of being written.
 ///     </para>
 ///     <para>
 ///         <strong>Standing warning to any future maintainer: the stored bytes of a PDF image are,
@@ -33,7 +42,9 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         interpreting them requires the width, height, color space, and bits-per-component that
 ///         live in the image dictionary and not in the stream. Do not "optimize" an undecodable image
 ///         into a passthrough by dumping its stored bytes to a file: the result is a file that opens
-///         in nothing, which is the exact failure this unit exists to prevent. The same holds for a
+///         in nothing, which is the exact failure this unit exists to prevent. (The lossless PNG
+///         export does not contradict this: PdfKit writes the PNG headers that state the image's
+///         size and layout around the data, so the file it makes is a complete PNG.) The same holds for a
 ///         JPEG the decoder can neither pass through nor decode (an arithmetic-coded, 12-bit,
 ///         lossless, or hierarchical coding): typical image viewers cannot show it either, so it is
 ///         reported as undecodable rather than written.
@@ -66,6 +77,39 @@ internal static class PdfImageExtractor
     ///     as a decoding failure.
     /// </remarks>
     private const string ImageTooLargeReasonCode = "image-too-large";
+
+    /// <summary>The media type of a PNG file, the only kind of exported file this unit writes.</summary>
+    private const string PngMediaType = "image/png";
+
+    /// <summary>The length of the signature every PNG file starts with.</summary>
+    private const int PngSignatureLength = 8;
+
+    /// <summary>The length of the data of a PNG <c>IHDR</c> chunk.</summary>
+    private const int PngHeaderLength = 13;
+
+    /// <summary>The PNG chunk type <c>IHDR</c>, the image header, as a big-endian number.</summary>
+    private const uint IhdrChunkType = 0x49484452;
+
+    /// <summary>The PNG chunk type <c>IDAT</c>, a piece of the image data, as a big-endian number.</summary>
+    private const uint IdatChunkType = 0x49444154;
+
+    /// <summary>The PNG chunk type <c>IEND</c>, the end of the file, as a big-endian number.</summary>
+    private const uint IendChunkType = 0x49454E44;
+
+    /// <summary>The largest PNG row filter type, Paeth; a PNG reader rejects any row tagged higher.</summary>
+    private const byte MaxPngFilterType = 4;
+
+    /// <summary>The modulus of the Adler-32 checksum that ends every zlib stream.</summary>
+    private const uint AdlerModulus = 65521;
+
+    /// <summary>The image decoder's default pixel budget, per image or mask, when no limit is set.</summary>
+    /// <remarks>
+    ///     CanvasNet.Pdf's default for an unset <see cref="PdfImageDecodeOptions.MaxPixels"/>. The
+    ///     lossless export path applies the same budget before it exports an image, so an image the
+    ///     decoder would refuse for its size is not admitted by the export path instead, and the
+    ///     time spent inflating an image's data to check it is bounded exactly as a decode's is.
+    /// </remarks>
+    private const long DecoderDefaultMaxPixels = 67_108_864L;
 
     /// <summary>The largest number of pixels, per image or mask, the image decoder can produce.</summary>
     /// <remarks>
@@ -193,7 +237,7 @@ internal static class PdfImageExtractor
     /// <returns>The written image, or <see langword="null"/> when nothing was written.</returns>
     /// <remarks>
     ///     Applies the dimension limit first — a skip for size is a different fact from a decode
-    ///     failure and must not be conflated with one — then decodes, then applies the byte limit to
+    ///     failure and must not be conflated with one — then exports or decodes, then applies the byte limit to
     ///     the bytes that would be written. Side effect: writes through the sink and mutates
     ///     <paramref name="accounting"/>.
     /// </remarks>
@@ -247,7 +291,7 @@ internal static class PdfImageExtractor
     }
 
     /// <summary>
-    ///     Decodes one image and chooses the bytes, media type, and honest transform label for it.
+    ///     Exports or decodes one image and chooses the bytes, media type, and honest transform label for it.
     /// </summary>
     /// <param name="document">The open document the image was listed from.</param>
     /// <param name="image">The image to encode.</param>
@@ -259,7 +303,10 @@ internal static class PdfImageExtractor
     /// <returns>The encoded payload, or <see langword="null"/> when this extractor cannot deliver it.</returns>
     /// <remarks>
     ///     <para>
-    ///         The decoder's status decides the route: <see cref="PdfImageDecodeStatus.Decoded"/>
+    ///         A lossless PNG export comes first (see <see cref="TryExportPng"/>): when PdfKit can
+    ///         carry the stored data unchanged in a PNG file and that data holds the whole image, the
+    ///         PNG is labeled <see cref="ImageTransform.RewrappedToPng"/> and the decoder is not
+    ///         called. Otherwise the decoder's status decides the route: <see cref="PdfImageDecodeStatus.Decoded"/>
     ///         is a PNG labeled <see cref="ImageTransform.DecodedToPng"/>, and
     ///         <see cref="PdfImageDecodeStatus.Passthrough"/> is the original JPEG labeled
     ///         <see cref="ImageTransform.Passthrough"/>. Core derives the extension from the media
@@ -281,6 +328,13 @@ internal static class PdfImageExtractor
         PdfDocument document, PdfPageImage image, PdfImageDecodeOptions decodeOptions, ExtractionOptions options,
         string reference, ImageAccounting accounting, CancellationToken cancellationToken)
     {
+        // A PNG that carries the stored data unchanged is lossless, so it is preferred to a decode
+        if (TryExportPng(image, decodeOptions, cancellationToken) is { } exported)
+        {
+            return new EncodedImage(
+                exported, PngMediaType, ImageTransform.RewrappedToPng, image.Width, image.Height);
+        }
+
         var result = PdfImageDecoder.Decode(document, image, decodeOptions, cancellationToken);
         var width = result.Width > 0 ? result.Width : image.Width;
         var height = result.Height > 0 ? result.Height : image.Height;
@@ -288,7 +342,7 @@ internal static class PdfImageExtractor
         switch (result.Status)
         {
             case PdfImageDecodeStatus.Decoded when result.Data is { Length: > 0 } png:
-                return new EncodedImage(png, "image/png", ImageTransform.DecodedToPng, width, height);
+                return new EncodedImage(png, PngMediaType, ImageTransform.DecodedToPng, width, height);
 
             case PdfImageDecodeStatus.Passthrough when result.Data is { Length: > 0 } jpeg:
                 return new EncodedImage(
@@ -306,6 +360,236 @@ internal static class PdfImageExtractor
         return null;
     }
 
+    /// <summary>
+    ///     Tries to make a lossless PNG file from an image's stored data without decoding any pixel.
+    /// </summary>
+    /// <param name="image">The image to export.</param>
+    /// <param name="decodeOptions">The decoder options, whose pixel limit also bounds the export.</param>
+    /// <param name="cancellationToken">A token to observe for cancellation while the data is checked.</param>
+    /// <returns>
+    ///     The PNG file's bytes, whose image data is byte-identical to the image's stored compressed
+    ///     data; or <see langword="null"/> when no faithful PNG can be made this way and the image
+    ///     must be decoded instead.
+    /// </returns>
+    /// <remarks>
+    ///     <para>
+    ///         PdfKit's <see cref="PdfPageImage.TryExportFile"/> writes only the PNG container around
+    ///         the stored data and refuses, with a stable reason, any image a PNG cannot carry as the
+    ///         page draws it: one with a soft mask, a stencil or color-key mask a PNG cannot express,
+    ///         a non-default decode array, an unsupported color space or bit depth, or data that
+    ///         needs decoding. Its refusal reason is not needed here, because a refused image simply
+    ///         goes to the decoder, which explains anything it cannot deliver. An export in any other
+    ///         format (JPEG, JPEG 2000, TIFF) is discarded for the reasons the class remarks give.
+    ///     </para>
+    ///     <para>
+    ///         PdfKit does not inflate the data it exports, so a damaged stream — truncated, or with
+    ///         a wrong zlib checksum — would be carried into a PNG that viewers show damaged or strict
+    ///         PNG readers reject, while the decoder would report it or recover it leniently. An
+    ///         exported PNG is therefore accepted only when the image data it carries is a complete,
+    ///         checksum-verified zlib stream of exactly the rows its header declares (see
+    ///         <see cref="CarriesWholeImage"/>). The export is attempted only within the decode
+    ///         budget — the caller's limit squared, or the decoder's default — so an image beyond it
+    ///         reaches the decoder and is refused for its size exactly as before, rather than being
+    ///         delivered by this route instead. Pure apart from reading the document.
+    ///     </para>
+    /// </remarks>
+    private static byte[]? TryExportPng(
+        PdfPageImage image, PdfImageDecodeOptions decodeOptions, CancellationToken cancellationToken)
+    {
+        // The export honors the same size policy as a decode, so the route never decides admission
+        if ((long)image.Width * image.Height > (decodeOptions.MaxPixels ?? DecoderDefaultMaxPixels))
+        {
+            return null;
+        }
+
+        // Only a PNG export is written; every other container is left to the decoder's judgment
+        if (!image.TryExportFile(out var file, out _)
+            || file is null
+            || !string.Equals(file.MediaType, PngMediaType, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        // Copy the file, which may share memory with the document, then check the bytes it will carry
+        var png = file.Data.ToArray();
+        return CarriesWholeImage(png, image.Width, image.Height, cancellationToken) ? png : null;
+    }
+
+    /// <summary>
+    ///     Checks that a PNG file carries a whole, undamaged image of the declared size.
+    /// </summary>
+    /// <param name="png">The PNG file bytes PdfKit exported.</param>
+    /// <param name="width">The image's declared width, which the PNG header must state.</param>
+    /// <param name="height">The image's declared height, which the PNG header must state.</param>
+    /// <param name="cancellationToken">A token to observe for cancellation while the data is inflated.</param>
+    /// <returns>
+    ///     <see langword="true"/> when the file's image data inflates, checksum verified, to exactly
+    ///     the rows its header declares, each tagged with a valid PNG filter type; otherwise
+    ///     <see langword="false"/>.
+    /// </returns>
+    /// <remarks>
+    ///     A row holds one filter-type byte followed by <c>width × channels × bit depth</c> bits
+    ///     rounded up to a whole byte, the channels following from the header's color type (one for
+    ///     a palette image, whose samples are indices). An interlaced layout, which PdfKit never
+    ///     writes, is not accepted. The check reads the file, not the PDF stream, so it judges the
+    ///     bytes a PNG reader will see. Pure apart from the allocation of the joined image data.
+    /// </remarks>
+    private static bool CarriesWholeImage(byte[] png, int width, int height, CancellationToken cancellationToken)
+    {
+        // A PNG file starts with its signature and then its IHDR chunk
+        const int HeaderOffset = PngSignatureLength + 8;
+        if (png.Length < HeaderOffset + PngHeaderLength
+            || BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(PngSignatureLength + 4, 4)) != IhdrChunkType)
+        {
+            return false;
+        }
+
+        var header = png.AsSpan(HeaderOffset, PngHeaderLength);
+        if (BinaryPrimitives.ReadUInt32BigEndian(header) != (uint)width
+            || BinaryPrimitives.ReadUInt32BigEndian(header[4..]) != (uint)height
+            || header[12] != 0
+            || PngChannelsOf(header[9]) is not { } channels
+            || ImageDataOf(png) is not { } data)
+        {
+            return false;
+        }
+
+        var rowLength = 1 + ((((long)width * channels * header[8]) + 7) / 8);
+        return InflatesToWholeRows(data, rowLength, rowLength * height, cancellationToken);
+    }
+
+    /// <summary>
+    ///     Gets the number of samples per pixel a PNG color type declares.
+    /// </summary>
+    /// <param name="colorType">The color type from the PNG header.</param>
+    /// <returns>The channel count, or <see langword="null"/> for a color type PNG does not define.</returns>
+    /// <remarks>Pure.</remarks>
+    private static int? PngChannelsOf(byte colorType) => colorType switch
+    {
+        0 or 3 => 1,
+        2 => 3,
+        4 => 2,
+        6 => 4,
+        _ => null
+    };
+
+    /// <summary>
+    ///     Joins the data of every <c>IDAT</c> chunk of a PNG file into the one zlib stream they form.
+    /// </summary>
+    /// <param name="png">The PNG file bytes.</param>
+    /// <returns>
+    ///     The compressed image data, or <see langword="null"/> when the chunk framing is broken or
+    ///     the file carries no image data.
+    /// </returns>
+    /// <remarks>
+    ///     Walks the length-type-data-CRC chunks after the signature through <c>IEND</c>; the chunk
+    ///     CRCs are PdfKit's own and are not rechecked. Pure apart from the allocation.
+    /// </remarks>
+    private static byte[]? ImageDataOf(byte[] png)
+    {
+        using var data = new MemoryStream();
+        var offset = PngSignatureLength;
+        while (png.Length - offset >= 12)
+        {
+            var length = BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(offset, 4));
+            var type = BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(offset + 4, 4));
+            if (length > (uint)(png.Length - offset - 12))
+            {
+                return null;
+            }
+
+            if (type == IdatChunkType)
+            {
+                data.Write(png, offset + 8, (int)length);
+            }
+            else if (type == IendChunkType)
+            {
+                return data.Length > 0 ? data.ToArray() : null;
+            }
+
+            offset += 12 + (int)length;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    ///     Inflates a zlib stream and checks it holds exactly the expected PNG rows and nothing else.
+    /// </summary>
+    /// <param name="data">The zlib stream.</param>
+    /// <param name="rowLength">The length of one row, its filter-type byte included.</param>
+    /// <param name="expectedLength">The total inflated length the rows make.</param>
+    /// <param name="cancellationToken">A token to observe for cancellation between reads.</param>
+    /// <returns>
+    ///     <see langword="true"/> when the stream inflates to exactly <paramref name="expectedLength"/>
+    ///     bytes, every row starts with a filter type of 0 to 4, and the stream ends with the
+    ///     Adler-32 checksum of those bytes; otherwise <see langword="false"/>.
+    /// </returns>
+    /// <remarks>
+    ///     <para>
+    ///         The data is streamed through a small fixed buffer, so memory does not grow with the
+    ///         image. <see cref="ZLibStream"/> verifies the checksum when the stream ends with one,
+    ///         failing with <see cref="InvalidDataException"/> on a mismatch or damaged deflate data,
+    ///         but it accepts a stream whose checksum is missing or that has bytes after it. The
+    ///         checksum is therefore also computed here and compared with the stream's last four
+    ///         bytes, which holds only when the checksum is present and nothing follows it — so a
+    ///         short, long, unchecked, or padded stream all fall back to the decoder.
+    ///     </para>
+    ///     <para>
+    ///         The filter-type check stands in for the one a PNG reader makes: a PDF predictor row
+    ///         with an unknown tag would otherwise be carried into a PNG no reader accepts. Pure.
+    ///     </para>
+    /// </remarks>
+    private static bool InflatesToWholeRows(
+        byte[] data, long rowLength, long expectedLength, CancellationToken cancellationToken)
+    {
+        // The buffer is kept below 5552 bytes, the longest run Adler-32's 32-bit sums allow unreduced
+        Span<byte> buffer = stackalloc byte[4096];
+        uint sum = 1;
+        uint sumOfSums = 0;
+        long total = 0;
+        long nextRow = 0;
+        try
+        {
+            using var zlib = new ZLibStream(new MemoryStream(data, writable: false), CompressionMode.Decompress);
+            int read;
+            while ((read = zlib.Read(buffer)) > 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (read > expectedLength - total)
+                {
+                    return false;
+                }
+
+                // Every row starts with its PNG filter type, which runs from 0 (None) to 4 (Paeth)
+                for (; nextRow < total + read; nextRow += rowLength)
+                {
+                    if (buffer[(int)(nextRow - total)] > MaxPngFilterType)
+                    {
+                        return false;
+                    }
+                }
+
+                foreach (var value in buffer[..read])
+                {
+                    sum += value;
+                    sumOfSums += sum;
+                }
+
+                sum %= AdlerModulus;
+                sumOfSums %= AdlerModulus;
+                total += read;
+            }
+        }
+        catch (InvalidDataException)
+        {
+            return false;
+        }
+
+        return total == expectedLength
+               && data.Length >= 6
+               && BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(data.Length - 4)) == ((sumOfSums << 16) | sum);
+    }
     /// <summary>
     ///     Reads the effective PDF filter name of an image.
     /// </summary>

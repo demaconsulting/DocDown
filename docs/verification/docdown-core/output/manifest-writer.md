@@ -17,7 +17,7 @@ exact schema it emits, so the real file is the verification target.
 
 #### Acceptance Criteria
 
-Per IEC 62304 §5.5.2, `ManifestWriter` passes when it declares schema version 3.2, serializes feature details and
+Per IEC 62304 §5.5.2, `ManifestWriter` passes when it declares schema version 3.3, serializes feature details and
 review-entry kinds, records the tool,
 selected backend, scratch path, and status, emits notes in order, serializes the recorded reviewer
 comments and claims the review-comments artifact only when one was written, records the reduced
@@ -27,9 +27,9 @@ manifest vocabulary, and records per-image referrers, template flags, and descri
 
 #### Test Scenarios
 
-##### The schema version is declared as 3.2
+##### The schema version is declared as 3.3
 
-**Test**: `ManifestWriter_WriteAsync_AnyRun_DeclaresSchemaVersionThreePointTwo`
+**Test**: `ManifestWriter_WriteAsync_AnyRun_DeclaresSchemaVersionThreePointThree`
 
 ##### A feature detail and the kind of each review entry are serialized
 
@@ -85,7 +85,12 @@ it.
 
 ##### Image transforms are projected to camelCase strings
 
-**Test**: `ManifestWriter_WriteAsync_DecodedToPngImage_SerializesCamelCaseTransform`
+**Tests**: `ManifestWriter_WriteAsync_DecodedToPngImage_SerializesCamelCaseTransform`,
+`ManifestWriter_WriteAsync_RewrappedToPngImage_SerializesCamelCaseTransform`
+
+Prove a decoded-and-re-encoded image is serialized as `decodedToPng` and an image whose compressed data was
+carried unchanged into a PNG container as `rewrappedToPng`, with media type `image/png`. Evidence for
+`DocDownCore-Output-ManifestWriter-ImageTransformProjected`.
 
 ##### Image metadata carries referrers, template flags, and descriptions
 

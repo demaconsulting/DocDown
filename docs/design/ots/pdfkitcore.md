@@ -9,8 +9,8 @@ assets, repairs damaged files where it can, and is the parser `CanvasNet.Pdf` is
 views of a file never disagree. It is MIT licensed, compatible with this repository's MIT license.
 
 It provides document opening (with the empty-password attempt and repair), page access, the document information
-dictionary, the list of images each page draws, typed annotations, a raw-letter text extractor, and a document writer
-used to generate test fixtures.
+dictionary, the list of images each page draws, the lossless export of an image's stored data into an image file,
+typed annotations, a raw-letter text extractor, and a document writer used to generate test fixtures.
 
 ### Features Used
 
@@ -25,6 +25,11 @@ used to generate test fixtures.
 - `PdfImageExtractor.Extract(PdfPage, PdfImageExtractionOptions?, CancellationToken)`, and on each
   `PdfPageImage`: `Width`, `Height`, and `Filters`; the listed image and its document are handed to
   `CanvasNet.Pdf`'s image decoder, which reads the image's dictionary and stored data through them
+- `PdfPageImage.TryExportFile(out PdfExportedImage?, out string?)` and the `PdfExportedImage` it returns
+  (`Data` and `MediaType`): only an `image/png` result is used — the PNG container PdfKit writes around Flate
+  data with a PNG predictor, the data itself unchanged as the `IDAT` — and a JPEG, JPEG 2000, or TIFF result, or a
+  refusal with an `export.*` code (soft mask, stencil or color-key mask a PNG cannot express, non-default decode
+  array, unsupported color space or bit depth, data that needs decoding), sends the image to the decoder instead
 - `PdfTextExtractor.Extract(PdfPage, PdfTextExtractionOptions?, CancellationToken)` — used only by the self-test to
   count the letters of the probe document's first page
 - The exceptions `PdfException` (with its stable `Code`), `PdfFormatException`, `PdfPasswordException`, and
@@ -43,6 +48,16 @@ retained between calls, and no process-level state.
 **Version pinning.** The package reference is pinned to an exact version (see the project file) rather than a floating
 minimum, because PdfKit is pre-1.0 and its public API may change on any pre-release. The pinned version is also the
 version `CanvasNet.Pdf` itself depends on, so a restore sees one version.
+
+**Lossless image export.** `TryExportFile` never throws for malformed data; it either returns a file whose
+compressed data is byte-identical to the stream, or refuses with a stable reason. It does not detect damage inside
+the compressed data (PdfKit documents this): a truncated stream and a stream with a wrong zlib checksum are both
+exported as a damaged PNG, the first shown damaged by viewers and the second rejected by strict PNG readers. So
+`PdfImageExtractor` accepts an exported PNG only after inflating its image data itself, with the .NET `ZLibStream`,
+and finding exactly the rows its header declares, valid row filter types, and a matching Adler-32 checksum at the end
+of the stream; any other result sends the image to the decoder, which recovers or reports it. An opt-in validation of
+the compressed data in `TryExportFile`, covering truncation and checksum damage alike, would make that check
+unnecessary; it is an upstream enhancement candidate, not a defect.
 
 **Failure mapping.** `PdfDocumentExtractor` maps the outcomes that mean "this PDF cannot be read" onto exceptions Core
 turns into an unreadable result: a password exception, or an unsupported-feature exception whose `Code` is in the
