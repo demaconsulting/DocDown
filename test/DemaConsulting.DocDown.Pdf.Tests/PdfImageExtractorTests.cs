@@ -1277,6 +1277,36 @@ public class PdfImageExtractorTests
     }
 
     /// <summary>
+    ///     Proves a token cancelled before an exportable image is exported stops extraction with
+    ///     <see cref="OperationCanceledException"/> and writes no image.
+    /// </summary>
+    /// <remarks>
+    ///     The fixture's image is eligible for the lossless export, so without cancellation it would
+    ///     be exported and written; cancellation is a caller decision and must propagate rather than
+    ///     be recorded as a decode failure or end in a partial delivery.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_CancelledBeforeExport_ThrowsWithoutWritingImage()
+    {
+        // Arrange: a document whose image PdfKit would export as a PNG, and an already-cancelled token
+        var bytes = PdfFixtures.WithFlatePredictorImage();
+        AssertExportableAsPng(bytes);
+        using var document = PdfFixtures.Open(bytes);
+        var sink = new RecordingSink();
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+
+        // Act + Assert: extraction surfaces the cancellation
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            async () => await global::DemaConsulting.DocDown.Pdf.PdfImageExtractor.ExtractAsync(
+                document, document.Pages, sink, new ExtractionOptions(), cancellation.Token));
+
+        // Assert: nothing was written and no note mislabels the cancellation as a failure
+        Assert.Empty(sink.Images);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
     ///     Proves an image the sink declines to store (returning an empty path) is dropped without a link.
     /// </summary>
     [Fact]

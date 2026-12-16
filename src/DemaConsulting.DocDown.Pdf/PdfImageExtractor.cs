@@ -114,13 +114,14 @@ internal static class PdfImageExtractor
     /// <param name="pages">The pages to extract from, already restricted to any requested range. Must not be null.</param>
     /// <param name="sink">The sink every image is written through. Must not be null.</param>
     /// <param name="options">The effective extraction options governing suppression and limits. Must not be null.</param>
-    /// <param name="cancellationToken">A token to observe for cancellation; it is passed into the image listing and decoding.</param>
+    /// <param name="cancellationToken">A token to observe for cancellation; it is checked between pages, between images, and around each export, and passed into the image listing and decoding.</param>
     /// <returns>
     ///     The written images with the relative paths to link them by, together with the number of
     ///     images found and written. Returns an empty, zero-count result when embedded-image
     ///     extraction is disabled.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when any argument is <see langword="null"/>.</exception>
+    /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
     /// <remarks>
     ///     Reports any decode-failure or size-skip notes before returning, so
     ///     the extraction record explains every image this backend did not write as requested. Side
@@ -153,6 +154,8 @@ internal static class PdfImageExtractor
             var pageNumber = page.Index + 1;
             foreach (var image in PdfKitImageExtractor.Extract(page, null, cancellationToken))
             {
+                // Observe cancellation between images, not only between pages
+                cancellationToken.ThrowIfCancellationRequested();
                 accounting.Found++;
                 var extracted = await WriteImageAsync(
                         document, pageNumber, image, decodeOptions, accounting, sink, options, cancellationToken)
@@ -308,7 +311,7 @@ internal static class PdfImageExtractor
         string reference, ImageAccounting accounting, CancellationToken cancellationToken)
     {
         // A PNG that carries the stored data unchanged is lossless, so it is preferred to a decode
-        if (TryExportPng(image, decodeOptions) is { } exported)
+        if (TryExportPng(image, decodeOptions, cancellationToken) is { } exported)
         {
             return new EncodedImage(
                 exported, PngMediaType, ImageTransform.RewrappedToPng, image.Width, image.Height);
@@ -344,11 +347,13 @@ internal static class PdfImageExtractor
     /// </summary>
     /// <param name="image">The image to export.</param>
     /// <param name="decodeOptions">The decoder options, whose pixel limit also bounds the export.</param>
+    /// <param name="cancellationToken">A token observed immediately before and immediately after the export.</param>
     /// <returns>
     ///     The PNG file's bytes, whose image data is byte-identical to the image's stored compressed
     ///     data; or <see langword="null"/> when no faithful PNG can be made this way and the image
     ///     must be decoded instead.
     /// </returns>
+    /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
     /// <remarks>
     ///     <para>
     ///         PdfKit's <see cref="PdfPageImage.TryExportFile"/> writes only the PNG container around
@@ -370,13 +375,18 @@ internal static class PdfImageExtractor
     ///         the decoder's default, and never more than the decoder's hard cap
     ///         (<see cref="DecoderMaxPixels"/>) — so an image beyond it reaches the decoder and is
     ///         refused for its size exactly as before, rather than being delivered by this route
-    ///         instead; PdfKit's own export limit is larger and would admit it. PdfKit's validation
-    ///         observes no cancellation token, but the budget bounds the data it inflates, and
-    ///         cancellation is observed before each image and inside the decoder. Pure apart from
-    ///         reading the document.
+    ///         instead; PdfKit's own export limit is larger and would admit it.
+    ///     </para>
+    ///     <para>
+    ///         Cancellation is observed immediately before and immediately after the export. The
+    ///         export's validation itself cannot be interrupted until PdfKit's export accepts a
+    ///         cancellation token (demaconsulting/PdfKit#53), so a cancellation requested during it
+    ///         is delayed by at most one image within the pixel budget, which bounds the data the
+    ///         validation inflates. Pure apart from reading the document.
     ///     </para>
     /// </remarks>
-    private static byte[]? TryExportPng(PdfPageImage image, PdfImageDecodeOptions decodeOptions)
+    private static byte[]? TryExportPng(
+        PdfPageImage image, PdfImageDecodeOptions decodeOptions, CancellationToken cancellationToken)
     {
         // The export obeys a decode's size policy, hard cap included, so the route never decides admission
         var exportBudget = Math.Min(decodeOptions.MaxPixels ?? DecoderDefaultMaxPixels, DecoderMaxPixels);
@@ -385,8 +395,13 @@ internal static class PdfImageExtractor
             return null;
         }
 
+        // The export's validation takes no token (PdfKit#53), so cancellation is observed on both sides of it
+        cancellationToken.ThrowIfCancellationRequested();
+        var isExported = image.TryExportFile(out var file, out _);
+        cancellationToken.ThrowIfCancellationRequested();
+
         // Only a PNG export PdfKit confirmed intact is written; every other outcome is left to the decoder
-        if (!image.TryExportFile(out var file, out _)
+        if (!isExported
             || file is null
             || !string.Equals(file.MediaType, PngMediaType, StringComparison.Ordinal))
         {
