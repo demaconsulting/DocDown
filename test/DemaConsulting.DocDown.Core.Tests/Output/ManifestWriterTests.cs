@@ -355,6 +355,54 @@ public class ManifestWriterTests
     }
 
     /// <summary>
+    ///     Gets every image transform the extraction contract defines, one theory row each.
+    /// </summary>
+    /// <remarks>
+    ///     Read from the enum itself, so a transform added later becomes a row here without anyone
+    ///     remembering to list it, and the theory fails until the writer maps it.
+    /// </remarks>
+    public static TheoryData<ImageTransform> AllImageTransforms => new(Enum.GetValues<ImageTransform>());
+
+    /// <summary>
+    ///     Proves every image transform, passthrough included, reaches the manifest as its own
+    ///     documented camelCase value.
+    /// </summary>
+    /// <param name="transform">The image transform reported for the written image.</param>
+    /// <remarks>
+    ///     The expected strings are the manifest vocabulary the schema promises. A transform the
+    ///     writer does not map fails the write, and one the vocabulary does not list fails the lookup,
+    ///     so neither can reach a consumer as undocumented output.
+    /// </remarks>
+    [Theory]
+    [MemberData(nameof(AllImageTransforms))]
+    public async Task ManifestWriter_WriteAsync_AnyImageTransform_SerializesItsManifestValue(ImageTransform transform)
+    {
+        // Arrange: the manifest vocabulary for image transforms
+        var expected = new Dictionary<ImageTransform, string>
+        {
+            [ImageTransform.Passthrough] = "passthrough",
+            [ImageTransform.DecodedToPng] = "decodedToPng",
+            [ImageTransform.RewrappedToPng] = "rewrappedToPng"
+        };
+        Assert.True(expected.ContainsKey(transform), $"the manifest vocabulary lists no value for {transform}");
+
+        // Act: a run whose single image reports the transform under test
+        using var temp = new TempScratch();
+        var folder = await RunProducedAsync(temp, async sink =>
+        {
+            await sink.WriteContentAsync("# Document\n\nWith one image.\n", CancellationToken.None);
+            using var bytes = new MemoryStream([1, 2, 3], writable: false);
+            await sink.AddImageAsync(
+                bytes, new ImageHint("figure", "image/png", Transform: transform), CancellationToken.None);
+        });
+        using var document = await ParseManifestAsync(folder);
+
+        // Assert: the image carries exactly that transform's manifest value
+        var image = Assert.Single(document.RootElement.GetProperty("images").EnumerateArray().ToList());
+        Assert.Equal(expected[transform], image.GetProperty("transform").GetString());
+    }
+
+    /// <summary>
     ///     Proves image referrer sets, template provenance, and descriptions reach the manifest.
     /// </summary>
     [Fact]

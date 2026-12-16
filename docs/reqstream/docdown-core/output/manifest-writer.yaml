@@ -118,6 +118,7 @@ sections:
                 tests:
                   - ManifestWriter_WriteAsync_DecodedToPngImage_SerializesCamelCaseTransform
                   - ManifestWriter_WriteAsync_RewrappedToPngImage_SerializesCamelCaseTransform
+                  - ManifestWriter_WriteAsync_AnyImageTransform_SerializesItsManifestValue
 
               - id: DocDownCore-Output-ManifestWriter-ImageReferrerFields
                 title: >-

@@ -117,7 +117,8 @@ internal static class PdfImageExtractor
     ///     and no <see cref="PdfImageDecodeOptions.MaxPixels"/> value raises it beyond this hard cap,
     ///     the largest pixel array .NET can allocate for one image. An image declaring more pixels
     ///     than this is refused by the decoder whatever limit the caller set, so its refusal is a
-    ///     decoding limit and never a caller size skip.
+    ///     decoding limit and never a caller size skip. The lossless export path is held to the same
+    ///     cap, so it never delivers an image the decoder would refuse.
     /// </remarks>
     private const long DecoderMaxPixels = 536_870_897L;
 
@@ -388,16 +389,18 @@ internal static class PdfImageExtractor
     ///         exported PNG is therefore accepted only when the image data it carries is a complete,
     ///         checksum-verified zlib stream of exactly the rows its header declares (see
     ///         <see cref="CarriesWholeImage"/>). The export is attempted only within the decode
-    ///         budget — the caller's limit squared, or the decoder's default — so an image beyond it
-    ///         reaches the decoder and is refused for its size exactly as before, rather than being
-    ///         delivered by this route instead. Pure apart from reading the document.
+    ///         budget — the caller's limit squared, or the decoder's default, and never more than the
+    ///         decoder's hard cap (<see cref="DecoderMaxPixels"/>) — so an image beyond it reaches the
+    ///         decoder and is refused for its size exactly as before, rather than being delivered by
+    ///         this route instead. Pure apart from reading the document.
     ///     </para>
     /// </remarks>
     private static byte[]? TryExportPng(
         PdfPageImage image, PdfImageDecodeOptions decodeOptions, CancellationToken cancellationToken)
     {
-        // The export honors the same size policy as a decode, so the route never decides admission
-        if ((long)image.Width * image.Height > (decodeOptions.MaxPixels ?? DecoderDefaultMaxPixels))
+        // The export obeys a decode's size policy, hard cap included, so the route never decides admission
+        var exportBudget = Math.Min(decodeOptions.MaxPixels ?? DecoderDefaultMaxPixels, DecoderMaxPixels);
+        if ((long)image.Width * image.Height > exportBudget)
         {
             return null;
         }
@@ -527,8 +530,10 @@ internal static class PdfImageExtractor
     /// </returns>
     /// <remarks>
     ///     <para>
-    ///         The data is streamed through a small fixed buffer, so memory does not grow with the
-    ///         image. <see cref="ZLibStream"/> verifies the checksum when the stream ends with one,
+    ///         The inflated data is streamed through a small fixed buffer, so the memory the check
+    ///         needs does not grow with the decoded image size; it grows only with the compressed
+    ///         size, because the caller holds the exported PNG and its joined image data.
+    ///         <see cref="ZLibStream"/> verifies the checksum when the stream ends with one,
     ///         failing with <see cref="InvalidDataException"/> on a mismatch or damaged deflate data,
     ///         but it accepts a stream whose checksum is missing or that has bytes after it. The
     ///         checksum is therefore also computed here and compared with the stream's last four

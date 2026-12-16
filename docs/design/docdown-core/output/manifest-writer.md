@@ -13,7 +13,9 @@ schema that downstream tools consume.
 `ManifestWriter` is a `static class` with no mutable state. It builds the immutable
 `ExtractionManifest` DTO graph and serializes it through the source-generated `DocDownJsonContext`.
 Every domain enum is projected to a fixed camelCase string before it reaches the DTO graph, so the
-serialized object uses only strings, numbers, booleans, nulls, and lists.
+serialized object uses only strings, numbers, booleans, nulls, and lists. The emitted schema version
+is stated once, as the `internal const string SchemaVersion`; it is internal rather than private so
+the engine's `core.manifest-schema` self-test checks a written manifest against that one statement.
 
 #### On-disk format
 

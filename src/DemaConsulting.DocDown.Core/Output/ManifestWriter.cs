@@ -48,8 +48,12 @@ public static class ManifestWriter
     ///         <c>3.2</c>, which was promised only <c>passthrough</c> and <c>decodedToPng</c>, tell
     ///         the two manifests apart; both earlier values keep exactly their meaning.
     ///     </para>
+    ///     <para>
+    ///         Internal rather than private so the engine's self-test checks a written manifest
+    ///         against this one statement of the version instead of a copy that could drift from it.
+    ///     </para>
     /// </remarks>
-    private const string SchemaVersion = "3.3";
+    internal const string SchemaVersion = "3.3";
 
     /// <summary>The fixed relative name of the manifest file.</summary>
     /// <remarks>Part of the invariant output contract; never varies.</remarks>

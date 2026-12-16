@@ -86,11 +86,14 @@ it.
 ##### Image transforms are projected to camelCase strings
 
 **Tests**: `ManifestWriter_WriteAsync_DecodedToPngImage_SerializesCamelCaseTransform`,
-`ManifestWriter_WriteAsync_RewrappedToPngImage_SerializesCamelCaseTransform`
+`ManifestWriter_WriteAsync_RewrappedToPngImage_SerializesCamelCaseTransform`,
+`ManifestWriter_WriteAsync_AnyImageTransform_SerializesItsManifestValue`
 
-Prove a decoded-and-re-encoded image is serialized as `decodedToPng` and an image whose compressed data was
-carried unchanged into a PNG container as `rewrappedToPng`, with media type `image/png`. Evidence for
-`DocDownCore-Output-ManifestWriter-ImageTransformProjected`.
+The first two prove a decoded-and-re-encoded image is serialized as `decodedToPng` and an image whose compressed data
+was carried unchanged into a PNG container as `rewrappedToPng`, with media type `image/png`. The theory runs once for
+every member of `ImageTransform`, read from the enum itself, passthrough included, and proves each reaches the manifest
+as its own documented value (`passthrough`, `decodedToPng`, `rewrappedToPng`), so a transform added without a manifest
+value fails it. Evidence for `DocDownCore-Output-ManifestWriter-ImageTransformProjected`.
 
 ##### Image metadata carries referrers, template flags, and descriptions
 

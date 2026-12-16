@@ -34,9 +34,10 @@ under the page they came from; when two columns painted interleaved are emitted 
 when a page cut short by a text-extraction limit keeps its text so far and is named in a note, while
 an ordinary page records no note; when text-free or empty inputs yield zero heading and paragraph counts;
 when headings a tagged PDF declares are written at their declared level; when untagged PDFs do not
-acquire invented headings; and when page text set apart as an artifact or a decoration is still
-written to the page content. Any raw-page-text output, misplaced image link, invented heading, or
-dropped header or footer text is a failure.
+acquire invented headings; and when page text set apart as an artifact or a decoration, or drawn
+invisibly, is still written to the page content while text found only in an annotation's appearance
+is not. Any raw-page-text output, misplaced image link, invented heading, dropped header, footer, or
+hidden text, or annotation appearance text in the body is a failure.
 
 ### Test Scenarios
 
@@ -143,6 +144,24 @@ Proves, on a four-page document repeating an unmarked header and footer (confirm
 to produce decorations), that each page's header is written before its body and its footer after it,
 once per page, and never as a heading. This is a supporting scenario for the design's decoration
 placement, with no linked requirement.
+
+#### Invisible text stays in the page content
+
+**Test**: `PdfTextExtractor_Extract_InvisibleText_KeepsItInPageContent`
+
+Proves, on a page with one visible line and one line shown in text rendering mode 3 (confirmed hidden by
+PdfKit's analysis dropping it when hidden text is excluded), that both lines reach the markdown, as a
+scanned page's recognized text layer must. This is a supporting scenario for the design's
+`HiddenText = Include` choice, with no linked requirement.
+
+#### Annotation appearance text stays out of the page content
+
+**Test**: `PdfTextExtractor_Extract_AnnotationAppearanceText_KeepsItOutOfPageContent`
+
+Proves, on a page with body text and a FreeText annotation whose text exists only in its appearance
+stream (confirmed readable by PdfKit's analysis reporting it as annotation text when every appearance
+kind is read), that the body text reaches the markdown and the appearance text does not. This is a
+supporting scenario for the design's `AnnotationAppearances = None` choice, with no linked requirement.
 
 #### A null page list is rejected
 

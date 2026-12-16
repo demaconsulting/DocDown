@@ -23,7 +23,8 @@ lives for the duration of one call.
 - **`ImageAccounting`** (private `sealed class`) - running counts and bounded ordered item lists for
   undecodable images (grouped by encoding and decoder reason) and for size-limited skips.
 - **`DecoderMaxPixels`** (private constant, 536,870,897) - CanvasNet.Pdf's hard per-image pixel cap,
-  which no decode budget raises; see *Decoder pixel budget*.
+  which no decode budget raises and to which the lossless export path is also held; see *Decoder
+  pixel budget*.
 - **`DecoderDefaultMaxPixels`** (private constant, 67,108,864) - CanvasNet.Pdf's default pixel budget
   when no limit is set, which the lossless export path also applies before it exports an image; see
   *Lossless PNG export*.
@@ -60,9 +61,9 @@ lives for the duration of one call.
   `image/png` and `RewrappedToPng`; otherwise calls `PdfImageDecoder.Decode` and maps its status
   (see below).
 - **`TryExportPng`** (private) - calls PdfKit's `PdfPageImage.TryExportFile` and accepts the result
-  only when it is an `image/png` file, the image is within the decode budget, and `CarriesWholeImage`
-  confirms the exported file; returns a copy of the file bytes, or `null` to send the image to the
-  decoder. See *Lossless PNG export*.
+  only when it is an `image/png` file, the image is within the decode budget (capped at
+  `DecoderMaxPixels`), and `CarriesWholeImage` confirms the exported file; returns a copy of the file
+  bytes, or `null` to send the image to the decoder. See *Lossless PNG export*.
 - **`CarriesWholeImage`** (private) - reads the exported PNG's `IHDR` and requires the declared width
   and height, a defined color type, and no interlacing; joins the `IDAT` data (`ImageDataOf`) and
   checks it with `InflatesToWholeRows` against `height × (1 + ceil(width × channels × bit depth / 8))`
@@ -127,12 +128,16 @@ complete zlib stream of exactly the rows its `IHDR` declares:
   comparison is what rejects a stream that lost its checksum or carries padding after it.
 
 Any failed condition sends the image to the decoder, which delivers it as `DecodedToPng` or explains
-why it cannot. The check streams through a fixed buffer, so its memory does not grow with the image.
-It is attempted only for an image within the decode budget (the caller's limit squared, else
-`DecoderDefaultMaxPixels`), so a larger image reaches the decoder and is refused for its size exactly
-as it would be without the export path. This is an upstream enhancement candidate rather than a
-PdfKit defect (PdfKit documents the behavior): an opt-in validation of the compressed data in
-`TryExportFile`, covering both truncation and checksum damage, would let DocDown drop the check.
+why it cannot. The check streams the inflated rows through a fixed buffer, so its memory does not
+grow with the decoded image size; it does grow with the compressed size, because the exported PNG is
+copied out of PdfKit's buffer and its `IDAT` data is joined into one more array before it is
+inflated, so the compressed data is held about twice beyond the document's own copy. The export is
+attempted only for an image within the decode budget (the caller's limit squared, else
+`DecoderDefaultMaxPixels`, and never above the hard cap `DecoderMaxPixels`), so a larger image
+reaches the decoder and is refused for its size exactly as it would be without the export path. This
+is an upstream enhancement candidate rather than a PdfKit defect (PdfKit documents the behavior), and
+is requested as PdfKit issue #51: an opt-in validation of the compressed data in `TryExportFile`,
+covering both truncation and checksum damage, would let DocDown drop the check.
 
 ### Decode-status handling
 
@@ -181,7 +186,9 @@ undecodable note with the decoder's reason, which states the budget; the caller 
 a dimension limit. No budget raises the decoder beyond its hard cap of 536,870,897 pixels per image
 (what one array of four-byte pixels can hold), so an image declaring more pixels than that is
 reported as undecodable even when the caller's dimension limit admitted it — never as a size skip,
-because the caller's limit did not exclude it. A JPEG passed through unchanged is not subject to the
+because the caller's limit did not exclude it. The lossless export path applies the same budget and
+the same hard cap before it exports an image, so an image refused for its size is refused whether or
+not its stored data could have been rewrapped. A JPEG passed through unchanged is not subject to the
 budget, because no pixels are decoded.
 
 ### Notes

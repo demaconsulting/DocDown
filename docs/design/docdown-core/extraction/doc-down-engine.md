@@ -53,13 +53,16 @@ concurrent extractions targeting different scratch folders.
 - **`RefreshAvailability()`** — clears cached availability.
 - **`GetSelfTestCases()`** — returns Core's two built-in cases,
   `core.layout-invariance` and `core.manifest-schema`, in category `core`, followed by the cases
-  contributed by each registered `ISelfValidating` extractor in registration order. Each Core case
-  runs a trivial extraction through the real pipeline with an in-process stub extractor in a unique
-  case folder, applies its assertion, and always removes the folder afterwards. A backend whose cached
-  probe reports it unavailable has its cases wrapped so they return `Skipped` with a reason naming the
-  backend rather than running. A backend that throws while enumerating its cases contributes a single
-  failing case named `{backendId}.selfTestCases` carrying the exception message, so one misbehaving
-  backend cannot break the suite yet cannot pass validation with its own checks silently missing.
+  contributed by each registered `ISelfValidating` extractor in registration order. The
+  `core.manifest-schema` case requires the written manifest to declare `ManifestWriter.SchemaVersion`,
+  the writer's own statement of the version, so the check cannot drift from what the writer emits.
+  Each Core case runs a trivial extraction through the real pipeline with an in-process stub
+  extractor in a unique case folder, applies its assertion, and always removes the folder afterwards.
+  A backend whose cached probe reports it unavailable has its cases wrapped so they return `Skipped`
+  with a reason naming the backend rather than running. A backend that throws while enumerating its
+  cases contributes a single failing case named `{backendId}.selfTestCases` carrying the exception
+  message, so one misbehaving backend cannot break the suite yet cannot pass validation with its own
+  checks silently missing.
 
 #### Page rendering is a request, not a guarantee
 

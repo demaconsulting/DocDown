@@ -43,7 +43,7 @@ test scenarios. OTS tools are verified by the evidence they produce in CI: their
 | CanvasNet.Charts | Transitive: PowerPoint tests of a chart slide's pixels; tool package inspection |
 | CanvasNet.Pdf | Transitive: Pdf.Rendering render tests and Pdf image tests; tool package inspection |
 | CanvasNet.Pptx | Transitive: PowerPoint rendering tests, with graphics slides; tool package inspection |
-| CanvasNet.Svg | Transitive: PowerPoint tests of an SVG-only picture's pixels; tool package inspection |
+| CanvasNet.Svg | Transitive: PowerPoint tests of SVG-only and SVG-with-fallback pictures; tool package inspection |
 | CanvasNet.Vsdx | Transitive: Visio rendering tests; tool package inspection |
 | HelpCards | Integration evidence from the DemaConsulting.DocDown.Tool help tests |
 | Open XML SDK | Transitive evidence from the Word, Excel and PowerPoint test suites |

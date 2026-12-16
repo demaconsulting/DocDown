@@ -57,7 +57,7 @@ exported as a damaged PNG, the first shown damaged by viewers and the second rej
 and finding exactly the rows its header declares, valid row filter types, and a matching Adler-32 checksum at the end
 of the stream; any other result sends the image to the decoder, which recovers or reports it. An opt-in validation of
 the compressed data in `TryExportFile`, covering truncation and checksum damage alike, would make that check
-unnecessary; it is an upstream enhancement candidate, not a defect.
+unnecessary; it is an upstream enhancement candidate, not a defect, and is requested as PdfKit issue #51.
 
 **Failure mapping.** `PdfDocumentExtractor` maps the outcomes that mean "this PDF cannot be read" onto exceptions Core
 turns into an unreadable result: a password exception, or an unsupported-feature exception whose `Code` is in the

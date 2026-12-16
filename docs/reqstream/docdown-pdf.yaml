@@ -160,6 +160,8 @@ sections:
           - DocDownPdf-PdfImageExtractor-RejectsNullSink
           - DocDown-OTS-PdfKitCore-ImageListing
           - DocDown-OTS-CanvasNetPdf-ImageDecoding
+          - DocDown-OTS-CanvasNetPdf-JpegPassthrough
+          - DocDown-OTS-CanvasNetPdf-PixelBudget
           - DocDown-OTS-CanvasNet
           - DocDown-OTS-SystemNumericsTensors
         tests:
@@ -201,7 +203,11 @@ sections:
           data is damaged, is decoded or reported as before.
         children:
           - DocDownPdf-PdfImageExtractor-ExportsLosslessPng
+          - DocDownPdf-PdfImageExtractor-DecodesWhatPngCannotCarry
+          - DocDownPdf-PdfImageExtractor-RewrapsOnlyWholeUndamagedData
+          - DocDownPdf-PdfImageExtractor-RewrapsOnlyWithinDecodeLimits
           - DocDown-OTS-PdfKitCore-ImageExport
+          - DocDown-OTS-PdfKitCore-ImageExportRefusal
         tests:
           - DocDownPdf_Extract_FlatePredictorImage_WritesLosslessPngLabeledRewrapped
 
@@ -319,6 +325,7 @@ sections:
         children:
           - DocDownPdf-PdfImageExtractor-NotesUndecodableEncodings
           - DocDownPdf-PdfImageExtractor-ReportsUndecodableJpeg
+          - DocDown-OTS-CanvasNetPdf-UndecodableReasons
         tests:
           - DocDownPdf_Extract_UndecodableImage_ReportsPlainNoteNamingEncoding
 
@@ -341,6 +348,7 @@ sections:
           - DocDownPdf-PdfImageExtractor-JpegPassthrough
           - DocDownPdf-PdfImageExtractor-DecodesNonFaithfulJpegToPng
           - DocDownPdf-PdfImageExtractor-RecordsTransformProvenance
+          - DocDown-OTS-CanvasNetPdf-JpegPassthrough
           - DocDown-OTS-CanvasNetPdf-ImageDecoding
         tests:
           - DocDownPdf_Extract_JpegImage_WritesDocumentsOwnEncoding

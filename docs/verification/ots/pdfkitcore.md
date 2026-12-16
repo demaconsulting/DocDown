@@ -72,12 +72,6 @@ stream (`BI` ... `ID` ... `EI`) is listed and its samples delivered, decoding to
 `PdfImageExtractor_Extract_FlatePredictorIndexedImage_WritesRewrappedPaletteImage`,
 `PdfImageExtractor_Extract_FlatePredictorGrayImage_WritesRewrappedGrayImage`,
 `PdfImageExtractor_Extract_FlatePredictorImageWithExactColorKey_WritesRewrappedPngWithTransparency`,
-`PdfImageExtractor_Extract_FlatePredictorImageWithSoftMask_DecodesToPngWithAlpha`,
-`PdfImageExtractor_Extract_FlatePredictorImageWithStencilMask_DecodesToPngWithAlpha`,
-`PdfImageExtractor_Extract_FlatePredictorImageWithColorKeyRange_DecodesToPngWithAlpha`,
-`PdfImageExtractor_Extract_FlatePredictorImageWithDecodeArray_DecodesInvertedPng`,
-`PdfImageExtractor_Extract_FlatePredictorImageWithTruncatedData_ReportsUndecodableNotWritten`,
-`PdfImageExtractor_Extract_FlatePredictorImageWithBadChecksum_DecodesToPngNotRewrapped`,
 `DocDownPdf_Extract_FlatePredictorImage_WritesLosslessPngLabeledRewrapped`
 
 The first proves that for an 8-by-8 RGB image stored as Flate data with a PNG predictor, the PNG PdfKit.Core exports
@@ -86,13 +80,26 @@ known pixels, independently of PdfKit — in a minimal `IHDR`, `IDAT`, `IEND` co
 pixels. The second proves the same for a PNG PdfKit.Core's own writer embedded, checked pixel by pixel against the
 source PNG. The next three prove the export of the other layouts a PNG carries: a palette image exported with its
 lookup as a `PLTE` chunk, a grayscale image, and an image with a one-color color-key mask exported with a `tRNS`
-chunk that makes exactly that color transparent, each with the stored stream as its image data. The next four prove
-the export is refused — the image is delivered decoded rather than rewrapped — for a soft mask, an explicit stencil
-mask, a color-key range, and an inverting decode array, each decoded with the transparency or inversion the page
-applies. The truncated-stream and bad-checksum tests record the documented limit relied on elsewhere: PdfKit.Core
-exports a truncated stream, and one whose zlib checksum is wrong, without detecting either, and DocDown's own
-integrity check keeps those PNGs from being written. The system test proves the lossless PNG reaches `images/` with
-its stored data intact and the manifest label `rewrappedToPng`. Evidence for `DocDown-OTS-PdfKitCore-ImageExport`.
+chunk that makes exactly that color transparent, each with the stored stream as its image data. The system test
+proves the lossless PNG reaches `images/` with its stored data intact and the manifest label `rewrappedToPng`.
+Evidence for `DocDown-OTS-PdfKitCore-ImageExport`.
+
+PdfKit.Core does not check the compressed data it exports: it carries a truncated stream, or one whose zlib checksum
+is wrong, into a PNG without detecting either (PdfKit issue #51 asks for the export to validate the data itself).
+That limit is not claimed of PdfKit.Core here. DocDown's own integrity check, which keeps such a PNG from being
+written, is verified at the unit level under `DocDownPdf-PdfImageExtractor-RewrapsOnlyWholeUndamagedData` (see
+*PdfImageExtractor Verification Design*).
+
+#### Refusal of an image a PNG cannot carry
+
+**Tests**: `PdfImageExtractor_Extract_FlatePredictorImageWithSoftMask_DecodesToPngWithAlpha`,
+`PdfImageExtractor_Extract_FlatePredictorImageWithStencilMask_DecodesToPngWithAlpha`,
+`PdfImageExtractor_Extract_FlatePredictorImageWithColorKeyRange_DecodesToPngWithAlpha`,
+`PdfImageExtractor_Extract_FlatePredictorImageWithDecodeArray_DecodesInvertedPng`
+
+These prove the export is refused — the image is delivered decoded rather than rewrapped — for a PNG-predictor image
+with a soft mask, an explicit stencil mask, a color-key range, and an inverting decode array, each decoded with the
+transparency or inversion the page applies. Evidence for `DocDown-OTS-PdfKitCore-ImageExportRefusal`.
 
 #### Annotations
 

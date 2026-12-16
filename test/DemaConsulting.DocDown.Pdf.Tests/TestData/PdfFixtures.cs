@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using DemaConsulting.PdfKit;
+using DemaConsulting.PdfKit.Objects;
 
 namespace DemaConsulting.DocDown.Pdf.Tests.TestData;
 
@@ -60,6 +61,12 @@ public static class PdfFixtures
     /// <summary>The declared height, in pixels, of the image <see cref="WithImageBeyondDecoderHardCap"/> embeds.</summary>
     /// <remarks>See <see cref="BeyondHardCapWidth"/>.</remarks>
     public const int BeyondHardCapHeight = 20000;
+
+    /// <summary>The line <see cref="WithInvisibleText"/> draws in the invisible text rendering mode.</summary>
+    public const string InvisibleTextLine = "Recognized text layer beneath the scan";
+
+    /// <summary>The line drawn only in the appearance stream of the annotation <see cref="WithAnnotationAppearanceText"/> adds.</summary>
+    public const string AnnotationAppearanceLine = "Approved by the review board";
 
     /// <summary>An 8x8 baseline JPEG, embedded verbatim as a DCTDecode image.</summary>
     /// <remarks>
@@ -316,6 +323,65 @@ public static class PdfFixtures
     });
 
     /// <summary>
+    ///     Builds a one-page PDF with one line of visible text and one line drawn invisibly.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The hidden-text case: the second line is shown in text rendering mode 3 (neither filled
+    ///     nor stroked), the way a scanned page carries its recognized text layer under the scan.
+    ///     DocDown keeps hidden text in the page content, so both lines must reach the markdown.
+    /// </remarks>
+    public static byte[] WithInvisibleText() => Build("DocDown Invisible Text", (_, content) =>
+    {
+        ShowText(content, "The quick brown fox jumps over the lazy dog.", 12, 40, 700);
+        content.BeginText()
+            .SetFont(PdfStandardFont.Helvetica, 12)
+            .SetTextRenderingMode(PdfTextRenderingMode.Invisible)
+            .MoveText(40, 660)
+            .ShowText(InvisibleTextLine)
+            .EndText();
+    });
+
+    /// <summary>
+    ///     Builds a one-page PDF with one line of page text and a FreeText annotation whose text
+    ///     exists only in the annotation's appearance stream.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The annotation-appearance case: the annotation has no <c>/Contents</c>, so its appearance
+    ///     form is the only place <see cref="AnnotationAppearanceLine"/> exists. DocDown keeps
+    ///     annotation appearances out of the page body, so only the page text may reach the markdown.
+    ///     Built with PdfKit's writer: the appearance is a form XObject, and the annotation dictionary
+    ///     is added through the document's object model and listed in the page's <c>/Annots</c>.
+    /// </remarks>
+    public static byte[] WithAnnotationAppearanceText()
+    {
+        using var document = NewDocument("DocDown Annotation Appearance Text");
+        var page = document.AddPage(PdfPageSize.A4);
+        var content = page.BeginContent();
+        ShowText(content, "The quick brown fox jumps over the lazy dog.", 12, 40, 700);
+        content.Finish();
+
+        // The appearance stream draws the annotation's only text
+        var appearance = document.CreateFormXObject(new PdfRectangle(0, 0, 260, 30), null, null);
+        var form = appearance.BeginContent();
+        ShowText(form, AnnotationAppearanceLine, 12, 4, 10);
+        form.Finish();
+
+        // The FreeText annotation shows that appearance below the page text
+        var annotation = new PdfDictionary
+        {
+            ["Type"] = PdfName.Of("Annot"),
+            ["Subtype"] = PdfName.Of("FreeText"),
+            ["Rect"] = new PdfArray([new PdfInteger(40), new PdfInteger(600), new PdfInteger(300), new PdfInteger(630)]),
+            ["DA"] = PdfString.FromText("/F1 12 Tf 0 g"),
+            ["AP"] = new PdfDictionary { ["N"] = appearance.Reference! }
+        };
+        page.Dictionary["Annots"] = new PdfArray([document.AddObject(annotation)]);
+        return document.ToArray();
+    }
+
+    /// <summary>
     ///     Builds a multi-page PDF whose pages repeat an unmarked running header and footer.
     /// </summary>
     /// <param name="pageCount">The number of pages to build. Must be at least three.</param>
@@ -520,6 +586,68 @@ public static class PdfFixtures
     /// </remarks>
     public static byte[] WithImageBeyondDecoderHardCap() =>
         FlateGrayImageDocument(BeyondHardCapWidth, BeyondHardCapHeight, 16);
+
+    /// <summary>
+    ///     Assembles a one-page PDF holding one intact 1-bit grayscale PNG-predictor image of
+    ///     <see cref="BeyondPixelBudgetSide"/> by <see cref="BeyondPixelBudgetSide"/> pixels.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     Unlike <see cref="WithImageBeyondDecoderPixelBudget"/>, the stream holds every row of the
+    ///     declared size, each a filter-type byte of None and all-black samples, as a complete zlib
+    ///     stream: PdfKit can carry it unchanged into a PNG whose data inflates to exactly the rows
+    ///     declared. Only the decode budget then keeps the image from the lossless export. One bit per
+    ///     sample keeps the rows at about ten megabytes, and the zeros compress to a few kilobytes.
+    /// </remarks>
+    public static byte[] WithFlatePredictorImageBeyondDecoderPixelBudget() =>
+        FlatePredictorBlackImageDocument(BeyondPixelBudgetSide, BeyondPixelBudgetSide);
+
+    /// <summary>
+    ///     Assembles a one-page PDF holding one intact 1-bit grayscale PNG-predictor image of
+    ///     <see cref="BeyondHardCapWidth"/> by <see cref="BeyondHardCapHeight"/> pixels.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     Beyond the decoder's hard per-image cap, with every declared row present as in
+    ///     <see cref="WithFlatePredictorImageBeyondDecoderPixelBudget"/>, so a caller limit that
+    ///     admits it would let the lossless export deliver an image the decoder refuses unless the
+    ///     export is held to the same hard cap. One bit per sample keeps the rows at about 75
+    ///     megabytes, which compress to well under a megabyte.
+    /// </remarks>
+    public static byte[] WithFlatePredictorImageBeyondDecoderHardCap() =>
+        FlatePredictorBlackImageDocument(BeyondHardCapWidth, BeyondHardCapHeight);
+
+    /// <summary>
+    ///     Assembles a one-page PDF holding one all-black 1-bit grayscale image stored as complete
+    ///     Flate data with a PNG predictor.
+    /// </summary>
+    /// <param name="width">The width in pixels.</param>
+    /// <param name="height">The height in pixels.</param>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The rows are written to the compressor one at a time, so the uncompressed image is never
+    ///     held in memory at once. Pure apart from the allocation.
+    /// </remarks>
+    private static byte[] FlatePredictorBlackImageDocument(int width, int height)
+    {
+        // Each row is a None filter-type byte and the packed zero (black) samples of one bit each
+        var row = new byte[1 + ((width + 7) / 8)];
+        using var compressed = new MemoryStream();
+        using (var zlib = new ZLibStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            for (var index = 0; index < height; index++)
+            {
+                zlib.Write(row);
+            }
+        }
+
+        return SingleImageDocument(
+            compressed.ToArray(),
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"/Width {width} /Height {height} /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /FlateDecode "
+                + $"/DecodeParms << /Predictor 15 /Colors 1 /BitsPerComponent 1 /Columns {width} >> "));
+    }
 
     /// <summary>
     ///     Assembles a one-page PDF holding one Flate-compressed 8-bit grayscale image of a declared size.
@@ -1397,6 +1525,60 @@ public static class PdfFixtures
         + "/DecodeParms << /K 0 /Columns 8 /Rows 8 /EndOfLine true >> ");
 
     /// <summary>
+    ///     Assembles a one-page PDF whose 8 by 8 black-and-white image is CCITT Group 4 data.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The same rows as <see cref="WithCcittGroup3Image"/> (see <see cref="CcittGrayAt"/>), coded
+    ///     two-dimensionally under <c>/K -1</c> and ended with the end-of-block code. The first row,
+    ///     coded against the imaginary all-white row above the image, is a horizontal-mode pair of runs
+    ///     (<c>001</c>, a white run of four <c>1011</c>, a black run of four <c>011</c>); every later row
+    ///     repeats the row above, so its two changes are each coded in vertical mode with no offset
+    ///     (<c>1</c>). The bit string is coded by hand because nothing in the test dependencies
+    ///     writes CCITT data.
+    /// </remarks>
+    public static byte[] WithCcittGroup4Image()
+    {
+        var bits = new StringBuilder("0011011011");
+        for (var row = 1; row < 8; row++)
+        {
+            bits.Append("11");
+        }
+
+        return SingleImageDocument(
+            PackBits(bits.Append("000000000001000000000001")),
+            "/Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /CCITTFaxDecode "
+            + "/DecodeParms << /K -1 /Columns 8 /Rows 8 >> ");
+    }
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose 8 by 8 black-and-white image is CCITT Group 3
+    ///     two-dimensional data.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The same rows as <see cref="WithCcittGroup3Image"/> (see <see cref="CcittGrayAt"/>), coded
+    ///     under <c>/K 4</c>: each row starts with a tag bit, <c>1</c> for a one-dimensional row and
+    ///     <c>0</c> for a two-dimensional one, and a one-dimensional row is followed by at most three
+    ///     two-dimensional rows. Rows 1 and 5 are coded one-dimensionally, as a white run of four
+    ///     (<c>1011</c>) and a black run of four (<c>011</c>); every other row repeats the row above,
+    ///     so its two changes are each coded in vertical mode with no offset (<c>1</c>).
+    /// </remarks>
+    public static byte[] WithCcittGroup3TwoDimensionalImage()
+    {
+        var bits = new StringBuilder();
+        for (var row = 0; row < 8; row++)
+        {
+            bits.Append(row % 4 == 0 ? "1" + "1011" + "011" : "0" + "11");
+        }
+
+        return SingleImageDocument(
+            PackBits(bits),
+            "/Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /CCITTFaxDecode "
+            + "/DecodeParms << /K 4 /Columns 8 /Rows 8 >> ");
+    }
+
+    /// <summary>
     ///     Codes the eight rows of the CCITT fixtures as Group 3 one-dimensional data.
     /// </summary>
     /// <param name="endOfLine">Whether each row is preceded by an end-of-line code (<c>000000000001</c>).</param>
@@ -1410,6 +1592,17 @@ public static class PdfFixtures
             bits.Append(endOfLine ? "000000000001" : string.Empty).Append("1011").Append("011");
         }
 
+        return PackBits(bits);
+    }
+
+    /// <summary>
+    ///     Packs a string of <c>0</c> and <c>1</c> characters into bytes.
+    /// </summary>
+    /// <param name="bits">The bits, most significant first; padded here with zeros to a whole byte.</param>
+    /// <returns>The packed bytes.</returns>
+    /// <remarks>Shared by the hand-coded CCITT fixtures. Mutates <paramref name="bits"/> by padding it.</remarks>
+    private static byte[] PackBits(StringBuilder bits)
+    {
         while (bits.Length % 8 != 0)
         {
             bits.Append('0');

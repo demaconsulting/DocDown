@@ -17,8 +17,9 @@ rasterizing PDF pages, PowerPoint slides, and Visio pages.
 ### Integration Pattern
 
 `System.Numerics.Tensors` is not referenced by any DocDown project; NuGet resolves it through `CanvasNet`'s own
-dependency (version 10.0.14 or later). It is deliberately not pinned here: it is a Microsoft platform package that
-follows the .NET servicing cadence, and `CanvasNet` declares the minimum version it was built against.
+dependency, at the minimum version `CanvasNet` declares or later. It is deliberately not pinned here: it is a Microsoft
+platform package that follows the .NET servicing cadence, and `CanvasNet` declares the minimum version it was built
+against.
 
 **Containment as a risk control.** No DocDown code names a `System.Numerics.Tensors` type, so nothing can leak onto a
 public surface.

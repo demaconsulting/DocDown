@@ -347,6 +347,70 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
+    ///     Proves text drawn in the invisible text rendering mode is still written to the page content.
+    /// </summary>
+    /// <remarks>
+    ///     A scanned page carries its recognized text as an invisible layer, and that text is the
+    ///     page's only searchable content. The fixture is first confirmed to carry text PdfKit
+    ///     classifies as hidden — excluding hidden text drops the line — so the assertion cannot pass
+    ///     on ordinary visible text.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_InvisibleText_KeepsItInPageContent()
+    {
+        // Arrange: a page with a visible line and a line drawn in text rendering mode 3
+        using var document = PdfFixtures.Open(PdfFixtures.WithInvisibleText());
+        var pages = document.Pages;
+        var excluding = PdfLayoutAnalyzer.Analyze(
+            document,
+            PdfLayoutOptions.Default with { Text = new PdfTextExtractionOptions { HiddenText = PdfHiddenTextHandling.Exclude } },
+            Ct);
+        Assert.DoesNotContain(
+            excluding.Pages[0].Blocks,
+            block => block.Text.Contains(PdfFixtures.InvisibleTextLine, StringComparison.Ordinal));
+
+        // Act: render the page
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], new RecordingSink(), Ct);
+
+        // Assert: both the visible and the invisible line are in the markdown
+        Assert.Contains("The quick brown fox", result.Markdown, StringComparison.Ordinal);
+        Assert.Contains(PdfFixtures.InvisibleTextLine, result.Markdown, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves text that exists only in an annotation's appearance stream is not written to the
+    ///     page content.
+    /// </summary>
+    /// <remarks>
+    ///     An annotation is not part of the page's own content, and DocDown reports reviewer
+    ///     annotations separately, so mixing appearance text into the body would misstate what the
+    ///     page says. The fixture is first confirmed to carry appearance text PdfKit can read —
+    ///     reading every kind of annotation appearance reports the line as the annotation's text — so
+    ///     the assertion cannot pass merely because the annotation is unreadable.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_AnnotationAppearanceText_KeepsItOutOfPageContent()
+    {
+        // Arrange: a page with body text and a FreeText annotation whose text is only in its appearance
+        using var document = PdfFixtures.Open(PdfFixtures.WithAnnotationAppearanceText());
+        var pages = document.Pages;
+        var including = PdfLayoutAnalyzer.Analyze(
+            document,
+            PdfLayoutOptions.Default with { Text = new PdfTextExtractionOptions { AnnotationAppearances = PdfAnnotationAppearanceKinds.All } },
+            Ct);
+        Assert.Contains(
+            including.Pages[0].AnnotationTexts,
+            annotation => annotation.Text.Contains(PdfFixtures.AnnotationAppearanceLine, StringComparison.Ordinal));
+
+        // Act: render the page
+        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], new RecordingSink(), Ct);
+
+        // Assert: the page text is in the markdown and the annotation's appearance text is not
+        Assert.Contains("The quick brown fox", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(PdfFixtures.AnnotationAppearanceLine, result.Markdown, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Proves a null sink is rejected as a caller error.
     /// </summary>
     [Fact]

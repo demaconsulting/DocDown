@@ -73,9 +73,10 @@ public class DocDownPowerPointRenderingTests
     /// </summary>
     /// <remarks>
     ///     The page images are read pixel by pixel: the SVG-only picture must appear in the SVG's
-    ///     blue, the Office-shaped picture must be drawn, and the chart page must carry its colored
-    ///     columns. The managed extraction reads no chart data from a slide today, so for the chart
-    ///     slide only its text is asserted.
+    ///     blue, the Office-shaped picture must be drawn in the SVG's blue with no red from its
+    ///     raster fallback, and the chart page must carry its colored columns. The managed
+    ///     extraction reads no chart data from a slide today, so for the chart slide only its text
+    ///     is asserted.
     /// </remarks>
     [Fact]
     public async Task DocDownPowerPointRendering_Render_SvgAndChartSlides_RendersGraphicsAndExtractsContent()

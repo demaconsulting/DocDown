@@ -19,17 +19,16 @@ payloads, so the tests exercise the actual parser output the production code con
 ### Test Environment
 
 - **Framework**: xUnit v3 under the .NET SDK, targeting net10.0 and net11.0
-- **Inputs**: pages from PDFs generated at test time, including fixtures carrying a lossless JPEG 2000
-  codestream with known pixels, a CMYK JPEG (stored plainly and with a soft mask), an arithmetic-coded
-  JPEG, a JPEG with an inverting `/Decode` array, a JPEG with a soft mask of known opacity, a JPEG
-  drawn through a tint transform the decoder does not support, a JPEG 2000 image that understates its
-  size, a CCITT Group 3 image with known pixels, an inline image, a JBIG2 image, a one-row image 9000
-  pixels wide, an image declaring more pixels than the decoder's default budget, an image
-  declaring more pixels than its hard per-image cap, an 8-by-8 RGB image of known pixels stored as
-  Flate data with a PNG predictor (plainly, with a soft mask, with a stencil mask, with a color-key
-  range, with an inverting `/Decode` array, and with its stream cut in half), the same pixels as Flate
-  data without a predictor, a PNG embedded by PdfKit's own writer, and a CCITT Group 3 image with
-  end-of-line codes
+- **Inputs**: pages from PDFs generated at test time, including fixtures carrying a lossless JPEG 2000 codestream with
+  known pixels, a CMYK JPEG (stored plainly and with a soft mask), an arithmetic-coded JPEG, a JPEG with an inverting
+  `/Decode` array, a JPEG with a soft mask of known opacity, a JPEG drawn through a tint transform the decoder does not
+  support, a JPEG 2000 image that understates its size, CCITT Group 3 (one-dimensional and mixed two-dimensional) and
+  Group 4 images with known pixels, an inline image, a JBIG2 image, a one-row image 9000 pixels wide, an image declaring
+  more pixels than the decoder's default budget, an image declaring more pixels than its hard per-image cap, intact
+  1-bit grayscale PNG-predictor images beyond each of those limits, an 8-by-8 RGB image of known pixels stored as Flate
+  data with a PNG predictor (plainly, with a soft mask, with a stencil mask, with a color-key range, with an inverting
+  `/Decode` array, and with its stream cut in half), the same pixels as Flate data without a predictor, a PNG embedded
+  by PdfKit's own writer, and a CCITT Group 3 image with end-of-line codes
 - **Assertions on PNG output**: by media type, transform, dimensions, and decoded pixels — never by
   the bytes of a decoded PNG, which may differ between .NET runtimes. A rewrapped PNG's image data is
   compared byte for byte with the stream the fixture stored, because no codec produced it
@@ -55,14 +54,16 @@ TIFF file is decoded to PNG instead; when a compressed-sample image, and an
 inline image, is handed over as PNG and labeled as decoded to PNG; when a JPEG 2000 codestream is
 decoded to a PNG with the codestream's size and pixels and no note; when a CMYK JPEG, with or without
 a soft mask, is decoded to PNG (the mask as alpha) rather than written as its stored bytes; when a
-CCITT Group 3 image is decoded to its known pixels; when a JPEG the decoder can neither pass through
+CCITT Group 3 image, one-dimensional or mixed two-dimensional, and a Group 4 image are decoded to
+their known pixels; when a JPEG the decoder can neither pass through
 nor decode is reported as undecodable with the decoder's reason and not written; when
 each written image records truthful provenance fields; when an undecodable encoding produces a plain
 note naming the encoding, the decoder's reason, and the count; when a very wide image (9000 by 1
 pixels) is decoded with or without a caller limit; when size-based skips
 produce their own note, including a decoder refusal caused by the caller's limit for an image larger
 than it declares; when an image beyond the decoder's default pixel budget, or beyond its hard cap
-under a caller limit that admits it, is reported as undecodable rather than as a size skip; when
+under a caller limit that admits it, is reported as undecodable rather than as a size skip, also when
+its stored data is an intact PNG-predictor stream PdfKit could rewrap; when
 disabled image extraction attempts nothing; and
 when an image-free document returns zero counts without a note. Any mismatched media type,
 misreported transform, silent image loss, or conflation of note categories is a failure.
@@ -126,7 +127,7 @@ The same predictor stream with a soft mask, with an explicit stencil mask, with 
 with an inverting `/Decode` array. Prove each is labeled `DecodedToPng` — so the lossless export was
 not used — with no note, and decodes with the left half transparent (soft and stencil masks), the two
 keyed columns transparent (color-key range), or every sample inverted (decode array). Evidence for
-`DocDownPdf-PdfImageExtractor-ExportsLosslessPng`.
+`DocDownPdf-PdfImageExtractor-DecodesWhatPngCannotCarry`.
 
 #### A truncated PNG-predictor image is not written as a damaged PNG
 
@@ -136,7 +137,7 @@ The predictor stream has lost its second half; PdfKit would still export it, bec
 inflate the data. Proves nothing is written and the note is the decoding note naming `FlateDecode`
 and the image and carrying the decoder's reason, which names the truncation, so the integrity check
 sent the image to the decoder, which refused it. Evidence for
-`DocDownPdf-PdfImageExtractor-ExportsLosslessPng`.
+`DocDownPdf-PdfImageExtractor-RewrapsOnlyWholeUndamagedData`.
 
 #### A PNG-predictor image with a damaged checksum is decoded, not rewrapped
 
@@ -148,7 +149,8 @@ row inflates in both, so a length check alone would accept the export, and stric
 reject the PNG PdfKit makes. Prove each image is written as a PNG labeled `DecodedToPng` whose own
 image data inflates with a matching checksum; the bad-checksum image carries no note and shows the
 image's known pixels, recovered by the decoder as a PDF viewer does, and the image without a checksum
-is not written with its stored stream. Evidence for `DocDownPdf-PdfImageExtractor-ExportsLosslessPng`.
+is not written with its stored stream. Evidence for
+`DocDownPdf-PdfImageExtractor-RewrapsOnlyWholeUndamagedData`.
 
 #### A PNG-predictor image with an unknown row filter type is not rewrapped
 
@@ -157,7 +159,20 @@ is not written with its stored stream. Evidence for `DocDownPdf-PdfImageExtracto
 The predictor stream with its fourth row tagged with filter type 7, which PNG does not define, and a
 correct checksum. Proves nothing is written and the decoding note names `FlateDecode` and the image,
 so the integrity check's row-tag check, not the checksum, kept the PNG every reader rejects from being
-written. Evidence for `DocDownPdf-PdfImageExtractor-ExportsLosslessPng`.
+written. Evidence for `DocDownPdf-PdfImageExtractor-RewrapsOnlyWholeUndamagedData`.
+
+#### An intact PNG-predictor image beyond the decoder's pixel limits is not rewrapped
+
+**Tests**: `PdfImageExtractor_Extract_FlatePredictorImageBeyondDecoderPixelBudgetWithoutLimit_ReportsBudgetNotExported`,
+`PdfImageExtractor_Extract_FlatePredictorImageBeyondDecoderHardCapWithinCallerLimit_ReportsUndecodableNotExported`
+
+Two all-black 1-bit grayscale PNG-predictor images whose streams hold every declared row as a complete zlib stream,
+each first confirmed to be exportable by PdfKit as a PNG, so only a size policy can keep them from the lossless route.
+Prove that with no caller limit a 9000-by-9000-pixel image, beyond the decoder's default pixel budget, is counted but
+neither exported nor written, with an undecodable note giving the budget as the reason and not the caller's size-limit
+note; and that a 30000-by-20000-pixel image, beyond the decoder's hard per-image cap, is likewise neither exported nor
+written under a 30000-pixel caller limit whose square exceeds the cap, and is reported as undecodable, not as a size
+skip. Evidence for `DocDownPdf-PdfImageExtractor-RewrapsOnlyWithinDecodeLimits`.
 
 #### A CCITT image exportable as TIFF is decoded to PNG
 
@@ -201,7 +216,7 @@ and `DocDown-OTS-CanvasNetPdf-ImageDecoding`.
 The JPEG's frame marker declares arithmetic coding, which neither the decoder nor typical viewers
 support. Proves nothing is written for it and the note is the decoding note naming `DCTDecode`, a
 reason without a stray trailing period, and the image. Evidence for
-`DocDownPdf-PdfImageExtractor-ReportsUndecodableJpeg` and `DocDown-OTS-CanvasNetPdf-ImageDecoding`.
+`DocDownPdf-PdfImageExtractor-ReportsUndecodableJpeg` and `DocDown-OTS-CanvasNetPdf-UndecodableReasons`.
 
 #### A JPEG refused for a reason other than its JPEG data is undecodable
 
@@ -212,7 +227,7 @@ The JPEG data is decodable, but the page draws it through a DeviceN color space 
 feature rather than unsupported JPEG data. Proves the stored JPEG file is not written and the note is
 the decoding note naming `DCTDecode`, the decoder's reason (which names the tint transform), and the
 image. Evidence for `DocDownPdf-PdfImageExtractor-ReportsUndecodableJpeg` and
-`DocDown-OTS-CanvasNetPdf-ImageDecoding`.
+`DocDown-OTS-CanvasNetPdf-UndecodableReasons`.
 
 #### A JPEG the page draws differently from its stored file is decoded to PNG
 
@@ -221,7 +236,7 @@ image. Evidence for `DocDownPdf-PdfImageExtractor-ReportsUndecodableJpeg` and
 The JPEG's image dictionary declares `/Decode [1 0 1 0 1 0]`, inverting every component. Proves the
 image is handed over as an 8-by-8 `image/png` labeled as decoded to PNG, not as the stored JPEG
 bytes, with no note. Evidence for `DocDownPdf-PdfImageExtractor-DecodesNonFaithfulJpegToPng` and
-`DocDown-OTS-CanvasNetPdf-ImageDecoding`.
+`DocDown-OTS-CanvasNetPdf-JpegPassthrough`.
 
 #### A JPEG with a soft mask is decoded to PNG with the mask as alpha
 
@@ -231,7 +246,8 @@ The JPEG would be faithful on its own, but its `/SMask` makes the left half of t
 on the page. Proves the image is handed over as an 8-by-8 `image/png` labeled as decoded to PNG, not
 as the stored JPEG bytes, that its alpha channel matches the mask (transparent left, opaque right)
 when decoded, and that no note is recorded. Evidence for
-`DocDownPdf-PdfImageExtractor-DecodesNonFaithfulJpegToPng` and `DocDown-OTS-CanvasNetPdf-ImageDecoding`.
+`DocDownPdf-PdfImageExtractor-DecodesNonFaithfulJpegToPng`, `DocDown-OTS-CanvasNetPdf-JpegPassthrough`, and
+`DocDown-OTS-CanvasNetPdf-ImageDecoding`.
 
 #### An inline image is listed and decoded
 
@@ -251,6 +267,17 @@ and a black run of four. Proves it is written as an `image/png` labeled as decod
 decodes to white left and black right. Evidence for `DocDownPdf-PdfImageExtractor-DecodesToPng` and
 `DocDown-OTS-CanvasNetPdf-ImageDecoding`.
 
+#### CCITT Group 4 and two-dimensional Group 3 images are decoded
+
+**Tests**: `PdfImageExtractor_Extract_CcittGroup4Image_DecodesToPng`,
+`PdfImageExtractor_Extract_CcittGroup3TwoDimensionalImage_DecodesToPng`
+
+The same 8-by-8 rows, hand-coded as Group 4 data (`/K -1`: the first row in horizontal mode against the imaginary
+white row above, every later row in vertical mode, ended with the end-of-block code) and as Group 3 data mixing one-
+and two-dimensional rows (`/K 4`: a tag bit per row, rows 1 and 5 one-dimensional). Prove each is written as an
+`image/png` labeled as decoded, with no note, whose every pixel is white left and black right. Evidence for
+`DocDownPdf-PdfImageExtractor-DecodesToPng` and `DocDown-OTS-CanvasNetPdf-ImageDecoding`.
+
 #### A very wide image is decoded
 
 **Tests**: `PdfImageExtractor_Extract_VeryWideImageWithoutLimit_DecodesToPng`,
@@ -258,7 +285,7 @@ decodes to white left and black right. Evidence for `DocDownPdf-PdfImageExtracto
 
 Prove a 9000-by-1-pixel Flate image is written as a PNG declaring its full 9000-pixel width, with no
 note, both with no caller limit and under a 10000-pixel caller limit. Evidence for
-`DocDownPdf-PdfImageExtractor-DecodesLargeImages` and `DocDown-OTS-CanvasNetPdf-ImageDecoding`.
+`DocDownPdf-PdfImageExtractor-DecodesLargeImages` and `DocDown-OTS-CanvasNetPdf-PixelBudget`.
 
 #### An undecodable encoding is counted and named in a note
 

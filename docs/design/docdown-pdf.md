@@ -73,8 +73,8 @@ Additional interface constraints:
 - **DemaConsulting.DocDown.Core** - the extraction contract, sink interfaces, options, metadata model, note model,
   and output layout. See the *DemaConsulting.DocDown.Core System Design*.
 - **PdfKit.Core** (OTS) - managed PDF parsing (with repair), page access, the document-information
-  dictionary, annotations, and the list of images each page draws. See *PdfKit.Core* in the OTS
-  integration design.
+  dictionary, annotations, the list of images each page draws, and the lossless export of a
+  PNG-compatible image's stored data into a PNG file. See *PdfKit.Core* in the OTS integration design.
 - **PdfKit.Layout** (OTS) - word, block, and reading-order analysis and the heading levels of tagged
   structure. See *PdfKit.Layout* in the OTS integration design.
 - **CanvasNet.Pdf** (OTS) - `PdfImageDecoder`, which decodes one embedded image to a PNG or passes a

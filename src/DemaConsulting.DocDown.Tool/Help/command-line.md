@@ -76,7 +76,8 @@ any order. An option given twice keeps its last value.
 - --no-images: Do not write the embedded images.
 - --max-image-dim N: Skip images wider or taller than N pixels. For a PDF it also sets
   the decode budget to N x N pixels; without it, a PDF image of more than about 67 million
-  pixels is not decoded and is listed as a note.
+  pixels is not decoded and is listed as a note. A JPEG copied unchanged is not affected
+  by the pixel budget.
 - --max-image-bytes N: Skip images larger than N bytes.
 - --accept-changes: Show Word tracked changes as accepted text.
 - --overwrite MODE: Scratch folder policy, clean (default) or overwrite.

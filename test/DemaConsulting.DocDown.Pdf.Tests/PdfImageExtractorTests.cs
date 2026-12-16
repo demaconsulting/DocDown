@@ -877,6 +877,41 @@ public class PdfImageExtractorTests
             Assert.Equal(PdfFixtures.CcittGrayAt(x, y), surface[x, y].R);
         }
     }
+
+    /// <summary>
+    ///     Proves a CCITT Group 4 image is decoded to PNG with its pixels intact.
+    /// </summary>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_CcittGroup4Image_DecodesToPng()
+    {
+        // Arrange: a document whose only image is CCITT Group 4 data
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(PdfFixtures.WithCcittGroup4Image(), sink);
+
+        // Assert: the image is written as a decoded PNG of the coded rows, with nothing to explain
+        Assert.Equal(1, result.Written);
+        AssertDecodedCcittRows(sink);
+    }
+
+    /// <summary>
+    ///     Proves a CCITT Group 3 two-dimensional image is decoded to PNG with its pixels intact.
+    /// </summary>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_CcittGroup3TwoDimensionalImage_DecodesToPng()
+    {
+        // Arrange: a document whose only image is CCITT Group 3 data mixing one- and two-dimensional rows
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(PdfFixtures.WithCcittGroup3TwoDimensionalImage(), sink);
+
+        // Assert: the image is written as a decoded PNG of the coded rows, with nothing to explain
+        Assert.Equal(1, result.Written);
+        AssertDecodedCcittRows(sink);
+    }
+
     /// <summary>
     ///     Proves an image the decoder refuses as too large under the caller's dimension limit is
     ///     reported as a size skip, even though its declared size was within the limit.
@@ -1042,6 +1077,73 @@ public class PdfImageExtractorTests
         Assert.Contains("could not be decoded", note, StringComparison.Ordinal);
         Assert.DoesNotContain("size or dimension limit", note, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    ///     Proves an intact PNG-predictor image beyond the decoder's default pixel budget is not
+    ///     exported losslessly when no caller limit is set, but reported with the budget as its reason.
+    /// </summary>
+    /// <remarks>
+    ///     The fixture holds every declared row as a complete zlib stream and is first confirmed to be
+    ///     exportable as a PNG, so only the decode budget can keep it from the lossless route. The
+    ///     export path must obey the same size policy as a decode: an image the decoder would refuse
+    ///     for its size must not be delivered by the export instead.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_FlatePredictorImageBeyondDecoderPixelBudgetWithoutLimit_ReportsBudgetNotExported()
+    {
+        // Arrange: an intact 9000 by 9000 PNG-predictor image PdfKit can export, and no caller limit
+        var bytes = PdfFixtures.WithFlatePredictorImageBeyondDecoderPixelBudget();
+        AssertExportableAsPng(bytes);
+        var sink = new RecordingSink();
+
+        // Act: extract with the default options
+        var result = await ExtractAsync(bytes, sink, new ExtractionOptions());
+
+        // Assert: the image is counted but neither exported nor written
+        Assert.Equal(1, result.Found);
+        Assert.Equal(0, result.Written);
+        Assert.Empty(sink.Images);
+
+        // Assert: the note gives the decoder's budget as the reason, not a caller size-limit skip
+        var note = SingleNoteMessage(sink);
+        Assert.Contains("could not be decoded", note, StringComparison.Ordinal);
+        Assert.Contains("67108864", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("size or dimension limit", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves an intact PNG-predictor image beyond the decoder's hard per-image cap is not exported
+    ///     losslessly under a caller limit that admits it.
+    /// </summary>
+    /// <remarks>
+    ///     A caller limit of 30000 pixels makes a decode budget of 900,000,000 pixels, above the
+    ///     decoder's hard cap of 536,870,897 pixels, which no limit raises. The fixture is first
+    ///     confirmed to be exportable as a PNG, so the image is kept from the lossless route only if
+    ///     the export path is held to the same hard cap as a decode; it must then be reported as the
+    ///     decoder's refusal, not written and not blamed on the caller's limit.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_FlatePredictorImageBeyondDecoderHardCapWithinCallerLimit_ReportsUndecodableNotExported()
+    {
+        // Arrange: an intact 30000 by 20000 PNG-predictor image PdfKit can export, under a limit that admits it
+        var bytes = PdfFixtures.WithFlatePredictorImageBeyondDecoderHardCap();
+        AssertExportableAsPng(bytes);
+        var sink = new RecordingSink();
+        var options = new ExtractionOptions { MaxImageDimensionPx = PdfFixtures.BeyondHardCapWidth };
+
+        // Act: extract with the limit in force
+        var result = await ExtractAsync(bytes, sink, options);
+
+        // Assert: the image is counted but neither exported nor written
+        Assert.Equal(1, result.Found);
+        Assert.Equal(0, result.Written);
+        Assert.Empty(sink.Images);
+
+        // Assert: and explained as a decoding limit rather than as the caller's limit
+        var note = SingleNoteMessage(sink);
+        Assert.Contains("could not be decoded", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("size or dimension limit", note, StringComparison.Ordinal);
+    }
     /// <summary>
     ///     Proves disabling embedded images attempts nothing at all.
     /// </summary>
@@ -1175,6 +1277,48 @@ public class PdfImageExtractorTests
         {
             Assert.Equal(PdfFixtures.SoftMaskAlphaAt(x, y), surface[x, y].A);
         }
+    }
+
+    /// <summary>
+    ///     Asserts the single recorded image was decoded to an 8 by 8 PNG of the CCITT fixtures' rows,
+    ///     with no note.
+    /// </summary>
+    /// <param name="sink">The sink the image was recorded into.</param>
+    /// <remarks>Shared by the CCITT tests, whose fixtures all code the rows of <see cref="PdfFixtures.CcittGrayAt"/>.</remarks>
+    private static void AssertDecodedCcittRows(RecordingSink sink)
+    {
+        var recorded = Assert.Single(sink.Images);
+        Assert.Equal("image/png", recorded.Hint.MediaType);
+        Assert.Equal(ImageTransform.DecodedToPng, recorded.Hint.Transform);
+        Assert.Empty(sink.Notes);
+
+        using var surface = PngCodec.Load(new MemoryStream(recorded.Content));
+        Assert.Equal(8, surface.Width);
+        Assert.Equal(8, surface.Height);
+        for (var y = 0; y < 8; y++)
+        {
+            for (var x = 0; x < 8; x++)
+            {
+                Assert.Equal(PdfFixtures.CcittGrayAt(x, y), surface[x, y].R);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Asserts PdfKit can export the single image of a generated document as a PNG file.
+    /// </summary>
+    /// <param name="bytes">The generated document bytes.</param>
+    /// <remarks>
+    ///     Confirms a fixture really is eligible for the lossless export, so a test that proves the
+    ///     export was not used shows a policy at work rather than a fixture PdfKit refuses anyway.
+    ///     Calls PdfKit.Core, the documented dependency the unit exports with.
+    /// </remarks>
+    private static void AssertExportableAsPng(byte[] bytes)
+    {
+        using var document = PdfFixtures.Open(bytes);
+        var image = Assert.Single(global::DemaConsulting.PdfKit.PdfImageExtractor.Extract(document.Pages[0], null, Ct));
+        Assert.True(image.TryExportFile(out var file, out var reason), $"the fixture's image cannot be exported: {reason}");
+        Assert.Equal("image/png", file?.MediaType);
     }
 
     /// <summary>
