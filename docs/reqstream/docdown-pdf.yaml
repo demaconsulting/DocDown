@@ -463,6 +463,7 @@ sections:
         children:
           - DocDownPdf-PdfDocumentExtractor-MapsParserFailures
           - DocDown-OTS-PdfKitCore-ProtectedDocuments
+          - DocDown-OTS-PdfKitCore-UnrecoverablePages
         tests:
           - DocDownPdf_Extract_MalformedPdf_ReturnsUnreadableResultAndWritesFullLayout
 

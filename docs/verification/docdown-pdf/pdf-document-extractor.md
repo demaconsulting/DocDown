@@ -37,8 +37,11 @@ page-rendering environment facts are recorded; when a requested page range restr
 extraction and the reviewer comments reported from it; when reviewer annotations are reported as
 review comments located by page and an annotation-free document reports none; when the content
 inventory reports factual zero counts for text-free or page-less inputs; when parser
-faults, including a wrong or missing password, propagate for Core to convert into unreadable results,
+faults, including a missing password, propagate for Core to convert into unreadable results,
 naming encryption only for an encryption refusal and naming the unsupported feature for any other;
+when a document from which PdfKit reports no page could be recovered, repaired or intact, propagates
+as a damage fault naming the loss, while a valid document declaring no pages is extracted with zero
+counts;
 when a document PdfKit repaired with pages recovered is extracted with a note stating the repair, and
 an intact document gets no such note; when an unreadable information dictionary leaves the extraction
 produced with the metadata absent and a note; and when the self-test cases report a
@@ -154,8 +157,24 @@ Evidence for `DocDownPdf-PdfDocumentExtractor-ReportsContentInventory`.
 Proves the extractor does not suppress parser faults before Core can convert them: an encrypted
 document's fault surfaces with an explanation naming encryption and the parser's `PdfException` kept as
 the inner exception, and a truncated document the parser repaired without recovering any page surfaces
-as an `InvalidDataException` naming the damage, quoting the parser's issue text without doubled
-punctuation, rather than as an empty extraction. Evidence for
+as an `InvalidDataException` naming the damage and that no page could be recovered, quoting the
+parser's issue text without doubled punctuation, rather than as an empty extraction. Evidence for
+`DocDownPdf-PdfDocumentExtractor-MapsParserFailures`.
+
+#### A document whose page tree yields no page surfaces as a damage fault
+
+**Tests**: `PdfDocumentExtractor_ExtractAsync_UnrecoverablePageTree_PropagatesDamageFaultForCore`,
+`PdfDocumentExtractor_ExtractAsync_TruncatedBeforePageTree_PropagatesDamageFaultForCore`
+
+The first fixture is an intact file, needing no repair, whose page tree declares two pages and lists
+only a string; PdfKit reports that no page could be recovered. The second is a file cut off where its
+page tree object begins, which PdfKit repairs without finding any page tree and reports that it
+cannot reach any page. Prove both surface as an `InvalidDataException` naming the damage and that no
+page could be recovered, rather than as an empty extraction: the first states that the page tree
+declares 2 pages and quotes PdfKit's issue text without doubled punctuation, so the decision does
+not depend on the repair flag; the second states that the cross-reference data was rebuilt and claims
+no declared count. Together with the zero-page scenario, which stays produced with zero counts, they
+prove the extractor follows PdfKit's own page-loss report. Evidence for
 `DocDownPdf-PdfDocumentExtractor-MapsParserFailures`.
 
 #### A password-protected document surfaces as an encryption fault

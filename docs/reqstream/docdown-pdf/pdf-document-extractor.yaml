@@ -150,16 +150,20 @@ sections:
             justification: |
               The engine converts a backend fault into an unreadable result that still writes the full
               output layout. Suppressing the fault here would discard the parser's own explanation and
-              report a success that did not happen. The parser repairs damaged files where it can; a
-              repair that recovers no page is not a readable document, so it is surfaced the same way
-              rather than reported as an empty extraction. The parser signals an unsupported security
+              report a success that did not happen. The parser reports, as an error of its own, a
+              document from whose page tree no page could be recovered, whether or not it had to
+              rebuild the file; such a document is not readable and is surfaced the same way rather
+              than reported as an empty extraction. The parser signals an unsupported security
               handler and an unsupported stream filter with the same kind of fault, so the explanation
               must follow the parser's stated cause: calling a filter problem encryption would send
               the reader looking for a password that does not exist.
             children:
               - DocDown-OTS-PdfKitCore-ProtectedDocuments
+              - DocDown-OTS-PdfKitCore-UnrecoverablePages
             tests:
               - PdfDocumentExtractor_ExtractAsync_MalformedDocument_PropagatesParserFaultForCore
+              - PdfDocumentExtractor_ExtractAsync_UnrecoverablePageTree_PropagatesDamageFaultForCore
+              - PdfDocumentExtractor_ExtractAsync_TruncatedBeforePageTree_PropagatesDamageFaultForCore
               - PdfDocumentExtractor_ExtractAsync_EncryptedDocument_PropagatesParserFaultForCore
               - PdfDocumentExtractor_ExtractAsync_PasswordProtectedDocument_PropagatesEncryptionFaultForCore
               - PdfDocumentExtractor_ExtractAsync_UnsupportedFeatureDocument_PropagatesFeatureFaultForCore

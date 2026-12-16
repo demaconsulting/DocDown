@@ -369,8 +369,9 @@ public class PdfDocumentExtractorTests
     ///     backend exception and turns it into a structured failure with the full layout still
     ///     written, so translating here would duplicate that machinery and lose the parser's own
     ///     explanation. This test pins that contract at the unit boundary. The parser repairs the
-    ///     truncated file but recovers no page from it, which the extractor reports as damage rather
-    ///     than as an empty document.
+    ///     truncated file but recovers no page from it, and reports that as an error of its own
+    ///     (<c>pages.none-recoverable</c>), which the extractor reports as damage rather than as an
+    ///     empty document.
     /// </remarks>
     [Fact]
     public async Task PdfDocumentExtractor_ExtractAsync_MalformedDocument_PropagatesParserFaultForCore()
@@ -384,10 +385,63 @@ public class PdfDocumentExtractorTests
         Assert.False(string.IsNullOrWhiteSpace(exception.Message));
         Assert.IsType<InvalidDataException>(exception);
         Assert.Contains("damaged", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("no page could be recovered", exception.Message, StringComparison.Ordinal);
 
         // Assert: the parser's issue text is quoted inside one sentence without doubled punctuation
         Assert.EndsWith(").", exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(".)", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves an intact document whose page tree declares pages none of which can be recovered
+    ///     surfaces as a damage fault for Core to convert, not as an empty document.
+    /// </summary>
+    /// <remarks>
+    ///     The file needs no repair, so the repair flag says nothing; PdfKit reports the lost pages
+    ///     as an error of its own (<c>pages.none-recoverable</c>), and that is what the extractor
+    ///     turns into the fault. The explanation states how many pages the page tree declares, so the
+    ///     reader can tell pages were lost rather than that the document was empty.
+    /// </remarks>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_UnrecoverablePageTree_PropagatesDamageFaultForCore()
+    {
+        // Arrange: an intact document whose page tree declares two pages and lists none
+        var sink = new RecordingSink();
+
+        // Act + Assert: the fault surfaces, naming the damage, the declared pages, and the loss
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(
+            async () => await ExtractAsync(PdfFixtures.WithUnrecoverablePageTree(), sink));
+        Assert.Contains("damaged", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("declares 2 pages", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("no page could be recovered", exception.Message, StringComparison.Ordinal);
+
+        // Assert: the parser's issue text is quoted inside one sentence without doubled punctuation
+        Assert.EndsWith(").", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(".)", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a document truncated before its page tree surfaces as a damage fault for Core to
+    ///     convert, not as an empty document.
+    /// </summary>
+    /// <remarks>
+    ///     The cut takes the page tree object itself, so PdfKit's repair finds no tree and reports
+    ///     that it cannot reach any page (<c>page.access-failure</c>) rather than a declared count it
+    ///     could not recover. The extractor must recognize that error too, and say the file was rebuilt.
+    /// </remarks>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_TruncatedBeforePageTree_PropagatesDamageFaultForCore()
+    {
+        // Arrange: a document cut off where its page tree begins
+        var sink = new RecordingSink();
+
+        // Act + Assert: the fault surfaces, naming the damage, the loss, and the rebuild
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(
+            async () => await ExtractAsync(PdfFixtures.TruncatedBeforePageTree(), sink));
+        Assert.Contains("damaged", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("no page could be recovered", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("rebuilt", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("declares", exception.Message, StringComparison.Ordinal);
     }
 
     /// <summary>

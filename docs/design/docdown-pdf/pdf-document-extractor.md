@@ -61,11 +61,27 @@ The instance is immutable after construction. All run-specific facts live in loc
   "The PDF uses a feature the PDF reader does not support" and names the exception's `Feature` and
   `Code`, again with the parser's exception as the inner exception, so such a document is never
   reported as encrypted. A
-  document PdfKit had to repair (`IsRepaired`) and that has no page is disposed and rejected with an
-  `InvalidDataException` naming the damage and PdfKit's issues, so a truncated file is unreadable
-  rather than an empty extraction. A valid document that declares no pages is not repaired and is
-  unaffected; a repaired document with at least one page is returned and extracted as far as it was
-  recovered, with the note `ReportRepairNote` records. A `PdfFormatException` propagates unchanged.
+  document that opens with no page and carries PdfKit's own report that no page could be recovered
+  (`IsPageLoss`: an `Error`-severity issue coded `pages.none-recoverable`, for a page tree that
+  declared or listed pages none of which could be recovered, or `page.access-failure`, for a page
+  tree that could not be read at all) is disposed and rejected with an `InvalidDataException` built
+  by `DescribePageLoss`, so a truncated or broken file is unreadable rather than an empty extraction,
+  whether or not PdfKit had to repair it. A valid document that declares no pages carries no such
+  issue and is extracted with zero counts, and so is a file PdfKit had to repair that declares no
+  pages and reports none lost, with the repair note, because nothing was declared or lost; a document
+  with at least one page is returned and
+  extracted as far as it was recovered, with the note `ReportRepairNote` records when it was
+  repaired. A `PdfFormatException` propagates unchanged.
+- **`IsPageLoss`** (private) - true for an `Error`-severity `PdfIssue` whose `Code` is
+  `PdfErrorCodes.PagesNoneRecoverable` or `PdfErrorCodes.PageAccessFailure`. Both are needed: a file
+  cut off before its page tree object loses the tree itself, which PdfKit reports as a page-access
+  failure with no declared count, not as an unrecoverable declared count. The stable code, never the
+  message prose, identifies the issue.
+- **`DescribePageLoss`** (private) - the explanation for such a document, built before it is
+  disposed: `The PDF is damaged: {its page tree declares N page(s), but }no page could be recovered
+  from it{, even after its cross-reference data was rebuilt}{ (PdfKit's issues)}.` The declared-count
+  clause appears only when `DeclaredPageCount` is greater than zero, so the reader can tell pages were
+  lost rather than that the document was empty; the rebuilt clause appears only when `IsRepaired`.
 - **`ReportRepairNote`** (private) - when PdfKit reports `IsRepaired`, records one plain note: the PDF
   is damaged and had to be repaired to be read, the number of pages recovered, that content the repair
   could not recover is not included, and PdfKit's issues quoted in parentheses. The extraction stays
@@ -121,8 +137,8 @@ The instance is immutable after construction. All run-specific facts live in loc
 Null `source` or `context` arguments are rejected with `ArgumentNullException` as caller errors.
 Parser faults, including encrypted, unsupported, and malformed documents, propagate for Core to
 convert into `ExtractionOutcome.Unreadable` with the standard layout still written; `OpenDocument`
-only rewords encryption and unsupported-feature faults and turns a repaired document with no page into
-one. Two defects are handled
+only rewords encryption and unsupported-feature faults and turns a document from which PdfKit reports
+no page could be recovered into one. Two defects are handled
 locally rather than propagated, each with a plain note: a repaired document that yielded pages
 (`ReportRepairNote`), and an information dictionary PdfKit cannot load (`ReadInfo`), which costs
 only the metadata.

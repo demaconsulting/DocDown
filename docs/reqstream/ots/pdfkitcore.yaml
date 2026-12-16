@@ -136,6 +136,24 @@ sections:
               - DocDownPdf_Extract_MultiPagePdf_ReportsPageCountAndAllText
               - DocDownPdf_Extract_UnreadableInformation_ExtractsContentWithMetadataAbsent
 
+          - id: DocDown-OTS-PdfKitCore-UnrecoverablePages
+            title: >-
+              PdfKit.Core shall report, as an error-severity issue with a stable code, a document from
+              whose page tree no page could be recovered (pages declared or listed but none readable,
+              or no readable page tree), distinguishing it from a document that declares no pages.
+            justification: |
+              A document that opens with no page is either genuinely empty or has lost every page it
+              had. DemaConsulting.DocDown.Pdf reports the first as an extraction with zero counts and
+              the second as unreadable, and it relies on this issue to tell them apart rather than
+              inferring the loss from whether the file had to be repaired: an intact file can declare
+              pages it cannot deliver, and a repaired one can genuinely hold none.
+            tags: [ots]
+            tests:
+              - PdfDocumentExtractor_ExtractAsync_MalformedDocument_PropagatesParserFaultForCore
+              - PdfDocumentExtractor_ExtractAsync_UnrecoverablePageTree_PropagatesDamageFaultForCore
+              - PdfDocumentExtractor_ExtractAsync_TruncatedBeforePageTree_PropagatesDamageFaultForCore
+              - PdfDocumentExtractor_ExtractAsync_ZeroPageDocument_ReportsZeroCountInventoryWithoutThrowing
+
           - id: DocDown-OTS-PdfKitCore-ProtectedDocuments
             title: >-
               PdfKit.Core shall signal an encrypted document it cannot open, and a document needing a
@@ -150,15 +168,15 @@ sections:
               is what lets that failure be structured and attributed, and its stable code is what lets
               an unsupported security handler be told apart from another unsupported feature, such as
               a stream filter, that the same exception type reports. The repair flag, the recovered
-              page count, and the issue list are what let a damaged file with no recoverable page be
-              reported unreadable, and one with recovered pages be extracted with a note stating the
-              repair, instead of passing either off as a complete document.
+              page count, and the issue list are what let a damaged file with recovered pages be
+              extracted with a note stating the repair, instead of passing it off as a complete
+              document; a file with no recoverable page is covered by
+              DocDown-OTS-PdfKitCore-UnrecoverablePages.
             tags: [ots]
             tests:
               - PdfDocumentExtractor_ExtractAsync_EncryptedDocument_PropagatesParserFaultForCore
               - PdfDocumentExtractor_ExtractAsync_PasswordProtectedDocument_PropagatesEncryptionFaultForCore
               - PdfDocumentExtractor_ExtractAsync_UnsupportedFeatureDocument_PropagatesFeatureFaultForCore
-              - PdfDocumentExtractor_ExtractAsync_MalformedDocument_PropagatesParserFaultForCore
               - PdfDocumentExtractor_ExtractAsync_RepairedDocumentWithPages_ExtractsRecoveredPagesWithRepairNote
               - PdfDocumentExtractor_ExtractAsync_IntactDocument_RecordsNoRepairNote
               - DocDownPdf_Extract_TruncatedPdf_ExtractsRecoveredPagesWithRepairNote

@@ -15,7 +15,9 @@ typed annotations, a raw-letter text extractor, and a document writer used to ge
 ### Features Used
 
 - `PdfDocument.Open(ReadOnlyMemory<byte>, string?, PdfOpenOptions?)` (called with the buffered byte array),
-  `PdfDocument.Dispose`, `IsRepaired`, `Issues`, `PageCount`, and `Pages`
+  `PdfDocument.Dispose`, `IsRepaired`, `Issues`, `PageCount`, `DeclaredPageCount`, and `Pages`; on each
+  `PdfIssue` its `Severity`, `Code`, and `Message`, with `PdfErrorCodes.PagesNoneRecoverable` and
+  `PdfErrorCodes.PageAccessFailure` identifying a document from which no page could be recovered
 - `PdfDocument.Info` (`Title`, `Author`, `Subject`, `Keywords`, `Creator`, `Producer`, and `Dictionary` for the raw
   `CreationDate` and `ModDate` strings, read with `PdfDictionary.Get<PdfString>` and `PdfString.ToText`)
 - `PdfPage.Index`, `PdfPage.Dictionary`, and `PdfPage.ReadAnnotations()` (a `PdfReadResult` deconstructed into the
@@ -67,9 +69,14 @@ turns into an unreadable result: a password exception, or an unsupported-feature
 `encryption` family (`encryption.unsupported-handler`, `encryption.unsupported-version`,
 `encryption.unsupported-method`), is wrapped in an `InvalidDataException` whose message names encryption; any other
 unsupported-feature exception (for example `filter.unsupported`) is wrapped in one whose message names the feature
-and the code instead, never encryption; and a document that had to be repaired and yielded no page is
-rejected as damaged. A repaired document that yielded pages is extracted, and `IsRepaired`, `PageCount`, and `Issues`
-become a plain note stating the repair. A `PdfFormatException` from `PdfDocument.Info` (an information dictionary
+and the code instead, never encryption; and a document that opened with no page and carries PdfKit's own
+`Error`-severity report that no page could be recovered — `pages.none-recoverable` for a page tree that declared or
+listed pages none of which could be recovered, `page.access-failure` for a page tree that could not be read at all —
+is rejected as damaged, with `DeclaredPageCount` stated when the tree declared pages. That report, not the repair flag,
+is what tells a lost page tree from a document that declares no pages: an intact file can declare pages it cannot
+deliver, and a valid document that declares none carries no such issue and is extracted with zero counts. A repaired
+document that yielded pages is extracted, and `IsRepaired`, `PageCount`, and `Issues` become a plain note stating the
+repair. A `PdfFormatException` from `PdfDocument.Info` (an information dictionary
 that cannot be loaded) costs only the metadata and becomes a plain note. Annotation reading never throws for
 malformed data; the skipped entries are reported as issues and become a plain note.
 

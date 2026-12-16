@@ -450,8 +450,10 @@ public static class PdfFixtures
     /// <remarks>
     ///     Truncating a real document after its header leaves a file that is recognizably a PDF by
     ///     both extension and magic bytes yet has no cross-reference table and no page, which is the
-    ///     realistic shape of a corrupted download. The parser's repair recovers no page from it, so
-    ///     the extractor must produce a structured failure from it, never an escaping exception.
+    ///     realistic shape of a corrupted download. The parser's repair finds the page tree, which
+    ///     declares one page, but recovers no page from it, and PdfKit reports that as an error of
+    ///     its own (<c>pages.none-recoverable</c>), so the extractor must produce a structured
+    ///     failure from it, never an escaping exception.
     /// </remarks>
     public static byte[] Malformed()
     {
@@ -1366,6 +1368,55 @@ public static class PdfFixtures
         // Cut the complete file where the second page begins, taking the cross-reference table with it
         var complete = Assemble(body);
         var cut = Encoding.ASCII.GetString(complete).IndexOf("6 0 obj", StringComparison.Ordinal);
+        return complete[..cut];
+    }
+
+    /// <summary>
+    ///     Assembles an intact PDF whose page tree declares two pages but lists nothing that is a page.
+    /// </summary>
+    /// <returns>The bytes of the damaged document.</returns>
+    /// <remarks>
+    ///     The file's cross-reference table is complete, so PdfKit opens it without any repair, but
+    ///     the page tree's only kid is a string rather than a page, so none of the two pages it
+    ///     declares can be recovered. PdfKit reports that as an error of its own
+    ///     (<c>pages.none-recoverable</c>), which the extractor must turn into a structured failure
+    ///     rather than report as an empty document. Assembled byte by byte, because PdfKit's writer
+    ///     cannot write a broken page tree.
+    /// </remarks>
+    public static byte[] WithUnrecoverablePageTree() => Assemble(
+    [
+        ("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n", null),
+        ("2 0 obj\n<< /Type /Pages /Kids [(not a page)] /Count 2 >>\nendobj\n", null)
+    ]);
+
+    /// <summary>
+    ///     Assembles a one-page PDF truncated just before its page tree, as an interrupted download is.
+    /// </summary>
+    /// <returns>The bytes of the damaged document.</returns>
+    /// <remarks>
+    ///     The file is cut where the page tree object begins, so it has no cross-reference table and
+    ///     its catalog names a page tree that no longer exists. PdfKit repairs it by scanning the
+    ///     file, finds no page tree at all, and reports that it cannot reach any page
+    ///     (<c>page.access-failure</c>), without a declared page count to compare. Assembled byte by
+    ///     byte, because PdfKit's writer cannot write a truncated file.
+    /// </remarks>
+    public static byte[] TruncatedBeforePageTree()
+    {
+        var pageText = "BT /F1 18 Tf 72 700 Td (Lost page one.) Tj ET\n"u8.ToArray();
+
+        var body = new List<(string Header, byte[]? Stream)>
+        {
+            ("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n", null),
+            ("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n", null),
+            ("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+             + "/Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n", null),
+            ($"4 0 obj\n<< /Length {pageText.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", pageText),
+            ("5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n", null)
+        };
+
+        // Cut the complete file where the page tree begins, taking every page and the cross-reference table with it
+        var complete = Assemble(body);
+        var cut = Encoding.ASCII.GetString(complete).IndexOf("2 0 obj", StringComparison.Ordinal);
         return complete[..cut];
     }
 

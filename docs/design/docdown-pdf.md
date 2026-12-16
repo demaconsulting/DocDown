@@ -97,8 +97,9 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   Core to convert into unreadable outcomes with the standard output layout still written. PdfKit's
   encryption exceptions are wrapped so the explanation names encryption; any other feature PdfKit
   does not support is wrapped so the explanation names that feature instead, never encryption; and a
-  damaged file that PdfKit repaired without recovering any page is rejected the same way rather than
-  reported as an empty document. A repaired file that yields pages is extracted as far as it was
+  damaged file from which PdfKit reports that no page could be recovered, whether or not it had to
+  repair the file, is rejected the same way rather than reported as an empty document. A repaired
+  file that yields pages is extracted as far as it was
   recovered, and a plain note states the repair, the pages recovered, and PdfKit's issues, so the
   partial output never passes as the whole document. Two defects are contained rather than
   propagated: annotation reading is guarded per page, so a damaged comment cannot cost a reader a

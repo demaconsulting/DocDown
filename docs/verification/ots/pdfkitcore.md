@@ -12,7 +12,8 @@ filters, and stored data; make a lossless PNG file from an image whose Flate dat
 data byte-identical, refuse to make such a PNG from damaged data, and refuse an image a PNG cannot carry as the
 page draws it; read annotations with their subtype,
 contents, and author while reporting unreadable entries rather than failing; expose the document information dictionary
-and page count and signal a dictionary it cannot load; and signal an encrypted document it cannot open, a feature it
+and page count and signal a dictionary it cannot load; report, as an error with a stable code, a document from whose
+page tree no page could be recovered; and signal an encrypted document it cannot open, a feature it
 does not support (with a code that tells the two apart), and a repair it had to make, rather than returning corrupt
 content silently.
 
@@ -148,7 +149,6 @@ extracting the page. Evidence for `DocDown-OTS-PdfKitCore-DocumentMetadata`.
 **Tests**: `PdfDocumentExtractor_ExtractAsync_EncryptedDocument_PropagatesParserFaultForCore`,
 `PdfDocumentExtractor_ExtractAsync_PasswordProtectedDocument_PropagatesEncryptionFaultForCore`,
 `PdfDocumentExtractor_ExtractAsync_UnsupportedFeatureDocument_PropagatesFeatureFaultForCore`,
-`PdfDocumentExtractor_ExtractAsync_MalformedDocument_PropagatesParserFaultForCore`,
 `PdfDocumentExtractor_ExtractAsync_RepairedDocumentWithPages_ExtractsRecoveredPagesWithRepairNote`,
 `PdfDocumentExtractor_ExtractAsync_IntactDocument_RecordsNoRepairNote`,
 `DocDownPdf_Extract_TruncatedPdf_ExtractsRecoveredPagesWithRepairNote`
@@ -158,12 +158,26 @@ implement, a `PdfPasswordException` for the standard handler with an unknown pas
 the inner exception of its encryption explanation. The third proves an unencrypted document whose catalog sits behind
 a stream filter the parser does not implement raises a `PdfUnsupportedFeatureException` with the `filter.unsupported`
 code, not an `encryption` code, which the extractor keeps as the inner exception of an explanation naming the filter.
-The fourth proves a truncated file with no recoverable page is reported as repaired with no page, which the extractor
-turns into an unreadable result. The fifth and seventh prove a
-two-page file cut off after its first page is repaired with that page recovered and a page-tree issue recorded, which
-the extractor turns into a produced extraction of the recovered page with a note quoting the issue, at the unit and
-system level; the sixth proves an intact file is not reported as repaired. Evidence for
-`DocDown-OTS-PdfKitCore-ProtectedDocuments`.
+The fourth and sixth prove a two-page file cut off after its first page is repaired with that page recovered and a
+page-tree issue recorded, which the extractor turns into a produced extraction of the recovered page with a note
+quoting the issue, at the unit and system level; the fifth proves an intact file is not reported as repaired. Evidence
+for `DocDown-OTS-PdfKitCore-ProtectedDocuments`.
+
+#### Unrecoverable page tree
+
+**Tests**: `PdfDocumentExtractor_ExtractAsync_MalformedDocument_PropagatesParserFaultForCore`,
+`PdfDocumentExtractor_ExtractAsync_UnrecoverablePageTree_PropagatesDamageFaultForCore`,
+`PdfDocumentExtractor_ExtractAsync_TruncatedBeforePageTree_PropagatesDamageFaultForCore`,
+`PdfDocumentExtractor_ExtractAsync_ZeroPageDocument_ReportsZeroCountInventoryWithoutThrowing`
+
+DocDown rejects a document that opened with no page only when PdfKit.Core reports, as an `Error`-severity issue with a
+stable code, that no page could be recovered, so each rejection is downstream evidence of that report. The first test
+proves it for a file truncated after its header, which the parser repairs and whose page tree declares a page it cannot
+recover; the second for an intact file, needing no repair, whose page tree declares two pages and lists none, so the
+report does not depend on the repair; and the third for a file cut off before its page tree object, which the parser
+repairs without finding any page tree. Each becomes an unreadable result naming the loss. The fourth proves the
+distinction: a valid document that declares no pages carries no such report and is extracted with zero counts.
+Evidence for `DocDown-OTS-PdfKitCore-UnrecoverablePages`.
 
 #### The shipped package carries no native asset
 
