@@ -93,17 +93,19 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   build if one does.
 - **Provenance segregation.** `PdfImageExtractor` chooses the bytes, media type, and transform hint
   together so the manifest cannot describe an image differently from how it was produced.
-- **Failure containment.** Encrypted, unsupported, and malformed PDFs propagate as parser faults for
-  Core to convert into unreadable outcomes with the standard output layout still written. PdfKit's
-  encryption exceptions are wrapped so the explanation names encryption; any other feature PdfKit
-  does not support is wrapped so the explanation names that feature instead, never encryption; and a
-  damaged file that PdfKit repaired without recovering any page is rejected the same way rather than
-  reported as an empty document. A repaired file that yields pages is extracted as far as it was
-  recovered, and a plain note states the repair, the pages recovered, and PdfKit's issues, so the
-  partial output never passes as the whole document. Two defects are contained rather than
-  propagated: annotation reading is guarded per page, so a damaged comment cannot cost a reader a
-  document whose text and images were perfectly readable, and an unreadable document information
-  dictionary costs only the metadata, with a note.
+- **Failure containment.** Encrypted PDFs that require a password or use a security handler PdfKit does not support,
+  PDFs that need another unsupported feature, and malformed PDFs propagate as parser faults for Core to convert into
+  unreadable outcomes with the standard output layout still written; an encrypted PDF that opens with the empty user
+  password is extracted like any other. PdfKit's encryption exceptions are wrapped so the explanation names encryption;
+  any other feature PdfKit does not support is wrapped so the explanation names that feature instead, never encryption;
+  and a damaged file from which PdfKit reports that no page could be recovered, whether or not it had to repair the
+  file, is rejected the same way rather than reported as an empty document. A repaired file that yields pages is
+  extracted as far as it was recovered, and a plain note states the repair, the pages recovered, and PdfKit's issues, so
+  the partial output never passes as the whole document; a repaired file that declares no pages is extracted with zero
+  counts, and its note states the repair and that it declares no pages. Two defects are contained rather than
+  propagated: annotation reading is guarded per page, so a damaged comment cannot cost a reader a document whose text
+  and images were perfectly readable, and an unreadable document information dictionary costs only the metadata, with a
+  note.
 - **Truncation disclosure.** PdfKit's layout analysis bounds the letters it reads per page; a page
   it cut short keeps the text found before the limit and is named in a plain note.
 - **Count-from-source reporting.** Content inventory counts come from the same extraction walk that
@@ -144,8 +146,8 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   page yields paragraphs only, never a heading guessed from appearance.
 - **Truthful image naming.** The extension and media type always describe the bytes written. A
   `DCTDecode` image whose stored bytes are a JPEG file that faithfully represents the drawn image is
-  written through unchanged; an image whose Flate data uses a PNG predictor, inflates intact with a
-  matching checksum, and carries no mask or decode array a PNG cannot express, is written as a PNG
+  written through unchanged; an image whose Flate data uses a PNG predictor, which PdfKit's export
+  confirms is intact, and carries no mask or decode array a PNG cannot express, is written as a PNG
   whose image data is that stored data, unchanged, and labeled rewrapped to PNG — neither the
   document's own file nor a decode; a JPEG the page modifies when drawing it (a `/Decode` inversion, a
   non-device color space, a transparency mask, and the like), JPEG 2000, and every other encoding the

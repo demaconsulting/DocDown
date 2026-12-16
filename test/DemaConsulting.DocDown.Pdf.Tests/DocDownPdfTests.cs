@@ -153,7 +153,7 @@ public class DocDownPdfTests
 
         // Assert: and a plain note states the repair and the parser's account of the damage
         var note = Assert.Single(result.Notes, candidate => candidate.Message.Contains("repaired", StringComparison.Ordinal)).Message;
-        Assert.Contains("1 pages were recovered", note, StringComparison.Ordinal);
+        Assert.Contains("1 page was recovered", note, StringComparison.Ordinal);
         Assert.Contains("page tree", note, StringComparison.Ordinal);
         ContractAssert.LayoutPresent(scratch);
     }
@@ -634,7 +634,8 @@ public class DocDownPdfTests
     }
 
     /// <summary>
-    ///     Proves an encrypted PDF is returned as an unreadable result without an exception escaping to the caller.
+    ///     Proves a PDF behind a security handler the reader does not support is returned as an
+    ///     unreadable result naming encryption, without an exception escaping to the caller.
     /// </summary>
     [Fact]
     public async Task DocDownPdf_Extract_EncryptedPdf_ReturnsUnreadableResultAndWritesFullLayout()
@@ -653,6 +654,68 @@ public class DocDownPdfTests
         Assert.NotNull(result.Failure);
         Assert.Null(result.ContentPath);
         Assert.Contains("encrypted", result.Failure.Explanation, StringComparison.OrdinalIgnoreCase);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a PDF that requires a password is returned as an unreadable result naming encryption,
+    ///     without an exception escaping to the caller.
+    /// </summary>
+    /// <remarks>
+    ///     The document is encrypted with AES-256 under the standard security handler, which the reader
+    ///     implements, and its user password is not empty. DocDown never supplies a password, so the
+    ///     document cannot be opened.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_PasswordProtectedPdf_ReturnsUnreadableResultNamingEncryption()
+    {
+        // Arrange: a document behind the standard handler with an unknown user password
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "password.pdf", PdfFixtures.PasswordProtected());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the protected document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the failure is structured and names encryption, and the full layout is still written
+        Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
+        Assert.NotNull(result.Failure);
+        Assert.Null(result.ContentPath);
+        Assert.Contains("encrypted", result.Failure.Explanation, StringComparison.OrdinalIgnoreCase);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves an encrypted PDF that opens with the empty user password is extracted like an
+    ///     unencrypted one rather than returned as unreadable.
+    /// </summary>
+    /// <remarks>
+    ///     The document is encrypted with AES-256 under the standard security handler, with an empty
+    ///     user password and an owner password. A reader opens such a file without asking for a
+    ///     password, so DocDown must too: only a PDF that requires a password, or uses a security
+    ///     handler the reader does not support, is unreadable.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_EmptyUserPasswordPdf_ExtractsContent()
+    {
+        // Arrange: a document encrypted with an empty user password and an owner password
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "owner-only.pdf", PdfFixtures.EmptyUserPassword());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the extraction is produced and its text is written
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Null(result.Failure);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfFixtures.EmptyUserPasswordText, content, StringComparison.Ordinal);
+
+        // Assert: and nothing about the extraction mentions encryption
+        Assert.DoesNotContain(result.Notes, note => note.Message.Contains("encrypt", StringComparison.OrdinalIgnoreCase));
         ContractAssert.LayoutPresent(scratch);
     }
 
@@ -714,6 +777,39 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves an intact PDF whose page tree declares pages none of which can be recovered is
+    ///     returned as an unreadable result, not as an empty extraction.
+    /// </summary>
+    /// <remarks>
+    ///     The file needs no repair: its cross-reference table is complete, but its page tree declares
+    ///     two pages and lists nothing that is a page. Reporting it as a produced extraction with zero
+    ///     counts would pass lost pages off as an empty document, so it must be unreadable, with an
+    ///     explanation stating the declared pages and the loss.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_UnrecoverablePageTreePdf_ReturnsUnreadableResultAndWritesFullLayout()
+    {
+        // Arrange: an intact document whose page tree declares two pages and lists none
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "no-pages-recovered.pdf", PdfFixtures.WithUnrecoverablePageTree());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the failure is structured and explains the loss of the declared pages
+        Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
+        Assert.NotNull(result.Failure);
+        Assert.Null(result.ContentPath);
+        Assert.Contains("declares 2 pages", result.Failure.Explanation, StringComparison.Ordinal);
+        Assert.Contains("no page could be recovered", result.Failure.Explanation, StringComparison.Ordinal);
+
+        // Assert: the full layout is still written
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves a PDF with no pages still produces output with explicit zero-count inventory.
     /// </summary>
     [Fact]
@@ -746,6 +842,50 @@ public class DocDownPdfTests
         Assert.Equal(0, features["headings"]);
         Assert.Equal(0, features["paragraphs"]);
         Assert.Equal(0, features["inline images"]);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a damaged PDF that declares no pages is extracted with zero-count inventory and a
+    ///     plain note stating the repair, rather than returned as unreadable.
+    /// </summary>
+    /// <remarks>
+    ///     The page tree is valid and empty, but the cross-reference table and trailer are gone, so
+    ///     the parser must repair the file. Nothing was declared that could be lost, so the document
+    ///     is not unreadable; the note records the repair and that the document declares no pages,
+    ///     without claiming that pages were recovered.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_RepairedZeroPagePdf_ProducesZeroCountInventoryWithRepairNote()
+    {
+        // Arrange: a document declaring no pages that has lost its cross-reference table
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "repaired-empty.pdf", PdfFixtures.RepairedZeroPage());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: no failure, and the absence of pages is stated as zero-count inventory
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Null(result.Failure);
+        using var manifest = await ReadManifestAsync(scratch);
+        var features = manifest.RootElement.GetProperty("contentFeatures").EnumerateArray()
+            .ToDictionary(
+                feature => feature.GetProperty("label").GetString()!,
+                feature => feature.GetProperty("count").GetInt32(),
+                StringComparer.Ordinal);
+        Assert.Equal(0, features["pages"]);
+        Assert.Equal(0, features["headings"]);
+        Assert.Equal(0, features["paragraphs"]);
+        Assert.Equal(0, features["inline images"]);
+
+        // Assert: and one plain note states the repair and that the document declares no pages
+        var note = Assert.Single(result.Notes).Message;
+        Assert.Contains("repaired", note, StringComparison.Ordinal);
+        Assert.Contains("declares no pages", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("pages were recovered", note, StringComparison.Ordinal);
         ContractAssert.LayoutPresent(scratch);
     }
 

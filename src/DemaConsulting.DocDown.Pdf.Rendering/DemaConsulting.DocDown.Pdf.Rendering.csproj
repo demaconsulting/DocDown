@@ -81,14 +81,14 @@
          rendering packages share the DemaConsulting.CanvasNet dependency, and two different exact
          pins for the same package would make DemaConsulting.DocDown.Tool (which references both
          rendering packages) unrestorable with an NU1107 version conflict. -->
-    <PackageReference Include="DemaConsulting.CanvasNet.Pdf" Version="0.3.0-beta.3" />
-    <PackageReference Include="DemaConsulting.CanvasNet" Version="0.3.0-beta.3" />
+    <PackageReference Include="DemaConsulting.CanvasNet.Pdf" Version="0.3.0-beta.4" />
+    <PackageReference Include="DemaConsulting.CanvasNet" Version="0.3.0-beta.4" />
     <!-- DemaConsulting.PdfKit.Core is the managed PDF parser the page renderer opens a document
          with before handing it to CanvasNet.Pdf, and that supplies the page count. It is pinned to
          the same exact version as DemaConsulting.DocDown.Pdf's PdfKit.Core reference and as
          the PdfKit.Core version CanvasNet.Pdf itself depends on, so the Tool's restore sees a single version.
          Fully managed with no native assets — see docs/design/ots/pdfkitcore.md. -->
-    <PackageReference Include="DemaConsulting.PdfKit.Core" Version="0.1.0-beta.8" />
+    <PackageReference Include="DemaConsulting.PdfKit.Core" Version="0.1.0-beta.9" />
   </ItemGroup>
 
   <!-- Build Tool Dependencies -->

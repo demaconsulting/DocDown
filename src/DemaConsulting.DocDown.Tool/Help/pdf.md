@@ -52,10 +52,12 @@ keeps the pages that exist.
 There is no OCR. A scanned page has no text layer, so its text is missing
 from content.md; render the page and view the PNG instead.
 
-An encrypted file, one that needs a PDF feature the reader does not support,
-or one so damaged that no page can be recovered, cannot be read: the tool
-prints why and exits 1. A damaged file that can be repaired is extracted
-from the pages recovered, with a note saying so.
+A file that needs a password, uses a security handler or another PDF
+feature the reader does not support, or is so damaged that no page can be
+recovered cannot be read: the tool prints why and exits 1. An encrypted
+file that opens without a password is extracted as usual. A damaged file
+that can be repaired is extracted from the pages recovered, or with zero
+counts if it declares no pages, with a note saying so.
 
 An embedded image of any width or height is decoded within a pixel budget:
 about 67 million pixels by default, or N x N with --max-image-dim N. A larger

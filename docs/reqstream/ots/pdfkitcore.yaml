@@ -52,10 +52,9 @@ sections:
               PdfPageImage.TryExportFile: DocDown writes the file it returns and labels it rewrapped
               to PNG. That label is truthful only if the image data inside the file really is the
               stream the PDF stored, in a PNG container that shows the image's pixels, palette, and
-              exact color key as the page does. PdfKit does not inflate the data it exports, so the
-              integrity of the stored stream is checked by DocDown itself
-              (DocDownPdf-PdfImageExtractor-RewrapsOnlyWholeUndamagedData) and is not claimed of
-              PdfKit here.
+              exact color key as the page does. That the stored stream is undamaged is a separate
+              capability, the export's refusal of damaged data
+              (DocDown-OTS-PdfKitCore-ImageExportIntegrity).
             tags: [ots]
             tests:
               - PdfImageExtractor_Extract_FlatePredictorImage_WritesPngWhoseImageDataIsTheStreamData
@@ -64,6 +63,26 @@ sections:
               - PdfImageExtractor_Extract_FlatePredictorGrayImage_WritesRewrappedGrayImage
               - PdfImageExtractor_Extract_FlatePredictorImageWithExactColorKey_WritesRewrappedPngWithTransparency
               - DocDownPdf_Extract_FlatePredictorImage_WritesLosslessPngLabeledRewrapped
+
+          - id: DocDown-OTS-PdfKitCore-ImageExportIntegrity
+            title: >-
+              PdfKit.Core shall refuse to make a PNG file from Flate data with a PNG predictor that is
+              damaged: truncated or otherwise invalid, lacking or failing its zlib checksum, followed
+              by bytes after the end of its zlib stream, carrying a row with an unknown filter type, or
+              inflating to a length other than the image's rows need.
+            justification: |
+              DemaConsulting.DocDown.Pdf writes the PNG the export returns without inspecting its
+              image data, and labels it rewrapped to PNG. It relies on this refusal so that it never
+              writes a broken PNG presented as lossless: a refused image goes to the decoder instead,
+              which delivers it as a PDF viewer would show it or explains why it cannot.
+            tags: [ots]
+            tests:
+              - PdfImageExtractor_Extract_FlatePredictorImageWithTruncatedData_ReportsUndecodableNotWritten
+              - PdfImageExtractor_Extract_FlatePredictorImageWithBadChecksum_DecodesToPngNotRewrapped
+              - PdfImageExtractor_Extract_FlatePredictorImageWithoutChecksum_DecodesToPngNotRewrapped
+              - PdfImageExtractor_Extract_FlatePredictorImageWithBadRowFilter_ReportsUndecodableNotRewrapped
+              - PdfImageExtractor_Extract_FlatePredictorImageWithExtraRow_DecodesToPngNotRewrapped
+              - PdfImageExtractor_Extract_FlatePredictorImageWithTrailingBytes_DecodesToPngNotRewrapped
 
           - id: DocDown-OTS-PdfKitCore-ImageExportRefusal
             title: >-
@@ -118,6 +137,41 @@ sections:
               - DocDownPdf_Extract_MultiPagePdf_ReportsPageCountAndAllText
               - DocDownPdf_Extract_UnreadableInformation_ExtractsContentWithMetadataAbsent
 
+          - id: DocDown-OTS-PdfKitCore-UnrecoverablePages
+            title: >-
+              PdfKit.Core shall report, as an error-severity issue with a stable code, a document from
+              whose page tree no page could be recovered (pages declared or listed but none readable,
+              or no readable page tree), distinguishing it from a document that declares no pages.
+            justification: |
+              A document that opens with no page is either genuinely empty or has lost every page it
+              had. DemaConsulting.DocDown.Pdf reports the first as an extraction with zero counts and
+              the second as unreadable, and it relies on this issue to tell them apart rather than
+              inferring the loss from whether the file had to be repaired: an intact file can declare
+              pages it cannot deliver, and a repaired one can genuinely hold none.
+            tags: [ots]
+            tests:
+              - PdfDocumentExtractor_ExtractAsync_MalformedDocument_PropagatesParserFaultForCore
+              - PdfDocumentExtractor_ExtractAsync_UnrecoverablePageTree_PropagatesDamageFaultForCore
+              - PdfDocumentExtractor_ExtractAsync_TruncatedBeforePageTree_PropagatesDamageFaultForCore
+              - PdfDocumentExtractor_ExtractAsync_ZeroPageDocument_ReportsZeroCountInventoryWithoutThrowing
+              - PdfDocumentExtractor_ExtractAsync_RepairedZeroPageDocument_ReportsZeroCountsWithRepairNote
+              - DocDownPdf_Extract_UnrecoverablePageTreePdf_ReturnsUnreadableResultAndWritesFullLayout
+
+          - id: DocDown-OTS-PdfKitCore-EmptyUserPassword
+            title: >-
+              PdfKit.Core shall open a document encrypted under the standard security handler whose
+              user password is empty, without a password being supplied, and give access to its
+              decrypted content.
+            justification: |
+              DemaConsulting.DocDown.Pdf never supplies a password. A PDF encrypted with an empty user
+              password, typically to carry owner permissions, opens in a viewer without any prompt,
+              and the package extracts it like an unencrypted document; that is possible only because
+              the parser tries the empty password itself and decrypts the content it then reads.
+            tags: [ots]
+            tests:
+              - PdfDocumentExtractor_ExtractAsync_EmptyUserPasswordDocument_ExtractsContent
+              - DocDownPdf_Extract_EmptyUserPasswordPdf_ExtractsContent
+
           - id: DocDown-OTS-PdfKitCore-ProtectedDocuments
             title: >-
               PdfKit.Core shall signal an encrypted document it cannot open, and a document needing a
@@ -132,15 +186,16 @@ sections:
               is what lets that failure be structured and attributed, and its stable code is what lets
               an unsupported security handler be told apart from another unsupported feature, such as
               a stream filter, that the same exception type reports. The repair flag, the recovered
-              page count, and the issue list are what let a damaged file with no recoverable page be
-              reported unreadable, and one with recovered pages be extracted with a note stating the
-              repair, instead of passing either off as a complete document.
+              page count, and the issue list are what let a damaged file with recovered pages be
+              extracted with a note stating the repair, instead of passing it off as a complete
+              document; a file with no recoverable page is covered by
+              DocDown-OTS-PdfKitCore-UnrecoverablePages.
             tags: [ots]
             tests:
               - PdfDocumentExtractor_ExtractAsync_EncryptedDocument_PropagatesParserFaultForCore
               - PdfDocumentExtractor_ExtractAsync_PasswordProtectedDocument_PropagatesEncryptionFaultForCore
               - PdfDocumentExtractor_ExtractAsync_UnsupportedFeatureDocument_PropagatesFeatureFaultForCore
-              - PdfDocumentExtractor_ExtractAsync_MalformedDocument_PropagatesParserFaultForCore
               - PdfDocumentExtractor_ExtractAsync_RepairedDocumentWithPages_ExtractsRecoveredPagesWithRepairNote
+              - PdfDocumentExtractor_ExtractAsync_RepairedZeroPageDocument_ReportsZeroCountsWithRepairNote
               - PdfDocumentExtractor_ExtractAsync_IntactDocument_RecordsNoRepairNote
               - DocDownPdf_Extract_TruncatedPdf_ExtractsRecoveredPagesWithRepairNote

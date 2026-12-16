@@ -56,8 +56,8 @@ The run failed, and the reason replaces the path of summary.txt in the
 output. For a failed extraction it is printed on standard error; with
 --silent it goes only to the --log file. The usual causes:
 
-- The document could not be read: It does not exist, or it is encrypted or damaged. Check the path, and remove the
-  password or repair the file (example: [[#missing-file]]).
+- The document could not be read: It does not exist, it needs a password, or it is damaged. Check the path, and
+  remove the password or repair the file (example: [[#missing-file]]).
 - No extractor for the format: Plain text, Markdown, and CSV files need no tool; read them directly (example:
   [[#text-file]]).
 - A legacy format: .doc, .xls, .ppt, and .vsd must be saved as .docx, .xlsx, .pptx, or .vsdx first, or printed to PDF

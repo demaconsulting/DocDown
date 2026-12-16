@@ -260,9 +260,10 @@ public class PdfImageExtractorTests
     ///     is reported as undecodable with the decoder's reason.
     /// </summary>
     /// <remarks>
-    ///     PdfKit does not inflate the data it exports, so it would make a PNG from this stream that
-    ///     viewers show damaged. This unit checks the inflated data holds the whole image before
-    ///     accepting an export, so the truncation reaches the decoder, which reports it.
+    ///     PdfKit's export refuses the damaged stream (<c>export.corrupt-data</c>), and the refusal
+    ///     sends the image to the decoder like any other. Run end to end through PdfKit and CanvasNet,
+    ///     this proves no damaged PNG is ever written for it: nothing is written, and the note carries
+    ///     CanvasNet's own reason, which names the truncation.
     /// </remarks>
     [Fact]
     public async Task PdfImageExtractor_Extract_FlatePredictorImageWithTruncatedData_ReportsUndecodableNotWritten()
@@ -293,10 +294,11 @@ public class PdfImageExtractorTests
     ///     valid PNG rather than rewrapped into one strict PNG readers reject.
     /// </summary>
     /// <remarks>
-    ///     Every row inflates, so a length check alone would accept the export; PdfKit does not
-    ///     verify the checksum either. The image decoder recovers the pixels as a PDF viewer does,
-    ///     so the delivered PNG must be the decoded one, and its own image data must pass a
-    ///     checksum-verifying inflate.
+    ///     Every row inflates, so only a checksum check catches the damage; PdfKit's export verifies
+    ///     it and refuses the stream (<c>export.corrupt-data</c>). Run end to end through PdfKit and
+    ///     CanvasNet, this proves no damaged PNG is written: the image decoder recovers the pixels as
+    ///     a PDF viewer does, so the delivered PNG is the decoded one, its own image data passes a
+    ///     checksum-verifying inflate, and it shows the image's known pixels.
     /// </remarks>
     [Fact]
     public async Task PdfImageExtractor_Extract_FlatePredictorImageWithBadChecksum_DecodesToPngNotRewrapped()
@@ -323,9 +325,10 @@ public class PdfImageExtractorTests
     ///     Proves a PNG-predictor image whose stream lacks its zlib checksum is not rewrapped.
     /// </summary>
     /// <remarks>
-    ///     .NET's inflate accepts a stream that stops before its checksum, so this proves the unit's
-    ///     own comparison of the computed checksum with the stream's last four bytes. The image is
-    ///     still delivered, by the decoder, as a PNG with a valid stream.
+    ///     A lenient inflate accepts a stream that stops before its checksum, but a strict PNG reader
+    ///     does not; PdfKit's export refuses it (<c>export.corrupt-data</c>). Run end to end through
+    ///     PdfKit and CanvasNet, this proves the stream without a checksum is never reused in a written PNG:
+    ///     the image is still delivered, by the decoder, as a PNG with a valid stream of its own.
     /// </remarks>
     [Fact]
     public async Task PdfImageExtractor_Extract_FlatePredictorImageWithoutChecksum_DecodesToPngNotRewrapped()
@@ -342,13 +345,16 @@ public class PdfImageExtractorTests
         AssertImageDataInflatesWithValidChecksum(recorded.Content);
         Assert.NotEqual(PdfFixtures.FlatePredictorStreamBytes()[..^4], PngChunks.ImageData(recorded.Content));
     }
+
     /// <summary>
     ///     Proves a PNG-predictor image with a row tagged by an unknown filter type is not written as
     ///     a rewrapped PNG.
     /// </summary>
     /// <remarks>
-    ///     The stream is otherwise intact and its checksum correct, so only the row-tag check stops
-    ///     the export; every PNG reader rejects such a row. The decoder then reports the image.
+    ///     The stream is otherwise intact and its checksum correct, so only a row-tag check stops
+    ///     the export; every PNG reader rejects such a row, and PdfKit's export refuses it
+    ///     (<c>export.corrupt-data</c>). Run end to end through PdfKit and CanvasNet, this proves no
+    ///     damaged PNG is written: nothing is written, and the decoder reports the image.
     /// </remarks>
     [Fact]
     public async Task PdfImageExtractor_Extract_FlatePredictorImageWithBadRowFilter_ReportsUndecodableNotRewrapped()
@@ -372,11 +378,79 @@ public class PdfImageExtractorTests
     }
 
     /// <summary>
+    ///     Proves a PNG-predictor image whose intact stream inflates to one row more than its height
+    ///     is decoded to a valid PNG rather than rewrapped into one whose data contradicts its header.
+    /// </summary>
+    /// <remarks>
+    ///     The stream is a complete zlib stream with a correct checksum and valid row tags, so only a
+    ///     length check catches it; PdfKit's export refuses it (<c>export.length-mismatch</c>). Run end
+    ///     to end through PdfKit and CanvasNet, this proves the stored stream is not reused: the
+    ///     decoder reads the rows the image declares, so the delivered PNG is the decoded one and shows
+    ///     the image's known pixels.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_FlatePredictorImageWithExtraRow_DecodesToPngNotRewrapped()
+    {
+        // Arrange: a PNG-predictor image whose intact stream carries a ninth row
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(PdfFixtures.WithFlatePredictorImageWithExtraRow(), sink);
+
+        // Assert: one PNG is written, decoded rather than rewrapped, with nothing to explain
+        Assert.Equal(1, result.Written);
+        var recorded = Assert.Single(sink.Images);
+        Assert.Equal("image/png", recorded.Hint.MediaType);
+        Assert.Equal(ImageTransform.DecodedToPng, recorded.Hint.Transform);
+        Assert.Empty(sink.Notes);
+
+        // Assert: its image data is a valid zlib stream of its own, and it shows the image's known pixels
+        AssertImageDataInflatesWithValidChecksum(recorded.Content);
+        Assert.NotEqual(
+            PdfFixtures.FlatePredictorExtraRowStreamBytes(), PngChunks.ImageData(recorded.Content));
+        AssertFlateRgbPixels(recorded.Content);
+    }
+
+    /// <summary>
+    ///     Proves a PNG-predictor image whose intact zlib stream is followed by extra bytes is decoded
+    ///     to a valid PNG rather than rewrapped into one that carries the extra bytes.
+    /// </summary>
+    /// <remarks>
+    ///     The zlib stream itself is complete, its checksum correct and its rows valid, so only the
+    ///     bytes after its end are wrong; PdfKit's export refuses such data. Run end to end through
+    ///     PdfKit and CanvasNet, this proves the stored data is not reused: the decoder stops at the
+    ///     end of the zlib stream, so the delivered PNG is the decoded one and shows the image's known
+    ///     pixels.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_FlatePredictorImageWithTrailingBytes_DecodesToPngNotRewrapped()
+    {
+        // Arrange: a PNG-predictor image whose intact zlib stream is followed by unrelated bytes
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(PdfFixtures.WithFlatePredictorImageWithTrailingBytes(), sink);
+
+        // Assert: one PNG is written, decoded rather than rewrapped, with nothing to explain
+        Assert.Equal(1, result.Written);
+        var recorded = Assert.Single(sink.Images);
+        Assert.Equal("image/png", recorded.Hint.MediaType);
+        Assert.Equal(ImageTransform.DecodedToPng, recorded.Hint.Transform);
+        Assert.Empty(sink.Notes);
+
+        // Assert: its image data is a valid zlib stream of its own, and it shows the image's known pixels
+        AssertImageDataInflatesWithValidChecksum(recorded.Content);
+        Assert.NotEqual(
+            PdfFixtures.FlatePredictorTrailingBytesStreamBytes(), PngChunks.ImageData(recorded.Content));
+        AssertFlateRgbPixels(recorded.Content);
+    }
+
+    /// <summary>
     ///     Proves a PNG-predictor palette image is written as a rewrapped PNG palette image.
     /// </summary>
     /// <remarks>
     ///     A palette image has one sample, the index, per pixel, so this exercises the one-channel
-    ///     row length of the integrity check with a color image.
+    ///     row length of PdfKit's export with a color image.
     /// </remarks>
     [Fact]
     public async Task PdfImageExtractor_Extract_FlatePredictorIndexedImage_WritesRewrappedPaletteImage()
@@ -1200,6 +1274,36 @@ public class PdfImageExtractorTests
         await Assert.ThrowsAsync<ArgumentNullException>(
             async () => await global::DemaConsulting.DocDown.Pdf.PdfImageExtractor.ExtractAsync(
                 document, document.Pages, null!, new ExtractionOptions(), Ct));
+    }
+
+    /// <summary>
+    ///     Proves a token cancelled before an exportable image is exported stops extraction with
+    ///     <see cref="OperationCanceledException"/> and writes no image.
+    /// </summary>
+    /// <remarks>
+    ///     The fixture's image is eligible for the lossless export, so without cancellation it would
+    ///     be exported and written; cancellation is a caller decision and must propagate rather than
+    ///     be recorded as a decode failure or end in a partial delivery.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_CancelledBeforeExport_ThrowsWithoutWritingImage()
+    {
+        // Arrange: a document whose image PdfKit would export as a PNG, and an already-cancelled token
+        var bytes = PdfFixtures.WithFlatePredictorImage();
+        AssertExportableAsPng(bytes);
+        using var document = PdfFixtures.Open(bytes);
+        var sink = new RecordingSink();
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+
+        // Act + Assert: extraction surfaces the cancellation
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            async () => await global::DemaConsulting.DocDown.Pdf.PdfImageExtractor.ExtractAsync(
+                document, document.Pages, sink, new ExtractionOptions(), cancellation.Token));
+
+        // Assert: nothing was written and no note mislabels the cancellation as a failure
+        Assert.Empty(sink.Images);
+        Assert.Empty(sink.Notes);
     }
 
     /// <summary>

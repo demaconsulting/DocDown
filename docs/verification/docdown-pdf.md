@@ -26,9 +26,10 @@ limit.
 ### Test fixtures are generated; the self-test probe and golden summaries are committed
 
 Every PDF the suite's tests use is built at test time, either through PdfKit's document writer (text, two-column,
-dense-page, JPEG, PNG, CMYK JPEG, and tagged-structure fixtures) or by assembling bytes in code where the writer has no
-typed builder for a case or the case needs exact or deliberately broken PDF syntax, such as encrypted,
-password-protected, unsupported-filter, review-annotated, JPEG 2000, JBIG2, inline-image, inverted-JPEG,
+dense-page, JPEG, PNG, CMYK JPEG, tagged-structure, password-protected and empty-user-password, and review-annotated
+fixtures) or by assembling bytes in code where the writer has no typed builder for a case or the case needs exact or
+deliberately broken PDF syntax, such as public-key encrypted, unsupported-filter, damaged-annotation, broken page-tree,
+JPEG 2000, JBIG2, inline-image, inverted-JPEG,
 soft-masked-JPEG, Flate sample and PNG-predictor, truncated, and broken-information-dictionary fixtures; the malformed
 fixture is a truncated writer output. No test input PDF is committed. Image payloads are held as base64 constants, and
 the JPEG 2000 payload is a lossless codestream whose pixels are known, so a decoded PNG is checked by size and pixels
@@ -44,7 +45,8 @@ Reading-order recovery and paragraph segmentation are heuristic, so the text sce
 properties of the emitted markdown rather than exact golden files. Byte-exact comparison is used for
 the determinism scenario, where repeated runs are expected to be identical, and for the golden
 summary scenarios in `PdfGoldenTests.cs`, which compare the rendered `summary.txt` for a simple PDF,
-an undecodable-image note, a page-rendering request note, an unreadable encrypted PDF, and an
+an undecodable-image note, a page-rendering request note, an unreadable PDF behind an unsupported
+security handler, and an
 annotated PDF against committed files after normalizing machine-specific lines.
 
 ## Test Environment
@@ -62,10 +64,15 @@ annotated PDF against committed files after normalizing machine-specific lines.
 Per IEC 62304 Section 5.7.2, a system-level `DemaConsulting.DocDown.Pdf` test run passes when:
 
 - Normal extractions return `ExtractionOutcome.Produced`, and no unexpected exception reaches the
-  caller. Encrypted documents, documents needing a feature the parser does not support (with that feature
-  named rather than encryption blamed), and documents damaged beyond repair (no page recoverable) return
-  `ExtractionOutcome.Unreadable`; a damaged document PdfKit repairs with at least one page recovered
-  returns `ExtractionOutcome.Produced` from the recovered pages, with a note stating the repair.
+  caller. Encrypted documents that require a password or use a security handler the parser does not
+  support, documents needing another feature the parser does not support (with that feature named
+  rather than encryption blamed), and documents from which no page can be recovered, intact or
+  repaired, return `ExtractionOutcome.Unreadable`; an encrypted document that opens with an empty user
+  password returns `ExtractionOutcome.Produced` like an unencrypted one. A damaged document PdfKit
+  repairs with at least one page recovered returns `ExtractionOutcome.Produced` from the recovered
+  pages, with a note stating the repair; one that declares no pages returns
+  `ExtractionOutcome.Produced` with zero counts and a note stating the repair and that it declares no
+  pages.
 - Text drawn in an order other than reading order (two columns painted interleaved) is written in
   reading order, and a page cut short by a text-extraction limit keeps its text so far and is named
   in a note.
@@ -76,7 +83,8 @@ Per IEC 62304 Section 5.7.2, a system-level `DemaConsulting.DocDown.Pdf` test ru
   were written.
 - The manifest records truthful image media types and transform provenance for every written image;
   a JPEG whose stored file is not faithful to the drawn image is written as a decoded PNG.
-- A zero-page document reports zero counted content features rather than an explanatory note.
+- A valid document that declares no pages reports zero counted content features rather than an
+  explanatory note.
 - A scanned document with no glyphs still produces useful output and does not invent an extraction
   problem that did not occur.
 - An undecodable image and a size-limited image each produce a plain factual note naming what
@@ -233,12 +241,30 @@ Proves the managed PDF backend writes no rendered-page files and records the lim
 note rather than with any judgment about the document. Evidence for
 `DocDownPdf-PageRenderingRequestUsesNote`.
 
-### An encrypted document returns an unreadable result with the full layout written
+### A document behind an unsupported security handler returns an unreadable result with the full layout written
 
 **Test**: `DocDownPdf_Extract_EncryptedPdf_ReturnsUnreadableResultAndWritesFullLayout`
 
-Proves an encrypted PDF becomes a structured unreadable result, carries an explanation naming encryption and the
-parser's own reason, and still writes the standard layout. Evidence for `DocDownPdf-ProtectedDocument`.
+Proves a PDF encrypted under a public-key security handler the parser does not implement becomes a structured
+unreadable result, carries an explanation naming encryption and the parser's own reason, and still writes the standard
+layout. Evidence for `DocDownPdf-ProtectedDocument`.
+
+### A document that requires a password returns an unreadable result naming encryption
+
+**Test**: `DocDownPdf_Extract_PasswordProtectedPdf_ReturnsUnreadableResultNamingEncryption`
+
+Proves a PDF written by PdfKit with AES-256 encryption under the standard security handler, whose user password is
+not empty, becomes a structured unreadable result whose explanation names encryption, and still writes the standard
+layout. DocDown never supplies a password, so this is the case of every PDF that requires one. Evidence for
+`DocDownPdf-ProtectedDocument`.
+
+### A document that opens with an empty user password is extracted
+
+**Test**: `DocDownPdf_Extract_EmptyUserPasswordPdf_ExtractsContent`
+
+Proves a PDF written by PdfKit with AES-256 encryption, an empty user password, and an owner password is a produced
+extraction with no failure, its page text written to `content.md`, no note mentioning encryption, and the standard
+layout. Evidence for `DocDownPdf-EmptyUserPasswordDocument`.
 
 ### A document needing an unsupported feature returns an unreadable result naming it
 
@@ -256,6 +282,15 @@ standard layout. Evidence for `DocDownPdf-UnsupportedFeatureDocument`.
 Proves a malformed (truncated) PDF, which the parser repairs without recovering any page, becomes a
 structured unreadable result with explanatory text and the standard layout. Evidence for `DocDownPdf-MalformedDocument`.
 
+### An intact document whose page tree yields no page returns an unreadable result
+
+**Test**: `DocDownPdf_Extract_UnrecoverablePageTreePdf_ReturnsUnreadableResultAndWritesFullLayout`
+
+Proves a PDF with a complete cross-reference table, so needing no repair, whose page tree declares two pages and lists
+nothing that is a page, becomes a structured unreadable result rather than an empty extraction, with an explanation
+stating that the page tree declares two pages and that no page could be recovered, and still writes the standard
+layout. Evidence for `DocDownPdf-MalformedDocument`.
+
 ### A truncated document with a recoverable page is extracted with a repair note
 
 **Test**: `DocDownPdf_Extract_TruncatedPdf_ExtractsRecoveredPagesWithRepairNote`
@@ -264,6 +299,15 @@ Proves a two-page PDF cut off after its first page is extracted from the page Pd
 recovered — its text is present and the lost page's text is not — as a produced result carrying a
 note that says the document was repaired, states the number of pages recovered, and quotes PdfKit's
 page-tree issue. Evidence for `DocDownPdf-RepairedDocumentUsesNote`.
+
+### A repaired document that declares no pages reports zero-count inventory with a repair note
+
+**Test**: `DocDownPdf_Extract_RepairedZeroPagePdf_ProducesZeroCountInventoryWithRepairNote`
+
+Proves a PDF whose page tree is valid and empty but whose cross-reference table and trailer are gone, so the parser
+must repair it, stays produced, records zero counts for pages, headings, paragraphs, and inline images, and carries
+exactly one note, which says the document was repaired and declares no pages and does not count recovered pages.
+Evidence for `DocDownPdf-RepairedEmptyDocumentUsesNote`.
 
 ### A page-less document reports zero-count inventory
 

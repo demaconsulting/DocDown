@@ -369,8 +369,9 @@ public class PdfDocumentExtractorTests
     ///     backend exception and turns it into a structured failure with the full layout still
     ///     written, so translating here would duplicate that machinery and lose the parser's own
     ///     explanation. This test pins that contract at the unit boundary. The parser repairs the
-    ///     truncated file but recovers no page from it, which the extractor reports as damage rather
-    ///     than as an empty document.
+    ///     truncated file but recovers no page from it, and reports that as an error of its own
+    ///     (<c>pages.none-recoverable</c>), which the extractor reports as damage rather than as an
+    ///     empty document.
     /// </remarks>
     [Fact]
     public async Task PdfDocumentExtractor_ExtractAsync_MalformedDocument_PropagatesParserFaultForCore()
@@ -384,10 +385,63 @@ public class PdfDocumentExtractorTests
         Assert.False(string.IsNullOrWhiteSpace(exception.Message));
         Assert.IsType<InvalidDataException>(exception);
         Assert.Contains("damaged", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("no page could be recovered", exception.Message, StringComparison.Ordinal);
 
         // Assert: the parser's issue text is quoted inside one sentence without doubled punctuation
         Assert.EndsWith(").", exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(".)", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves an intact document whose page tree declares pages none of which can be recovered
+    ///     surfaces as a damage fault for Core to convert, not as an empty document.
+    /// </summary>
+    /// <remarks>
+    ///     The file needs no repair, so the repair flag says nothing; PdfKit reports the lost pages
+    ///     as an error of its own (<c>pages.none-recoverable</c>), and that is what the extractor
+    ///     turns into the fault. The explanation states how many pages the page tree declares, so the
+    ///     reader can tell pages were lost rather than that the document was empty.
+    /// </remarks>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_UnrecoverablePageTree_PropagatesDamageFaultForCore()
+    {
+        // Arrange: an intact document whose page tree declares two pages and lists none
+        var sink = new RecordingSink();
+
+        // Act + Assert: the fault surfaces, naming the damage, the declared pages, and the loss
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(
+            async () => await ExtractAsync(PdfFixtures.WithUnrecoverablePageTree(), sink));
+        Assert.Contains("damaged", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("declares 2 pages", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("no page could be recovered", exception.Message, StringComparison.Ordinal);
+
+        // Assert: the parser's issue text is quoted inside one sentence without doubled punctuation
+        Assert.EndsWith(").", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(".)", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a document truncated before its page tree surfaces as a damage fault for Core to
+    ///     convert, not as an empty document.
+    /// </summary>
+    /// <remarks>
+    ///     The cut takes the page tree object itself, so PdfKit's repair finds no tree and reports
+    ///     that it cannot reach any page (<c>page.access-failure</c>) rather than a declared count it
+    ///     could not recover. The extractor must recognize that error too, and say the file was rebuilt.
+    /// </remarks>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_TruncatedBeforePageTree_PropagatesDamageFaultForCore()
+    {
+        // Arrange: a document cut off where its page tree begins
+        var sink = new RecordingSink();
+
+        // Act + Assert: the fault surfaces, naming the damage, the loss, and the rebuild
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(
+            async () => await ExtractAsync(PdfFixtures.TruncatedBeforePageTree(), sink));
+        Assert.Contains("damaged", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("no page could be recovered", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("rebuilt", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("declares", exception.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -413,10 +467,11 @@ public class PdfDocumentExtractorTests
     ///     encryption fault for Core to convert.
     /// </summary>
     /// <remarks>
-    ///     The standard security handler is one PdfKit implements, so this is the ordinary
-    ///     password-protected PDF: PdfKit tries the empty password, finds it wrong, and refuses. The
-    ///     fault must name encryption whatever the parser's own wording, and keep the parser's
-    ///     exception as its cause.
+    ///     The fixture is written by PdfKit with AES-256 encryption under the standard security
+    ///     handler, which PdfKit implements, so this is the ordinary password-protected PDF: PdfKit
+    ///     tries the empty password, finds it wrong, and refuses. DocDown never supplies a password,
+    ///     so that failed attempt is the only wrong-password case there is. The fault must name
+    ///     encryption whatever the parser's own wording, and keep the parser's exception as its cause.
     /// </remarks>
     [Fact]
     public async Task PdfDocumentExtractor_ExtractAsync_PasswordProtectedDocument_PropagatesEncryptionFaultForCore()
@@ -431,6 +486,33 @@ public class PdfDocumentExtractorTests
 
         // Assert: the parser's password exception is kept as the cause
         Assert.IsType<global::DemaConsulting.PdfKit.PdfPasswordException>(exception.InnerException);
+    }
+
+    /// <summary>
+    ///     Proves an encrypted document whose user password is empty is extracted like any other.
+    /// </summary>
+    /// <remarks>
+    ///     The fixture is written by PdfKit with AES-256 encryption, an empty user password, and an
+    ///     owner password. PdfKit tries the empty password itself, so the document opens without one
+    ///     being supplied, and its encryption must neither fault the extraction nor hide its text.
+    /// </remarks>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_EmptyUserPasswordDocument_ExtractsContent()
+    {
+        // Arrange: a document encrypted with an empty user password and an owner password
+        var sink = new RecordingSink();
+
+        // Act: extract it
+        var outcome = await ExtractAsync(PdfFixtures.EmptyUserPassword(), sink);
+
+        // Assert: the extraction is produced, its one page reported and its text written
+        Assert.Equal(ExtractionOutcome.Produced, outcome);
+        Assert.Equal(1, Assert.Single(sink.DocumentInfos).PageCount);
+        var markdown = Assert.Single(sink.ContentWrites);
+        Assert.Contains(PdfFixtures.EmptyUserPasswordText, markdown, StringComparison.Ordinal);
+
+        // Assert: and nothing about the extraction mentions encryption
+        Assert.DoesNotContain(sink.Notes, note => note.Message.Contains("encrypt", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
@@ -491,9 +573,44 @@ public class PdfDocumentExtractorTests
         // Assert: and one note states the repair, the pages recovered, and the parser's account of the damage
         var note = Assert.Single(sink.Notes, candidate => candidate.Message.Contains("repaired", StringComparison.Ordinal));
         Assert.Contains("damaged", note.Message, StringComparison.Ordinal);
-        Assert.Contains("1 pages were recovered", note.Message, StringComparison.Ordinal);
+        Assert.Contains("1 page was recovered", note.Message, StringComparison.Ordinal);
         Assert.Contains("page tree", note.Message, StringComparison.Ordinal);
         Assert.EndsWith(").", note.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a damaged document the parser repairs that declares no pages is extracted with zero
+    ///     counts and a repair note that does not claim pages were lost.
+    /// </summary>
+    /// <remarks>
+    ///     The fixture's page tree is valid and empty, but its cross-reference table and trailer are
+    ///     gone, so PdfKit must rebuild the file's structure; it records the repair and no page loss.
+    ///     The document is therefore not unreadable, and the note must say it was repaired and
+    ///     declares no pages rather than count zero recovered pages.
+    /// </remarks>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_RepairedZeroPageDocument_ReportsZeroCountsWithRepairNote()
+    {
+        // Arrange: a document declaring no pages that has lost its cross-reference table
+        var sink = new RecordingSink();
+
+        // Act: extract it
+        var outcome = await ExtractAsync(PdfFixtures.RepairedZeroPage(), sink);
+
+        // Assert: the extraction is produced with no page and zero counts
+        Assert.Equal(ExtractionOutcome.Produced, outcome);
+        Assert.Equal(0, Assert.Single(sink.DocumentInfos).PageCount);
+        Assert.DoesNotContain("<!-- docdown:page", Assert.Single(sink.ContentWrites), StringComparison.Ordinal);
+        Assert.All(sink.ContentFeatures, feature => Assert.Equal(0, feature.Count));
+
+        // Assert: and its one note states the repair and that the document declares no pages
+        var note = Assert.Single(sink.Notes).Message;
+        Assert.Contains("damaged and had to be repaired", note, StringComparison.Ordinal);
+        Assert.Contains("declares no pages", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("pages were recovered", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("not included", note, StringComparison.Ordinal);
+        Assert.EndsWith(".", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("..", note, StringComparison.Ordinal);
     }
 
     /// <summary>

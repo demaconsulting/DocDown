@@ -32,12 +32,17 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         Adverse documents are not translated into results here. Core catches any exception a
 ///         backend throws and converts it into an
 ///         <see cref="ExtractionOutcome.Unreadable"/> result carrying the parser's explanation, so
-///         an encrypted, malformed, or unsupported PDF surfaces as extraction data rather than as an
-///         exception reaching the caller. PdfKit repairs damaged files where it can; the one repair outcome
-///         that is not a readable document — a file rebuilt with no page at all — is turned into
-///         the same kind of failure here (see <see cref="OpenDocument"/>). A repaired document that
+///         a PDF that needs a password, uses a security handler PdfKit does not support, or is
+///         malformed or otherwise unsupported surfaces as extraction data rather than as an
+///         exception reaching the caller; an encrypted PDF that opens with the empty user password
+///         is extracted like any other. PdfKit repairs damaged files where it can; the one outcome
+///         that opens but is not a readable document — a file whose page tree declared or listed
+///         pages, or could not be read at all, and from which PdfKit recovered no page — is turned
+///         into the same kind of failure here (see <see cref="OpenDocument"/>). A repaired document that
 ///         did yield pages is extracted as far as it was recovered, and a plain note says it was
-///         repaired, so a partial extraction never looks complete. A damaged document information
+///         repaired, so a partial extraction never looks complete; a repaired document that
+///         declares no pages is extracted with zero counts and a note saying it was repaired and
+///         declares no pages. A damaged document information
 ///         dictionary costs only the metadata, never the extraction. Instances hold no
 ///         per-extraction state and are safe to register once and reuse.
 ///     </para>
@@ -119,7 +124,8 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
         // Buffer the source: a stream source is not guaranteed seekable, and the parser needs to seek
         var bytes = await ReadSourceAsync(source, cancellationToken).ConfigureAwait(false);
 
-        // Any parser fault from here on — encrypted, unsupported, malformed, truncated — propagates to
+        // Any parser fault from here on — a password or security handler the parser cannot satisfy,
+        // an unsupported feature, a malformed or truncated file — propagates to
         // Core, which converts it into a structured failure that still writes the full layout
         using var document = OpenDocument(bytes);
 
@@ -197,7 +203,8 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     /// <exception cref="InvalidDataException">
     ///     Thrown when the document is encrypted with a password or handler PdfKit cannot satisfy;
     ///     when it uses another feature PdfKit does not support, with a message naming that feature;
-    ///     or when PdfKit had to rebuild the file's structure and recovered no page from it.
+    ///     or when PdfKit reports, as an error of its own, that no page could be recovered from the
+    ///     document's page tree, whether or not it had to rebuild the file's structure.
     /// </exception>
     /// <exception cref="PdfFormatException">Thrown when the bytes cannot be read as a PDF at all.</exception>
     /// <remarks>
@@ -214,12 +221,17 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     ///     </para>
     ///     <para>
     ///         PdfKit repairs a damaged cross-reference table by scanning the file, which can rescue a
-    ///         truncated download. A repair that yields no page at all, however, is not a readable
-    ///         document: reporting it as a produced extraction with nothing in it would hide the
-    ///         damage. A valid document that genuinely declares no pages is not repaired and is
-    ///         unaffected. A repair that recovers at least one page is extracted as far as it goes,
-    ///         and the extraction records a note saying so (see <see cref="ReportRepairNote"/>).
-    ///         Pure apart from parsing.
+    ///         truncated download. A document from which no page could be recovered, however, is not
+    ///         a readable document: reporting it as a produced extraction with nothing in it would
+    ///         hide the damage. PdfKit itself tells that case apart from a document that genuinely
+    ///         declares no pages, by recording an error-severity issue (see <see cref="IsPageLoss"/>)
+    ///         when the page tree declared or listed pages none of which could be recovered, or when
+    ///         no page tree could be read at all, so that signal is used rather than an inference
+    ///         from the repair flag. A valid document that declares no pages carries no such issue
+    ///         and is extracted with zero counts, and so is a repaired one, whose repair note then
+    ///         says it declares no pages. A document that recovered at least one page is
+    ///         extracted as far as it goes, and a repair records a note saying so (see
+    ///         <see cref="ReportRepairNote"/>). Pure apart from parsing.
     ///     </para>
     /// </remarks>
     internal static PdfDocument OpenDocument(byte[] bytes)
@@ -242,16 +254,62 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
             throw UnsupportedFeatureFault(exception);
         }
 
-        if (document.IsRepaired && document.PageCount == 0)
+        // PdfKit reports, as an error of its own, a page tree that declared or listed pages none of
+        // which could be recovered, and a page tree that could not be read at all
+        if (document.PageCount == 0 && document.Issues.Any(IsPageLoss))
         {
-            var issues = DescribeIssues(document);
+            var message = DescribePageLoss(document);
             document.Dispose();
-            throw new InvalidDataException(
-                "The PDF is damaged: its cross-reference data had to be rebuilt and no page could be recovered"
-                + issues + ".");
+            throw new InvalidDataException(message);
         }
 
         return document;
+    }
+
+    /// <summary>
+    ///     Decides whether an issue PdfKit recorded is its report that no page could be recovered.
+    /// </summary>
+    /// <param name="issue">An issue from the opened document.</param>
+    /// <returns>
+    ///     <see langword="true"/> for an error-severity issue coded
+    ///     <see cref="PdfErrorCodes.PagesNoneRecoverable"/> (the page tree declared or listed pages,
+    ///     but none could be recovered) or <see cref="PdfErrorCodes.PageAccessFailure"/> (no page
+    ///     tree could be read at all).
+    /// </returns>
+    /// <remarks>
+    ///     Both codes are needed: a file cut off before its page tree object loses the tree itself,
+    ///     which PdfKit reports as a page-access failure without a declared count to compare. The
+    ///     stable code, not the message prose, identifies the issue. Pure.
+    /// </remarks>
+    private static bool IsPageLoss(PdfIssue issue) =>
+        issue.Severity == PdfIssueSeverity.Error
+        && (string.Equals(issue.Code, PdfErrorCodes.PagesNoneRecoverable, StringComparison.Ordinal)
+            || string.Equals(issue.Code, PdfErrorCodes.PageAccessFailure, StringComparison.Ordinal));
+
+    /// <summary>
+    ///     Builds the explanation for a document from which no page could be recovered.
+    /// </summary>
+    /// <param name="document">The opened document, read before it is disposed.</param>
+    /// <returns>
+    ///     One sentence saying the PDF is damaged, how many pages its page tree declares when it
+    ///     declares any, whether the file had to be rebuilt, and PdfKit's own issues.
+    /// </returns>
+    /// <remarks>
+    ///     The declared count is what tells the reader pages existed and were lost, rather than that
+    ///     the document was empty, so it is stated whenever the page tree declares one. Pure apart
+    ///     from reading the document.
+    /// </remarks>
+    private static string DescribePageLoss(PdfDocument document)
+    {
+        var declared = string.Empty;
+        if (document.DeclaredPageCount is int count and > 0)
+        {
+            var noun = count == 1 ? "page" : "pages";
+            declared = string.Format(CultureInfo.InvariantCulture, "its page tree declares {0} {1}, but ", count, noun);
+        }
+
+        var rebuilt = document.IsRepaired ? ", even after its cross-reference data was rebuilt" : string.Empty;
+        return $"The PDF is damaged: {declared}no page could be recovered from it{rebuilt}{DescribeIssues(document)}.";
     }
 
     /// <summary>
@@ -314,8 +372,12 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     ///     repair could find, so the output can be a fraction of the document while looking complete.
     ///     The note states the repair, the number of pages recovered, and PdfKit's own account of the
     ///     damage, which is the factual record an <see cref="ExtractionNote"/> exists to carry; the
-    ///     extraction itself stays produced, because the recovered content is real. Nothing is
-    ///     reported for a document that needed no repair. Side effect: records a note on the sink.
+    ///     extraction itself stays produced, because the recovered content is real. A repaired
+    ///     document that opened with no page and no page-loss issue declares no pages (see
+    ///     <see cref="OpenDocument"/>), so nothing was lost from it and nothing was recovered: its
+    ///     note says it declares no pages rather than counting zero recovered pages, which would
+    ///     suggest pages had been lost. Nothing is reported for a document that needed no repair.
+    ///     Side effect: records a note on the sink.
     /// </remarks>
     private static void ReportRepairNote(IExtractionSink sink, PdfDocument document)
     {
@@ -324,10 +386,20 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
             return;
         }
 
+        // OpenDocument has already rejected a document that lost every page, so a page count of
+        // zero here means the repaired document declares none
+        var outcome = document.PageCount switch
+        {
+            0 => "it declares no pages, so there was no page content to recover",
+            1 => "1 page was recovered, and content the repair could not recover is not included",
+            var count => string.Format(
+                CultureInfo.InvariantCulture,
+                "{0} pages were recovered, and content the repair could not recover is not included",
+                count)
+        };
+
         sink.ReportNote(new ExtractionNote(
-            "The PDF is damaged and had to be repaired to be read; "
-            + $"{document.PageCount.ToString(CultureInfo.InvariantCulture)} pages were recovered, and content "
-            + $"the repair could not recover is not included{DescribeIssues(document)}."));
+            $"The PDF is damaged and had to be repaired to be read; {outcome}{DescribeIssues(document)}."));
     }
 
     /// <summary>

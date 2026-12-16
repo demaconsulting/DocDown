@@ -28,9 +28,6 @@ lives for the duration of one call.
 - **`DecoderDefaultMaxPixels`** (private constant, 67,108,864) - CanvasNet.Pdf's default pixel budget
   when no limit is set, which the lossless export path also applies before it exports an image; see
   *Lossless PNG export*.
-- **PNG layout constants** (private) - the signature and `IHDR` lengths, the `IHDR`, `IDAT`, and
-  `IEND` chunk types, the largest row filter type (4, Paeth), and the Adler-32 modulus (65,521) the
-  integrity check reads an exported PNG with.
 - **`PdfExtractedImage`** (`internal sealed record`) - one written image: its source page, relative
   path, and stable reference.
 - **`PdfImageResult`** (`internal sealed record`) - the written images together with the `Found` and
@@ -60,18 +57,11 @@ lives for the duration of one call.
 - **`Encode`** (private) - tries `TryExportPng` first and, when it yields a PNG, reports
   `image/png` and `RewrappedToPng`; otherwise calls `PdfImageDecoder.Decode` and maps its status
   (see below).
-- **`TryExportPng`** (private) - calls PdfKit's `PdfPageImage.TryExportFile` and accepts the result
-  only when it is an `image/png` file, the image is within the decode budget (capped at
-  `DecoderMaxPixels`), and `CarriesWholeImage` confirms the exported file; returns a copy of the file
-  bytes, or `null` to send the image to the decoder. See *Lossless PNG export*.
-- **`CarriesWholeImage`** (private) - reads the exported PNG's `IHDR` and requires the declared width
-  and height, a defined color type, and no interlacing; joins the `IDAT` data (`ImageDataOf`) and
-  checks it with `InflatesToWholeRows` against `height × (1 + ceil(width × channels × bit depth / 8))`
-  bytes, the channels following from the color type (one for a palette image).
-- **`InflatesToWholeRows`** (private) - streams the zlib data through `ZLibStream` and a fixed
-  4,096-byte buffer, requiring exactly the expected number of bytes, a row filter type of 0 to 4 at
-  the start of every row, and a stream that ends with the Adler-32 checksum of those bytes. An
-  `InvalidDataException` (damaged deflate data or a checksum mismatch) counts as a failed check.
+- **`TryExportPng`** (private) - when the image is within the decode budget (capped at
+  `DecoderMaxPixels`), calls PdfKit's `PdfPageImage.TryExportFile`, observing cancellation
+  immediately before and after it, and accepts the result only when
+  PdfKit exported it, which it does only for data it confirmed intact, as an `image/png` file; returns
+  a copy of the file bytes, or `null` to send the image to the decoder. See *Lossless PNG export*.
 - **`EncodingOf`** (private) - the last filter of the image's filter chain, or `unknown`.
 - **`DescribeImage`** (private) - builds a stable reference such as `page 2 image 3` from the page
   and the discovery ordinal across the extraction. PdfKit's `ResourceName` and `ObjectId` are not
@@ -96,11 +86,11 @@ naming stays deterministic and identical exports deduplicate like any other imag
 
 | Export result | Handling |
 | ------------- | -------- |
-| `image/png`, data whole | write the PNG; report `image/png`, `RewrappedToPng` |
-| `image/png`, data damaged (see *Integrity check*) | discard; decode (the decoder recovers or reports it) |
+| `image/png` | write the PNG; report `image/png`, `RewrappedToPng` |
+| refused, data damaged (see *Damaged data*) | decode (the decoder recovers or reports it) |
 | `image/jpeg` | discard; decode (the decoder decides whether the stored JPEG is faithful) |
 | `image/jp2`, `image/x-jp2-codestream`, `image/tiff` | discard; decode to PNG (many consumers open neither format) |
-| refused (any `export.*` code) | decode |
+| refused (any other `export.*` code) | decode |
 
 PdfKit refuses an image a PNG cannot carry as the page draws it — a soft mask (`export.soft-mask`), a
 stencil mask or a color-key range (`export.mask`), a non-default decode array
@@ -110,34 +100,29 @@ needs decoding such as Flate without a predictor (`export.needs-decode`) — so 
 the decoder, which applies the mask, the decode array, or the color conversion. The refusal code is
 not reported, because the decoder then either delivers the image or explains why it cannot.
 
-**Integrity check.** PdfKit does not inflate the data it exports, so a damaged Flate stream is
-exported as a PNG anyway: a truncated stream becomes a PNG that viewers show damaged, and a stream
-whose zlib checksum is wrong becomes one that strict PNG readers reject, while the decoder reports
-the first and recovers the second leniently, as a PDF viewer does. DocDown therefore checks the
-exported file itself, the bytes a PNG reader will see, and accepts it only when its image data is a
-complete zlib stream of exactly the rows its `IHDR` declares:
+**Damaged data.** A damaged Flate stream carried unchanged into a PNG would make a file that viewers
+show damaged (a truncated stream) or that strict PNG readers reject (a wrong or missing zlib
+checksum, or a row tagged with an unknown filter type), while the decoder reports the first and
+recovers the second leniently, as a PDF viewer does. PdfKit's export validates the Flate data of a
+PNG export itself, inflating it once within its decoded-size limit, and refuses it with
+`export.corrupt-data` when the zlib stream is truncated or otherwise invalid, its Adler-32 checksum
+fails or is missing, bytes follow its end, or a row's filter type is above 4, and with
+`export.length-mismatch` when a clean inflate gives a length other than
+`height × (1 + ceil(width × colors × bits per component / 8))`. DocDown relies on that refusal and
+does not inspect the exported data: like every other refusal, either code sends the image to the
+decoder, which delivers it as `DecodedToPng` or explains why it cannot, and the code itself is not
+reported.
 
-- the data inflates through `ZLibStream`, which fails with `InvalidDataException` on damaged
-  deflate data or a checksum that does not match;
-- it inflates to exactly `height × (1 + ceil(width × channels × bit depth / 8))` bytes, neither
-  fewer nor more;
-- every row starts with a filter type of 0 to 4 (a PDF predictor row with another tag would make a
-  PNG no reader accepts); and
-- the stream's last four bytes are the Adler-32 checksum DocDown computes over the inflated bytes.
-  `ZLibStream` checks a checksum only when one is present and ignores bytes after it, so this
-  comparison is what rejects a stream that lost its checksum or carries padding after it.
-
-Any failed condition sends the image to the decoder, which delivers it as `DecodedToPng` or explains
-why it cannot. The check streams the inflated rows through a fixed buffer, so its memory does not
-grow with the decoded image size; it does grow with the compressed size, because the exported PNG is
-copied out of PdfKit's buffer and its `IDAT` data is joined into one more array before it is
-inflated, so the compressed data is held about twice beyond the document's own copy. The export is
-attempted only for an image within the decode budget (the caller's limit squared, else
+The export is attempted only for an image within the decode budget (the caller's limit squared, else
 `DecoderDefaultMaxPixels`, and never above the hard cap `DecoderMaxPixels`), so a larger image
-reaches the decoder and is refused for its size exactly as it would be without the export path. This
-is an upstream enhancement candidate rather than a PdfKit defect (PdfKit documents the behavior), and
-is requested as PdfKit issue #51: an opt-in validation of the compressed data in `TryExportFile`,
-covering both truncation and checksum damage, would let DocDown drop the check.
+reaches the decoder and is refused for its size exactly as it would be without the export path;
+PdfKit's own export limit is larger and would admit it. Cancellation is observed immediately before
+and immediately after each export, as well as between images and inside the decoder. The export's
+validation itself takes no cancellation token and cannot be interrupted until
+demaconsulting/PdfKit#53 adds one, so a cancellation requested during it is delayed by at most one
+image within the pixel budget, which bounds the data the validation inflates. The exported
+PNG is copied out of PdfKit's buffer, so the compressed data is held once beyond the document's own
+copy while it is written.
 
 ### Decode-status handling
 
@@ -205,17 +190,16 @@ byte-deterministic.
 
 Null arguments are rejected with `ArgumentNullException` as caller errors. An image that cannot be decoded or exceeds a
 caller-supplied size limit is recorded in the accounting, reported as a note, and the walk continues. `TryExportFile`
-reports a refusal rather than throwing, and an `InvalidDataException` from the integrity check's inflate only sends that
-image to the decoder. Cancellation is observed per page, by the image listing and decoder, and between the integrity
-check's reads, and propagates.
+reports a refusal rather than throwing, including its refusal of damaged data, which only sends that image to the
+decoder. Cancellation is observed per page, between images, immediately before and after each `TryExportFile` call
+(whose validation cannot itself be interrupted; see *Lossless PNG export*), by the image listing and decoder, and
+propagates as `OperationCanceledException`.
 
 ### Dependencies
 
 - **PdfKit.Core** (OTS) - `PdfImageExtractor.Extract`, and on each `PdfPageImage` its `Width`,
   `Height`, and `Filters`, and `TryExportFile` with the `PdfExportedImage` it returns (`Data` and
   `MediaType`).
-- **.NET base class library** - `ZLibStream` and `BinaryPrimitives` for the integrity check of an
-  exported PNG.
 - **CanvasNet.Pdf** (OTS) - `PdfImageDecoder.Decode`, `PdfImageDecodeOptions`, and
   `PdfImageDecodeResult`.
 - **CanvasNet** (OTS) - the pixel and PNG codec foundation the image decoder builds on; this unit

@@ -135,6 +135,10 @@ sections:
               artifact and the inventory is otherwise the only place the summary could say a PDF
               carries any at all; the annotations are read once and that single result feeds both
               the counts and the reported comments, so the two can never describe different walks.
+              A document that declares no pages is reported with zero counts rather than as
+              unreadable, which depends on the parser telling it apart from one that lost every page.
+            children:
+              - DocDown-OTS-PdfKitCore-UnrecoverablePages
             tests:
               - PdfDocumentExtractor_ExtractAsync_NoTextLayer_WritesImageBackedContentWithZeroTextCounts
               - PdfDocumentExtractor_ExtractAsync_ZeroPageDocument_ReportsZeroCountInventoryWithoutThrowing
@@ -150,16 +154,20 @@ sections:
             justification: |
               The engine converts a backend fault into an unreadable result that still writes the full
               output layout. Suppressing the fault here would discard the parser's own explanation and
-              report a success that did not happen. The parser repairs damaged files where it can; a
-              repair that recovers no page is not a readable document, so it is surfaced the same way
-              rather than reported as an empty extraction. The parser signals an unsupported security
+              report a success that did not happen. The parser reports, as an error of its own, a
+              document from whose page tree no page could be recovered, whether or not it had to
+              rebuild the file; such a document is not readable and is surfaced the same way rather
+              than reported as an empty extraction. The parser signals an unsupported security
               handler and an unsupported stream filter with the same kind of fault, so the explanation
               must follow the parser's stated cause: calling a filter problem encryption would send
               the reader looking for a password that does not exist.
             children:
               - DocDown-OTS-PdfKitCore-ProtectedDocuments
+              - DocDown-OTS-PdfKitCore-UnrecoverablePages
             tests:
               - PdfDocumentExtractor_ExtractAsync_MalformedDocument_PropagatesParserFaultForCore
+              - PdfDocumentExtractor_ExtractAsync_UnrecoverablePageTree_PropagatesDamageFaultForCore
+              - PdfDocumentExtractor_ExtractAsync_TruncatedBeforePageTree_PropagatesDamageFaultForCore
               - PdfDocumentExtractor_ExtractAsync_EncryptedDocument_PropagatesParserFaultForCore
               - PdfDocumentExtractor_ExtractAsync_PasswordProtectedDocument_PropagatesEncryptionFaultForCore
               - PdfDocumentExtractor_ExtractAsync_UnsupportedFeatureDocument_PropagatesFeatureFaultForCore
@@ -179,6 +187,37 @@ sections:
             tests:
               - PdfDocumentExtractor_ExtractAsync_RepairedDocumentWithPages_ExtractsRecoveredPagesWithRepairNote
               - PdfDocumentExtractor_ExtractAsync_IntactDocument_RecordsNoRepairNote
+
+          - id: DocDownPdf-PdfDocumentExtractor-NotesRepairedEmptyDocument
+            title: >-
+              PdfDocumentExtractor shall extract with zero counts a damaged document the parser
+              repaired that declares no pages, and record a plain note stating the repair, that the
+              document declares no pages, and the parser's account of the damage, without stating a
+              number of recovered pages.
+            justification: |
+              A repaired file can genuinely hold no pages: nothing was declared that could be lost, so
+              it is not unreadable, and it is reported with zero counts like a valid empty document.
+              The repair still happened and is recorded, but a count of zero recovered pages would
+              suggest pages had been lost; the note says instead that the document declares none.
+            children:
+              - DocDown-OTS-PdfKitCore-ProtectedDocuments
+              - DocDown-OTS-PdfKitCore-UnrecoverablePages
+            tests:
+              - PdfDocumentExtractor_ExtractAsync_RepairedZeroPageDocument_ReportsZeroCountsWithRepairNote
+
+          - id: DocDownPdf-PdfDocumentExtractor-ExtractsEmptyUserPasswordDocument
+            title: >-
+              PdfDocumentExtractor shall extract an encrypted document that the parser opens with the
+              empty user password as it extracts an unencrypted one, without reporting encryption.
+            justification: |
+              Encryption alone does not make a PDF unreadable: a document whose user password is
+              empty opens without a password, as it does in a viewer, and its content is real. Only a
+              document that requires a password, or uses a security handler the parser does not
+              support, is surfaced as a fault.
+            children:
+              - DocDown-OTS-PdfKitCore-EmptyUserPassword
+            tests:
+              - PdfDocumentExtractor_ExtractAsync_EmptyUserPasswordDocument_ExtractsContent
 
           - id: DocDownPdf-PdfDocumentExtractor-ContainsUnreadableInformation
             title: >-

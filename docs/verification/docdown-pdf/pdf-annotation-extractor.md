@@ -30,12 +30,14 @@ string is only meaningfully proved against values the parser really decoded.
 - **Mocking**: the sink is a test double; the parser is real
 - **Isolation**: each test opens its own document and constructs its own sink
 
-The annotated fixtures are assembled byte by byte rather than written by PdfKit's document writer.
-That writer has typed builders only for link annotations (upstream demaconsulting/PdfKit#47); review
-annotations could be written through its object model, but assembling them by hand states the exact
-dictionary entries each case depends on, including deliberately damaged ones. No binary PDF is
-committed, so the exact content of every annotation is readable in the same file the assertions live
-beside.
+The well-formed annotated fixtures (the two-page annotated document, the duplicating popup, and the
+padded remark) are written by PdfKit's typed review-annotation builders, as a real producer writes
+them, with fixed names and creation dates so their bytes are stable. The few entries those builders do
+not write — a hexadecimal author string, a link's author, and a popup's copy of its parent's text —
+are set on the written annotation's dictionary. The damaged fixtures (a dangling annotation reference,
+a damaged entry beside a readable note, and a raw malformed dictionary) are assembled byte by byte,
+because PdfKit's writer does not produce deliberately broken syntax. No binary PDF is committed, so
+the exact content of every annotation is readable in the same file the assertions live beside.
 
 ### Acceptance Criteria
 

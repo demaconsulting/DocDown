@@ -9,9 +9,12 @@ PdfKit.Core is the managed PDF parser `DemaConsulting.DocDown.Pdf` is built on a
 `DemaConsulting.DocDown.Pdf.Rendering` opens documents with. It must parse PDF documents and give access to their pages
 without native binaries; list the images each page draws, image XObjects and inline images alike, with their dimensions,
 filters, and stored data; make a lossless PNG file from an image whose Flate data uses a PNG predictor, keeping that
-data byte-identical, and refuse an image a PNG cannot carry as the page draws it; read annotations with their subtype,
+data byte-identical, refuse to make such a PNG from damaged data, and refuse an image a PNG cannot carry as the
+page draws it; read annotations with their subtype,
 contents, and author while reporting unreadable entries rather than failing; expose the document information dictionary
-and page count and signal a dictionary it cannot load; and signal an encrypted document it cannot open, a feature it
+and page count and signal a dictionary it cannot load; report, as an error with a stable code, a document from whose
+page tree no page could be recovered; open a document whose user password is empty without one being supplied; and
+signal an encrypted document it cannot open, a feature it
 does not support (with a code that tells the two apart), and a repair it had to make, rather than returning corrupt
 content silently.
 
@@ -33,10 +36,12 @@ dependencies, so the `DemaConsulting.DocDown.Pdf` build-output test is not cited
 The evidence is produced by the standard `DemaConsulting.DocDown.Pdf` and `DemaConsulting.DocDown.Pdf.Rendering`
 test runs — xUnit v3 under the .NET SDK, targeting net10.0 and net11.0, across the CI operating-system matrix — and by
 the FileAssert package checks run against the packed tool package. Every fixture is a PDF generated at test time — by
-PdfKit.Core's own writer, or assembled object by object where the writer has no typed builder for a case or the case
-needs exact or deliberately broken syntax (encryption, an unsupported object-stream filter, review annotations,
-inline and JPEG 2000 images, JBIG2, a truncated file, a broken information dictionary) — so the evidence depends on no
-committed binary and no network access.
+PdfKit.Core's own writer, including its standard-handler encryption and its typed review-annotation builders, or
+assembled object by object where the writer has no typed builder for a case or the case needs exact or deliberately
+broken syntax (a public-key security handler, which the writer deliberately cannot write; an unsupported object-stream
+filter; damaged annotations; a broken page tree; inline and JPEG 2000 images; JBIG2; a truncated file; a broken
+information dictionary) — so the evidence depends on no committed binary and no network access. The writer's
+encrypted output is not byte-deterministic, which no test depends on.
 
 ### Test Scenarios
 
@@ -84,11 +89,24 @@ chunk that makes exactly that color transparent, each with the stored stream as 
 proves the lossless PNG reaches `images/` with its stored data intact and the manifest label `rewrappedToPng`.
 Evidence for `DocDown-OTS-PdfKitCore-ImageExport`.
 
-PdfKit.Core does not check the compressed data it exports: it carries a truncated stream, or one whose zlib checksum
-is wrong, into a PNG without detecting either (PdfKit issue #51 asks for the export to validate the data itself).
-That limit is not claimed of PdfKit.Core here. DocDown's own integrity check, which keeps such a PNG from being
-written, is verified at the unit level under `DocDownPdf-PdfImageExtractor-RewrapsOnlyWholeUndamagedData` (see
-*PdfImageExtractor Verification Design*).
+#### Damaged-data refusal
+
+**Tests**: `PdfImageExtractor_Extract_FlatePredictorImageWithTruncatedData_ReportsUndecodableNotWritten`,
+`PdfImageExtractor_Extract_FlatePredictorImageWithBadChecksum_DecodesToPngNotRewrapped`,
+`PdfImageExtractor_Extract_FlatePredictorImageWithoutChecksum_DecodesToPngNotRewrapped`,
+`PdfImageExtractor_Extract_FlatePredictorImageWithBadRowFilter_ReportsUndecodableNotRewrapped`,
+`PdfImageExtractor_Extract_FlatePredictorImageWithExtraRow_DecodesToPngNotRewrapped`,
+`PdfImageExtractor_Extract_FlatePredictorImageWithTrailingBytes_DecodesToPngNotRewrapped`
+
+DocDown does not inspect the data of a PNG PdfKit.Core exports, so each of these tests is downstream evidence that the
+export refused it. The PNG-predictor fixtures carry a stream that has lost its second half, one whose Adler-32 checksum
+is wrong, one that stops before its checksum, one with a row tagged with the undefined filter type 7, an intact
+stream that inflates to one row more than the image declares, and an intact stream followed by eight bytes that are
+not part of it. In every case no PNG carrying the stored stream is
+written: the image is either decoded by CanvasNet.Pdf to a PNG labeled `DecodedToPng` whose own data inflates with a
+matching checksum and, where the pixels are recoverable, shows the image's known pixels, or it is reported as
+undecodable with CanvasNet.Pdf's own reason. An export that had accepted any of these streams would have been written
+as a PNG labeled `RewrappedToPng` instead. Evidence for `DocDown-OTS-PdfKitCore-ImageExportIntegrity`.
 
 #### Refusal of an image a PNG cannot carry
 
@@ -136,22 +154,52 @@ extracting the page. Evidence for `DocDown-OTS-PdfKitCore-DocumentMetadata`.
 **Tests**: `PdfDocumentExtractor_ExtractAsync_EncryptedDocument_PropagatesParserFaultForCore`,
 `PdfDocumentExtractor_ExtractAsync_PasswordProtectedDocument_PropagatesEncryptionFaultForCore`,
 `PdfDocumentExtractor_ExtractAsync_UnsupportedFeatureDocument_PropagatesFeatureFaultForCore`,
-`PdfDocumentExtractor_ExtractAsync_MalformedDocument_PropagatesParserFaultForCore`,
 `PdfDocumentExtractor_ExtractAsync_RepairedDocumentWithPages_ExtractsRecoveredPagesWithRepairNote`,
+`PdfDocumentExtractor_ExtractAsync_RepairedZeroPageDocument_ReportsZeroCountsWithRepairNote`,
 `PdfDocumentExtractor_ExtractAsync_IntactDocument_RecordsNoRepairNote`,
 `DocDownPdf_Extract_TruncatedPdf_ExtractsRecoveredPagesWithRepairNote`
 
 The first two prove the parser raises a typed exception — a `PdfException` for a security handler it does not
-implement, a `PdfPasswordException` for the standard handler with an unknown password — which the extractor keeps as
-the inner exception of its encryption explanation. The third proves an unencrypted document whose catalog sits behind
-a stream filter the parser does not implement raises a `PdfUnsupportedFeatureException` with the `filter.unsupported`
-code, not an `encryption` code, which the extractor keeps as the inner exception of an explanation naming the filter.
-The fourth proves a truncated file with no recoverable page is reported as repaired with no page, which the extractor
-turns into an unreadable result. The fifth and seventh prove a
-two-page file cut off after its first page is repaired with that page recovered and a page-tree issue recorded, which
-the extractor turns into a produced extraction of the recovered page with a note quoting the issue, at the unit and
-system level; the sixth proves an intact file is not reported as repaired. Evidence for
-`DocDown-OTS-PdfKitCore-ProtectedDocuments`.
+implement, a `PdfPasswordException` for an AES-256 file, written by the parser's own writer under the standard
+handler, whose user password is not empty — which the extractor keeps as the inner exception of its encryption
+explanation. DocDown never supplies a password, so the parser's failed attempt with the empty password is the only
+wrong-password case; no other is claimed. The third proves an unencrypted document whose catalog sits behind a stream
+filter the parser does not implement raises a `PdfUnsupportedFeatureException` with the `filter.unsupported` code, not
+an `encryption` code, which the extractor keeps as the inner exception of an explanation naming the filter. The fourth
+and seventh prove a two-page file cut off after its first page is repaired with that page recovered and a page-tree
+issue recorded, which the extractor turns into a produced extraction of the recovered page with a note quoting the
+issue, at the unit and system level; the fifth proves a file that declares no pages and has lost its cross-reference
+table is reported as repaired, which the extractor states in its note; the sixth proves an intact file is not reported
+as repaired. Evidence for `DocDown-OTS-PdfKitCore-ProtectedDocuments`.
+
+#### A document whose user password is empty is opened
+
+**Tests**: `PdfDocumentExtractor_ExtractAsync_EmptyUserPasswordDocument_ExtractsContent`,
+`DocDownPdf_Extract_EmptyUserPasswordPdf_ExtractsContent`
+
+The fixture is written by the parser's own writer with AES-256 encryption under the standard handler, an empty user
+password, and an owner password. DocDown supplies no password, so a produced extraction carrying the page's text, at
+the unit and system level, is downstream evidence that the parser tried the empty password itself and decrypted the
+content. Evidence for `DocDown-OTS-PdfKitCore-EmptyUserPassword`.
+
+#### Unrecoverable page tree
+
+**Tests**: `PdfDocumentExtractor_ExtractAsync_MalformedDocument_PropagatesParserFaultForCore`,
+`PdfDocumentExtractor_ExtractAsync_UnrecoverablePageTree_PropagatesDamageFaultForCore`,
+`PdfDocumentExtractor_ExtractAsync_TruncatedBeforePageTree_PropagatesDamageFaultForCore`,
+`PdfDocumentExtractor_ExtractAsync_ZeroPageDocument_ReportsZeroCountInventoryWithoutThrowing`,
+`PdfDocumentExtractor_ExtractAsync_RepairedZeroPageDocument_ReportsZeroCountsWithRepairNote`,
+`DocDownPdf_Extract_UnrecoverablePageTreePdf_ReturnsUnreadableResultAndWritesFullLayout`
+
+DocDown rejects a document that opened with no page only when PdfKit.Core reports, as an `Error`-severity issue with a
+stable code, that no page could be recovered, so each rejection is downstream evidence of that report. The first test
+proves it for a file truncated after its header, which the parser repairs and whose page tree declares a page it cannot
+recover; the second for an intact file, needing no repair, whose page tree declares two pages and lists none, so the
+report does not depend on the repair; and the third for a file cut off before its page tree object, which the parser
+repairs without finding any page tree. Each becomes an unreadable result naming the loss. The fourth and fifth prove
+the distinction: a valid document that declares no pages, and one the parser had to repair that declares no pages,
+carry no such report and are extracted with zero counts. The system test proves the intact-file case end to end, as
+an unreadable result stating the declared pages. Evidence for `DocDown-OTS-PdfKitCore-UnrecoverablePages`.
 
 #### The shipped package carries no native asset
 
