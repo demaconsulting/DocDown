@@ -150,7 +150,6 @@ extracting the page. Evidence for `DocDown-OTS-PdfKitCore-DocumentMetadata`.
 
 **Tests**: `PdfDocumentExtractor_ExtractAsync_EncryptedDocument_PropagatesParserFaultForCore`,
 `PdfDocumentExtractor_ExtractAsync_PasswordProtectedDocument_PropagatesEncryptionFaultForCore`,
-`PdfDocumentExtractor_ExtractAsync_EmptyUserPasswordDocument_ExtractsContent`,
 `PdfDocumentExtractor_ExtractAsync_UnsupportedFeatureDocument_PropagatesFeatureFaultForCore`,
 `PdfDocumentExtractor_ExtractAsync_RepairedDocumentWithPages_ExtractsRecoveredPagesWithRepairNote`,
 `PdfDocumentExtractor_ExtractAsync_IntactDocument_RecordsNoRepairNote`,
@@ -160,14 +159,13 @@ The first two prove the parser raises a typed exception — a `PdfException` for
 implement, a `PdfPasswordException` for an AES-256 file, written by the parser's own writer under the standard
 handler, whose user password is not empty — which the extractor keeps as the inner exception of its encryption
 explanation. DocDown never supplies a password, so the parser's failed attempt with the empty password is the only
-wrong-password case; no other is claimed. The third proves the parser opens a file of the same kind whose user password
-is empty without one being supplied, so its page and text are extracted. The fourth proves an unencrypted document
-whose catalog sits behind a stream filter the parser does not implement raises a `PdfUnsupportedFeatureException` with
-the `filter.unsupported` code, not an `encryption` code, which the extractor keeps as the inner exception of an
-explanation naming the filter. The fifth and seventh prove a two-page file cut off after its first page is repaired
-with that page recovered and a page-tree issue recorded, which the extractor turns into a produced extraction of the
-recovered page with a note quoting the issue, at the unit and system level; the sixth proves an intact file is not
-reported as repaired. Evidence for `DocDown-OTS-PdfKitCore-ProtectedDocuments`.
+wrong-password case; no other is claimed. The third proves an unencrypted document whose catalog sits behind a stream
+filter the parser does not implement raises a `PdfUnsupportedFeatureException` with the `filter.unsupported` code, not
+an `encryption` code, which the extractor keeps as the inner exception of an explanation naming the filter. The fourth
+and sixth prove a two-page file cut off after its first page is repaired with that page recovered and a page-tree
+issue recorded, which the extractor turns into a produced extraction of the recovered page with a note quoting the
+issue, at the unit and system level; the fifth proves an intact file is not reported as repaired. Evidence for
+`DocDown-OTS-PdfKitCore-ProtectedDocuments`.
 
 #### Unrecoverable page tree
 

@@ -135,6 +135,10 @@ sections:
               artifact and the inventory is otherwise the only place the summary could say a PDF
               carries any at all; the annotations are read once and that single result feeds both
               the counts and the reported comments, so the two can never describe different walks.
+              A document that declares no pages is reported with zero counts rather than as
+              unreadable, which depends on the parser telling it apart from one that lost every page.
+            children:
+              - DocDown-OTS-PdfKitCore-UnrecoverablePages
             tests:
               - PdfDocumentExtractor_ExtractAsync_NoTextLayer_WritesImageBackedContentWithZeroTextCounts
               - PdfDocumentExtractor_ExtractAsync_ZeroPageDocument_ReportsZeroCountInventoryWithoutThrowing

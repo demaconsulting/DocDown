@@ -37,8 +37,7 @@ page-rendering environment facts are recorded; when a requested page range restr
 extraction and the reviewer comments reported from it; when reviewer annotations are reported as
 review comments located by page and an annotation-free document reports none; when the content
 inventory reports factual zero counts for text-free or page-less inputs; when parser
-faults, including a missing password, propagate for Core to convert into unreadable results, while a
-document whose user password is empty is extracted like any other,
+faults, including a missing password, propagate for Core to convert into unreadable results,
 naming encryption only for an encryption refusal and naming the unsupported feature for any other;
 when a document from which PdfKit reports no page could be recovered, repaired or intact, propagates
 as a damage fault naming the loss, while a valid document declaring no pages is extracted with zero
@@ -190,15 +189,15 @@ DocDown never supplies a password, so PdfKit's failed attempt with the empty pas
 a password can be wrong, and it is this scenario. Evidence for
 `DocDownPdf-PdfDocumentExtractor-MapsParserFailures`.
 
-#### A document whose user password is empty is extracted
+#### Corner case: a document whose user password is empty
 
 **Test**: `PdfDocumentExtractor_ExtractAsync_EmptyUserPasswordDocument_ExtractsContent`
 
 The fixture is written by PdfKit's own writer with AES-256 encryption, an empty user password, and an
-owner password. Proves the extraction is produced with its one page reported and its text written,
-and that no note mentions encryption, because PdfKit opens such a document with the empty password
-itself. No requirement of this unit is claimed for it: it is the downstream evidence that PdfKit.Core
-opens such a document, cited in the PdfKit.Core verification.
+owner password. PdfKit opens such a document with the empty password itself, and the test pins the
+extractor's present behavior for it: the extraction is produced with its one page reported and its
+text written, and no note mentions encryption. It is a corner-case test, not evidence for any
+requirement of this unit or of PdfKit.Core.
 
 #### An unsupported feature other than encryption is named, not called encryption
 
