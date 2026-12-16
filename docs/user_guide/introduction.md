@@ -540,14 +540,18 @@ The PDF backends still tell you what happened plainly:
 - **You chose an image-size limit.** Images skipped because of `MaxImageBytes` or
   `MaxImageDimensionPx` are called out plainly, so a user-chosen limit is not confused with a read
   failure.
-- **The PDF is encrypted, needs an unsupported feature, or is damaged beyond repair.** The result is
-  `Unreadable`, and the failure explanation says why the document could not be opened: it is
-  encrypted; it uses a feature the PDF reader does not support (such as a compression filter it
-  cannot decode), which the explanation names; or it is so damaged that no page could be recovered.
+- **The PDF requires a password, needs an unsupported feature, or is damaged beyond repair.** The
+  result is `Unreadable`, and the failure explanation says why the document could not be opened: it
+  is encrypted and requires a password, or uses a security handler the PDF reader does not support;
+  it uses another feature the PDF reader does not support (such as a compression filter it cannot
+  decode), which the explanation names; or it is so damaged that no page could be recovered. DocDown
+  never supplies a password, so an encrypted PDF with an empty user password, which a viewer opens
+  without asking for one, is extracted like any other.
 - **The PDF is damaged but repairable.** A truncated or partly corrupted file is repaired while it is
   read. The pages that could be recovered are extracted as usual, and a note says the document was
   repaired, how many pages were recovered, and what damage was found, so a partial extraction is never
-  mistaken for the whole document.
+  mistaken for the whole document. A repaired document that declares no pages is reported with zero
+  counts, like a valid empty PDF, and its note says it was repaired and declares no pages.
 - **A page's text was cut short.** Text extraction reads at most a bounded number of letters per page
   (250 000) so a pathological page cannot exhaust the host. On a denser page the text read before the
   limit is still written, and a note names the page.

@@ -437,8 +437,8 @@ public static class PdfFixtures
     /// </summary>
     /// <returns>The bytes of the built document.</returns>
     /// <remarks>
-    ///     A document with no pages parses cleanly and yields nothing, which must complete with an
-    ///     explanation rather than fail or throw.
+    ///     A document with no pages parses cleanly and yields nothing, which must complete as a
+    ///     produced extraction with zero counts and no note, rather than fail or throw.
     /// </remarks>
     public static byte[] ZeroPage()
     {
@@ -878,6 +878,32 @@ public static class PdfFixtures
     /// <remarks>Deterministic, so a test can prove a written PNG does not reuse it. Pure apart from the allocation.</remarks>
     public static byte[] FlatePredictorExtraRowStreamBytes() =>
         Deflate([.. PredictedRgbRows(), .. new byte[1 + (8 * 3)]]);
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose PNG-predictor RGB image has extra bytes after its zlib stream.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The stored data is <see cref="FlatePredictorTrailingBytesStreamBytes"/>: the intact zlib
+    ///     stream of <see cref="FlatePredictorStreamBytes"/>, checksum correct, followed by bytes that
+    ///     are not part of it, all counted in the stream's <c>/Length</c>. A PNG carrying the stored
+    ///     data would hold bytes after the end of its own zlib stream, so PdfKit's export refuses it;
+    ///     the image decoder stops at the end of the zlib stream, so the image must be decoded instead.
+    /// </remarks>
+    public static byte[] WithFlatePredictorImageWithTrailingBytes() =>
+        SingleImageDocument(FlatePredictorTrailingBytesStreamBytes(), FlatePredictorEntries);
+
+    /// <summary>
+    ///     Gets the exact data <see cref="WithFlatePredictorImageWithTrailingBytes"/> stores as its image data.
+    /// </summary>
+    /// <returns>The intact zlib stream of <see cref="FlatePredictorStreamBytes"/> followed by eight unrelated bytes.</returns>
+    /// <remarks>
+    ///     The extra bytes are not whitespace, so no reader can mistake them for the end-of-line a PDF
+    ///     writer may leave before <c>endstream</c>. Deterministic, so a test can prove a written PNG
+    ///     does not reuse it. Pure apart from the allocation.
+    /// </remarks>
+    public static byte[] FlatePredictorTrailingBytesStreamBytes() =>
+        [.. FlatePredictorStreamBytes(), .. "DOCDOWN!"u8];
 
     /// <summary>
     ///     Gets the color the hand-built palette fixture holds at a pixel.
@@ -1381,6 +1407,32 @@ public static class PdfFixtures
         ("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n", null),
         ("2 0 obj\n<< /Type /Pages /Kids [(not a page)] /Count 2 >>\nendobj\n", null)
     ]);
+
+    /// <summary>
+    ///     Assembles a PDF that declares no pages and has lost its cross-reference table, so PdfKit
+    ///     must repair it to read it.
+    /// </summary>
+    /// <returns>The bytes of the damaged document.</returns>
+    /// <remarks>
+    ///     The page tree is valid and empty (<c>/Kids []</c>, <c>/Count 0</c>); the file is cut where
+    ///     its cross-reference table begins, taking the trailer with it. PdfKit rebuilds the file's
+    ///     structure by scanning it and finds the empty page tree, so it records the repair but no
+    ///     page loss: nothing was declared that could be lost. The extractor must report it as an
+    ///     extraction with zero counts and a repair note, never as unreadable. Assembled byte by byte,
+    ///     because PdfKit's writer cannot write a truncated file.
+    /// </remarks>
+    public static byte[] RepairedZeroPage()
+    {
+        var complete = Assemble(
+        [
+            ("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n", null),
+            ("2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n", null)
+        ]);
+
+        // Cut the complete file where its cross-reference table begins, taking the trailer with it
+        var cut = Encoding.ASCII.GetString(complete).IndexOf("xref", StringComparison.Ordinal);
+        return complete[..cut];
+    }
 
     /// <summary>
     ///     Assembles a one-page PDF truncated just before its page tree, as an interrupted download is.

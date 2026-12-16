@@ -29,24 +29,22 @@ image delegation, and text delegation are exercised against genuine parser behav
 
 ### Acceptance Criteria
 
-Per IEC 62304 Section 5.5.2, a `PdfDocumentExtractor` unit test run passes when the documented
-identity, display name, supported format, and priority are stable; when the availability probe is
-cheap, side-effect free, non-throwing, and always available for the managed backend; when document
-information and PDF document metadata are reported from the source document; when parser and
-page-rendering environment facts are recorded; when a requested page range restricts both the
-extraction and the reviewer comments reported from it; when reviewer annotations are reported as
-review comments located by page and an annotation-free document reports none; when the content
-inventory reports factual zero counts for text-free or page-less inputs; when parser
-faults, including a missing password, propagate for Core to convert into unreadable results,
-naming encryption only for an encryption refusal and naming the unsupported feature for any other;
-when a document from which PdfKit reports no page could be recovered, repaired or intact, propagates
-as a damage fault naming the loss, while a valid document declaring no pages is extracted with zero
-counts;
-when a document PdfKit repaired with pages recovered is extracted with a note stating the repair, and
-an intact document gets no such note; when an unreadable information dictionary leaves the extraction
-produced with the metadata absent and a note; and when the self-test cases report a
-passing parse round trip and a skipped page-rendering case. Any hidden parser fault, invented count,
-silent partial extraction, or I/O performed by the availability probe is a failure.
+Per IEC 62304 Section 5.5.2, a `PdfDocumentExtractor` unit test run passes when the documented identity, display name,
+supported format, and priority are stable; when the availability probe is cheap, side-effect free, non-throwing, and
+always available for the managed backend; when document information and PDF document metadata are reported from the
+source document; when parser and page-rendering environment facts are recorded; when a requested page range restricts
+both the extraction and the reviewer comments reported from it; when reviewer annotations are reported as review
+comments located by page and an annotation-free document reports none; when the content inventory reports factual zero
+counts for text-free or page-less inputs; when parser faults, including a missing password, propagate for Core to
+convert into unreadable results, naming encryption only for an encryption refusal and naming the unsupported feature for
+any other, while a document whose user password is empty is extracted like an unencrypted one; when a document from
+which PdfKit reports no page could be recovered, repaired or intact, propagates as a damage fault naming the loss, while
+a valid document declaring no pages is extracted with zero counts; when a document PdfKit repaired with pages recovered
+is extracted with a note stating the repair, a repaired document declaring no pages is extracted with zero counts and a
+note stating the repair and that it declares no pages, and an intact document gets no such note; when an unreadable
+information dictionary leaves the extraction produced with the metadata absent and a note; and when the self-test cases
+report a passing parse round trip and a skipped page-rendering case. Any hidden parser fault, invented count, silent
+partial extraction, or I/O performed by the availability probe is a failure.
 
 ### Test Scenarios
 
@@ -154,8 +152,9 @@ Evidence for `DocDownPdf-PdfDocumentExtractor-ReportsContentInventory`.
 **Tests**: `PdfDocumentExtractor_ExtractAsync_MalformedDocument_PropagatesParserFaultForCore`,
 `PdfDocumentExtractor_ExtractAsync_EncryptedDocument_PropagatesParserFaultForCore`
 
-Proves the extractor does not suppress parser faults before Core can convert them: an encrypted
-document's fault surfaces with an explanation naming encryption and the parser's `PdfException` kept as
+Proves the extractor does not suppress parser faults before Core can convert them: the fault of a
+document encrypted under a security handler the parser does not implement surfaces with an
+explanation naming encryption and the parser's `PdfException` kept as
 the inner exception, and a truncated document the parser repaired without recovering any page surfaces
 as an `InvalidDataException` naming the damage and that no page could be recovered, quoting the
 parser's issue text without doubled punctuation, rather than as an empty extraction. Evidence for
@@ -189,15 +188,14 @@ DocDown never supplies a password, so PdfKit's failed attempt with the empty pas
 a password can be wrong, and it is this scenario. Evidence for
 `DocDownPdf-PdfDocumentExtractor-MapsParserFailures`.
 
-#### Corner case: a document whose user password is empty
+#### A document whose user password is empty is extracted
 
 **Test**: `PdfDocumentExtractor_ExtractAsync_EmptyUserPasswordDocument_ExtractsContent`
 
 The fixture is written by PdfKit's own writer with AES-256 encryption, an empty user password, and an
-owner password. PdfKit opens such a document with the empty password itself, and the test pins the
-extractor's present behavior for it: the extraction is produced with its one page reported and its
-text written, and no note mentions encryption. It is a corner-case test, not evidence for any
-requirement of this unit or of PdfKit.Core.
+owner password. PdfKit opens such a document with the empty password itself. Proves the extraction is
+produced with its one page reported and its text written, and that no note mentions encryption.
+Evidence for `DocDownPdf-PdfDocumentExtractor-ExtractsEmptyUserPasswordDocument`.
 
 #### An unsupported feature other than encryption is named, not called encryption
 
@@ -220,6 +218,17 @@ The first fixture is a two-page document cut off after its first page. Proves th
 page's is not, and one note says the document was damaged and repaired, that one page was recovered,
 and quotes PdfKit's page-tree issue in parentheses. The second proves an intact document records no
 repair note. Evidence for `DocDownPdf-PdfDocumentExtractor-NotesRepairedDocument`.
+
+#### A repaired document that declares no pages is extracted with zero counts and a note
+
+**Test**: `PdfDocumentExtractor_ExtractAsync_RepairedZeroPageDocument_ReportsZeroCountsWithRepairNote`
+
+The fixture's page tree is valid and empty, but the file is cut where its cross-reference table
+begins, so PdfKit must rebuild its structure; it records the repair and no page loss. Proves the
+outcome is `Produced` with a page count of zero, no page marker in the content, and every content
+feature counted zero, and that the one note says the document was damaged and had to be repaired and
+declares no pages, without counting recovered pages or saying content is not included. Evidence for
+`DocDownPdf-PdfDocumentExtractor-NotesRepairedEmptyDocument`.
 
 #### An unreadable information dictionary costs only the metadata
 

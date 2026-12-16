@@ -412,6 +412,40 @@ public class PdfImageExtractorTests
     }
 
     /// <summary>
+    ///     Proves a PNG-predictor image whose intact zlib stream is followed by extra bytes is decoded
+    ///     to a valid PNG rather than rewrapped into one that carries the extra bytes.
+    /// </summary>
+    /// <remarks>
+    ///     The zlib stream itself is complete, its checksum correct and its rows valid, so only the
+    ///     bytes after its end are wrong; PdfKit's export refuses such data. Run end to end through
+    ///     PdfKit and CanvasNet, this proves the stored data is not reused: the decoder stops at the
+    ///     end of the zlib stream, so the delivered PNG is the decoded one and shows the image's known
+    ///     pixels.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_FlatePredictorImageWithTrailingBytes_DecodesToPngNotRewrapped()
+    {
+        // Arrange: a PNG-predictor image whose intact zlib stream is followed by unrelated bytes
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(PdfFixtures.WithFlatePredictorImageWithTrailingBytes(), sink);
+
+        // Assert: one PNG is written, decoded rather than rewrapped, with nothing to explain
+        Assert.Equal(1, result.Written);
+        var recorded = Assert.Single(sink.Images);
+        Assert.Equal("image/png", recorded.Hint.MediaType);
+        Assert.Equal(ImageTransform.DecodedToPng, recorded.Hint.Transform);
+        Assert.Empty(sink.Notes);
+
+        // Assert: its image data is a valid zlib stream of its own, and it shows the image's known pixels
+        AssertImageDataInflatesWithValidChecksum(recorded.Content);
+        Assert.NotEqual(
+            PdfFixtures.FlatePredictorTrailingBytesStreamBytes(), PngChunks.ImageData(recorded.Content));
+        AssertFlateRgbPixels(recorded.Content);
+    }
+
+    /// <summary>
     ///     Proves a PNG-predictor palette image is written as a rewrapped PNG palette image.
     /// </summary>
     /// <remarks>

@@ -188,6 +188,37 @@ sections:
               - PdfDocumentExtractor_ExtractAsync_RepairedDocumentWithPages_ExtractsRecoveredPagesWithRepairNote
               - PdfDocumentExtractor_ExtractAsync_IntactDocument_RecordsNoRepairNote
 
+          - id: DocDownPdf-PdfDocumentExtractor-NotesRepairedEmptyDocument
+            title: >-
+              PdfDocumentExtractor shall extract with zero counts a damaged document the parser
+              repaired that declares no pages, and record a plain note stating the repair, that the
+              document declares no pages, and the parser's account of the damage, without stating a
+              number of recovered pages.
+            justification: |
+              A repaired file can genuinely hold no pages: nothing was declared that could be lost, so
+              it is not unreadable, and it is reported with zero counts like a valid empty document.
+              The repair still happened and is recorded, but a count of zero recovered pages would
+              suggest pages had been lost; the note says instead that the document declares none.
+            children:
+              - DocDown-OTS-PdfKitCore-ProtectedDocuments
+              - DocDown-OTS-PdfKitCore-UnrecoverablePages
+            tests:
+              - PdfDocumentExtractor_ExtractAsync_RepairedZeroPageDocument_ReportsZeroCountsWithRepairNote
+
+          - id: DocDownPdf-PdfDocumentExtractor-ExtractsEmptyUserPasswordDocument
+            title: >-
+              PdfDocumentExtractor shall extract an encrypted document that the parser opens with the
+              empty user password as it extracts an unencrypted one, without reporting encryption.
+            justification: |
+              Encryption alone does not make a PDF unreadable: a document whose user password is
+              empty opens without a password, as it does in a viewer, and its content is real. Only a
+              document that requires a password, or uses a security handler the parser does not
+              support, is surfaced as a fault.
+            children:
+              - DocDown-OTS-PdfKitCore-EmptyUserPassword
+            tests:
+              - PdfDocumentExtractor_ExtractAsync_EmptyUserPasswordDocument_ExtractsContent
+
           - id: DocDownPdf-PdfDocumentExtractor-ContainsUnreadableInformation
             title: >-
               PdfDocumentExtractor shall report the document's title, author, and other declared

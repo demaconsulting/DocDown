@@ -70,20 +70,23 @@ cancellation token, which the budget makes acceptable by bounding the data it in
 exports are not validated, which does not matter here because `PdfImageExtractor` discards them.
 
 **Failure mapping.** `PdfDocumentExtractor` maps the outcomes that mean "this PDF cannot be read" onto exceptions Core
-turns into an unreadable result: a password exception, or an unsupported-feature exception whose `Code` is in the
+turns into an unreadable result. PdfKit tries the empty password itself, so an encrypted document whose user password is
+empty opens and is extracted like any other; only one that requires a password or uses a security handler PdfKit does
+not support raises an exception. A password exception, or an unsupported-feature exception whose `Code` is in the
 `encryption` family (`encryption.unsupported-handler`, `encryption.unsupported-version`,
 `encryption.unsupported-method`), is wrapped in an `InvalidDataException` whose message names encryption; any other
-unsupported-feature exception (for example `filter.unsupported`) is wrapped in one whose message names the feature
-and the code instead, never encryption; and a document that opened with no page and carries PdfKit's own
-`Error`-severity report that no page could be recovered — `pages.none-recoverable` for a page tree that declared or
-listed pages none of which could be recovered, `page.access-failure` for a page tree that could not be read at all —
-is rejected as damaged, with `DeclaredPageCount` stated when the tree declared pages. That report, not the repair flag,
-is what tells a lost page tree from a document that declares no pages: an intact file can declare pages it cannot
-deliver, and a valid document that declares none carries no such issue and is extracted with zero counts. A repaired
-document that yielded pages is extracted, and `IsRepaired`, `PageCount`, and `Issues` become a plain note stating the
-repair. A `PdfFormatException` from `PdfDocument.Info` (an information dictionary
-that cannot be loaded) costs only the metadata and becomes a plain note. Annotation reading never throws for
-malformed data; the skipped entries are reported as issues and become a plain note.
+unsupported-feature exception (for example `filter.unsupported`) is wrapped in one whose message names the feature and
+the code instead, never encryption; and a document that opened with no page and carries PdfKit's own `Error`-severity
+report that no page could be recovered — `pages.none-recoverable` for a page tree that declared or listed pages none of
+which could be recovered, `page.access-failure` for a page tree that could not be read at all — is rejected as damaged,
+with `DeclaredPageCount` stated when the tree declared pages. That report, not the repair flag, is what tells a lost
+page tree from a document that declares no pages: an intact file can declare pages it cannot deliver, and a valid
+document that declares none carries no such issue and is extracted with zero counts. A repaired document that yielded
+pages is extracted, and `IsRepaired`, `PageCount`, and `Issues` become a plain note stating the repair; a repaired
+document that declares no pages carries no such issue either, and is extracted with zero counts and a note stating the
+repair and that it declares no pages. A `PdfFormatException` from `PdfDocument.Info` (an information dictionary that
+cannot be loaded) costs only the metadata and becomes a plain note. Annotation reading never throws for malformed data;
+the skipped entries are reported as issues and become a plain note.
 
 **Containment as a risk control.** PdfKit types appear only in `PdfDocumentExtractor.cs`, `PdfTextExtractor.cs`,
 `PdfImageExtractor.cs`, `PdfAnnotationExtractor.cs`, and `PageRenderer.cs`, and in no public signature of either

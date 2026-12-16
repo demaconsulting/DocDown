@@ -573,9 +573,44 @@ public class PdfDocumentExtractorTests
         // Assert: and one note states the repair, the pages recovered, and the parser's account of the damage
         var note = Assert.Single(sink.Notes, candidate => candidate.Message.Contains("repaired", StringComparison.Ordinal));
         Assert.Contains("damaged", note.Message, StringComparison.Ordinal);
-        Assert.Contains("1 pages were recovered", note.Message, StringComparison.Ordinal);
+        Assert.Contains("1 page was recovered", note.Message, StringComparison.Ordinal);
         Assert.Contains("page tree", note.Message, StringComparison.Ordinal);
         Assert.EndsWith(").", note.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a damaged document the parser repairs that declares no pages is extracted with zero
+    ///     counts and a repair note that does not claim pages were lost.
+    /// </summary>
+    /// <remarks>
+    ///     The fixture's page tree is valid and empty, but its cross-reference table and trailer are
+    ///     gone, so PdfKit must rebuild the file's structure; it records the repair and no page loss.
+    ///     The document is therefore not unreadable, and the note must say it was repaired and
+    ///     declares no pages rather than count zero recovered pages.
+    /// </remarks>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_RepairedZeroPageDocument_ReportsZeroCountsWithRepairNote()
+    {
+        // Arrange: a document declaring no pages that has lost its cross-reference table
+        var sink = new RecordingSink();
+
+        // Act: extract it
+        var outcome = await ExtractAsync(PdfFixtures.RepairedZeroPage(), sink);
+
+        // Assert: the extraction is produced with no page and zero counts
+        Assert.Equal(ExtractionOutcome.Produced, outcome);
+        Assert.Equal(0, Assert.Single(sink.DocumentInfos).PageCount);
+        Assert.DoesNotContain("<!-- docdown:page", Assert.Single(sink.ContentWrites), StringComparison.Ordinal);
+        Assert.All(sink.ContentFeatures, feature => Assert.Equal(0, feature.Count));
+
+        // Assert: and its one note states the repair and that the document declares no pages
+        var note = Assert.Single(sink.Notes).Message;
+        Assert.Contains("damaged and had to be repaired", note, StringComparison.Ordinal);
+        Assert.Contains("declares no pages", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("pages were recovered", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("not included", note, StringComparison.Ordinal);
+        Assert.EndsWith(".", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("..", note, StringComparison.Ordinal);
     }
 
     /// <summary>

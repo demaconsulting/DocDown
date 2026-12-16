@@ -71,7 +71,11 @@
 # labeled rewrapped rather than decoded (DocDownPdf-LosslessPngImages); headings come from the heading
 # levels PdfKit derives from tagged structure (DocDownPdf-PdfTextExtractor-RendersTaggedHeadings);
 # a damaged PDF that PdfKit repairs with at least one page recovered is extracted with a note
-# rather than reported unreadable (DocDownPdf-RepairedDocumentUsesNote); a page whose text a
+# rather than reported unreadable (DocDownPdf-RepairedDocumentUsesNote); a damaged PDF that PdfKit
+# repairs and that declares no pages is extracted with zero counts and a note rather than reported
+# unreadable (DocDownPdf-RepairedEmptyDocumentUsesNote); an intact PDF whose page tree declares
+# pages none of which can be recovered is reported unreadable rather than extracted with zero
+# counts (DocDownPdf-MalformedDocument); a page whose text a
 # layout limit cut short is named in a note (DocDownPdf-TruncatedPageTextUsesNote); an
 # unreadable document information dictionary costs only the metadata
 # (DocDownPdf-UnreadableMetadataUsesNote); and a PDF that needs a feature PdfKit does not support
@@ -302,12 +306,15 @@ sections:
       - id: DocDownPdf-EmptyDocumentReportsZeroCountInventory
         title: >-
           The system shall report zero counts for pages, headings, paragraphs, and inline images when
-          a PDF contains no pages.
+          a PDF declares no pages.
         tags: [system]
         justification: |
           A valid zero-page PDF did not fail extraction; it simply yielded no content. Reporting zero
           counts keeps that distinction visible without turning ordinary document absence into a
-          judgment about the document.
+          judgment about the document. A PDF that declares or lists pages none of which can be
+          recovered has not declared none: it is unreadable (DocDownPdf-MalformedDocument). A damaged
+          PDF that declares no pages is also reported with zero counts, with the note
+          DocDownPdf-RepairedEmptyDocumentUsesNote requires.
         children:
           - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
         tests:
@@ -419,17 +426,36 @@ sections:
       - id: DocDownPdf-ProtectedDocument
         title: >-
           The system shall return an unreadable result, without an exception reaching the caller, when
-          a PDF is encrypted or otherwise protected.
+          a PDF requires a password to open or uses a security handler the PDF reader does not support.
         tags: [system]
         justification: |
           Batch pipelines process documents they did not choose, and a protected document must not be
           able to abort the run. A structured unreadable result that still writes the full output
-          layout lets the pipeline record the outcome and continue.
+          layout lets the pipeline record the outcome and continue. DocDown never supplies a
+          password, so these are the encrypted PDFs it cannot open; an encrypted PDF that opens with
+          an empty user password is extracted instead (DocDownPdf-EmptyUserPasswordDocument).
         children:
           - DocDownPdf-PdfDocumentExtractor-MapsParserFailures
           - DocDown-OTS-PdfKitCore-ProtectedDocuments
         tests:
           - DocDownPdf_Extract_EncryptedPdf_ReturnsUnreadableResultAndWritesFullLayout
+          - DocDownPdf_Extract_PasswordProtectedPdf_ReturnsUnreadableResultNamingEncryption
+
+      - id: DocDownPdf-EmptyUserPasswordDocument
+        title: >-
+          The system shall extract an encrypted PDF that opens with an empty user password as it
+          extracts an unencrypted PDF.
+        tags: [system]
+        justification: |
+          Encryption with an empty user password is commonly used only to carry owner permissions;
+          such a PDF opens in a viewer without a password prompt, and its content is as available as
+          that of an unencrypted document. Reporting it as unreadable would withhold real content
+          for a protection the document does not actually apply to reading.
+        children:
+          - DocDownPdf-PdfDocumentExtractor-ExtractsEmptyUserPasswordDocument
+          - DocDown-OTS-PdfKitCore-EmptyUserPassword
+        tests:
+          - DocDownPdf_Extract_EmptyUserPasswordPdf_ExtractsContent
 
       - id: DocDownPdf-UnsupportedFeatureDocument
         title: >-
@@ -452,20 +478,25 @@ sections:
       - id: DocDownPdf-MalformedDocument
         title: >-
           The system shall return an unreadable result, without an exception reaching the caller, when
-          a PDF is malformed beyond repair, so that no page can be recovered from it.
+          a PDF is malformed so that no page can be recovered from it, whether or not the file could
+          be repaired.
         tags: [system]
         justification: |
           Corrupted and truncated documents are routine in real corpora. Treating them as data rather
           than as faults keeps a batch run's results complete and its failures attributable to the
-          specific document that caused them. A file from which no page can be recovered has no
-          content to report, so it is unreadable; a damaged file whose pages can be recovered is
-          covered by DocDownPdf-RepairedDocumentUsesNote instead.
+          specific document that caused them. A file from which no page can be recovered, because
+          its page tree declares or lists pages none of which can be read or because no page tree can
+          be read at all, has no content to report, so it is unreadable even when the file itself is
+          intact; a damaged file whose pages can be recovered is covered by
+          DocDownPdf-RepairedDocumentUsesNote, and one that declares no pages by
+          DocDownPdf-RepairedEmptyDocumentUsesNote, instead.
         children:
           - DocDownPdf-PdfDocumentExtractor-MapsParserFailures
           - DocDown-OTS-PdfKitCore-ProtectedDocuments
           - DocDown-OTS-PdfKitCore-UnrecoverablePages
         tests:
           - DocDownPdf_Extract_MalformedPdf_ReturnsUnreadableResultAndWritesFullLayout
+          - DocDownPdf_Extract_UnrecoverablePageTreePdf_ReturnsUnreadableResultAndWritesFullLayout
 
       - id: DocDownPdf-RepairedDocumentUsesNote
         title: >-
@@ -482,6 +513,24 @@ sections:
           - DocDown-OTS-PdfKitCore-ProtectedDocuments
         tests:
           - DocDownPdf_Extract_TruncatedPdf_ExtractsRecoveredPagesWithRepairNote
+
+      - id: DocDownPdf-RepairedEmptyDocumentUsesNote
+        title: >-
+          The system shall extract a damaged PDF that declares no pages with zero counts and record a
+          plain note stating that the document was repaired and declares no pages.
+        tags: [system]
+        justification: |
+          A damaged file can genuinely hold no pages. Nothing was declared that could be lost, so it
+          is not unreadable, and it is reported with zero counts like a valid empty document; but the
+          repair is still a fact about the document that a consumer needs. The note states it
+          without counting zero recovered pages, which would suggest pages had been lost.
+        children:
+          - DocDownPdf-PdfDocumentExtractor-NotesRepairedEmptyDocument
+          - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
+          - DocDown-OTS-PdfKitCore-ProtectedDocuments
+          - DocDown-OTS-PdfKitCore-UnrecoverablePages
+        tests:
+          - DocDownPdf_Extract_RepairedZeroPagePdf_ProducesZeroCountInventoryWithRepairNote
 
       - id: DocDownPdf-PageRange
         title: The system shall restrict extraction to a requested page range.

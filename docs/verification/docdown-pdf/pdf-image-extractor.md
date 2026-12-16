@@ -27,7 +27,8 @@ payloads, so the tests exercise the actual parser output the production code con
   more pixels than the decoder's default budget, an image declaring more pixels than its hard per-image cap, intact
   1-bit grayscale PNG-predictor images beyond each of those limits, an 8-by-8 RGB image of known pixels stored as Flate
   data with a PNG predictor (plainly, with a soft mask, with a stencil mask, with a color-key range, with an inverting
-  `/Decode` array, and with its stream cut in half), the same pixels as Flate data without a predictor, a PNG embedded
+  `/Decode` array, with its stream cut in half, and with extra bytes after its intact zlib stream), the same pixels as
+  Flate data without a predictor, a PNG embedded
   by PdfKit's own writer, and a CCITT Group 3 image with end-of-line codes
 - **Assertions on PNG output**: by media type, transform, dimensions, and decoded pixels — never by
   the bytes of a decoded PNG, which may differ between .NET runtimes. A rewrapped PNG's image data is
@@ -48,8 +49,9 @@ RGB, a palette, and a grayscale image and for one whose one-color color key beco
 such an image carrying a soft mask, a stencil mask, a color-key range, or an inverting decode array is
 decoded instead, with the transparency or inversion the page applies; when such an image whose stream
 is truncated, or has a row tagged with an unknown filter type, is not written and is reported as
-undecodable; when such an image whose zlib checksum is wrong or missing, or whose intact stream
-inflates to one row more than the image declares, is decoded to a valid PNG instead of rewrapped;
+undecodable; when such an image whose zlib checksum is wrong or missing, whose intact stream
+inflates to one row more than the image declares, or whose intact zlib stream is followed by extra
+bytes, is decoded to a valid PNG instead of rewrapped;
 when a CCITT image PdfKit could wrap in a
 TIFF file is decoded to PNG instead; when a compressed-sample image, and an
 inline image, is handed over as PNG and labeled as decoded to PNG; when a JPEG 2000 codestream is
@@ -174,6 +176,18 @@ length mismatch. Run end to end through PdfKit and CanvasNet, it proves the stor
 reused: the image is written as a PNG labeled `DecodedToPng`, with no note, whose own image data
 inflates with a matching checksum, differs from the stored stream, and shows the image's known
 pixels. Evidence for `DocDownPdf-PdfImageExtractor-RewrapsOnlyWholeUndamagedData`.
+
+#### A PNG-predictor image with bytes after its zlib stream is decoded, not rewrapped
+
+**Test**: `PdfImageExtractor_Extract_FlatePredictorImageWithTrailingBytes_DecodesToPngNotRewrapped`
+
+The intact predictor stream, checksum correct and rows valid, followed by eight bytes that are not
+whitespace and not part of it, all counted in the stream's `/Length`; PdfKit's export refuses it as
+corrupt data. Run end to end through PdfKit and CanvasNet, it proves the stored data is not reused:
+the image is written as a PNG labeled `DecodedToPng`, with no note, whose own image data inflates
+with a matching checksum, differs from the stored data, and shows the image's known pixels, because
+the decoder stops at the end of the zlib stream. Evidence for
+`DocDownPdf-PdfImageExtractor-RewrapsOnlyWholeUndamagedData`.
 
 #### An intact PNG-predictor image beyond the decoder's pixel limits is not rewrapped
 

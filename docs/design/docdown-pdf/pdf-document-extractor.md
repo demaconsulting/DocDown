@@ -83,9 +83,13 @@ The instance is immutable after construction. All run-specific facts live in loc
   clause appears only when `DeclaredPageCount` is greater than zero, so the reader can tell pages were
   lost rather than that the document was empty; the rebuilt clause appears only when `IsRepaired`.
 - **`ReportRepairNote`** (private) - when PdfKit reports `IsRepaired`, records one plain note: the PDF
-  is damaged and had to be repaired to be read, the number of pages recovered, that content the repair
-  could not recover is not included, and PdfKit's issues quoted in parentheses. The extraction stays
-  `Produced`, because the recovered content is real. Nothing is recorded for an intact document.
+  is damaged and had to be repaired to be read; then, for a document with pages, the number of pages
+  recovered ("1 page was recovered" or "N pages were recovered") and that content the repair could not
+  recover is not included, or, for a document with no page, that it declares no pages, so there was no
+  page content to recover; and PdfKit's issues quoted in parentheses. A repaired document reaching
+  this method with no page declares none, because `OpenDocument` has already rejected one that lost
+  every page, so its note never counts zero recovered pages. The extraction stays `Produced`, because
+  the recovered content is real. Nothing is recorded for an intact document.
 - **`DescribeIssues`** (private) - quotes `PdfDocument.Issues` for the failure message and the repair
   note: each message with its closing full stop dropped, joined with semicolons, bounded to
   `MaxQuotedIssues` (five) with the remainder counted; empty when PdfKit recorded none.
@@ -135,12 +139,15 @@ The instance is immutable after construction. All run-specific facts live in loc
 ### Error Handling
 
 Null `source` or `context` arguments are rejected with `ArgumentNullException` as caller errors.
-Parser faults, including encrypted, unsupported, and malformed documents, propagate for Core to
-convert into `ExtractionOutcome.Unreadable` with the standard layout still written; `OpenDocument`
+Parser faults, including encrypted documents that require a password or use a security handler
+PdfKit does not support, documents that need another unsupported feature, and malformed documents,
+propagate for Core to convert into `ExtractionOutcome.Unreadable` with the standard layout still
+written; an encrypted document that opens with the empty user password raises no fault and is
+extracted like any other. `OpenDocument`
 only rewords encryption and unsupported-feature faults and turns a document from which PdfKit reports
 no page could be recovered into one. Two defects are handled
-locally rather than propagated, each with a plain note: a repaired document that yielded pages
-(`ReportRepairNote`), and an information dictionary PdfKit cannot load (`ReadInfo`), which costs
+locally rather than propagated, each with a plain note: a repaired document that yielded pages or
+declares none (`ReportRepairNote`), and an information dictionary PdfKit cannot load (`ReadInfo`), which costs
 only the metadata.
 `OperationCanceledException` also propagates, as the contract requires.
 
