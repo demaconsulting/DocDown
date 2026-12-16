@@ -9,7 +9,8 @@ PdfKit.Core is the managed PDF parser `DemaConsulting.DocDown.Pdf` is built on a
 `DemaConsulting.DocDown.Pdf.Rendering` opens documents with. It must parse PDF documents and give access to their pages
 without native binaries; list the images each page draws, image XObjects and inline images alike, with their dimensions,
 filters, and stored data; make a lossless PNG file from an image whose Flate data uses a PNG predictor, keeping that
-data byte-identical, and refuse an image a PNG cannot carry as the page draws it; read annotations with their subtype,
+data byte-identical, refuse to make such a PNG from damaged data, and refuse an image a PNG cannot carry as the
+page draws it; read annotations with their subtype,
 contents, and author while reporting unreadable entries rather than failing; expose the document information dictionary
 and page count and signal a dictionary it cannot load; and signal an encrypted document it cannot open, a feature it
 does not support (with a code that tells the two apart), and a repair it had to make, rather than returning corrupt
@@ -84,11 +85,22 @@ chunk that makes exactly that color transparent, each with the stored stream as 
 proves the lossless PNG reaches `images/` with its stored data intact and the manifest label `rewrappedToPng`.
 Evidence for `DocDown-OTS-PdfKitCore-ImageExport`.
 
-PdfKit.Core does not check the compressed data it exports: it carries a truncated stream, or one whose zlib checksum
-is wrong, into a PNG without detecting either (PdfKit issue #51 asks for the export to validate the data itself).
-That limit is not claimed of PdfKit.Core here. DocDown's own integrity check, which keeps such a PNG from being
-written, is verified at the unit level under `DocDownPdf-PdfImageExtractor-RewrapsOnlyWholeUndamagedData` (see
-*PdfImageExtractor Verification Design*).
+#### Damaged-data refusal
+
+**Tests**: `PdfImageExtractor_Extract_FlatePredictorImageWithTruncatedData_ReportsUndecodableNotWritten`,
+`PdfImageExtractor_Extract_FlatePredictorImageWithBadChecksum_DecodesToPngNotRewrapped`,
+`PdfImageExtractor_Extract_FlatePredictorImageWithoutChecksum_DecodesToPngNotRewrapped`,
+`PdfImageExtractor_Extract_FlatePredictorImageWithBadRowFilter_ReportsUndecodableNotRewrapped`,
+`PdfImageExtractor_Extract_FlatePredictorImageWithExtraRow_DecodesToPngNotRewrapped`
+
+DocDown does not inspect the data of a PNG PdfKit.Core exports, so each of these tests is downstream evidence that the
+export refused it. The PNG-predictor fixtures carry a stream that has lost its second half, one whose Adler-32 checksum
+is wrong, one that stops before its checksum, one with a row tagged with the undefined filter type 7, and an intact
+stream that inflates to one row more than the image declares. In every case no PNG carrying the stored stream is
+written: the image is either decoded by CanvasNet.Pdf to a PNG labeled `DecodedToPng` whose own data inflates with a
+matching checksum and, where the pixels are recoverable, shows the image's known pixels, or it is reported as
+undecodable with CanvasNet.Pdf's own reason. An export that had accepted any of these streams would have been written
+as a PNG labeled `RewrappedToPng` instead. Evidence for `DocDown-OTS-PdfKitCore-ImageExportIntegrity`.
 
 #### Refusal of an image a PNG cannot carry
 

@@ -136,10 +136,13 @@ sections:
             justification: |
               A damaged stream carried unchanged into a PNG makes a file that viewers show damaged (a
               truncated stream) or that strict PNG readers reject (a wrong or missing zlib checksum, or
-              a row tagged with an unknown filter type). The decoder delivers such an image as a PDF
-              viewer would show it, or explains why it cannot, so the reader never receives a broken
-              file presented as lossless.
+              a row tagged with an unknown filter type), and data that inflates to more or fewer rows
+              than the image declares makes a file that contradicts its own header. PdfKit's export
+              refuses such data, and the refusal sends the image to the decoder like any other
+              refusal. The decoder delivers such an image as a PDF viewer would show it, or explains
+              why it cannot, so the reader never receives a broken file presented as lossless.
             children:
+              - DocDown-OTS-PdfKitCore-ImageExportIntegrity
               - DocDown-OTS-CanvasNetPdf-ImageDecoding
               - DocDown-OTS-CanvasNetPdf-UndecodableReasons
             tests:
@@ -147,6 +150,7 @@ sections:
               - PdfImageExtractor_Extract_FlatePredictorImageWithBadChecksum_DecodesToPngNotRewrapped
               - PdfImageExtractor_Extract_FlatePredictorImageWithoutChecksum_DecodesToPngNotRewrapped
               - PdfImageExtractor_Extract_FlatePredictorImageWithBadRowFilter_ReportsUndecodableNotRewrapped
+              - PdfImageExtractor_Extract_FlatePredictorImageWithExtraRow_DecodesToPngNotRewrapped
 
           - id: DocDownPdf-PdfImageExtractor-RewrapsOnlyWithinDecodeLimits
             title: >-

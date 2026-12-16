@@ -788,9 +788,9 @@ public static class PdfFixtures
     /// </summary>
     /// <returns>The bytes of the document.</returns>
     /// <remarks>
-    ///     PdfKit does not inflate data it exports, so it would carry this damaged stream into a PNG
-    ///     that viewers show damaged. The extractor must detect that the data does not hold the whole
-    ///     image and not write such a PNG; the image decoder then reports it as undecodable.
+    ///     A PNG carrying this damaged stream would be shown damaged by viewers. PdfKit's export
+    ///     refuses it (<c>export.corrupt-data</c>), so the extractor must not write such a PNG; the
+    ///     image decoder then reports it as undecodable.
     /// </remarks>
     public static byte[] WithFlatePredictorImageWithTruncatedData()
     {
@@ -804,9 +804,10 @@ public static class PdfFixtures
     /// <returns>The bytes of the document.</returns>
     /// <remarks>
     ///     The stream is <see cref="FlatePredictorStreamBytes"/> with its four Adler-32 bytes
-    ///     inverted, so every row inflates but the checksum does not match. PdfKit would carry it
-    ///     into a PNG that strict PNG readers reject; the image decoder recovers the pixels as a PDF
-    ///     viewer does, so the image must be decoded instead.
+    ///     inverted, so every row inflates but the checksum does not match. A PNG carrying it would
+    ///     be rejected by strict PNG readers, so PdfKit's export refuses it (<c>export.corrupt-data</c>);
+    ///     the image decoder recovers the pixels as a PDF viewer does, so the image must be decoded
+    ///     instead.
     /// </remarks>
     public static byte[] WithFlatePredictorImageWithBadChecksum()
     {
@@ -826,10 +827,12 @@ public static class PdfFixtures
     /// <remarks>
     ///     The stream is <see cref="FlatePredictorStreamBytes"/> without its last four bytes: every
     ///     row inflates, but the stream never ends with the Adler-32 checksum, which a strict PNG
-    ///     reader requires and a lenient inflate does not miss. The image must be decoded instead.
+    ///     reader requires and a lenient inflate does not miss. PdfKit's export refuses it
+    ///     (<c>export.corrupt-data</c>), so the image must be decoded instead.
     /// </remarks>
     public static byte[] WithFlatePredictorImageWithoutChecksum() =>
         SingleImageDocument(FlatePredictorStreamBytes()[..^4], FlatePredictorEntries);
+
     /// <summary>
     ///     Assembles a one-page PDF whose PNG-predictor RGB image tags one row with an unknown filter type.
     /// </summary>
@@ -837,7 +840,8 @@ public static class PdfFixtures
     /// <remarks>
     ///     The fourth row's filter-type byte is 7, which PNG does not define, in an otherwise intact
     ///     stream with a correct checksum. A PNG carrying this data would be rejected by every PNG
-    ///     reader, so the extractor must not write it as a rewrapped PNG.
+    ///     reader, so PdfKit's export refuses it (<c>export.corrupt-data</c>) and the extractor must
+    ///     not write it as a rewrapped PNG.
     /// </remarks>
     public static byte[] WithFlatePredictorImageWithBadRowFilter()
     {
@@ -845,6 +849,29 @@ public static class PdfFixtures
         rows[3 * (1 + (8 * 3))] = 7;
         return SingleImageDocument(Deflate(rows), FlatePredictorEntries);
     }
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose PNG-predictor RGB image carries one row more than its height.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The stream is an intact zlib stream, checksum correct, of the eight predicted rows of
+    ///     <see cref="FlateRgbPixelAt"/> followed by a ninth all-zero row. It inflates cleanly, but
+    ///     to more data than an 8 by 8 image's rows need, so a PNG carrying it would not match its
+    ///     own header; PdfKit's export refuses it (<c>export.length-mismatch</c>). The image decoder
+    ///     reads the eight rows the image declares, so the image must be decoded instead.
+    /// </remarks>
+    public static byte[] WithFlatePredictorImageWithExtraRow() =>
+        SingleImageDocument(FlatePredictorExtraRowStreamBytes(), FlatePredictorEntries);
+
+    /// <summary>
+    ///     Gets the exact compressed stream <see cref="WithFlatePredictorImageWithExtraRow"/> stores as
+    ///     its image data.
+    /// </summary>
+    /// <returns>An intact zlib stream of the eight predicted RGB rows followed by a ninth all-zero row.</returns>
+    /// <remarks>Deterministic, so a test can prove a written PNG does not reuse it. Pure apart from the allocation.</remarks>
+    public static byte[] FlatePredictorExtraRowStreamBytes() =>
+        Deflate([.. PredictedRgbRows(), .. new byte[1 + (8 * 3)]]);
 
     /// <summary>
     ///     Gets the color the hand-built palette fixture holds at a pixel.

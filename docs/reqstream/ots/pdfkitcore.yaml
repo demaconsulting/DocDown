@@ -52,10 +52,9 @@ sections:
               PdfPageImage.TryExportFile: DocDown writes the file it returns and labels it rewrapped
               to PNG. That label is truthful only if the image data inside the file really is the
               stream the PDF stored, in a PNG container that shows the image's pixels, palette, and
-              exact color key as the page does. PdfKit does not inflate the data it exports, so the
-              integrity of the stored stream is checked by DocDown itself
-              (DocDownPdf-PdfImageExtractor-RewrapsOnlyWholeUndamagedData) and is not claimed of
-              PdfKit here.
+              exact color key as the page does. That the stored stream is undamaged is a separate
+              capability, the export's refusal of damaged data
+              (DocDown-OTS-PdfKitCore-ImageExportIntegrity).
             tags: [ots]
             tests:
               - PdfImageExtractor_Extract_FlatePredictorImage_WritesPngWhoseImageDataIsTheStreamData
@@ -64,6 +63,25 @@ sections:
               - PdfImageExtractor_Extract_FlatePredictorGrayImage_WritesRewrappedGrayImage
               - PdfImageExtractor_Extract_FlatePredictorImageWithExactColorKey_WritesRewrappedPngWithTransparency
               - DocDownPdf_Extract_FlatePredictorImage_WritesLosslessPngLabeledRewrapped
+
+          - id: DocDown-OTS-PdfKitCore-ImageExportIntegrity
+            title: >-
+              PdfKit.Core shall refuse to make a PNG file from Flate data with a PNG predictor that is
+              damaged: truncated or otherwise invalid, lacking or failing its zlib checksum, carrying a
+              row with an unknown filter type, or inflating to a length other than the image's rows
+              need.
+            justification: |
+              DemaConsulting.DocDown.Pdf writes the PNG the export returns without inspecting its
+              image data, and labels it rewrapped to PNG. It relies on this refusal so that it never
+              writes a broken PNG presented as lossless: a refused image goes to the decoder instead,
+              which delivers it as a PDF viewer would show it or explains why it cannot.
+            tags: [ots]
+            tests:
+              - PdfImageExtractor_Extract_FlatePredictorImageWithTruncatedData_ReportsUndecodableNotWritten
+              - PdfImageExtractor_Extract_FlatePredictorImageWithBadChecksum_DecodesToPngNotRewrapped
+              - PdfImageExtractor_Extract_FlatePredictorImageWithoutChecksum_DecodesToPngNotRewrapped
+              - PdfImageExtractor_Extract_FlatePredictorImageWithBadRowFilter_ReportsUndecodableNotRewrapped
+              - PdfImageExtractor_Extract_FlatePredictorImageWithExtraRow_DecodesToPngNotRewrapped
 
           - id: DocDown-OTS-PdfKitCore-ImageExportRefusal
             title: >-

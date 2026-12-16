@@ -144,8 +144,8 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   page yields paragraphs only, never a heading guessed from appearance.
 - **Truthful image naming.** The extension and media type always describe the bytes written. A
   `DCTDecode` image whose stored bytes are a JPEG file that faithfully represents the drawn image is
-  written through unchanged; an image whose Flate data uses a PNG predictor, inflates intact with a
-  matching checksum, and carries no mask or decode array a PNG cannot express, is written as a PNG
+  written through unchanged; an image whose Flate data uses a PNG predictor, which PdfKit's export
+  confirms is intact, and carries no mask or decode array a PNG cannot express, is written as a PNG
   whose image data is that stored data, unchanged, and labeled rewrapped to PNG — neither the
   document's own file nor a decode; a JPEG the page modifies when drawing it (a `/Decode` inversion, a
   non-device color space, a transparency mask, and the like), JPEG 2000, and every other encoding the
