@@ -23,8 +23,8 @@ namespace DemaConsulting.DocDown.Pdf.Tests.TestData;
 ///         sequence embedded as a DCTDecode image, so a test can compare the extracted file against
 ///         the true input rather than against the extractor's own output — which is what turns the
 ///         passthrough provenance claim into a falsifiable assertion instead of a tautology.
-///         <see cref="SourceCmykJpegBytes"/> plays the same role for the JPEG the decoder does not
-///         support, and <see cref="Jpeg2000PixelAt"/> states the pixels the JPEG 2000 codestream
+///         <see cref="SourceCmykJpegBytes"/> is the CMYK JPEG the decoder must decode rather than
+///         pass through, and <see cref="Jpeg2000PixelAt"/> states the pixels the JPEG 2000 codestream
 ///         holds, so its decoded PNG can be checked by content rather than by bytes (PNG bytes may
 ///         differ between .NET runtimes).
 ///     </para>
@@ -36,12 +36,30 @@ namespace DemaConsulting.DocDown.Pdf.Tests.TestData;
 /// </remarks>
 public static class PdfFixtures
 {
-    /// <summary>The declared width, in pixels, of the image <see cref="WithOversizedImage"/> embeds.</summary>
+    /// <summary>The declared width, in pixels, of the image <see cref="WithVeryWideImage"/> embeds.</summary>
     /// <remarks>
-    ///     Just beyond the image decoder's per-side ceiling of 8192 pixels, so the image is too large
-    ///     for the decoder whatever pixel limit it is given, while one row of it stays tiny.
+    ///     Far wider than any width a side-length limit would plausibly admit, so the fixture proves
+    ///     the image decoder places no limit on a side by itself, while one row of it stays tiny.
     /// </remarks>
-    public const int OversizedImageWidth = 9000;
+    public const int VeryWideImageWidth = 9000;
+
+    /// <summary>The declared width and height, in pixels, of the image <see cref="WithImageBeyondDecoderPixelBudget"/> embeds.</summary>
+    /// <remarks>
+    ///     9000 by 9000 is 81,000,000 pixels: beyond the decoder's default pixel budget of
+    ///     67,108,864 pixels, yet well within its hard per-image cap.
+    /// </remarks>
+    public const int BeyondPixelBudgetSide = 9000;
+
+    /// <summary>The declared width, in pixels, of the image <see cref="WithImageBeyondDecoderHardCap"/> embeds.</summary>
+    /// <remarks>
+    ///     With <see cref="BeyondHardCapHeight"/> it declares 600,000,000 pixels, more than the
+    ///     decoder's hard per-image cap of 536,870,897 pixels, whatever pixel limit it is given.
+    /// </remarks>
+    public const int BeyondHardCapWidth = 30000;
+
+    /// <summary>The declared height, in pixels, of the image <see cref="WithImageBeyondDecoderHardCap"/> embeds.</summary>
+    /// <remarks>See <see cref="BeyondHardCapWidth"/>.</remarks>
+    public const int BeyondHardCapHeight = 20000;
 
     /// <summary>An 8x8 baseline JPEG, embedded verbatim as a DCTDecode image.</summary>
     /// <remarks>
@@ -72,12 +90,13 @@ public static class PdfFixtures
     private const string PngBase64 =
         "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAF0lEQVR4nGNkYGhQYGDARCwgAhsYnBIAaG8CXsbfrCgAAAAASUVORK5CYII=";
 
-    /// <summary>An 8x8 four-component (CMYK) baseline JPEG, which the image decoder does not support.</summary>
+    /// <summary>An 8x8 four-component (CMYK) baseline JPEG.</summary>
     /// <remarks>
-    ///     Embedded verbatim as a DCTDecode image with a <c>DeviceCMYK</c> color space. The decoder
-    ///     reports it as unsupported, so the extractor must write these exact bytes as the JPEG they
-    ///     are and say so in a note. Exposed through <see cref="SourceCmykJpegBytes"/> for the
-    ///     byte-identity assertion.
+    ///     Embedded verbatim as a DCTDecode image with a <c>DeviceCMYK</c> color space. A typical
+    ///     viewer of the JPEG file alone cannot be trusted to show CMYK data as the page does, so the
+    ///     decoder converts it to RGB and the extractor must deliver a decoded PNG, never these bytes.
+    ///     Exposed through <see cref="SourceCmykJpegBytes"/> so a test can prove the written image is
+    ///     not the stored file.
     /// </remarks>
     private const string CmykJpegBase64 =
         "/9j/7gAOQWRvYmUAZAAAAAAA/9sAQwADAgIDAgIDAwMDBAMDBAUIBQUEBAUKBwcGCAwKDAwLCgsLDQ4SEA0OEQ4LCxAW"
@@ -109,12 +128,12 @@ public static class PdfFixtures
     public static byte[] SourceJpegBytes() => Convert.FromBase64String(JpegBase64);
 
     /// <summary>
-    ///     Gets the exact bytes of the CMYK JPEG the unsupported-JPEG fixture embeds.
+    ///     Gets the exact bytes of the CMYK JPEG the CMYK-JPEG fixtures embed.
     /// </summary>
     /// <returns>A fresh copy of the source CMYK JPEG bytes.</returns>
     /// <remarks>
-    ///     The reference side of the assertion that an unsupported JPEG is written as its original,
-    ///     unchanged bytes.
+    ///     The reference side of the assertion that a CMYK JPEG is decoded rather than written as its
+    ///     stored bytes, and the source the arithmetic-coded fixture is derived from.
     /// </remarks>
     public static byte[] SourceCmykJpegBytes() => Convert.FromBase64String(CmykJpegBase64);
 
@@ -196,15 +215,15 @@ public static class PdfFixtures
     });
 
     /// <summary>
-    ///     Builds a one-page PDF embedding a CMYK JPEG the image decoder does not support, plus text.
+    ///     Builds a one-page PDF embedding a CMYK JPEG, plus text.
     /// </summary>
     /// <returns>The bytes of the built document.</returns>
     /// <remarks>
-    ///     The JPEG fallback case: the decoder cannot decode four-component JPEG data, yet the stored
-    ///     stream is still a complete JPEG file, so the extractor writes it unchanged and notes that it
-    ///     was not decoded.
+    ///     The CMYK case: the stored stream is a complete JPEG file, but its four-component data is
+    ///     not a faithful picture for a typical viewer, so the extractor must deliver it decoded to
+    ///     PNG with nothing to explain.
     /// </remarks>
-    public static byte[] WithUnsupportedJpeg() => Build("DocDown Cmyk Jpeg", (_, content) =>
+    public static byte[] WithCmykJpeg() => Build("DocDown Cmyk Jpeg", (_, content) =>
     {
         ShowText(content, "A document with a print-ready photograph.", 12, 40, 700);
         content.DrawImage(PdfImage.FromJpeg(SourceCmykJpegBytes()), 30, 400, 100, 100);
@@ -449,42 +468,81 @@ public static class PdfFixtures
 
     /// <summary>
     ///     Assembles a one-page PDF holding one Flate-compressed grayscale image a single pixel high
-    ///     and <see cref="OversizedImageWidth"/> pixels wide.
+    ///     and <see cref="VeryWideImageWidth"/> pixels wide.
     /// </summary>
     /// <returns>The bytes of the built document.</returns>
     /// <remarks>
-    ///     The image decoder cannot produce an image wider or taller than 8192 pixels, whatever pixel
-    ///     limit it is given. One row of samples is enough to cross that per-side ceiling, so this
-    ///     fixture exercises it while staying a few kilobytes in memory rather than a large file.
-    ///     Assembled by hand so the declared width is exact; nothing binary is committed.
+    ///     The image decoder limits the pixel count of an image, not its width or height, so a
+    ///     9000-pixel-wide row is well within its default budget and must be delivered. One row of
+    ///     samples keeps the image a few kilobytes in memory. Assembled by hand so the declared width
+    ///     is exact; nothing binary is committed.
     /// </remarks>
-    public static byte[] WithOversizedImage()
+    public static byte[] WithVeryWideImage() => FlateGrayImageDocument(VeryWideImageWidth, 1, VeryWideImageWidth);
+
+    /// <summary>
+    ///     Assembles a one-page PDF holding one Flate-compressed grayscale image that declares
+    ///     <see cref="BeyondPixelBudgetSide"/> by <see cref="BeyondPixelBudgetSide"/> pixels.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     Beyond the decoder's default pixel budget but within its hard cap. The decoder checks the
+    ///     declared size before reading any data, so the stream holds only a token row of samples and
+    ///     the fixture stays tiny.
+    /// </remarks>
+    public static byte[] WithImageBeyondDecoderPixelBudget() =>
+        FlateGrayImageDocument(BeyondPixelBudgetSide, BeyondPixelBudgetSide, 16);
+
+    /// <summary>
+    ///     Assembles a one-page PDF holding one Flate-compressed grayscale image that declares
+    ///     <see cref="BeyondHardCapWidth"/> by <see cref="BeyondHardCapHeight"/> pixels.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     Beyond the decoder's hard per-image cap, which no pixel limit raises. As with
+    ///     <see cref="WithImageBeyondDecoderPixelBudget"/> the stream holds only a token row of
+    ///     samples, because the declared size is refused before any data is read.
+    /// </remarks>
+    public static byte[] WithImageBeyondDecoderHardCap() =>
+        FlateGrayImageDocument(BeyondHardCapWidth, BeyondHardCapHeight, 16);
+
+    /// <summary>
+    ///     Assembles a one-page PDF holding one Flate-compressed 8-bit grayscale image of a declared size.
+    /// </summary>
+    /// <param name="width">The declared width in pixels.</param>
+    /// <param name="height">The declared height in pixels.</param>
+    /// <param name="sampleCount">The number of mid-gray samples actually stored.</param>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     Shared by the size fixtures so they differ only in the declared size and the stored sample
+    ///     count. Pure apart from the allocation.
+    /// </remarks>
+    private static byte[] FlateGrayImageDocument(int width, int height, int sampleCount)
     {
-        // One row of mid-gray samples, Flate-compressed as the image's only filter
+        // Mid-gray samples, Flate-compressed as the image's only filter
+        var samples = Deflate(Enumerable.Repeat((byte)0x80, sampleCount).ToArray());
+        return SingleImageDocument(
+            samples,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"/Width {width} /Height {height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode "));
+    }
+
+    /// <summary>
+    ///     Compresses bytes into a zlib stream, the encoding of a PDF <c>FlateDecode</c> filter.
+    /// </summary>
+    /// <param name="data">The bytes to compress.</param>
+    /// <returns>The zlib-wrapped deflate stream.</returns>
+    /// <remarks>Shared by every hand-built Flate fixture. Pure apart from the allocation.</remarks>
+    private static byte[] Deflate(byte[] data)
+    {
         using var compressed = new MemoryStream();
         using (var zlib = new ZLibStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
         {
-            zlib.Write(Enumerable.Repeat((byte)0x80, OversizedImageWidth).ToArray());
+            zlib.Write(data);
         }
 
-        var samples = compressed.ToArray();
-        var content = "q 500 0 0 10 30 400 cm /Im1 Do Q\n"u8.ToArray();
-        var width = OversizedImageWidth.ToString(CultureInfo.InvariantCulture);
-
-        var body = new List<(string Header, byte[]? Stream)>
-        {
-            ("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n", null),
-            ("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n", null),
-            ("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R "
-             + "/Resources << /XObject << /Im1 4 0 R >> >> >>\nendobj\n", null),
-            ($"4 0 obj\n<< /Type /XObject /Subtype /Image /Width {width} /Height 1 /ColorSpace /DeviceGray "
-             + $"/BitsPerComponent 8 /Filter /FlateDecode /Length {samples.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", samples),
-            ($"5 0 obj\n<< /Length {content.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", content)
-        };
-
-        return Assemble(body);
+        return compressed.ToArray();
     }
-
     /// <summary>
     ///     Assembles a one-page PDF carrying exactly two image XObjects with the given filters.
     /// </summary>
@@ -903,42 +961,6 @@ public static class PdfFixtures
         "/Width 8 /Height 8 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Decode [1 0 1 0 1 0] /Filter /DCTDecode ");
 
     /// <summary>
-    ///     Assembles a one-page PDF whose unsupported CMYK JPEG is stored inside a Flate layer.
-    /// </summary>
-    /// <returns>The bytes of the document.</returns>
-    /// <remarks>
-    ///     The filter chain is <c>[/FlateDecode /DCTDecode]</c>: the JPEG file is compressed again
-    ///     for transport. Undoing the Flate layer leaves exactly the source CMYK JPEG, so the fallback
-    ///     must write those bytes, not the compressed stream.
-    /// </remarks>
-    public static byte[] WithFlateWrappedUnsupportedJpeg()
-    {
-        using var compressed = new MemoryStream();
-        using (var zlib = new ZLibStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
-        {
-            zlib.Write(SourceCmykJpegBytes());
-        }
-
-        return SingleImageDocument(
-            compressed.ToArray(),
-            "/Width 8 /Height 8 /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter [/FlateDecode /DCTDecode] ");
-    }
-
-    /// <summary>
-    ///     Assembles a one-page PDF whose JPEG is wrapped in a transport filter nothing implements.
-    /// </summary>
-    /// <returns>The bytes of the document.</returns>
-    /// <remarks>
-    ///     The filter chain is <c>[/UnknownDecode /DCTDecode]</c>. The decoder reports the image as
-    ///     unsupported, which would normally send a <c>DCTDecode</c> image to the JPEG fallback, but
-    ///     the unknown layer cannot be undone, so no JPEG file can be read out of the stream. The
-    ///     image must be reported as undecodable rather than written as bytes that are not a JPEG.
-    /// </remarks>
-    public static byte[] WithUnreadableUnsupportedJpeg() => SingleImageDocument(
-        SourceCmykJpegBytes(),
-        "/Width 8 /Height 8 /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter [/UnknownDecode /DCTDecode] ");
-
-    /// <summary>
     ///     Assembles a one-page PDF whose JPEG 2000 image declares a smaller size than it holds.
     /// </summary>
     /// <returns>The bytes of the document.</returns>
@@ -979,19 +1001,89 @@ public static class PdfFixtures
         SoftMaskObject());
 
     /// <summary>
-    ///     Assembles a one-page PDF whose CMYK JPEG, which the decoder does not support, carries a soft mask.
+    ///     Assembles a one-page PDF whose CMYK JPEG carries a soft mask.
     /// </summary>
     /// <returns>The bytes of the document.</returns>
     /// <remarks>
-    ///     The decoder refuses the CMYK data, which would normally send the image to the JPEG
-    ///     fallback, but the stored JPEG file cannot carry the mask's transparency. Writing it would
-    ///     deliver an opaque picture the page does not draw, so the image must be reported as
-    ///     undecodable instead.
+    ///     Neither the CMYK data nor the mask's transparency survives in the stored JPEG file, so the
+    ///     faithful delivery is a decoded PNG whose color is converted to RGB and whose alpha channel
+    ///     is the mask (see <see cref="SoftMaskAlphaAt"/>).
     /// </remarks>
-    public static byte[] WithSoftMaskedUnsupportedJpeg() => SingleImageDocument(
+    public static byte[] WithSoftMaskedCmykJpeg() => SingleImageDocument(
         SourceCmykJpegBytes(),
         "/Width 8 /Height 8 /ColorSpace /DeviceCMYK /BitsPerComponent 8 /SMask 6 0 R /Filter /DCTDecode ",
         SoftMaskObject());
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose JPEG declares an arithmetic-coded frame.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     The source CMYK JPEG with its baseline start-of-frame marker (<c>FFC0</c>) rewritten as an
+    ///     arithmetic-coded one (<c>FFC9</c>). The decoder supports only baseline and progressive
+    ///     8-bit Huffman JPEG data, and typical viewers cannot show arithmetic-coded JPEGs either, so
+    ///     the image must be reported as undecodable with the decoder's reason — never written as its
+    ///     stored bytes.
+    /// </remarks>
+    public static byte[] WithArithmeticCodedJpeg()
+    {
+        var jpeg = SourceCmykJpegBytes();
+        var frame = jpeg.AsSpan().IndexOf([(byte)0xFF, (byte)0xC0]);
+        jpeg[frame + 1] = 0xC9;
+        return SingleImageDocument(
+            jpeg, "/Width 8 /Height 8 /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter /DCTDecode ");
+    }
+
+    /// <summary>
+    ///     Gets the gray level the CCITT fixtures hold at a pixel.
+    /// </summary>
+    /// <param name="x">The zero-based column, 0 to 7.</param>
+    /// <param name="y">The zero-based row, 0 to 7; the image does not vary by row.</param>
+    /// <returns>255 (white) for the left half of the image, 0 (black) for the right half.</returns>
+    /// <remarks>States the rows the fixtures were coded from. Pure.</remarks>
+    public static byte CcittGrayAt(int x, int y) => x < 4 ? (byte)255 : (byte)0;
+
+    /// <summary>
+    ///     Assembles a one-page PDF whose 8 by 8 black-and-white image is CCITT Group 3 one-dimensional data.
+    /// </summary>
+    /// <returns>The bytes of the document.</returns>
+    /// <remarks>
+    ///     Each row is coded as a white run of four (<c>1011</c>) followed by a black run of four
+    ///     (<c>011</c>), with no end-of-line codes, under <c>/K 0</c> (see <see cref="CcittGrayAt"/>).
+    ///     The bit string is coded by hand because nothing in the test dependencies writes CCITT data.
+    /// </remarks>
+    public static byte[] WithCcittGroup3Image() => SingleImageDocument(
+        CcittRows(endOfLine: false),
+        "/Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /CCITTFaxDecode "
+        + "/DecodeParms << /K 0 /Columns 8 /Rows 8 >> ");
+
+    /// <summary>
+    ///     Codes the eight rows of the CCITT fixtures as Group 3 one-dimensional data.
+    /// </summary>
+    /// <param name="endOfLine">Whether each row is preceded by an end-of-line code (<c>000000000001</c>).</param>
+    /// <returns>The coded bits, packed most significant bit first and zero-padded to a whole byte.</returns>
+    /// <remarks>Pure apart from the allocation.</remarks>
+    private static byte[] CcittRows(bool endOfLine)
+    {
+        var bits = new StringBuilder();
+        for (var row = 0; row < 8; row++)
+        {
+            bits.Append(endOfLine ? "000000000001" : string.Empty).Append("1011").Append("011");
+        }
+
+        while (bits.Length % 8 != 0)
+        {
+            bits.Append('0');
+        }
+
+        var bytes = new byte[bits.Length / 8];
+        for (var index = 0; index < bytes.Length; index++)
+        {
+            bytes[index] = Convert.ToByte(bits.ToString(index * 8, 8), 2);
+        }
+
+        return bytes;
+    }
 
     /// <summary>
     ///     Assembles a one-page PDF whose RGB JPEG is drawn through a DeviceN color space with a tint
@@ -1001,9 +1093,8 @@ public static class PdfFixtures
     /// <remarks>
     ///     The JPEG data itself is the decodable source JPEG, but the page reinterprets its three
     ///     components as colorants through a <c>/FunctionType 7</c> tint transform, which the decoder
-    ///     reports as an unsupported feature rather than unsupported JPEG data. The stored file does
-    ///     not show what the page draws, so it must not be written as a JPEG fallback; the image is
-    ///     reported as undecodable with the decoder's reason.
+    ///     reports as an unsupported feature. The stored file does not show what the page draws, so it
+    ///     must not be written; the image is reported as undecodable with the decoder's reason.
     /// </remarks>
     public static byte[] WithJpegThroughUnsupportedTintTransform() => SingleImageDocument(
         SourceJpegBytes(),

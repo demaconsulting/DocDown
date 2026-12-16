@@ -222,6 +222,11 @@ words:
   - Annot
   - Annots
 
+  # The PDF stream dictionary key /DecodeParms (a filter's decoding parameters) as the PDF
+  # specification spells it. It appears verbatim in hand-assembled test fixtures. A specification
+  # token, not a misspelling.
+  - Parms
+
   # 'Textless' describes a Word comment element that carries no text runs at all — a schema-valid
   # but empty w:comment. The word names the condition the reader guards against precisely and
   # appears in the requirement identifier for that guard. A regular English '-less' formation, not

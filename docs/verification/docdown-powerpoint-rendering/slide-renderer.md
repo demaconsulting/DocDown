@@ -30,13 +30,12 @@ opens its own document with no shared mutable state in this unit.
 
 ### Acceptance Criteria
 
-Per IEC 62304 §5.5.2, a `SlideRenderer` unit test run passes when a single slide rasterizes to a
-valid PNG of positive dimensions; when a higher DPI produces a strictly larger image; when a picture
-that carries only an SVG is drawn from the SVG, a picture with a raster fallback is drawn from the
-fallback, and a native chart is drawn as one column per cached value, rising as the values do; when the
-reported slide count of the probe presentation matches its real slide count; when several parallel
-renders all produce valid PNGs; and when a null document is rejected at the call, for both rendering
-and slide counting.
+Per IEC 62304 §5.5.2, a `SlideRenderer` unit test run passes when a single slide rasterizes to a valid PNG of positive
+dimensions; when a higher DPI produces a strictly larger image; when a picture that carries only an SVG is drawn from
+the SVG, a picture that carries an SVG and a raster fallback is drawn from the SVG with none of the fallback showing,
+and a native chart is drawn as one column per cached value, rising as the values do; when the reported slide count of
+the probe presentation matches its real slide count; when several parallel renders all produce valid PNGs; and when a
+null document is rejected at the call, for both rendering and slide counting.
 
 ### Test Scenarios
 
@@ -56,14 +55,15 @@ extension. Proves the four-inch picture area of the slide rendered at 96 DPI is 
 which nothing else on the slide supplies, so the SVG itself was drawn. Evidence for
 `DocDownPowerPointRendering-SlideRenderer-DrawsPicturesAndCharts` and `DocDown-OTS-CanvasNetSvg`.
 
-#### A picture with a raster fallback is drawn from the fallback
+#### A picture with an SVG and a raster fallback is drawn from the SVG
 
-**Test**: `SlideRenderer_Render_SvgPictureWithRasterFallback_DrawsThePicture`
+**Test**: `SlideRenderer_Render_SvgPictureWithRasterFallback_DrawsTheSvgNotTheFallback`
 
 The picture is shaped as PowerPoint writes an inserted SVG: a red PNG fallback named by the `a:blip`
-and the blue SVG in its extension. Proves the picture is drawn, in the fallback's red, and no blue
-appears — characterizing that the rasterizer prefers a present raster fallback, so a change in that
-behavior is noticed. Evidence for `DocDownPowerPointRendering-SlideRenderer-DrawsPicturesAndCharts` and
+and a deliberately different blue SVG in its `svgBlip` extension. Proves the four-inch picture area
+of the slide rendered at 96 DPI is filled with the SVG's blue and that not one red pixel appears, so
+the SVG was drawn and the fallback was not. Evidence for
+`DocDownPowerPointRendering-SlideRenderer-DrawsPicturesAndCharts`, `DocDown-OTS-CanvasNetSvg`, and
 `DocDown-OTS-CanvasNetPptx`.
 
 #### A native chart is drawn from its cached data

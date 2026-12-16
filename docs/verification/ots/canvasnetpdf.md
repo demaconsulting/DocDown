@@ -58,23 +58,31 @@ named outside `PageRenderer.cs`. Evidence for `DocDown-OTS-CanvasNetPdf`.
 `PdfImageExtractor_Extract_JpegWithSoftMask_DecodesToPngWithAlpha`,
 `PdfImageExtractor_Extract_InlineImage_ListsAndDecodesToPng`,
 `PdfImageExtractor_Extract_UndecodableEncoding_ReportsPlainNoteAndWritesNothingForIt`,
-`PdfImageExtractor_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote`,
-`PdfImageExtractor_Extract_UnsupportedJpegThatCannotBeRead_ReportsUndecodable`,
+`PdfImageExtractor_Extract_CmykJpeg_DecodesToPngWithoutNote`,
+`PdfImageExtractor_Extract_SoftMaskedCmykJpeg_DecodesToPngWithAlpha`,
+`PdfImageExtractor_Extract_ArithmeticCodedJpeg_ReportsUndecodableWithReason`,
+`PdfImageExtractor_Extract_CcittGroup3Image_DecodesToPng`,
 `PdfImageExtractor_Extract_JpegUnsupportedForNonJpegReason_ReportsUndecodable`,
 `PdfImageExtractor_Extract_ImageLargerThanDeclaredUnderCallerLimit_ReportsSizeSkip`,
-`PdfImageExtractor_Extract_ImageBeyondDecoderCeilingWithoutLimit_ReportsUndecodableWithReason`,
-`DocDownPdf_Extract_NonFaithfulJpeg_IsDecodedToPng`
+`PdfImageExtractor_Extract_VeryWideImageWithoutLimit_DecodesToPng`,
+`PdfImageExtractor_Extract_VeryWideImageWithinCallerLimit_DecodesToPng`,
+`PdfImageExtractor_Extract_ImageBeyondDecoderPixelBudgetWithoutLimit_ReportsUndecodableWithReason`,
+`PdfImageExtractor_Extract_ImageBeyondDecoderHardCapWithinCallerLimit_ReportsUndecodableNotSizeSkip`,
+`DocDownPdf_Extract_NonFaithfulJpeg_IsDecodedToPng`,
+`DocDownPdf_Extract_CmykJpeg_IsDecodedToPngWithoutNote`
 
 These prove, in order of the list: a faithful JPEG is returned as its exact source bytes; a Flate sample buffer and a
 lossless JPEG 2000 codestream are decoded to PNG files of the image's size (the JPEG 2000 one checked pixel by pixel,
 because PNG bytes can differ between .NET runtimes); a JPEG with a `/Decode` inversion is decoded rather than passed
 through; a JPEG with a soft mask is decoded, with masks applied, to a PNG whose alpha channel is the mask; an inline
 image is decoded to its known pixels; a JBIG2 image is reported with the decoder's reason rather than thrown; a CMYK
-JPEG is reported as unsupported with a reason naming CMYK; a transport filter the decoder does not implement is
-reported as unsupported with a reason naming it; a JPEG drawn through a tint transform the decoder does not support is
-reported with a reason other than unsupported JPEG data, naming the transform; an image larger than it declares is
-refused as too large under the pixel limit derived from the caller's limit; an image beyond the 8192-pixel ceiling is
-refused with the decoder's reason; and a non-faithful JPEG is decoded end to end through the engine. Within
+JPEG is decoded to PNG rather than passed through, also when it carries a soft mask, which becomes the alpha channel; an
+arithmetic-coded JPEG is reported as unsupported with a reason; a CCITT Group 3 image is decoded to its known pixels; a
+JPEG drawn through a tint transform the decoder does not support is reported with a reason naming the transform; an
+image larger than it declares is refused as too large under the pixel limit derived from the caller's limit; an image
+9000 pixels wide is decoded with and without a caller limit, because only the pixel count is limited; an image beyond
+the default pixel budget is refused with a reason stating the budget, and one beyond the hard cap is refused even under
+a caller limit that admits it; and a non-faithful JPEG and a CMYK JPEG are decoded end to end through the engine. Within
 `DemaConsulting.DocDown.Pdf`, no CanvasNet.Pdf type is named outside `PdfImageExtractor.cs`. Evidence for
 `DocDown-OTS-CanvasNetPdf-ImageDecoding`.
 

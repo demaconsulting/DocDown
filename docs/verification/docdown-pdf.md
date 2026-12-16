@@ -20,8 +20,8 @@ from internal calls, which keeps the system evidence at the same surface a consu
 The suite now treats ordinary document absences as inventory questions, not as failure signals. A
 zero-page PDF is expected to report zero counted features. A scanned page with no glyphs is expected
 to produce image-backed output without an extraction note. Plain notes are reserved for attempted
-steps that could not complete, such as an undecodable image, a JPEG written without being decoded, or
-an image skipped for a size limit.
+steps that could not complete, such as an undecodable image or an image skipped for a size
+limit.
 
 ### Test fixtures are generated; the self-test probe and golden summaries are committed
 
@@ -164,14 +164,13 @@ media type `image/png` in the manifest, counted as extracted, and not accompanie
 that extraction step completed successfully, while the JPEG beside it is still written as `.jpg`.
 Evidence for `DocDownPdf-EmbeddedImages` and `DocDownPdf-ImageProvenance`.
 
-### A JPEG whose JPEG data is unsupported is written as its original bytes with a note
+### A CMYK JPEG is decoded to PNG
 
-**Test**: `DocDownPdf_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote`
+**Test**: `DocDownPdf_Extract_CmykJpeg_IsDecodedToPngWithoutNote`
 
-Proves a CMYK JPEG, whose JPEG data the decoder does not support, is written as a `.jpg`
-byte-identical to the embedded source, labeled `passthrough` with media type `image/jpeg`, and
-accompanied by exactly one note — also persisted in the manifest — saying it was written undecoded and
-naming the decoder's CMYK reason. Evidence for `DocDownPdf-UnsupportedJpegUsesNote`.
+Proves a CMYK JPEG is written as a `.png` that is not the embedded JPEG's bytes, labeled
+`decodedToPng` with media type `image/png` in the manifest, with the run produced and no note.
+Evidence for `DocDownPdf-ImagesKeepSourceEncoding`.
 
 ### An embedded JPEG is written in the document's own encoding
 

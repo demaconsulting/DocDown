@@ -23,8 +23,8 @@ used to generate test fixtures.
   `PdfIssue.Context["annotationIndex"]` (the damaged entry's position, absent for the `/Annots` value itself); and
   `PdfArray`, `PdfDictionary`, and `PdfName` to read a damaged annotation entry's `/Subtype`
 - `PdfImageExtractor.Extract(PdfPage, PdfImageExtractionOptions?, CancellationToken)`, and on each
-  `PdfPageImage`: `Width`, `Height`, `Filters`, `SoftMask` and `Mask` (whose presence rules out the JPEG fallback), and
-  `Decode()` (`PdfStreamDecodeResult.Data` and `RemainingFilters`, used only for the JPEG fallback)
+  `PdfPageImage`: `Width`, `Height`, and `Filters`; the listed image and its document are handed to
+  `CanvasNet.Pdf`'s image decoder, which reads the image's dictionary and stored data through them
 - `PdfTextExtractor.Extract(PdfPage, PdfTextExtractionOptions?, CancellationToken)` — used only by the self-test to
   count the letters of the probe document's first page
 - The exceptions `PdfException` (with its stable `Code`), `PdfFormatException`, `PdfPasswordException`, and

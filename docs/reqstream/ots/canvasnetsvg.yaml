@@ -5,8 +5,9 @@
 # draw a slide picture that carries an SVG. DemaConsulting.DocDown.PowerPoint.Rendering references it
 # so the dependency resolves at the same pinned version at restore/publish time; no type from it is
 # named anywhere in DocDown's own code, so its evidence comes from the DocDown slide-rendering tests
-# that render a slide whose picture can only be shown by drawing its SVG, and from the inspection of
-# the shipped tool package.
+# that render a slide whose picture can only be shown by drawing its SVG - including a picture whose
+# deliberately different raster fallback must not be what appears - and from the inspection of the
+# shipped tool package.
 
 sections:
   - title: OTS Software Requirements
@@ -15,17 +16,20 @@ sections:
         requirements:
           - id: DocDown-OTS-CanvasNetSvg
             title: >-
-              CanvasNet.Svg shall draw the SVG of a slide picture that carries no raster fallback into
-              the rendered slide, as a fully managed dependency of CanvasNet.Pptx with no native asset.
+              CanvasNet.Svg shall draw the SVG of a slide picture into the rendered slide, including a
+              picture that also carries a raster fallback, as a fully managed dependency of
+              CanvasNet.Pptx with no native asset.
             justification: |
-              Current PowerPoint inserts icons and diagrams as SVG pictures. CanvasNet.Pptx draws a
-              picture's raster fallback when it has one and hands a picture that carries only an SVG to
-              CanvasNet.Svg, so for such a picture DemaConsulting.DocDown.PowerPoint.Rendering's
-              rendered slide is only as complete as CanvasNet.Svg's ability to draw the SVG. The tests
-              read the rendered pixels, so they prove the SVG was drawn rather than merely that the
-              dependency resolved; the shipped-package inspection proves it carries no native asset.
+              Current PowerPoint inserts icons and diagrams as SVG pictures, stored with a PNG
+              fallback beside the SVG. CanvasNet.Pptx hands every picture that carries an SVG to
+              CanvasNet.Svg, in preference to any raster fallback, so
+              DemaConsulting.DocDown.PowerPoint.Rendering's rendered slide is only as complete and as
+              sharp as CanvasNet.Svg's ability to draw the SVG. The tests read the rendered pixels, so they prove the SVG was drawn, and that a
+              deliberately different fallback was not, rather than merely that the dependency
+              resolved; the shipped-package inspection proves it carries no native asset.
             tags: [ots]
             tests:
               - SlideRenderer_Render_SvgOnlyPicture_DrawsTheSvgGraphic
+              - SlideRenderer_Render_SvgPictureWithRasterFallback_DrawsTheSvgNotTheFallback
               - DocDownPowerPointRendering_Render_SvgAndChartSlides_RendersGraphicsAndExtractsContent
               - DocDownTool_Package_CarriesNoNativeAssets

@@ -26,8 +26,8 @@ The system is flat: it has no subsystems. Five units divide the work.
 - **PdfImageExtractor** lists the images each selected page draws, decodes each one through
   CanvasNet.Pdf's single-image decoder (a JPEG whose stored file faithfully represents the drawn image
   is passed through; every other image it can decode, including a JPEG the page modifies when drawing
-  it, becomes a PNG), counts every image found before any decision is taken, and emits plain notes for
-  undecodable images, JPEGs written undecoded, and size-limit skips.
+  it and a CMYK or YCCK JPEG, becomes a PNG), counts every image found before any decision is taken,
+  and emits plain notes for undecodable images and size-limit skips.
 - **PdfAnnotationExtractor** reads the reviewer commentary a PDF carries as annotations, applies a
   documented list of annotation types that count as commentary, skips annotations carrying no text,
   resolves each remark's author from the annotation dictionary, and returns the author, body, and
@@ -145,15 +145,13 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   `DCTDecode` image whose stored bytes are a JPEG file that faithfully represents the drawn image is
   written through unchanged; a JPEG the page modifies when drawing it (a `/Decode` inversion, a
   non-device color space, a transparency mask, and the like), JPEG 2000, and every other encoding the
-  decoder supports are decoded to PNG, with any mask as the PNG's alpha channel. A `DCTDecode` image
-  whose JPEG data itself the decoder does not support (CMYK, YCCK, or RGB-component data, or a JPEG
-  coding it lacks) and that carries no mask still holds a complete JPEG file that shows what the page
-  draws, so that file is written through unchanged with a note, provided PdfKit can reduce the stream
-  to it; a `DCTDecode` image the decoder refuses for any other reason, and any other image that cannot
-  be decoded, is reported with a note naming the decoder's reason.
+  decoder supports (including CMYK and YCCK JPEG data) are decoded to PNG, with any mask as the PNG's
+  alpha channel. An image the decoder cannot deliver — including a JPEG coding it cannot read, which
+  typical viewers cannot show either — is not written and is reported with a note naming the
+  decoder's reason; its stored bytes are never written under a name that would misrepresent them.
 - **Notes are reserved for incomplete steps.** A note is emitted only when DocDown attempted a step
-  and could not complete it — including decoding, for a JPEG written undecoded. An image decoded or
-  passed through successfully is counted as extracted and carries no extra note.
+  and could not complete it. An image decoded or passed through successfully is counted as extracted
+  and carries no extra note.
 - **Commentary is separated from content.** Reviewer annotations are reported through the
   review-comment channel and never written into `content.md`. A remark describes the document rather
   than belonging to it, and a reader who cannot tell the two apart cannot trust either.

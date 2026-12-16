@@ -99,7 +99,8 @@ public class DocDownPowerPointRenderingTests
         var withFallback = await ReadPageAsync(scratch, PptxRenderingFixtures.SvgWithFallbackSlideIndex);
         var svgOnly = await ReadPageAsync(scratch, PptxRenderingFixtures.SvgOnlySlideIndex);
         var chart = await ReadPageAsync(scratch, PptxRenderingFixtures.ChartSlideIndex);
-        Assert.True(RenderedImage.CountPixels(withFallback, RenderedImage.IsColored) > 0, "the Office-shaped picture page is blank");
+        Assert.True(RenderedImage.CountPixels(withFallback, RenderedImage.IsBlue) > 0, "the Office-shaped picture was not drawn from its SVG");
+        Assert.Equal(0, RenderedImage.CountPixels(withFallback, RenderedImage.IsRed));
         Assert.True(RenderedImage.CountPixels(svgOnly, RenderedImage.IsBlue) > 0, "the SVG-only picture was not drawn from its SVG");
         Assert.Equal(PptxRenderingFixtures.ChartValues.Count, RenderedImage.MeasureColoredBars(chart).Count);
 

@@ -24,7 +24,7 @@ sections:
             tags: [ots]
             tests:
               - SlideRenderer_Render_SingleSlide_ReturnsValidPng
-              - SlideRenderer_Render_SvgPictureWithRasterFallback_DrawsThePicture
+              - SlideRenderer_Render_SvgPictureWithRasterFallback_DrawsTheSvgNotTheFallback
               - PowerPointPageRenderingExtractor_ExtractAsync_RenderRequested_WritesPagePngs
               - DocDownPowerPointRendering_Render_ProbePresentation_ProducesValidPngPages
               - DocDownPowerPointRendering_Render_SvgAndChartSlides_RendersGraphicsAndExtractsContent

@@ -21,10 +21,10 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         single-image decoder (<see cref="PdfImageDecoder"/>) decides what each one can honestly
 ///         become: a JPEG whose stored bytes are a faithful image file on their own is passed through
 ///         unchanged, every other image it can decode — Flate, LZW, run-length, uncompressed samples,
-///         CCITT Group 4, JPEG 2000, and a JPEG the page draws differently from its file — is decoded
-///         and re-encoded as PNG, with any transparency mask the image carries as the PNG's alpha
-///         channel, and an image it cannot decode is reported with the decoder's own reason instead
-///         of being written.
+///         CCITT Group 3 and Group 4, JPEG 2000, CMYK and YCCK JPEG data, and a JPEG the page draws
+///         differently from its file — is decoded and re-encoded as PNG, with any transparency mask
+///         the image carries as the PNG's alpha channel, and an image it cannot decode is reported
+///         with the decoder's own reason instead of being written.
 ///     </para>
 ///     <para>
 ///         <strong>Standing warning to any future maintainer: the stored bytes of a PDF image are,
@@ -33,22 +33,10 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         interpreting them requires the width, height, color space, and bits-per-component that
 ///         live in the image dictionary and not in the stream. Do not "optimize" an undecodable image
 ///         into a passthrough by dumping its stored bytes to a file: the result is a file that opens
-///         in nothing, which is the exact failure this unit exists to prevent.
-///     </para>
-///     <para>
-///         The single exception is a <c>DCTDecode</c> image whose JPEG data itself the decoder does
-///         not support (its <c>unsupported-jpeg</c> reason: CMYK or YCCK data, RGB-component data,
-///         or a JPEG coding other than baseline or progressive 8-bit Huffman). Such a JPEG file is
-///         still a complete image a JPEG viewer can show, so it is written unchanged as
-///         <c>.jpg</c>, labeled a passthrough — which is exactly what happened to it — and named in
-///         a note that says it was passed through undecoded and why. The fallback is narrow on
-///         purpose: it is not taken when the decoder refused the image for any other reason (an
-///         unsupported color space, tint transform, or filter, for example), because then the page
-///         draws the JPEG differently from how the file shows it; nor when the image carries a
-///         transparency mask, because the JPEG file alone cannot carry the mask's effect; nor unless
-///         PdfKit can reduce the stream to nothing but its JPEG layer, so the bytes on disk are
-///         always the JPEG file itself. In every one of those cases the image is reported as
-///         undecodable with the decoder's reason, like any other.
+///         in nothing, which is the exact failure this unit exists to prevent. The same holds for a
+///         JPEG the decoder can neither pass through nor decode (an arithmetic-coded, 12-bit,
+///         lossless, or hierarchical coding): typical image viewers cannot show it either, so it is
+///         reported as undecodable rather than written.
 ///     </para>
 ///     <para>
 ///         Images that cannot be delivered are counted, grouped by encoding and the decoder's
@@ -64,10 +52,6 @@ namespace DemaConsulting.DocDown.Pdf;
 /// </remarks>
 internal static class PdfImageExtractor
 {
-    /// <summary>The PDF filter name whose stored stream is a complete JPEG file.</summary>
-    /// <remarks>Named once so the fallback decision and the note text agree.</remarks>
-    private const string DctDecodeFilter = "DCTDecode";
-
     /// <summary>The name used for an image whose dictionary declares no filter at all.</summary>
     /// <remarks>
     ///     Such an image holds uncompressed samples. The name doubles as the grouping key in note text,
@@ -83,24 +67,15 @@ internal static class PdfImageExtractor
     /// </remarks>
     private const string ImageTooLargeReasonCode = "image-too-large";
 
-    /// <summary>The decoder's reason code for JPEG data it cannot decode.</summary>
+    /// <summary>The largest number of pixels, per image or mask, the image decoder can produce.</summary>
     /// <remarks>
-    ///     CanvasNet.Pdf gives this code, and only this code, when the JPEG data itself is beyond it:
-    ///     CMYK or YCCK data, RGB-component data, or a coding other than baseline or progressive 8-bit
-    ///     Huffman. Every other unsupported result (a color space, tint transform, bit depth, or filter
-    ///     it cannot handle) has its own code, and it is only this one that leaves the stored JPEG
-    ///     file a faithful picture of the image, so it alone admits the JPEG fallback.
-    /// </remarks>
-    private const string UnsupportedJpegReasonCode = "unsupported-jpeg";
-
-    /// <summary>The largest width or height, in pixels, the image decoder can produce.</summary>
-    /// <remarks>
-    ///     CanvasNet.Pdf decodes into its largest surface, 8192 by 8192 pixels, and no
-    ///     <see cref="PdfImageDecodeOptions.MaxPixels"/> value raises that ceiling. An image declaring a
-    ///     side beyond it is refused by the decoder whatever limit the caller set, so its refusal is a
+    ///     CanvasNet.Pdf places no limit on a width or height by itself; it bounds the pixel count,
+    ///     and no <see cref="PdfImageDecodeOptions.MaxPixels"/> value raises it beyond this hard cap,
+    ///     the largest pixel array .NET can allocate for one image. An image declaring more pixels
+    ///     than this is refused by the decoder whatever limit the caller set, so its refusal is a
     ///     decoding limit and never a caller size skip.
     /// </remarks>
-    private const int DecoderMaxSidePx = 8192;
+    private const long DecoderMaxPixels = 536_870_897L;
 
     /// <summary>The maximum number of affected item references recorded in any one note.</summary>
     /// <remarks>
@@ -124,7 +99,7 @@ internal static class PdfImageExtractor
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when any argument is <see langword="null"/>.</exception>
     /// <remarks>
-    ///     Reports any decode-failure, undecoded-passthrough, or size-skip notes before returning, so
+    ///     Reports any decode-failure or size-skip notes before returning, so
     ///     the extraction record explains every image this backend did not write as requested. Side
     ///     effect: writes images and records notes on the sink.
     /// </remarks>
@@ -187,11 +162,14 @@ internal static class PdfImageExtractor
     ///         declared size.
     ///     </para>
     ///     <para>
-    ///         With no caller limit the pixel limit is left unset, which is the decoder's largest
-    ///         allowance: its 8192 by 8192 surface (see <see cref="DecoderMaxSidePx"/>). That is a
-    ///         hard ceiling of the decoder, not a DocDown limit — no larger value raises it — so an
-    ///         image beyond it is reported as undecodable with the decoder's reason. A passed-through
-    ///         JPEG is not subject to it, because no pixels are decoded. Pure.
+    ///         With no caller limit the pixel limit is left unset, which selects the decoder's
+    ///         default pixel budget (67,108,864 pixels per image or mask) — a memory safeguard
+    ///         against a document that declares a huge image, not a limit on width or height: an
+    ///         image of any shape within that pixel count is decoded. An image beyond it is reported
+    ///         as undecodable with the decoder's reason, which names the budget; a caller who wants
+    ///         larger images decoded sets a dimension limit, whose square then becomes the budget,
+    ///         up to the decoder's hard cap (see <see cref="DecoderMaxPixels"/>). A passed-through
+    ///         JPEG is not subject to the budget, because no pixels are decoded. Pure.
     ///     </para>
     /// </remarks>
     private static PdfImageDecodeOptions DecodeOptionsFor(ExtractionOptions options) => new()
@@ -265,12 +243,6 @@ internal static class PdfImageExtractor
             return null;
         }
 
-        // An undecoded JPEG is on disk, but the reader is told it was not checked by a decoder
-        if (encoded.Value.UndecodedReason is { } undecodedReason)
-        {
-            accounting.RecordUndecodedPassthrough(undecodedReason, reference);
-        }
-
         return new PdfExtractedImage(pageNumber, path, reference);
     }
 
@@ -294,16 +266,14 @@ internal static class PdfImageExtractor
     ///         type, so the bytes on disk and the name they are under always agree.
     ///     </para>
     ///     <para>
-    ///         An unsupported <c>DCTDecode</c> image whose reason is <see cref="UnsupportedJpegReasonCode"/>
-    ///         and which carries no transparency mask takes the JPEG fallback described on this class
-    ///         (see <see cref="QualifiesForJpegFallback"/>). Every other unsuccessful status — including
-    ///         an <see cref="PdfImageDecodeStatus.Unsupported"/> <c>DCTDecode</c> image refused for
-    ///         any other reason — yields <see langword="null"/> and a recorded failure carrying the
-    ///         decoder's reason, except a too-large result under a caller-set dimension
-    ///         limit for an image whose declared size is within the decoder's ceiling, which is that
-    ///         limit at work and is recorded as a size skip. An image declaring a side beyond the
-    ///         decoder's ceiling (<see cref="DecoderMaxSidePx"/>) was admitted by the caller's limit
-    ///         and refused by the decoder, so it is recorded as a failure. Side effect: mutates
+    ///         Every other status yields <see langword="null"/> and a recorded failure carrying the
+    ///         decoder's reason — including an <see cref="PdfImageDecodeStatus.Unsupported"/> JPEG,
+    ///         whose stored file is not written because the decoder found nothing a typical viewer
+    ///         could show faithfully — except a too-large result under a caller-set dimension limit
+    ///         for an image whose declared pixel count is within the decoder's hard cap, which is
+    ///         that limit at work and is recorded as a size skip. An image declaring more pixels than
+    ///         the hard cap (<see cref="DecoderMaxPixels"/>) was admitted by the caller's limit and
+    ///         refused by the decoder, so it is recorded as a failure. Side effect: mutates
     ///         <paramref name="accounting"/> when the image is not delivered.
     ///     </para>
     /// </remarks>
@@ -318,94 +288,22 @@ internal static class PdfImageExtractor
         switch (result.Status)
         {
             case PdfImageDecodeStatus.Decoded when result.Data is { Length: > 0 } png:
-                return new EncodedImage(png, "image/png", ImageTransform.DecodedToPng, width, height, null);
+                return new EncodedImage(png, "image/png", ImageTransform.DecodedToPng, width, height);
 
             case PdfImageDecodeStatus.Passthrough when result.Data is { Length: > 0 } jpeg:
                 return new EncodedImage(
-                    jpeg, result.MediaType ?? "image/jpeg", ImageTransform.Passthrough, width, height, null);
+                    jpeg, result.MediaType ?? "image/jpeg", ImageTransform.Passthrough, width, height);
 
             case PdfImageDecodeStatus.TooLarge
                 when options.MaxImageDimensionPx is not null
-                     && image.Width <= DecoderMaxSidePx
-                     && image.Height <= DecoderMaxSidePx
+                     && (long)image.Width * image.Height <= DecoderMaxPixels
                      && string.Equals(result.ReasonCode, ImageTooLargeReasonCode, StringComparison.Ordinal):
                 accounting.RecordSizeSkip(reference);
                 return null;
         }
 
-        var encoding = EncodingOf(image);
-        var reason = ReasonOf(result);
-
-        // JPEG data the decoder cannot decode is still a complete JPEG file: write it unchanged
-        if (QualifiesForJpegFallback(result, encoding, image) && TryReadJpegFile(image) is { } original)
-        {
-            return new EncodedImage(original, "image/jpeg", ImageTransform.Passthrough, width, height, reason);
-        }
-
-        accounting.RecordUndecodable(encoding, reason, reference);
+        accounting.RecordUndecodable(EncodingOf(image), ReasonOf(result), reference);
         return null;
-    }
-
-    /// <summary>
-    ///     Decides whether an undelivered image may be written as its stored JPEG file.
-    /// </summary>
-    /// <param name="result">The decoder's unsuccessful result for the image.</param>
-    /// <param name="encoding">The image's effective filter name (see <see cref="EncodingOf"/>).</param>
-    /// <param name="image">The image the result belongs to.</param>
-    /// <returns>
-    ///     <see langword="true"/> when the stored JPEG file would be a faithful picture of the image;
-    ///     <see langword="false"/> when writing it would show something the page does not draw.
-    /// </returns>
-    /// <remarks>
-    ///     <para>
-    ///         Writing the stored file is honest only when the decoder's sole objection is the JPEG
-    ///         data itself (<see cref="UnsupportedJpegReasonCode"/>): any other unsupported reason —
-    ///         an unsupported color space, tint transform, or filter — means the page reinterprets
-    ///         the JPEG when drawing it, so the file on its own would misrepresent the image. A
-    ///         <c>/SMask</c> or <c>/Mask</c> likewise changes what the page draws (the decoder would
-    ///         have applied it as transparency), and a JPEG file cannot carry it, so a masked image
-    ///         never qualifies either.
-    ///     </para>
-    ///     <para>
-    ///         This is the only decision the fallback takes on the decoder's result; whether the
-    ///         stream can actually be reduced to the JPEG file is checked separately by
-    ///         <see cref="TryReadJpegFile"/>. Pure.
-    ///     </para>
-    /// </remarks>
-    private static bool QualifiesForJpegFallback(PdfImageDecodeResult result, string encoding, PdfPageImage image) =>
-        result.Status == PdfImageDecodeStatus.Unsupported
-        && string.Equals(result.ReasonCode, UnsupportedJpegReasonCode, StringComparison.Ordinal)
-        && string.Equals(encoding, DctDecodeFilter, StringComparison.Ordinal)
-        && image.SoftMask is null
-        && image.Mask is null;
-
-    /// <summary>
-    ///     Reads the complete JPEG file stored in a <c>DCTDecode</c> image.
-    /// </summary>
-    /// <param name="image">The image whose stream ends in <c>DCTDecode</c>.</param>
-    /// <returns>The JPEG file bytes, or <see langword="null"/> when the stream does not reduce to exactly a JPEG file.</returns>
-    /// <remarks>
-    ///     Undoes every transport filter in front of the JPEG layer (for example a Flate layer around
-    ///     it) and accepts the result only when the JPEG layer is all that remains, which is what
-    ///     guarantees the bytes written are the JPEG file itself. A stream PdfKit cannot read is
-    ///     treated as undeliverable rather than allowed to abort the extraction. Pure apart from
-    ///     reading the image.
-    /// </remarks>
-    private static byte[]? TryReadJpegFile(PdfPageImage image)
-    {
-        try
-        {
-            var decoded = image.Decode();
-            return decoded.RemainingFilters.Count == 1
-                   && string.Equals(decoded.RemainingFilters[0].Value, DctDecodeFilter, StringComparison.Ordinal)
-                   && decoded.Data.Length > 0
-                ? decoded.Data.ToArray()
-                : null;
-        }
-        catch (PdfException)
-        {
-            return null;
-        }
     }
 
     /// <summary>
@@ -426,8 +324,9 @@ internal static class PdfImageExtractor
     /// <param name="result">The unsuccessful decode result.</param>
     /// <returns>The decoder's reason, its reason code when it gave no text, or a generic phrase.</returns>
     /// <remarks>
-    ///     Never empty, so the note always says why. A trailing full stop is dropped because the reason
-    ///     is quoted inside a sentence of the note, before a count. Pure.
+    ///     Never empty, so the note always says why. The decoder's reason always ends with a full
+    ///     stop; that stop is dropped because the reason is quoted inside a sentence of the note,
+    ///     before a count, and keeping it would leave the note with a stray period mid-sentence. Pure.
     /// </remarks>
     private static string ReasonOf(PdfImageDecodeResult result)
     {
@@ -456,26 +355,20 @@ internal static class PdfImageExtractor
         string.Format(CultureInfo.InvariantCulture, "page {0} image {1}", pageNumber, ordinal);
 
     /// <summary>
-    ///     Reports the decode-failure, undecoded-passthrough, and size-skip notes.
+    ///     Reports the decode-failure and size-skip notes.
     /// </summary>
     /// <param name="sink">The sink to report through.</param>
     /// <param name="accounting">The completed accounting for the run.</param>
     /// <remarks>
-    ///     Each condition gets its own note so a reader can tell a decode failure from a size skip
-    ///     and both from a JPEG written without being decoded; collapsing them into one would blur
-    ///     the difference between "could not decode", "written but not checked", and "did not write
-    ///     because of the chosen limits". Side effect: records notes on the sink.
+    ///     Each condition gets its own note so a reader can tell a decode failure from a size skip;
+    ///     collapsing them into one would blur the difference between "could not decode" and "did
+    ///     not write because of the chosen limits". Side effect: records notes on the sink.
     /// </remarks>
     private static void ReportAccountingNotes(IExtractionSink sink, ImageAccounting accounting)
     {
         if (accounting.UndecodableCount > 0)
         {
             ReportUndecodableNote(sink, accounting);
-        }
-
-        if (accounting.UndecodedPassthroughCount > 0)
-        {
-            ReportUndecodedPassthroughNote(sink, accounting);
         }
 
         if (accounting.SizeSkippedCount > 0)
@@ -503,28 +396,6 @@ internal static class PdfImageExtractor
         sink.ReportNote(new ExtractionNote(
             $"{counted} embedded images could not be decoded ({encodings}); "
             + $"those images were not written{affectedItems}."));
-    }
-
-    /// <summary>
-    ///     Reports a note for JPEG images written as their original bytes without being decoded.
-    /// </summary>
-    /// <param name="sink">The sink to report through.</param>
-    /// <param name="accounting">The completed accounting supplying the counts and reasons.</param>
-    /// <remarks>
-    ///     The images are on disk, so this is not a loss; but they were never checked by a decoder,
-    ///     and a consumer deserves to know that a JPEG reached it unchanged and unverified, with the
-    ///     decoder's reason for not decoding it. Side effect: records a note on the sink.
-    /// </remarks>
-    private static void ReportUndecodedPassthroughNote(IExtractionSink sink, ImageAccounting accounting)
-    {
-        var reasons = accounting.DescribeUndecodedPassthroughs();
-        var counted = Counted(accounting.UndecodedPassthroughCount, accounting.Found);
-        var affectedItems = DescribeAffectedItems(
-            accounting.UndecodedPassthroughItems, accounting.UndecodedPassthroughCount);
-
-        sink.ReportNote(new ExtractionNote(
-            $"{counted} embedded JPEG images were written as their original, undecoded JPEG bytes because "
-            + $"the decoder does not support them ({reasons}){affectedItems}."));
     }
 
     /// <summary>
@@ -587,8 +458,7 @@ internal static class PdfImageExtractor
         CultureInfo.InvariantCulture, "{0} of {1}", count, found);
 
     /// <summary>
-    ///     The running tally of what an image extraction found, skipped, passed through undecoded, and
-    ///     could not decode.
+    ///     The running tally of what an image extraction found, skipped, and could not decode.
     /// </summary>
     /// <remarks>
     ///     Separated from the extraction walk so the note-reporting rules can be read and tested as one
@@ -601,14 +471,8 @@ internal static class PdfImageExtractor
         /// <summary>Counts of undecodable images by encoding and decoder reason, sorted for deterministic text.</summary>
         private readonly SortedDictionary<string, int> _undecodableByEncoding = [with(StringComparer.Ordinal)];
 
-        /// <summary>Counts of JPEG images written undecoded, by decoder reason, sorted for deterministic text.</summary>
-        private readonly SortedDictionary<string, int> _undecodedPassthroughByReason = [with(StringComparer.Ordinal)];
-
         /// <summary>The references of undecodable images, in document order and bounded in length.</summary>
         private readonly List<string> _undecodableItems = [];
-
-        /// <summary>The references of JPEG images written undecoded, in document order and bounded in length.</summary>
-        private readonly List<string> _undecodedPassthroughItems = [];
 
         /// <summary>The references of images skipped for size, in document order and bounded in length.</summary>
         private readonly List<string> _sizeSkippedItems = [];
@@ -618,23 +482,14 @@ internal static class PdfImageExtractor
         public int Found { get; set; }
 
         /// <summary>Gets the number of images that could not be decoded and were not written.</summary>
-        /// <remarks>
-        ///     Counts losses only. A JPEG written as its original bytes is not counted here, because it
-        ///     is on disk and this number is what the "not written" note reports.
-        /// </remarks>
+        /// <remarks>Counts losses only; this number is what the "not written" note reports.</remarks>
         public int UndecodableCount { get; private set; }
-
-        /// <summary>Gets the number of JPEG images written as their original bytes without being decoded.</summary>
-        public int UndecodedPassthroughCount { get; private set; }
 
         /// <summary>Gets the number of images skipped because of a caller size limit.</summary>
         public int SizeSkippedCount { get; private set; }
 
         /// <summary>Gets the bounded, ordered references of the undecodable images.</summary>
         public IReadOnlyList<string> UndecodableItems => _undecodableItems;
-
-        /// <summary>Gets the bounded, ordered references of the JPEG images written undecoded.</summary>
-        public IReadOnlyList<string> UndecodedPassthroughItems => _undecodedPassthroughItems;
 
         /// <summary>Gets the bounded, ordered references of the size-skipped images.</summary>
         public IReadOnlyList<string> SizeSkippedItems => _sizeSkippedItems;
@@ -652,19 +507,6 @@ internal static class PdfImageExtractor
             var key = string.Format(CultureInfo.InvariantCulture, "{0} ({1})", encoding, reason);
             _undecodableByEncoding[key] = _undecodableByEncoding.GetValueOrDefault(key) + 1;
             Append(_undecodableItems, reference);
-        }
-
-        /// <summary>
-        ///     Records a JPEG image written as its original bytes because the decoder does not support it.
-        /// </summary>
-        /// <param name="reason">The decoder's plain-language reason.</param>
-        /// <param name="reference">The image's stable reference.</param>
-        /// <remarks>Tracked apart from losses, because the image was written.</remarks>
-        public void RecordUndecodedPassthrough(string reason, string reference)
-        {
-            UndecodedPassthroughCount++;
-            _undecodedPassthroughByReason[reason] = _undecodedPassthroughByReason.GetValueOrDefault(reason) + 1;
-            Append(_undecodedPassthroughItems, reference);
         }
 
         /// <summary>
@@ -689,18 +531,11 @@ internal static class PdfImageExtractor
         public string DescribeUndecodable() => Describe(_undecodableByEncoding);
 
         /// <summary>
-        ///     Renders the reasons JPEG images were written undecoded, with their counts, as deterministic text.
-        /// </summary>
-        /// <returns>A phrase such as <c>CMYK and YCCK JPEG data is not supported: 1</c>.</returns>
-        /// <remarks>Sorted for the same reason as <see cref="DescribeUndecodable"/>. Pure.</remarks>
-        public string DescribeUndecodedPassthroughs() => Describe(_undecodedPassthroughByReason);
-
-        /// <summary>
         ///     Renders a tally as deterministic text.
         /// </summary>
         /// <param name="tally">The counts to render, already sorted by key.</param>
         /// <returns>A phrase such as <c>a: 1; b: 2</c>.</returns>
-        /// <remarks>Shared so every note names its groups in one recognizable shape. Pure.</remarks>
+        /// <remarks>Kept separate from the tally it renders so the note shape is stated once. Pure.</remarks>
         private static string Describe(SortedDictionary<string, int> tally) => string.Join("; ", tally.Select(
             entry => string.Format(CultureInfo.InvariantCulture, "{0}: {1}", entry.Key, entry.Value)));
 
@@ -727,17 +562,13 @@ internal static class PdfImageExtractor
     /// <param name="Transform">How the bytes were produced, as reported to the sink.</param>
     /// <param name="Width">The image width in pixels.</param>
     /// <param name="Height">The image height in pixels.</param>
-    /// <param name="UndecodedReason">
-    ///     The decoder's reason when the bytes are a JPEG written without being decoded; otherwise
-    ///     <see langword="null"/>.
-    /// </param>
     /// <remarks>
     ///     The bytes, media type, and transform travel together because they must agree: a mismatch
     ///     between them is precisely the dishonesty this unit exists to avoid. Immutable and
     ///     thread-safe.
     /// </remarks>
     private readonly record struct EncodedImage(
-        byte[] Bytes, string MediaType, ImageTransform Transform, int Width, int Height, string? UndecodedReason);
+        byte[] Bytes, string MediaType, ImageTransform Transform, int Width, int Height);
 }
 
 /// <summary>

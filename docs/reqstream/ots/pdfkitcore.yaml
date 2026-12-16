@@ -33,14 +33,13 @@ sections:
               alike, with their dimensions, filters, and stored data.
             justification: |
               Honest image extraction starts from the list of images and the encoding of each: the
-              decoder needs the image to decode it, and the JPEG fallback needs the stored JPEG bytes
-              themselves. An image missing from the list would be lost without any note.
+              decoder needs the image and the document it came from to decode it. An image missing
+              from the list would be lost without any note.
             tags: [ots]
             tests:
               - PdfImageExtractor_AddImage_DctImage_SetsPassthroughTransformHint
               - PdfImageExtractor_AddImage_AnyImage_PopulatesHintProvenanceFields
-              - PdfImageExtractor_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote
-              - PdfImageExtractor_Extract_FlateWrappedUnsupportedJpeg_WritesUnwrappedJpegWithNote
+              - PdfImageExtractor_Extract_CmykJpeg_DecodesToPngWithoutNote
               - PdfImageExtractor_Extract_UndecodableEncoding_ReportsPlainNoteAndWritesNothingForIt
               - PdfImageExtractor_Extract_InlineImage_ListsAndDecodesToPng
 

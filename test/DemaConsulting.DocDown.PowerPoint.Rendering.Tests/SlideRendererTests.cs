@@ -136,15 +136,17 @@ public class SlideRendererTests
     }
 
     /// <summary>
-    ///     Proves a picture shaped as PowerPoint writes an inserted SVG is drawn, from its raster fallback.
+    ///     Proves a picture shaped as PowerPoint writes an inserted SVG is drawn from its SVG, not
+    ///     from its raster fallback.
     /// </summary>
     /// <remarks>
-    ///     PowerPoint stores an inserted SVG with a PNG fallback beside it. The rasterizer draws the
-    ///     fallback when one is present, so the slide shows the fallback's red rather than the SVG's
-    ///     blue; this characterizes that behavior, so a change in it is noticed rather than silent.
+    ///     PowerPoint stores an inserted SVG with a PNG fallback beside it. The fixture's SVG is a
+    ///     blue square and its fallback a deliberately different red one, so a blue picture area with
+    ///     no red pixel at all can only have come from drawing the SVG; drawing the fallback, or both,
+    ///     would leave red on the slide.
     /// </remarks>
     [Fact]
-    public void SlideRenderer_Render_SvgPictureWithRasterFallback_DrawsThePicture()
+    public void SlideRenderer_Render_SvgPictureWithRasterFallback_DrawsTheSvgNotTheFallback()
     {
         // Arrange: the probe with the graphics slides appended
         var pptx = PptxRenderingFixtures.ProbeWithGraphicsSlides();
@@ -152,10 +154,12 @@ public class SlideRendererTests
         // Act: rasterize the slide whose picture carries an SVG and a PNG fallback
         var png = SlideRenderer.Render(pptx, PptxRenderingFixtures.SvgWithFallbackSlideIndex, 96);
 
-        // Assert: the picture area is drawn, from the raster fallback
-        var red = RenderedImage.CountPixels(png, RenderedImage.IsRed);
-        Assert.True(red > 300 * 300, $"expected the picture on the slide, found {red} fallback-colored pixels");
-        Assert.Equal(0, RenderedImage.CountPixels(png, RenderedImage.IsBlue));
+        // Assert: the picture area is filled with the SVG's blue
+        var blue = RenderedImage.CountPixels(png, RenderedImage.IsBlue);
+        Assert.True(blue > 300 * 300, $"expected the SVG's blue square on the slide, found {blue} blue pixels");
+
+        // Assert: and none of the fallback's red is drawn
+        Assert.Equal(0, RenderedImage.CountPixels(png, RenderedImage.IsRed));
     }
 
     /// <summary>

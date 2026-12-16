@@ -232,42 +232,37 @@ public class PdfImageExtractorTests
     }
 
     /// <summary>
-    ///     Proves a JPEG the decoder does not support is written as its original bytes, with a note.
+    ///     Proves a CMYK JPEG is decoded to PNG rather than written as its stored bytes, with nothing
+    ///     to explain.
     /// </summary>
     /// <remarks>
-    ///     The stored stream of a <c>DCTDecode</c> image is a complete JPEG file even when the decoder
-    ///     cannot decode its color model, so it is written unchanged — a passthrough, compared here
-    ///     byte for byte against the source — and the note says it was not decoded and why.
+    ///     The stored stream is a complete JPEG file, but four-component data is not shown faithfully
+    ///     by a typical viewer, so the honest delivery is a PNG converted to RGB, labeled as decoded.
+    ///     The comparison with the stored bytes makes "not passed through" falsifiable.
     /// </remarks>
     [Fact]
-    public async Task PdfImageExtractor_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote()
+    public async Task PdfImageExtractor_Extract_CmykJpeg_DecodesToPngWithoutNote()
     {
         // Arrange: a document whose only image is a CMYK JPEG
         var sink = new RecordingSink();
 
         // Act: extract its images
-        var result = await ExtractAsync(PdfFixtures.WithUnsupportedJpeg(), sink);
+        var result = await ExtractAsync(PdfFixtures.WithCmykJpeg(), sink);
 
-        // Assert: the image is written as the exact source JPEG, labeled a passthrough
+        // Assert: the image is written as a decoded PNG of its size, not as the stored JPEG
         Assert.Equal(1, result.Found);
         Assert.Equal(1, result.Written);
         var recorded = Assert.Single(sink.Images);
-        Assert.Equal(PdfFixtures.SourceCmykJpegBytes(), recorded.Content);
-        Assert.Equal("image/jpeg", recorded.Hint.MediaType);
-        Assert.Equal(ImageTransform.Passthrough, recorded.Hint.Transform);
-        Assert.Equal(8, recorded.Hint.WidthPx);
-        Assert.Equal(8, recorded.Hint.HeightPx);
+        Assert.Equal("image/png", recorded.Hint.MediaType);
+        Assert.Equal(ImageTransform.DecodedToPng, recorded.Hint.Transform);
+        Assert.NotEqual(PdfFixtures.SourceCmykJpegBytes(), recorded.Content);
+        using var surface = PngCodec.Load(new MemoryStream(recorded.Content));
+        Assert.Equal(8, surface.Width);
+        Assert.Equal(8, surface.Height);
 
-        // Assert: and one note says it was passed through undecoded, with the decoder's reason
-        var note = SingleNoteMessage(sink);
-        Assert.Contains("1 of 1", note, StringComparison.Ordinal);
-        Assert.Contains("undecoded", note, StringComparison.Ordinal);
-        Assert.Contains("CMYK", note, StringComparison.Ordinal);
-        Assert.DoesNotContain(".:", note, StringComparison.Ordinal);
-        Assert.Contains("page 1 image 1", note, StringComparison.Ordinal);
-        Assert.DoesNotContain("not written", note, StringComparison.Ordinal);
+        // Assert: and decoding it is ordinary delivery, with nothing to explain
+        Assert.Empty(sink.Notes);
     }
-
     /// <summary>
     ///     Proves a JPEG whose stored bytes do not faithfully represent the drawn image is decoded to
     ///     PNG rather than passed through.
@@ -345,8 +340,8 @@ public class PdfImageExtractorTests
     /// <remarks>
     ///     The JPEG data is decodable, but the page draws it through a DeviceN color space whose tint
     ///     transform the decoder does not support, so the decoder reports an unsupported feature, not
-    ///     unsupported JPEG data. The stored file does not show what the page draws, so the JPEG
-    ///     fallback must not be taken; the note carries the decoder's reason instead.
+    ///     unsupported JPEG data. The stored file does not show what the page draws, so it must not be
+    ///     written; the note carries the decoder's reason instead.
     /// </remarks>
     [Fact]
     public async Task PdfImageExtractor_Extract_JpegUnsupportedForNonJpegReason_ReportsUndecodable()
@@ -368,121 +363,99 @@ public class PdfImageExtractorTests
         Assert.Contains("DCTDecode (", note, StringComparison.Ordinal);
         Assert.Contains("FunctionType 7", note, StringComparison.Ordinal);
         Assert.Contains("page 1 image 1", note, StringComparison.Ordinal);
-        Assert.DoesNotContain("undecoded JPEG bytes", note, StringComparison.Ordinal);
     }
 
     /// <summary>
-    ///     Proves an unsupported JPEG that carries a soft mask is reported as undecodable rather than
-    ///     written as its stored JPEG file.
+    ///     Proves a CMYK JPEG that carries a soft mask is delivered as a PNG whose alpha channel is
+    ///     the mask.
     /// </summary>
     /// <remarks>
-    ///     The decoder cannot decode the CMYK data, and the stored JPEG file cannot carry the mask's
-    ///     transparency, so writing it would deliver an opaque picture the page does not draw.
+    ///     Neither the CMYK data nor the mask survives in the stored JPEG file, so the faithful
+    ///     delivery is a decoded PNG; its alpha is checked against the mask the fixture holds.
     /// </remarks>
     [Fact]
-    public async Task PdfImageExtractor_Extract_SoftMaskedUnsupportedJpeg_ReportsUndecodable()
+    public async Task PdfImageExtractor_Extract_SoftMaskedCmykJpeg_DecodesToPngWithAlpha()
     {
         // Arrange: a document whose CMYK JPEG carries a soft mask
         var sink = new RecordingSink();
 
         // Act: extract its images
-        var result = await ExtractAsync(PdfFixtures.WithSoftMaskedUnsupportedJpeg(), sink);
+        var result = await ExtractAsync(PdfFixtures.WithSoftMaskedCmykJpeg(), sink);
+
+        // Assert: the image is written as a decoded PNG
+        Assert.Equal(1, result.Written);
+        var recorded = Assert.Single(sink.Images);
+        Assert.Equal("image/png", recorded.Hint.MediaType);
+        Assert.Equal(ImageTransform.DecodedToPng, recorded.Hint.Transform);
+
+        // Assert: and its alpha channel is the soft mask, transparent left and opaque right
+        using var surface = PngCodec.Load(new MemoryStream(recorded.Content));
+        foreach (var (x, y) in new[] { (0, 0), (3, 7), (4, 0), (7, 7) })
+        {
+            Assert.Equal(PdfFixtures.SoftMaskAlphaAt(x, y), surface[x, y].A);
+        }
+
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves a JPEG the decoder can neither pass through nor decode is reported as undecodable,
+    ///     with the decoder's reason, rather than written as its stored bytes.
+    /// </summary>
+    /// <remarks>
+    ///     An arithmetic-coded JPEG is a JPEG file typical viewers cannot show, so writing it would
+    ///     deliver a file that opens in nothing; the image is a counted, explained loss instead.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_ArithmeticCodedJpeg_ReportsUndecodableWithReason()
+    {
+        // Arrange: a document whose JPEG declares an arithmetic-coded frame
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(PdfFixtures.WithArithmeticCodedJpeg(), sink);
 
         // Assert: nothing is written for it
         Assert.Equal(1, result.Found);
         Assert.Equal(0, result.Written);
         Assert.Empty(sink.Images);
 
-        // Assert: and the note is a decoding note with the decoder's CMYK reason, not the undecoded-JPEG note
+        // Assert: and the note is a decoding note naming the encoding, a reason, and the image
         var note = SingleNoteMessage(sink);
         Assert.Contains("could not be decoded", note, StringComparison.Ordinal);
         Assert.Contains("DCTDecode (", note, StringComparison.Ordinal);
-        Assert.Contains("CMYK", note, StringComparison.Ordinal);
-        Assert.DoesNotContain("undecoded JPEG bytes", note, StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    ///     Proves the caller's byte limit applies to an unsupported JPEG's fallback bytes, as a size skip.
-    /// </summary>
-    /// <remarks>
-    ///     The fallback chooses the stored JPEG file as the payload; that payload is then over the
-    ///     byte budget, so the image must be reported as a size skip — not as written undecoded,
-    ///     because it was never written.
-    /// </remarks>
-    [Fact]
-    public async Task PdfImageExtractor_Extract_UnsupportedJpegOverByteLimit_ReportsSizeSkipOnly()
-    {
-        // Arrange: a CMYK JPEG and a byte budget far below its size
-        var sink = new RecordingSink();
-        var options = new ExtractionOptions { MaxImageBytes = 8 };
-
-        // Act: extract with the limit in force
-        var result = await ExtractAsync(PdfFixtures.WithUnsupportedJpeg(), sink, options);
-
-        // Assert: nothing is written, and the only note is the size-limit note
-        Assert.Equal(1, result.Found);
-        Assert.Equal(0, result.Written);
-        Assert.Empty(sink.Images);
-        var note = SingleNoteMessage(sink);
-        Assert.Contains("size or dimension limit", note, StringComparison.Ordinal);
-        Assert.DoesNotContain("undecoded", note, StringComparison.Ordinal);
-    }
-    /// <summary>
-    ///     Proves an unsupported JPEG stored inside a Flate layer is written as the unwrapped JPEG file.
-    /// </summary>
-    [Fact]
-    public async Task PdfImageExtractor_Extract_FlateWrappedUnsupportedJpeg_WritesUnwrappedJpegWithNote()
-    {
-        // Arrange: a document whose CMYK JPEG is compressed again with Flate
-        var sink = new RecordingSink();
-
-        // Act: extract its images
-        var result = await ExtractAsync(PdfFixtures.WithFlateWrappedUnsupportedJpeg(), sink);
-
-        // Assert: the bytes written are the JPEG file itself, not the compressed stream
-        Assert.Equal(1, result.Written);
-        var recorded = Assert.Single(sink.Images);
-        Assert.Equal(PdfFixtures.SourceCmykJpegBytes(), recorded.Content);
-        Assert.Equal("image/jpeg", recorded.Hint.MediaType);
-        Assert.Equal(ImageTransform.Passthrough, recorded.Hint.Transform);
-
-        // Assert: and the note says it was written undecoded
-        var note = SingleNoteMessage(sink);
-        Assert.Contains("undecoded", note, StringComparison.Ordinal);
+        Assert.DoesNotContain(".:", note, StringComparison.Ordinal);
         Assert.Contains("page 1 image 1", note, StringComparison.Ordinal);
     }
 
     /// <summary>
-    ///     Proves an unsupported JPEG whose JPEG file cannot be read out of the stream is reported as
-    ///     undecodable rather than written.
+    ///     Proves a CCITT Group 3 image is decoded to PNG with its pixels intact.
     /// </summary>
-    /// <remarks>
-    ///     A transport filter nothing implements sits in front of the JPEG layer, so the stream cannot
-    ///     be reduced to a JPEG file. Writing the stored bytes would put something that is not a JPEG
-    ///     under a <c>.jpg</c> name, so the fallback must not be taken.
-    /// </remarks>
     [Fact]
-    public async Task PdfImageExtractor_Extract_UnsupportedJpegThatCannotBeRead_ReportsUndecodable()
+    public async Task PdfImageExtractor_Extract_CcittGroup3Image_DecodesToPng()
     {
-        // Arrange: a document whose JPEG is wrapped in an unknown filter
+        // Arrange: a document whose only image is CCITT Group 3 one-dimensional data
         var sink = new RecordingSink();
 
         // Act: extract its images
-        var result = await ExtractAsync(PdfFixtures.WithUnreadableUnsupportedJpeg(), sink);
+        var result = await ExtractAsync(PdfFixtures.WithCcittGroup3Image(), sink);
 
-        // Assert: nothing is written for it
-        Assert.Equal(1, result.Found);
-        Assert.Equal(0, result.Written);
-        Assert.Empty(sink.Images);
+        // Assert: the image is written as a decoded PNG with nothing to explain
+        Assert.Equal(1, result.Written);
+        var recorded = Assert.Single(sink.Images);
+        Assert.Equal("image/png", recorded.Hint.MediaType);
+        Assert.Equal(ImageTransform.DecodedToPng, recorded.Hint.Transform);
+        Assert.Empty(sink.Notes);
 
-        // Assert: and the note is a decoding note naming the encoding and the decoder's reason
-        var note = SingleNoteMessage(sink);
-        Assert.Contains("could not be decoded", note, StringComparison.Ordinal);
-        Assert.Contains("DCTDecode (", note, StringComparison.Ordinal);
-        Assert.Contains("UnknownDecode", note, StringComparison.Ordinal);
-        Assert.DoesNotContain("undecoded JPEG bytes", note, StringComparison.Ordinal);
+        // Assert: and its pixels are the coded rows, white left and black right
+        using var surface = PngCodec.Load(new MemoryStream(recorded.Content));
+        Assert.Equal(8, surface.Width);
+        Assert.Equal(8, surface.Height);
+        foreach (var (x, y) in new[] { (0, 0), (3, 4), (4, 0), (7, 7) })
+        {
+            Assert.Equal(PdfFixtures.CcittGrayAt(x, y), surface[x, y].R);
+        }
     }
-
     /// <summary>
     ///     Proves an image the decoder refuses as too large under the caller's dimension limit is
     ///     reported as a size skip, even though its declared size was within the limit.
@@ -539,57 +512,107 @@ public class PdfImageExtractorTests
         Assert.Equal(255, surface[0, 1].R);
         Assert.Equal(0, surface[1, 1].R);
     }
+
     /// <summary>
-    ///     Proves an image beyond the decoder's per-side ceiling is reported as undecodable, with the
-    ///     decoder's reason, when no caller limit is set.
+    ///     Proves a very wide image, 9000 pixels by 1, is decoded when no caller limit is set.
     /// </summary>
     /// <remarks>
-    ///     The image decoder cannot produce an image wider or taller than 8192 pixels, and no option
-    ///     raises that ceiling. With no caller limit the extractor asks for the decoder's largest
-    ///     allowance, so an image within it is delivered; one beyond it must be counted and explained
-    ///     as a decoding limit, never dropped silently and never blamed on a caller limit that was not
-    ///     set.
+    ///     The decoder limits the pixel count, not the width or height, so a 9000 by 1 image is well
+    ///     within its default budget and must be delivered like any other.
     /// </remarks>
     [Fact]
-    public async Task PdfImageExtractor_Extract_ImageBeyondDecoderCeilingWithoutLimit_ReportsUndecodableWithReason()
+    public async Task PdfImageExtractor_Extract_VeryWideImageWithoutLimit_DecodesToPng()
     {
         // Arrange: one grayscale image 9000 pixels wide and no caller limit
         var sink = new RecordingSink();
 
         // Act: extract with the default options
-        var result = await ExtractAsync(PdfFixtures.WithOversizedImage(), sink, new ExtractionOptions());
+        var result = await ExtractAsync(PdfFixtures.WithVeryWideImage(), sink, new ExtractionOptions());
 
-        // Assert: the image is counted but not written
-        Assert.Equal(1, result.Found);
-        Assert.Equal(0, result.Written);
-        Assert.Empty(sink.Images);
-
-        // Assert: the note is a decoding note naming the encoding, not a caller size-limit note
-        var note = SingleNoteMessage(sink);
-        Assert.Contains("could not be decoded", note, StringComparison.Ordinal);
-        Assert.Contains("FlateDecode (", note, StringComparison.Ordinal);
-        Assert.Contains("page 1 image 1", note, StringComparison.Ordinal);
-        Assert.DoesNotContain("size or dimension limit", note, StringComparison.Ordinal);
+        // Assert: the image is written as a PNG of its full width, with nothing to explain; the size
+        // is read from the PNG header because the test's PNG reader stops at 8192 pixels a side
+        Assert.Equal(1, result.Written);
+        var recorded = Assert.Single(sink.Images);
+        Assert.Equal("image/png", recorded.Hint.MediaType);
+        Assert.Equal(PdfFixtures.VeryWideImageWidth, recorded.Hint.WidthPx);
+        Assert.Equal((PdfFixtures.VeryWideImageWidth, 1), ReadPngSize(recorded.Content));
+        Assert.Empty(sink.Notes);
     }
 
     /// <summary>
-    ///     Proves an image within a generous caller limit but beyond the decoder's ceiling is not
-    ///     reported as a caller size skip.
+    ///     Proves a very wide image is decoded when the caller's dimension limit admits it.
     /// </summary>
     /// <remarks>
-    ///     A caller limit above the decoder's 8192-pixel ceiling admits the image, so the decoder's
-    ///     refusal is the decoder's limit at work, not the caller's. Reporting it as a size skip would
-    ///     tell the caller their own limit excluded an image it did not exclude.
+    ///     The caller's limit governs: a limit of 10000 pixels admits the 9000-pixel side, and its
+    ///     square is the decode budget, so the image is delivered.
     /// </remarks>
     [Fact]
-    public async Task PdfImageExtractor_Extract_ImageBeyondDecoderCeilingWithinCallerLimit_ReportsUndecodableNotSizeSkip()
+    public async Task PdfImageExtractor_Extract_VeryWideImageWithinCallerLimit_DecodesToPng()
     {
         // Arrange: the 9000-pixel-wide image under a caller limit that admits it
         var sink = new RecordingSink();
         var options = new ExtractionOptions { MaxImageDimensionPx = 10000 };
 
         // Act: extract with the limit in force
-        var result = await ExtractAsync(PdfFixtures.WithOversizedImage(), sink, options);
+        var result = await ExtractAsync(PdfFixtures.WithVeryWideImage(), sink, options);
+
+        // Assert: the image is written, and nothing is reported
+        Assert.Equal(1, result.Written);
+        Assert.Equal(PdfFixtures.VeryWideImageWidth, Assert.Single(sink.Images).Hint.WidthPx);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves an image beyond the decoder's default pixel budget is reported as undecodable, with
+    ///     the decoder's reason, when no caller limit is set.
+    /// </summary>
+    /// <remarks>
+    ///     With no caller limit the decoder's default budget guards memory; an image beyond it must be
+    ///     counted and explained as a decoding limit, never dropped silently and never blamed on a
+    ///     caller limit that was not set.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_ImageBeyondDecoderPixelBudgetWithoutLimit_ReportsUndecodableWithReason()
+    {
+        // Arrange: an image declaring 9000 by 9000 pixels and no caller limit
+        var sink = new RecordingSink();
+
+        // Act: extract with the default options
+        var result = await ExtractAsync(PdfFixtures.WithImageBeyondDecoderPixelBudget(), sink, new ExtractionOptions());
+
+        // Assert: the image is counted but not written
+        Assert.Equal(1, result.Found);
+        Assert.Equal(0, result.Written);
+        Assert.Empty(sink.Images);
+
+        // Assert: the note is a decoding note naming the encoding and the budget, not a caller size-limit note
+        var note = SingleNoteMessage(sink);
+        Assert.Contains("could not be decoded", note, StringComparison.Ordinal);
+        Assert.Contains("FlateDecode (", note, StringComparison.Ordinal);
+        Assert.Contains("67108864", note, StringComparison.Ordinal);
+        Assert.Contains("page 1 image 1", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("size or dimension limit", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves an image a caller's limit admits but that is beyond the decoder's hard per-image cap
+    ///     is not reported as a caller size skip.
+    /// </summary>
+    /// <remarks>
+    ///     A caller limit of 30000 pixels admits a 30000 by 20000 image, but no budget raises the
+    ///     decoder beyond its hard cap, so the refusal is the decoder's limit at work, not the
+    ///     caller's. Reporting it as a size skip would tell the caller their own limit excluded an
+    ///     image it did not exclude.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_ImageBeyondDecoderHardCapWithinCallerLimit_ReportsUndecodableNotSizeSkip()
+    {
+        // Arrange: the 30000 by 20000 image under a caller limit that admits it
+        var sink = new RecordingSink();
+        var options = new ExtractionOptions { MaxImageDimensionPx = PdfFixtures.BeyondHardCapWidth };
+
+        // Act: extract with the limit in force
+        var result = await ExtractAsync(PdfFixtures.WithImageBeyondDecoderHardCap(), sink, options);
 
         // Assert: not written, and explained as a decoding limit rather than as the caller's limit
         Assert.Equal(1, result.Found);
@@ -598,7 +621,6 @@ public class PdfImageExtractorTests
         Assert.Contains("could not be decoded", note, StringComparison.Ordinal);
         Assert.DoesNotContain("size or dimension limit", note, StringComparison.Ordinal);
     }
-
     /// <summary>
     ///     Proves disabling embedded images attempts nothing at all.
     /// </summary>
@@ -685,6 +707,24 @@ public class PdfImageExtractorTests
     /// <returns>The single recorded note message.</returns>
     /// <remarks>Used where one scenario is expected to explain itself with exactly one note.</remarks>
     private static string SingleNoteMessage(RecordingSink sink) => Assert.Single(sink.Notes).Message;
+
+    /// <summary>
+    ///     Reads the width and height a PNG file declares in its header.
+    /// </summary>
+    /// <param name="png">The PNG file bytes.</param>
+    /// <returns>The declared width and height in pixels.</returns>
+    /// <remarks>
+    ///     Checks the PNG signature and that the first chunk is <c>IHDR</c>, then reads its two
+    ///     big-endian dimensions. Used where an image is larger than the test's PNG decoder accepts.
+    /// </remarks>
+    private static (int Width, int Height) ReadPngSize(byte[] png)
+    {
+        Assert.True(png.AsSpan(0, 8).SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }));
+        Assert.Equal("IHDR", System.Text.Encoding.ASCII.GetString(png, 12, 4));
+        return (
+            System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16, 4)),
+            System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20, 4)));
+    }
 
     /// <summary>
     ///     Runs the image extractor over a generated document.

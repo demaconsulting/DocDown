@@ -51,6 +51,13 @@
 # Missing attempted work is now covered by plain notes and zero counts through
 # DocDownPdf-UndecodableImagesUseNotes and DocDownPdf-PdfDocumentExtractor-ReportsContentInventory.
 #
+# SUPERSEDED REQUIREMENT: DocDownPdf-UnsupportedJpegUsesNote
+# required a JPEG whose JPEG data the image decoder could not decode to be written as its original
+# bytes with a note. It is superseded, not satisfied, because the image decoder now decodes CMYK and
+# YCCK JPEG data: such an image is delivered as a decoded PNG like any other JPEG whose stored file is
+# not faithful on its own (DocDownPdf-ImagesKeepSourceEncoding), and a JPEG coding the decoder still
+# cannot read is reported as undecodable rather than written (DocDownPdf-UndecodableImagesUseNotes).
+#
 # PARSER CHANGE: the parser this package is built on is now DEMA Consulting's PdfKit
 # (DemaConsulting.PdfKit.Core and DemaConsulting.PdfKit.Layout), and embedded images are now decoded
 # with CanvasNet.Pdf's single-image decoder. The observable behavior is preserved except where a
@@ -58,9 +65,9 @@
 # (DocDownPdf-PdfImageExtractor-DecodesJpeg2000ToPng supersedes
 # DocDownPdf-PdfImageExtractor-WritesJpeg2000Passthrough); a JPEG is passed through unchanged only
 # when its stored file faithfully represents the drawn image, and is otherwise decoded to PNG
-# (DocDownPdf-ImagesKeepSourceEncoding); a JPEG whose JPEG data the decoder cannot decode, and that
-# the page does not mask, is written as its original bytes with a note
-# (DocDownPdf-UnsupportedJpegUsesNote); headings come from the heading
+# (DocDownPdf-ImagesKeepSourceEncoding); a JPEG the decoder can neither pass through nor decode is
+# reported as undecodable rather than written (DocDownPdf-UndecodableImagesUseNotes); headings come
+# from the heading
 # levels PdfKit derives from tagged structure (DocDownPdf-PdfTextExtractor-RendersTaggedHeadings);
 # a damaged PDF that PdfKit repairs with at least one page recovered is extracted with a note
 # rather than reported unreadable (DocDownPdf-RepairedDocumentUsesNote); a page whose text a
@@ -143,6 +150,7 @@ sections:
           - DocDownPdf-PdfImageExtractor-DecodesNonFaithfulJpegToPng
           - DocDownPdf-PdfImageExtractor-DecodesToPng
           - DocDownPdf-PdfImageExtractor-DecodesJpeg2000ToPng
+          - DocDownPdf-PdfImageExtractor-DecodesLargeImages
           - DocDownPdf-PdfTextExtractor-LinksImages
           - DocDownPdf-PdfImageExtractor-ReportsImageHints
           - DocDownPdf-PdfImageExtractor-HonorsSuppression
@@ -287,28 +295,9 @@ sections:
           what happened without characterizing the document.
         children:
           - DocDownPdf-PdfImageExtractor-NotesUndecodableEncodings
+          - DocDownPdf-PdfImageExtractor-ReportsUndecodableJpeg
         tests:
           - DocDownPdf_Extract_UndecodableImage_ReportsPlainNoteNamingEncoding
-
-      - id: DocDownPdf-UnsupportedJpegUsesNote
-        title: >-
-          The system shall write an embedded JPEG image whose JPEG data the image decoder cannot decode,
-          and that the page draws without a transparency mask, as its original JPEG bytes and record a
-          plain note saying it was passed through undecoded and why.
-        tags: [system]
-        justification: |
-          The image decoder cannot yet decode every JPEG (for example CMYK or YCCK data, or an
-          arithmetic-coded JPEG), yet the stored stream of such an image still holds a complete JPEG
-          file that shows what the page draws. Writing that file unchanged keeps the image available,
-          as it always has been; the note tells the consumer that no decoder checked it and gives the
-          decoder's reason, so the image is neither lost nor silently presented as verified. The
-          fallback is confined to JPEG data the decoder cannot decode: a JPEG the decoder refuses for
-          another reason, or one the page masks, is not what its file shows, so it is reported as
-          undecodable instead (DocDownPdf-UndecodableImagesUseNotes).
-        children:
-          - DocDownPdf-PdfImageExtractor-PassesUnsupportedJpegThrough
-        tests:
-          - DocDownPdf_Extract_UnsupportedJpeg_WritesOriginalBytesWithNote
 
       - id: DocDownPdf-ImagesKeepSourceEncoding
         title: >-
@@ -321,9 +310,10 @@ sections:
           document's own JPEG whenever that file is the image the page shows. A JPEG the document
           modifies when drawing it (for example by inverting its colors, reinterpreting its color
           space, or making parts of it transparent with a mask) is not that image on its own, so
-          passing it through would deliver a picture the document never showed; it is decoded
-          instead, with any transparency kept. The file name and media type always describe the
-          bytes actually written.
+          passing it through would deliver a picture the document never showed, and nor is a JPEG
+          holding CMYK or YCCK data, whose colors a typical viewer cannot be relied on to show as
+          the page does; such an image is decoded instead, with any transparency kept. The file
+          name and media type always describe the bytes actually written.
         children:
           - DocDownPdf-PdfImageExtractor-JpegPassthrough
           - DocDownPdf-PdfImageExtractor-DecodesNonFaithfulJpegToPng
@@ -332,6 +322,7 @@ sections:
         tests:
           - DocDownPdf_Extract_JpegImage_WritesDocumentsOwnEncoding
           - DocDownPdf_Extract_NonFaithfulJpeg_IsDecodedToPng
+          - DocDownPdf_Extract_CmykJpeg_IsDecodedToPngWithoutNote
 
       - id: DocDownPdf-ImageSizeLimitsUseNotes
         title: >-

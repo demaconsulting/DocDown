@@ -17,9 +17,10 @@ introducing a native, runtime-identifier-specific dependency of its own.
   DPI, reading the slide's size in EMUs and scaling by `dpi / 96`, returning a
   `DemaConsulting.CanvasNet.Canvas.Surface`
 
-Through `Render`, DocDown also relies on the slide's graphics being drawn: a picture is drawn from its
-raster fallback when its `a:blip` names one (as PowerPoint writes an inserted SVG), and from its SVG
-through `CanvasNet.Svg` when it carries only an SVG; a native chart is drawn from its cached data through
+Through `Render`, DocDown also relies on the slide's graphics being drawn: a picture that carries an SVG
+is drawn from that SVG through `CanvasNet.Svg`, even when its `a:blip` also names a raster fallback (as
+PowerPoint writes an inserted SVG), because the default render options prefer SVG pictures; a picture
+without an SVG is drawn from its raster image; a native chart is drawn from its cached data through
 `CanvasNet.Charts`. No other `CanvasNet.Pptx` surface is used, and no type from it is named anywhere outside
 `SlideRenderer.cs`.
 

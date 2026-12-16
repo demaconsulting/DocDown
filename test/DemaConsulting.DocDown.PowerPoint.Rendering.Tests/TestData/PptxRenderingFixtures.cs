@@ -58,7 +58,11 @@ public static class PptxRenderingFixtures
     private const string ProbeResourceName = "DemaConsulting.DocDown.PowerPoint.Rendering.Resources.probe.pptx";
 
     /// <summary>An 8x8 solid red PNG: the raster fallback of the Office-shaped vector picture.</summary>
-    /// <remarks>Red appears nowhere else on the slide, so red pixels in a render can only come from this fallback.</remarks>
+    /// <remarks>
+    ///     Deliberately a different color from the SVG, and red appears nowhere else on the slide, so
+    ///     red pixels in a render can only come from this fallback — which must not be drawn when the
+    ///     picture's SVG is.
+    /// </remarks>
     private const string RedPngBase64 =
         "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR42mP4z8CAFTEMLQkAKP8/wc53yE8AAAAASUVORK5CYII=";
 
