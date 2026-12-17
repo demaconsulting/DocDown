@@ -257,7 +257,8 @@ to images; and `DemaConsulting.DocDown.Tool`, the
 `docdown` command-line tool.
 
 `DemaConsulting.DocDown.Pdf` is fully managed and ships no native assets: it reads PDFs through the
-`DemaConsulting.PdfKit.Core`/`DemaConsulting.PdfKit.Layout` packages and decodes embedded images through
+`DemaConsulting.PdfKit.Core`/`DemaConsulting.PdfKit.Layout` packages (with `DemaConsulting.PdfKit.CJK` for the
+predefined Chinese, Japanese, and Korean character maps) and decodes embedded images through
 `DemaConsulting.CanvasNet.Pdf`/`DemaConsulting.CanvasNet`, all of them fully managed.
 `DemaConsulting.DocDown.Pdf.Rendering` is also fully
 managed, depending on the `DemaConsulting.PdfKit.Core` package to open documents and the
@@ -471,9 +472,57 @@ for.
 `DemaConsulting.DocDown.Pdf` extracts:
 
 - **Text** — in reading order, so a multi-column page reads the way a person would read it rather
-  than the way it was painted.
-- **Embedded images** — written to `images/` and linked from `content.md`.
+  than the way it was painted. A paragraph that runs from one column into the next is joined into
+  one paragraph; one that runs onto the next page is left split, so every passage stays under the
+  marker of the page it is on. Ligatures such as "ﬁ" are expanded, a word hyphenated at a line end is
+  joined, and the text is normalized (Unicode form C), keeping superscripts and similar characters.
+  Chinese, Japanese, and Korean text drawn with a font that relies on a predefined character map is
+  read too.
+- **Headings** — the headings a tagged PDF declares, at their declared level. An untagged PDF gets
+  no headings: the PDF reader offers no heading signal for it, and DocDown does not guess one from
+  font size.
+- **Tables** — written as Markdown tables where they are read, whether the PDF tags them or they are
+  only drawn as a ruled grid or aligned columns. The first row is the header unless the PDF marks a
+  header row; a caption is written on its own line just before the table. Markdown has no merged
+  cell, so a merged cell's text is kept in its first cell, the others are left empty, and a note
+  counts them. Tables are counted in the content inventory.
+- **Lists** — written as Markdown lists: numbered, lettered, or roman lists as ordered lists and
+  bulleted ones as unordered lists. A label that carries meaning, such as "a)", is kept; a list a
+  tagged PDF nests is indented under its item. List items are counted in the content inventory.
+- **Embedded images** — written to `images/` and linked from `content.md` where the figure that
+  draws them is read. When the figure has a caption or an alternate description, it becomes the
+  link text, helps name the file, and is recorded as the image's description in `manifest.json`;
+  the caption also stays in the text.
 - **Document metadata** — the title, author, and page count the document declares.
+
+`content.md` holds what a reader of the page sees, so some page content is deliberately left out,
+each time with a note that counts it and never quotes it:
+
+- **Hidden text** — text painted white on white, clipped out of view, in a layer that is turned off,
+  drawn invisibly on an ordinary page, and the like. Hidden text is a known way to plant content a
+  person never sees. The one exception is the invisible OCR text of a scanned page, which is that
+  page's only text and is kept, with a note saying so.
+- **Page decorations** — running headers and footers, page numbers, and other page furniture the
+  PDF marks or repeats on page after page.
+- **Annotation appearances** — text that exists only in how an annotation is drawn; reviewer
+  comments are reported in `review-comments.md` instead.
+
+For example, a page with a short paragraph, a captioned table, and a white-on-white word produces:
+
+```markdown
+<!-- docdown:page 1 -->
+
+The figures below come from the regional offices.
+
+Table 1: Quarterly figures
+
+| Region | Q1 | Q2 |
+| --- | --- | --- |
+| North | 10 | 12\|14 |
+```
+
+with the note `Page 1: 16 hidden characters were left out of content.md (same color as the background: 16).`
+in `summary.txt`.
 
 It does **not** render pages to images on its own. The package is fully managed and ships no native
 assets, which is what lets it run anywhere .NET runs. If you request rendered pages without the
@@ -525,9 +574,27 @@ A few things are worth knowing:
 
 The PDF backends still tell you what happened plainly:
 
-- **The PDF has no text layer.** A scan can still produce page images and embedded images; the
-  content inventory reports zero headings and paragraphs, so the absence of text is visible without
-  a note.
+- **A page appears to be a scanned image with no text layer.** DocDown performs no OCR, so the page
+  has no text in `content.md`; its images are still extracted (and its page image rendered, with the
+  rendering package), and a note per page says so.
+- **A page's text comes from an OCR layer.** A scanned page whose producer ran OCR carries the
+  recognized text invisibly over the scan. That text is kept as the page's text, and a note says it is
+  only as accurate as the OCR.
+- **Hidden text was left out.** One note per page counts the hidden characters left out, by reason
+  (for example "same color as the background" or "clipped out of view"). The hidden text itself is
+  never quoted.
+- **Page decorations were left out.** One note for the whole document counts the running headers,
+  footers, page numbers, and other page furniture left out.
+- **Table cells were flattened.** A merged cell cannot be represented in a Markdown table; one note
+  counts the cells flattened, in the same words the Word backend uses.
+- **Characters may be missing or wrong.** One note per page counts the private-use characters (which
+  have no standard meaning) and the glyphs with no Unicode mapping; the text written for them may be
+  missing or wrong.
+- **The PDF reader reported problems.** When the PDF reader had to skip or work around something on a
+  page — an operation it could not apply, a font it could not read fully, a stream it could not
+  decode — one note per page (and one for the document as a whole) lists each kind of problem with
+  its count and the reader's code in parentheses, such as `500 drawing operations it could not apply
+  (content.unknown-operator)`. Problems another note already describes are not repeated.
 - **An image could not be decoded.** The remaining images are still extracted, and a note records
   the image-decoding failure.
 - **An image is too large to decode.** An embedded image of any width or height is decoded as long as

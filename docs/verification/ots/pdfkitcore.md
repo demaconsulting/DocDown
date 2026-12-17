@@ -207,3 +207,21 @@ an unreadable result stating the declared pages. Evidence for `DocDown-OTS-PdfKi
 
 Checks the packed tool package carries `DemaConsulting.PdfKit.Core.dll` in each framework folder and nothing under
 `runtimes/`. Evidence for `DocDown-OTS-PdfKitCore`.
+
+#### Issue model
+
+**Tests**: `PdfDocumentExtractor_ExtractAsync_RepeatedContentIssue_ReportsOneAggregatedNote`,
+`DocDownPdf_Extract_PageWithRepeatedContentIssue_ReportsOneAggregatedNote`
+
+Each of the 500 issues of a damaged page carries the kind, severity, stable code, and page that let them be
+aggregated into one note. Evidence for `DocDown-OTS-PdfKitCore-IssueModel`.
+
+#### Image drawing location
+
+**Tests**: `PdfTextExtractor_CollectFigureText_CaptionedFigure_KeysCaptionByImageDrawOperation`,
+`PdfImageExtractor_ExtractAsync_FigureWithCaption_DescribesImageByCaption`,
+`DocDownPdf_Extract_CaptionedFigure_DescribesImageByCaption`
+
+The image PdfKit's image listing returns and the image of the layout figure report the same drawing location, so
+the figure's caption is found under the listed image's key and describes it. Evidence for
+`DocDown-OTS-PdfKitCore-ImageDrawLocation`.

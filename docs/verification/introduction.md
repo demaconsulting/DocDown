@@ -66,8 +66,13 @@ constituent software items, specifically:
   document-metadata extraction; flat, with no subsystems
   - **PdfDocumentExtractor (Unit)** — The backend the engine selects: availability, metadata,
     delegation, the content inventory, and notes
-  - **PdfTextExtractor (Unit)** — Renders a page's glyphs into markdown paragraphs in reading
-    order, with image links and page markers
+  - **PdfTextExtractor (Unit)** — Renders the layout analysis of the pages into markdown in reading
+    order — headings, paragraphs, tables, lists, image links at their figures, and page markers —
+    leaving hidden text and page decorations out with notes
+  - **PdfRegionWriter (Unit)** — Writes a table region as a markdown table and a list region as a
+    markdown list
+  - **PdfIssueNotes (Unit)** — Turns the problems the PDF reader recorded into notes aggregated per
+    page and per code
   - **PdfImageExtractor (Unit)** — Writes the embedded images, labeling how each was produced and
     accounting for every one it could not deliver
   - **PdfAnnotationExtractor (Unit)** — Reads the reviewer commentary a PDF carries as annotations

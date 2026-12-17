@@ -120,8 +120,13 @@ items, specifically:
   extraction; flat, with no subsystems, because there is one architectural boundary here rather than several
   - **PdfDocumentExtractor (Unit)** — The backend the engine selects: availability, metadata,
     delegation, the content inventory, and notes
-  - **PdfTextExtractor (Unit)** — Renders a page's glyphs into markdown paragraphs in reading
-    order, with image links and page markers
+  - **PdfTextExtractor (Unit)** — Renders the layout analysis of the pages into markdown in reading
+    order — headings, paragraphs, tables, lists, image links at their figures, and page markers —
+    leaving hidden text and page decorations out with notes
+  - **PdfRegionWriter (Unit)** — Writes a table region as a markdown table and a list region as a
+    markdown list
+  - **PdfIssueNotes (Unit)** — Turns the problems the PDF reader recorded into notes aggregated per
+    page and per code
   - **PdfImageExtractor (Unit)** — Writes the embedded images, labeling how each was produced and
     accounting for every one it could not deliver
   - **PdfAnnotationExtractor (Unit)** — Reads the reviewer commentary a PDF carries as annotations
@@ -433,7 +438,9 @@ DemaConsulting.DocDown.Pdf/
 ├── PdfDocDownBuilderExtensions.cs   — Unit: the reflection-free AddPdf registration seam
 ├── PdfDocumentExtractor.cs          — Unit: orchestrates PDF extraction, content inventory, and notes
 ├── PdfImageExtractor.cs             — Unit: writes embedded images and records notes when one cannot be delivered
-├── PdfTextExtractor.cs              — Unit: renders a page's glyphs into markdown in reading order
+├── PdfIssueNotes.cs                 — Unit: aggregates the PDF reader's issues into notes per page and code
+├── PdfRegionWriter.cs               — Unit: writes table and list regions as markdown tables and lists
+├── PdfTextExtractor.cs              — Unit: renders the layout analysis into markdown in reading order
 
 DemaConsulting.DocDown.Pdf.Rendering/
 ├── NamespaceDoc.cs                  — Documentation: the namespace summary ApiMark renders

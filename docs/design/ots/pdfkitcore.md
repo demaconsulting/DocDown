@@ -24,8 +24,17 @@ typed annotations, a raw-letter text extractor, and a document writer used to ge
   annotations and their `PdfIssue` defects); `PdfAnnotation.Subtype`, `Contents`, `Title`, and `Index`;
   `PdfIssue.Context["annotationIndex"]` (the damaged entry's position, absent for the `/Annots` value itself); and
   `PdfArray`, `PdfDictionary`, and `PdfName` to read a damaged annotation entry's `/Subtype`
+- The issue model of `PdfIssue`: `Kind` (`PdfIssueKind`), `Severity` (`PdfIssueSeverity`), `Code`,
+  `PageIndex`, and `LimitName`, from `PdfDocument.Issues` and from the layout analysis; `PdfIssueNotes`
+  aggregates them per page and code and never quotes `Message`
+- `PdfHiddenReasons`, `PdfLetter` (`IsHidden`, `HiddenReasons`, `Text`), `PdfTextExtractionOptions`
+  (every member, stated explicitly for the layout analysis, with `HiddenText = PdfHiddenTextHandling.Mark`),
+  `PdfTextNormalizer.Normalize` with `PdfUnicodeNormalization.NFC`, and `PdfTextStatistics`
+  (`PrivateUseCount` and `UnmappedGlyphCount`)
 - `PdfImageExtractor.Extract(PdfPage, PdfImageExtractionOptions?, CancellationToken)`, and on each
-  `PdfPageImage`: `Width`, `Height`, and `Filters`; the listed image and its document are handed to
+  `PdfPageImage`: `Width`, `Height`, `Filters`, and `Location` (`PdfContentLocation.GetPath()`, the drawing
+  operation that painted the image, which keys the image to the layout figure that reports the same location);
+  the listed image and its document are handed to
   `CanvasNet.Pdf`'s image decoder, which reads the image's dictionary and stored data through them
 - `PdfPageImage.TryExportFile(out PdfExportedImage?, out string?)` and the `PdfExportedImage` it returns
   (`Data` and `MediaType`): only an `image/png` result is used — the PNG container PdfKit writes around Flate
@@ -38,7 +47,8 @@ typed annotations, a raw-letter text extractor, and a document writer used to ge
 - The exceptions `PdfException` (with its stable `Code`), `PdfFormatException`, `PdfPasswordException`, and
   `PdfUnsupportedFeatureException` (with its `Feature`), and the `PdfErrorCodes` encryption family
 - `PdfDocument.Create`, `AddPage`, `PdfPage.MediaBox`/`CropBox`, `PdfContentBuilder`, `PdfImage.FromJpeg`/`FromPng`,
-  `StructureBuilder`, and `ToArray`, including `PdfSaveOptions.Encryption` with `PdfEncryptionOptions.Aes256`; the
+  `StructureBuilder` (with `SetCellSpan` and `ListNumbering`), `AddObject`, `Catalog`, `PdfPage.Resources`,
+  `PdfPage.SetContent`, and `ToArray`, including `PdfSaveOptions.Encryption` with `PdfEncryptionOptions.Aes256`; the
   typed annotation builders `PdfPage.AddTextAnnotation`, `AddFreeTextAnnotation`, `AddHighlightAnnotation`, and
   `AddLinkAnnotation` with `PdfMarkupAnnotationOptions`, `PdfTextAnnotationOptions`, and
   `PdfFreeTextAnnotationOptions`; and `PdfDocument.Resolve`, `PdfAnnotation.Dictionary`, and
@@ -89,9 +99,9 @@ cannot be loaded) costs only the metadata and becomes a plain note. Annotation r
 the skipped entries are reported as issues and become a plain note.
 
 **Containment as a risk control.** PdfKit types appear only in `PdfDocumentExtractor.cs`, `PdfTextExtractor.cs`,
-`PdfImageExtractor.cs`, `PdfAnnotationExtractor.cs`, and `PageRenderer.cs`, and in no public signature of either
-package. Reflection tests over the packages' exported types fail the build if any PdfKit type reaches the public
-surface.
+`PdfImageExtractor.cs`, `PdfAnnotationExtractor.cs`, `PdfIssueNotes.cs`, and `PageRenderer.cs`, and in no public
+signature of either package. Reflection tests over the packages' exported types fail the build if any PdfKit type
+reaches the public surface.
 
 **Native assets.** None. `PdfKit.Core`'s package contains no `runtimes/` folder and no unmanaged binary. A library's
 own build output does not contain its NuGet dependencies, so the absence is asserted against the shipped tool

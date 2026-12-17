@@ -42,10 +42,13 @@ The instance is immutable after construction. All run-specific facts live in loc
 - **`ValueTask<ExtractionOutcome> ExtractAsync(DocumentSource source, IExtractionContext context)`**
   - registers the predefined CJK CMaps (`RegisterCjkCMaps`), reports environment facts, buffers the source, opens the
   PDF through `OpenDocument`, selects the requested pages,
-  reports document information and document metadata, delegates image extraction and then text
-  rendering, writes the markdown, reports the content inventory, reports the reviewer comments the
-  selected pages carry, records the repair note through `ReportRepairNote` as its last step (PdfKit
-  can discover damage while content is read), and returns `ExtractionOutcome.Produced`. Preconditions: both arguments
+  reports document information and document metadata, runs the layout analysis
+  (`PdfTextExtractor.Analyze`) and collects the figure text (`PdfTextExtractor.CollectFigureText`)
+  before image extraction, so each image can be described by its figure's caption, then extracts images
+  and renders the text, writes the markdown, reports the content inventory, reports the reviewer
+  comments the selected pages carry, reports PdfKit's issues through `ReportIssueNotes`, records the
+  repair note through `ReportRepairNote` as its last step (PdfKit can discover damage while content is
+  read), and returns `ExtractionOutcome.Produced`. Preconditions: both arguments
   non-null. Postcondition: every output artifact is routed through the sink.
 - **`IEnumerable<SelfTestCase> GetSelfTestCases()`** - returns two cheap-to-enumerate cases: a
   parse round trip that opens the embedded probe document with PdfKit and passes when its first page
@@ -124,13 +127,19 @@ The instance is immutable after construction. All run-specific facts live in loc
   is applied to convert to UTC. A present but non-numeric or half field, an unexpected offset
   character, an out-of-range offset, or an impossible date fails the parse so the date field is
   omitted rather than guessed. Pure.
-- **`ReportContentFeatures`** (private) - records the `pages`, `headings`, `paragraphs`, and, when
-  honestly known, `inline images` content features from the same extraction pass that produced the
-  markdown and images, together with `comments` and `distinct comment authors` counted from the
-  annotations already read. Reviewer commentary leaves `content.md` entirely for
-  `review-comments.md`, so the inventory is the only place the summary says a PDF carries any at
-  all; both counts are declared looked for, so a zero still states that the extraction inspected
-  them. The vocabulary matches what the Word, Excel, and PowerPoint backends report.
+- **`ReportIssueNotes`** (private) - passes PdfKit's issues to `PdfIssueNotes.Report`: the layout
+  analysis's issues (every analyzed page and the document's structure), and the issues
+  `PdfDocument.Issues` recorded while opening the document unless the document was repaired, because
+  the repair note already quotes those; an issue both sources hold is passed once. The context it
+  supplies names the pages the truncation note covers and whether the unreadable-information note was
+  recorded, so `PdfIssueNotes` reports neither again.
+- **`ReportContentFeatures`** (private) - records the `pages`, `headings`, `paragraphs`, `tables`, `list items`, and,
+  when honestly known, `inline images` content features from the same extraction pass that produced the markdown and
+  images, together with `comments` and `distinct comment authors` counted from the annotations already read. Reviewer
+  commentary leaves `content.md` entirely for `review-comments.md`, so the inventory is the only place the summary says
+  a PDF carries any at all; both counts are declared looked for, so a zero still states that the extraction inspected
+  them. The vocabulary matches what the Word, Excel, and PowerPoint backends report; `tables` and `list items` use the
+  Word backend's labels and, like Word's, are not declared looked for, so a zero stays out of the summary.
 - **`ReportReviewComments`** (private) - reports each remark `PdfAnnotationExtractor` read through
   `IExtractionSink.ReportReviewComment`, formatting its
   location as `Page {n}`. The location wording lives here rather than in the annotation extractor
@@ -162,8 +171,9 @@ The self-test cases are the exception to the throw-through rule. Each case conve
 
 ### Dependencies
 
-- **PdfImageExtractor**, **PdfTextExtractor**, and **PdfAnnotationExtractor** - the delegated unit
-  work.
+- **PdfImageExtractor**, **PdfTextExtractor**, **PdfAnnotationExtractor**, and **PdfIssueNotes** - the
+  delegated unit work.
+- **PdfKit.Layout** (OTS) - `PdfLayoutDocument`, the analysis whose issues are reported.
 - **PdfKit.CJK** (OTS) - `PdfKitCjk.Register()`, the explicit registration of the predefined CJK CMaps.
 - **PdfKit.Core** (OTS) - document opening and repair, page access, the PDF document-information
   dictionary, the parser exceptions, and the raw-letter text extraction the self-test uses.

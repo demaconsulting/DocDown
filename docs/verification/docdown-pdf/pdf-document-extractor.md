@@ -33,19 +33,20 @@ Per IEC 62304 Section 5.5.2, a `PdfDocumentExtractor` unit test run passes when 
 supported format, and priority are stable; when the availability probe is cheap, side-effect free, non-throwing, and
 always available for the managed backend; when document information and PDF document metadata are reported from the
 source document; when the text of a CID font that names a predefined CJK CMap and has no ToUnicode map is extracted;
-when parser and page-rendering environment facts are recorded; when a requested page range restricts
-both the extraction and the reviewer comments reported from it; when reviewer annotations are reported as review
-comments located by page and an annotation-free document reports none; when the content inventory reports factual zero
-counts for text-free or page-less inputs; when parser faults, including a missing password, propagate for Core to
-convert into unreadable results, naming encryption only for an encryption refusal and naming the unsupported feature for
-any other, while a document whose user password is empty is extracted like an unencrypted one; when a document from
-which PdfKit reports no page could be recovered, repaired or intact, propagates as a damage fault naming the loss, while
-a valid document declaring no pages is extracted with zero counts; when a document PdfKit repaired with pages recovered
-is extracted with a note stating the repair, a repaired document declaring no pages is extracted with zero counts and a
-note stating the repair and that it declares no pages, and an intact document gets no such note; when an unreadable
-information dictionary leaves the extraction produced with the metadata absent and a note; and when the self-test cases
-report a passing parse round trip and a skipped page-rendering case. Any hidden parser fault, invented count, silent
-partial extraction, or I/O performed by the availability probe is a failure.
+when parser and page-rendering environment facts are recorded; when a requested page range restricts both the extraction
+and the reviewer comments reported from it; when reviewer annotations are reported as review comments located by page
+and an annotation-free document reports none; when the content inventory reports factual zero counts for text-free or
+page-less inputs and counts tables and list items; when PdfKit's issues are reported as one aggregated note per page,
+and a repaired document's issues only in its repair note; when parser faults, including a missing password, propagate
+for Core to convert into unreadable results, naming encryption only for an encryption refusal and naming the unsupported
+feature for any other, while a document whose user password is empty is extracted like an unencrypted one; when a
+document from which PdfKit reports no page could be recovered, repaired or intact, propagates as a damage fault naming
+the loss, while a valid document declaring no pages is extracted with zero counts; when a document PdfKit repaired with
+pages recovered is extracted with a note stating the repair, a repaired document declaring no pages is extracted with
+zero counts and a note stating the repair and that it declares no pages, and an intact document gets no such note; when
+an unreadable information dictionary leaves the extraction produced with the metadata absent and a note; and when the
+self-test cases report a passing parse round trip and a skipped page-rendering case. Any hidden parser fault, invented
+count, silent partial extraction, or I/O performed by the availability probe is a failure.
 
 ### Test Scenarios
 
@@ -137,12 +138,31 @@ write a review artifact. Evidence for `DocDownPdf-PdfDocumentExtractor-ReportsRe
 
 #### Text-free and page-less documents report zero-count inventory
 
-**Tests**: `PdfDocumentExtractor_ExtractAsync_NoTextLayer_WritesImageBackedContentWithZeroTextCounts`,
+**Tests**: `PdfDocumentExtractor_ExtractAsync_NoTextLayer_WritesImageBackedContentWithZeroTextCountsAndScannedPageNote`,
 `PdfDocumentExtractor_ExtractAsync_ZeroPageDocument_ReportsZeroCountInventoryWithoutThrowing`
 
 Proves the extractor reports content-feature counts from the extraction walk itself, including zero
-headings and paragraphs for a scanned page and all-zero counts for a zero-page document. Evidence
-for `DocDownPdf-PdfDocumentExtractor-ReportsContentInventory`.
+headings, paragraphs, tables, and list items for a scanned page (whose only note says it is a scanned
+image with no text layer) and all-zero counts for a zero-page document. Evidence for
+`DocDownPdf-PdfDocumentExtractor-ReportsContentInventory`.
+
+#### Tables and list items are inventoried
+
+**Test**: `PdfDocumentExtractor_ExtractAsync_TablesAndLists_InventoriesTablesAndListItems`
+
+Proves a document with one ruled table reports one table and no list item, and a document with two lists of three
+items reports six list items and no table, under the Word backend's `tables` and `list items` labels. Evidence for
+`DocDownPdf-PdfDocumentExtractor-ReportsContentInventory`.
+
+#### PdfKit's issues are reported once, as aggregated notes
+
+**Tests**: `PdfDocumentExtractor_ExtractAsync_RepeatedContentIssue_ReportsOneAggregatedNote`,
+`PdfDocumentExtractor_ExtractAsync_RepairedDocument_LeavesItsIssuesToTheRepairNote`
+
+Proves a page whose content uses an unknown operator 500 times yields one note counting the 500 issues under their
+code, and that a document PdfKit repaired yields only the repair note, which already quotes its issues. Evidence for
+`DocDownPdf-PdfDocumentExtractor-ReportsParserIssues`, `DocDown-OTS-PdfKitCore-IssueModel`, and
+`DocDown-OTS-PdfKitLayout-Issues`.
 
 #### Comments and their authors are inventoried from a single annotation pass
 
