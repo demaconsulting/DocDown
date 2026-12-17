@@ -89,6 +89,10 @@ chunk that makes exactly that color transparent, each with the stored stream as 
 proves the lossless PNG reaches `images/` with its stored data intact and the manifest label `rewrappedToPng`.
 Evidence for `DocDown-OTS-PdfKitCore-ImageExport`.
 
+DocDown passes the extraction's cancellation token to the export. Cancellation inside the export's Flate validation
+is PdfKit.Core's own verified behavior and is not re-proven here: DocDown has no seam that cancels a validation in
+progress, and an already-cancelled token is observed by DocDown's own check between pages before any export runs.
+
 #### Damaged-data refusal
 
 **Tests**: `PdfImageExtractor_Extract_FlatePredictorImageWithTruncatedData_ReportsUndecodableNotWritten`,
@@ -196,7 +200,8 @@ stable code, that no page could be recovered, so each rejection is downstream ev
 proves it for a file truncated after its header, which the parser repairs and whose page tree declares a page it cannot
 recover; the second for an intact file, needing no repair, whose page tree declares two pages and lists none, so the
 report does not depend on the repair; and the third for a file cut off before its page tree object, which the parser
-repairs without finding any page tree. Each becomes an unreadable result naming the loss. The fourth and fifth prove
+repairs without finding any page tree and still reports that no page could be recovered, so the one code covers that
+case too. Each becomes an unreadable result naming the loss. The fourth and fifth prove
 the distinction: a valid document that declares no pages, and one the parser had to repair that declares no pages,
 carry no such report and are extracted with zero counts. The system test proves the intact-file case end to end, as
 an unreadable result stating the declared pages. Evidence for `DocDown-OTS-PdfKitCore-UnrecoverablePages`.

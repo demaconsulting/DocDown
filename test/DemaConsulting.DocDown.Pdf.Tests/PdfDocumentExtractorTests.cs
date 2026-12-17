@@ -530,9 +530,10 @@ public class PdfDocumentExtractorTests
     ///     convert, not as an empty document.
     /// </summary>
     /// <remarks>
-    ///     The cut takes the page tree object itself, so PdfKit's repair finds no tree and reports
-    ///     that it cannot reach any page (<c>page.access-failure</c>) rather than a declared count it
-    ///     could not recover. The extractor must recognize that error too, and say the file was rebuilt.
+    ///     The cut takes the page tree object itself, so PdfKit's repair finds no tree, reports that it
+    ///     cannot reach any page (<c>page.access-failure</c>), and with it that no page could be
+    ///     recovered (<c>pages.none-recoverable</c>), with no declared count to compare. The extractor
+    ///     must recognize that loss too, and say the file was rebuilt.
     /// </remarks>
     [Fact]
     public async Task PdfDocumentExtractor_ExtractAsync_TruncatedBeforePageTree_PropagatesDamageFaultForCore()

@@ -252,9 +252,9 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     ///         a readable document: reporting it as a produced extraction with nothing in it would
     ///         hide the damage. PdfKit itself tells that case apart from a document that genuinely
     ///         declares no pages, by recording an error-severity issue (see <see cref="IsPageLoss"/>)
-    ///         when the page tree declared or listed pages none of which could be recovered, or when
-    ///         no page tree could be read at all, so that signal is used rather than an inference
-    ///         from the repair flag. A valid document that declares no pages carries no such issue
+    ///         whenever no page could be recovered from a document that is not empty on purpose,
+    ///         whether the page tree declared or listed pages or could not be read at all, so that
+    ///         signal is used rather than an inference from the repair flag. A valid document that declares no pages carries no such issue
     ///         and is extracted with zero counts, and so is a repaired one, whose repair note then
     ///         says it declares no pages. A document that recovered at least one page is
     ///         extracted as far as it goes, and a repair records a note saying so (see
@@ -281,8 +281,8 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
             throw UnsupportedFeatureFault(exception);
         }
 
-        // PdfKit reports, as an error of its own, a page tree that declared or listed pages none of
-        // which could be recovered, and a page tree that could not be read at all
+        // PdfKit reports, as an error of its own, a document from which no page could be recovered,
+        // whether its page tree declared or listed pages or could not be read at all
         if (document.PageCount == 0 && document.Issues.Any(IsPageLoss))
         {
             var message = DescribePageLoss(document);
@@ -299,19 +299,19 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     /// <param name="issue">An issue from the opened document.</param>
     /// <returns>
     ///     <see langword="true"/> for an error-severity issue coded
-    ///     <see cref="PdfErrorCodes.PagesNoneRecoverable"/> (the page tree declared or listed pages,
-    ///     but none could be recovered) or <see cref="PdfErrorCodes.PageAccessFailure"/> (no page
-    ///     tree could be read at all).
+    ///     <see cref="PdfErrorCodes.PagesNoneRecoverable"/>.
     /// </returns>
     /// <remarks>
-    ///     Both codes are needed: a file cut off before its page tree object loses the tree itself,
-    ///     which PdfKit reports as a page-access failure without a declared count to compare. The
-    ///     stable code, not the message prose, identifies the issue. Pure.
+    ///     PdfKit records this one code whenever no page could be recovered from a document that is
+    ///     not empty on purpose: when the page tree declared or listed pages none of which could be
+    ///     recovered, and when no page tree could be read at all — a file cut off before its page
+    ///     tree object, for example — in which case it records
+    ///     <see cref="PdfErrorCodes.PageAccessFailure"/> alongside it. A readable empty page tree
+    ///     carries no such issue. The stable code, not the message prose, identifies the issue. Pure.
     /// </remarks>
     private static bool IsPageLoss(PdfIssue issue) =>
         issue.Severity == PdfIssueSeverity.Error
-        && (string.Equals(issue.Code, PdfErrorCodes.PagesNoneRecoverable, StringComparison.Ordinal)
-            || string.Equals(issue.Code, PdfErrorCodes.PageAccessFailure, StringComparison.Ordinal));
+        && string.Equals(issue.Code, PdfErrorCodes.PagesNoneRecoverable, StringComparison.Ordinal);
 
     /// <summary>
     ///     Builds the explanation for a document from which no page could be recovered.

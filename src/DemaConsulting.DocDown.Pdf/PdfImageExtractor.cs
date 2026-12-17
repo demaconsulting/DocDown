@@ -118,7 +118,7 @@ internal static class PdfImageExtractor
     /// </param>
     /// <param name="sink">The sink every image is written through. Must not be null.</param>
     /// <param name="options">The effective extraction options governing suppression and limits. Must not be null.</param>
-    /// <param name="cancellationToken">A token to observe for cancellation; it is checked between pages, between images, and around each export, and passed into the image listing and decoding.</param>
+    /// <param name="cancellationToken">A token to observe for cancellation; it is checked between pages and between images, and passed into the image listing, the export, and decoding.</param>
     /// <returns>
     ///     The written images with the relative paths to link them by, together with the number of
     ///     images found and written. Returns an empty, zero-count result when embedded-image
@@ -362,7 +362,7 @@ internal static class PdfImageExtractor
     /// </summary>
     /// <param name="image">The image to export.</param>
     /// <param name="decodeOptions">The decoder options, whose pixel limit also bounds the export.</param>
-    /// <param name="cancellationToken">A token observed immediately before and immediately after the export.</param>
+    /// <param name="cancellationToken">Passed to the export, which observes it on entry and while it validates Flate data.</param>
     /// <returns>
     ///     The PNG file's bytes, whose image data is byte-identical to the image's stored compressed
     ///     data; or <see langword="null"/> when no faithful PNG can be made this way and the image
@@ -393,12 +393,10 @@ internal static class PdfImageExtractor
     ///         instead; PdfKit's own export limit is larger and would admit it.
     ///     </para>
     ///     <para>
-    ///         Cancellation is observed immediately before and immediately after the export. The
-    ///         PdfKit release this package pins exports without a cancellation token, so the
-    ///         export's validation itself cannot be interrupted; a later PdfKit release adds a token
-    ///         to the export, but it changes the method's binary signature and is not adopted. A
-    ///         cancellation requested during the export is therefore delayed by at most one image
-    ///         within the pixel budget, which bounds the data the validation inflates. Pure apart
+    ///         Cancellation is passed to PdfKit's export, which checks it on entry and at least once
+    ///         for every megabyte of Flate data it inflates while validating, and throws
+    ///         <see cref="OperationCanceledException"/> rather than reporting a refusal, so a
+    ///         cancelled export is never mistaken for an image that needs the decoder. Pure apart
     ///         from reading the document.
     ///     </para>
     /// </remarks>
@@ -412,10 +410,8 @@ internal static class PdfImageExtractor
             return null;
         }
 
-        // The pinned export takes no token, so cancellation is observed on both sides of it
-        cancellationToken.ThrowIfCancellationRequested();
+        // The export observes the token itself and throws when it is cancelled
         var isExported = image.TryExportFile(out var file, out _, cancellationToken);
-        cancellationToken.ThrowIfCancellationRequested();
 
         // Only a PNG export PdfKit confirmed intact is written; every other outcome is left to the decoder
         if (!isExported

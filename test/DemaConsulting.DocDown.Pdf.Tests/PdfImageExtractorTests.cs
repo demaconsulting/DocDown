@@ -1283,7 +1283,9 @@ public class PdfImageExtractorTests
     /// <remarks>
     ///     The fixture's image is eligible for the lossless export, so without cancellation it would
     ///     be exported and written; cancellation is a caller decision and must propagate rather than
-    ///     be recorded as a decode failure or end in a partial delivery.
+    ///     be recorded as a decode failure or end in a partial delivery. The token is already
+    ///     cancelled, so the extractor's own check between pages stops the work before the export
+    ///     is reached; cancellation inside the export's Flate validation is PdfKit's own behavior.
     /// </remarks>
     [Fact]
     public async Task PdfImageExtractor_Extract_CancelledBeforeExport_ThrowsWithoutWritingImage()

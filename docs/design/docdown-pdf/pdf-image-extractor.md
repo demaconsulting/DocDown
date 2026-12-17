@@ -70,8 +70,8 @@ lives for the duration of one call.
   `image/png` and `RewrappedToPng`; otherwise calls `PdfImageDecoder.Decode` and maps its status
   (see below).
 - **`TryExportPng`** (private) - when the image is within the decode budget (capped at
-  `DecoderMaxPixels`), calls PdfKit's `PdfPageImage.TryExportFile`, observing cancellation
-  immediately before and after it, and accepts the result only when
+  `DecoderMaxPixels`), calls PdfKit's `PdfPageImage.TryExportFile`, passing the cancellation token
+  to it, and accepts the result only when
   PdfKit exported it, which it does only for data it confirmed intact, as an `image/png` file; returns
   a copy of the file bytes, or `null` to send the image to the decoder. See *Lossless PNG export*.
 - **`EncodingOf`** (private) - the last filter of the image's filter chain, or `unknown`.
@@ -135,13 +135,11 @@ reported.
 The export is attempted only for an image within the decode budget (the caller's limit squared, else
 `DecoderDefaultMaxPixels`, and never above the hard cap `DecoderMaxPixels`), so a larger image
 reaches the decoder and is refused for its size exactly as it would be without the export path;
-PdfKit's own export limit is larger and would admit it. Cancellation is observed immediately before
-and immediately after each export, as well as between images and inside the decoder. The export's
-validation itself takes no cancellation token in the PdfKit release this package pins; a later PdfKit
-release adds one, but it changes the export method's binary signature (a binary compiled against the
-pinned release would fail with a missing method), so it is not adopted. A cancellation requested
-during an export is therefore delayed by at most one image within the pixel budget, which bounds the
-data the validation inflates. The exported
+PdfKit's own export limit is larger and would admit it. The cancellation token is passed to the
+export, which checks it on entry and at least once for every megabyte of Flate data it inflates while
+validating, and throws `OperationCanceledException` rather than reporting a refusal, so a cancelled
+export is never mistaken for an image that needs the decoder; cancellation is also observed between
+images and inside the decoder. The exported
 PNG is copied out of PdfKit's buffer, so the compressed data is held once beyond the document's own
 copy while it is written.
 
@@ -212,14 +210,14 @@ byte-deterministic.
 Null arguments are rejected with `ArgumentNullException` as caller errors. An image that cannot be decoded or exceeds a
 caller-supplied size limit is recorded in the accounting, reported as a note, and the walk continues. `TryExportFile`
 reports a refusal rather than throwing, including its refusal of damaged data, which only sends that image to the
-decoder. Cancellation is observed per page, between images, immediately before and after each `TryExportFile` call
-(whose validation cannot itself be interrupted; see *Lossless PNG export*), by the image listing and decoder, and
-propagates as `OperationCanceledException`.
+decoder. Cancellation is observed per page, between images, inside each `TryExportFile` call's Flate validation, by
+the image listing and decoder, and propagates as `OperationCanceledException`.
 
 ### Dependencies
 
 - **PdfKit.Core** (OTS) - `PdfImageExtractor.Extract`, and on each `PdfPageImage` its `Width`,
   `Height`, `Filters`, and `Location` (`PdfContentLocation.GetPath()`), and `TryExportFile` with the
+  extraction's cancellation token and the
   `PdfExportedImage` it returns (`Data` and `MediaType`).
 - **PdfTextExtractor** - supplies the figure text through `CollectFigureText`. See *PdfTextExtractor
   Design*.

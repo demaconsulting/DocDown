@@ -196,8 +196,9 @@ parser's issue text without doubled punctuation, rather than as an empty extract
 
 The first fixture is an intact file, needing no repair, whose page tree declares two pages and lists
 only a string; PdfKit reports that no page could be recovered. The second is a file cut off where its
-page tree object begins, which PdfKit repairs without finding any page tree and reports that it
-cannot reach any page. Prove both surface as an `InvalidDataException` naming the damage and that no
+page tree object begins, which PdfKit repairs without finding any page tree and reports that no
+page could be recovered, alongside that it cannot reach any page. Prove both surface as an
+`InvalidDataException` naming the damage and that no
 page could be recovered, rather than as an empty extraction: the first states that the page tree
 declares 2 pages and quotes PdfKit's issue text without doubled punctuation, so the decision does
 not depend on the repair flag; the second states that the cross-reference data was rebuilt and claims

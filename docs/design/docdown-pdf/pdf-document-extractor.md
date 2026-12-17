@@ -66,9 +66,9 @@ The instance is immutable after construction. All run-specific facts live in loc
   `Code`, again with the parser's exception as the inner exception, so such a document is never
   reported as encrypted. A
   document that opens with no page and carries PdfKit's own report that no page could be recovered
-  (`IsPageLoss`: an `Error`-severity issue coded `pages.none-recoverable`, for a page tree that
-  declared or listed pages none of which could be recovered, or `page.access-failure`, for a page
-  tree that could not be read at all) is disposed and rejected with an `InvalidDataException` built
+  (`IsPageLoss`: an `Error`-severity issue coded `pages.none-recoverable`, which PdfKit records whether
+  the page tree declared or listed pages none of which could be recovered or could not be read at
+  all) is disposed and rejected with an `InvalidDataException` built
   by `DescribePageLoss`, so a truncated or broken file is unreadable rather than an empty extraction,
   whether or not PdfKit had to repair it. A valid document that declares no pages carries no such
   issue and is extracted with zero counts, and so is a file PdfKit had to repair that declares no
@@ -77,10 +77,10 @@ The instance is immutable after construction. All run-specific facts live in loc
   extracted as far as it was recovered, with the note `ReportRepairNote` records when it was
   repaired. A `PdfFormatException` propagates unchanged.
 - **`IsPageLoss`** (private) - true for an `Error`-severity `PdfIssue` whose `Code` is
-  `PdfErrorCodes.PagesNoneRecoverable` or `PdfErrorCodes.PageAccessFailure`. Both are needed: a file
-  cut off before its page tree object loses the tree itself, which PdfKit reports as a page-access
-  failure with no declared count, not as an unrecoverable declared count. The stable code, never the
-  message prose, identifies the issue.
+  `PdfErrorCodes.PagesNoneRecoverable`. PdfKit records this one code whenever no page could be
+  recovered from a document that is not empty on purpose, including a file cut off before its page
+  tree object, which loses the tree itself and has no declared count; PdfKit then records
+  `page.access-failure` alongside it. The stable code, never the message prose, identifies the issue.
 - **`DescribePageLoss`** (private) - the explanation for such a document, built before it is
   disposed: `The PDF is damaged: {its page tree declares N page(s), but }no page could be recovered
   from it{, even after its cross-reference data was rebuilt}{ (PdfKit's issues)}.` The declared-count

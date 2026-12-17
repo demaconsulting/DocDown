@@ -1442,8 +1442,9 @@ public static class PdfFixtures
     ///     The file is cut where the page tree object begins, so it has no cross-reference table and
     ///     its catalog names a page tree that no longer exists. PdfKit repairs it by scanning the
     ///     file, finds no page tree at all, and reports that it cannot reach any page
-    ///     (<c>page.access-failure</c>), without a declared page count to compare. Assembled byte by
-    ///     byte, because PdfKit's writer cannot write a truncated file.
+    ///     (<c>page.access-failure</c>) and, with it, that no page could be recovered
+    ///     (<c>pages.none-recoverable</c>), without a declared page count to compare. Assembled byte
+    ///     by byte, because PdfKit's writer cannot write a truncated file.
     /// </remarks>
     public static byte[] TruncatedBeforePageTree()
     {
