@@ -1421,7 +1421,7 @@ public class PdfImageExtractorTests
     {
         using var document = PdfFixtures.Open(bytes);
         var image = Assert.Single(global::DemaConsulting.PdfKit.PdfImageExtractor.Extract(document.Pages[0], null, Ct));
-        Assert.True(image.TryExportFile(out var file, out var reason), $"the fixture's image cannot be exported: {reason}");
+        Assert.True(image.TryExportFile(out var file, out var reason, Ct), $"the fixture's image cannot be exported: {reason}");
         Assert.Equal("image/png", file?.MediaType);
     }
 

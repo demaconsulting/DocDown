@@ -414,7 +414,7 @@ internal static class PdfImageExtractor
 
         // The pinned export takes no token, so cancellation is observed on both sides of it
         cancellationToken.ThrowIfCancellationRequested();
-        var isExported = image.TryExportFile(out var file, out _);
+        var isExported = image.TryExportFile(out var file, out _, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
         // Only a PNG export PdfKit confirmed intact is written; every other outcome is left to the decoder
