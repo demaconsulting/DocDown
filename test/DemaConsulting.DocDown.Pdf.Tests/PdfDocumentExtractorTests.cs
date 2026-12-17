@@ -294,6 +294,16 @@ public class PdfDocumentExtractorTests
             },
             feature =>
             {
+                Assert.Equal("tables", feature.Label);
+                Assert.Equal(0, feature.Count);
+            },
+            feature =>
+            {
+                Assert.Equal("list items", feature.Label);
+                Assert.Equal(0, feature.Count);
+            },
+            feature =>
+            {
                 Assert.Equal("inline images", feature.Label);
                 Assert.Equal(1, feature.Count);
             },
@@ -307,6 +317,28 @@ public class PdfDocumentExtractorTests
                 Assert.Equal("distinct comment authors", feature.Label);
                 Assert.Equal(0, feature.Count);
             });
+    }
+
+    /// <summary>
+    ///     Proves the tables and list items written to the content are counted in the inventory
+    ///     under the Word backend's labels.
+    /// </summary>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_TablesAndLists_InventoriesTablesAndListItems()
+    {
+        // Arrange: a document with one ruled table, and one with two lists of three items each
+        var tableSink = new RecordingSink();
+        var listSink = new RecordingSink();
+
+        // Act: extract both
+        await ExtractAsync(PdfFidelityFixtures.WithRuledTable(), tableSink);
+        await ExtractAsync(PdfFidelityFixtures.WithUntaggedLists(), listSink);
+
+        // Assert: one table, and six list items
+        Assert.Equal(1, Assert.Single(tableSink.ContentFeatures, feature => feature.Label == "tables").Count);
+        Assert.Equal(0, Assert.Single(tableSink.ContentFeatures, feature => feature.Label == "list items").Count);
+        Assert.Equal(6, Assert.Single(listSink.ContentFeatures, feature => feature.Label == "list items").Count);
+        Assert.Equal(0, Assert.Single(listSink.ContentFeatures, feature => feature.Label == "tables").Count);
     }
 
     /// <summary>
@@ -368,6 +400,16 @@ public class PdfDocumentExtractorTests
             feature =>
             {
                 Assert.Equal("paragraphs", feature.Label);
+                Assert.Equal(0, feature.Count);
+            },
+            feature =>
+            {
+                Assert.Equal("tables", feature.Label);
+                Assert.Equal(0, feature.Count);
+            },
+            feature =>
+            {
+                Assert.Equal("list items", feature.Label);
                 Assert.Equal(0, feature.Count);
             },
             feature =>

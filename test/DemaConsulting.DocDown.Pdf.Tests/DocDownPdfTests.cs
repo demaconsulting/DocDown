@@ -719,6 +719,94 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves a tagged table with merged cells is written as a markdown table, caption first, and
+    ///     its flattened cells are noted and its table counted.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_TaggedTableWithMergedCells_RendersMarkdownTableWithFlattenedNote()
+    {
+        // Arrange: a tagged, captioned table with a row span, a column span, and a pipe in a cell
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "table.pdf", PdfFidelityFixtures.WithTaggedTableWithMergedCells());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the caption line, then the table
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(
+            PdfFidelityFixtures.TaggedTableCaption + "\n\n"
+            + "| Region | Q1 | Q2 |\n| --- | --- | --- |\n| North | 10 | 12\\|14 |\n|  | Pending review |  |\n",
+            content,
+            StringComparison.Ordinal);
+
+        // Assert: the flattened cells are noted as the Word backend notes them, and the table is counted
+        Assert.Equal(
+            "2 merged or nested table cells were flattened because GitHub-flavored markdown cannot represent that table structure.",
+            Assert.Single(result.Notes).Message);
+        using var manifest = await ReadManifestAsync(scratch);
+        Assert.Contains("tables", manifest.RootElement.ToString(), StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves an untagged table drawn as a ruled grid is written as a markdown table.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_UntaggedRuledTable_RendersMarkdownTable()
+    {
+        // Arrange: an untagged page with a stroked three-by-three grid
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "ruled.pdf", PdfFidelityFixtures.WithRuledTable());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the grid is a markdown table between its paragraphs, and nothing needed a note
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(
+            "offices.\n\n| Office | Staff | Code |\n| --- | --- | --- |\n| Berlin | 42 | a\\|b |\n| Madrid | 17 | c |\n\nThe paragraph after",
+            content,
+            StringComparison.Ordinal);
+        Assert.Empty(result.Notes);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves tagged and untagged lists are written as markdown lists, with meaningful labels
+    ///     kept and nested lists indented.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_TaggedAndUntaggedLists_RendersMarkdownLists()
+    {
+        // Arrange: one tagged and one untagged document with lists
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var tagged = WriteFixture(temp, "tagged.pdf", PdfFidelityFixtures.WithTaggedLists());
+        var untagged = WriteFixture(temp, "untagged.pdf", PdfFidelityFixtures.WithUntaggedLists());
+
+        // Act: extract both
+        await engine.ExtractAsync(tagged, Path.Join(temp.Path, "tagged"), FixedOptions(), Ct);
+        await engine.ExtractAsync(untagged, Path.Join(temp.Path, "untagged"), FixedOptions(), Ct);
+
+        // Assert: the tagged lists keep "a)" and nest the bullets; the untagged ones are numbered and bulleted
+        var taggedContent = await File.ReadAllTextAsync(Path.Join(temp.Path, "tagged", "content.md"), Ct);
+        Assert.Contains(
+            "1. a) Prepare the lettered agenda\n2. b) Review the lettered minutes\n   - Nested bullet about attendance\n",
+            taggedContent,
+            StringComparison.Ordinal);
+        Assert.Contains("1. First numbered step\n2. Second numbered step\n", taggedContent, StringComparison.Ordinal);
+        var untaggedContent = await File.ReadAllTextAsync(Path.Join(temp.Path, "untagged", "content.md"), Ct);
+        Assert.Contains("1. Open the cover\n2. Remove the old filter\n3. Insert the new filter\n", untaggedContent, StringComparison.Ordinal);
+        Assert.Contains("- Wear gloves\n- Keep the manual\n- Recycle the old filter\n", untaggedContent, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(Path.Join(temp.Path, "untagged"));
+    }
+
+    /// <summary>
     ///     Proves a page-rendering request produces a plain note and no rendered page images.
     /// </summary>
     [Fact]

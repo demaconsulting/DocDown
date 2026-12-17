@@ -110,6 +110,9 @@ public static class PdfFidelityFixtures
     /// <summary>The first line of the OCR layer <see cref="WithOcrLayer"/> draws invisibly over its scan.</summary>
     public const string OcrLayerLine = "Recognized invoice number 4711 for Acme";
 
+    /// <summary>The caption <see cref="WithTaggedTableWithMergedCells"/> declares for its table.</summary>
+    public const string TaggedTableCaption = "Table 1: Quarterly figures";
+
     /// <summary>The 8x8 opaque PNG the image fixtures embed.</summary>
     private const string PngBase64 =
         "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAF0lEQVR4nGNkYGhQYGDARCwgAhsYnBIAaG8CXsbfrCgAAAAASUVORK5CYII=";
@@ -208,11 +211,222 @@ public static class PdfFidelityFixtures
     }
 
     /// <summary>
+    ///     Builds a one-page tagged PDF with a captioned table whose header row is made of header
+    ///     cells and whose body has a cell spanning two rows and a cell spanning two columns.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The grid is three columns by three rows: the header row (<c>Region</c>, <c>Q1</c>,
+    ///     <c>Q2</c>), a row whose first cell <c>North</c> spans two rows and whose last cell holds a
+    ///     pipe (<c>12|14</c>), and a row whose cell <c>Pending review</c> spans the last two columns.
+    ///     Markdown flattens two cells: the one the row span covers and the one the column span
+    ///     covers.
+    /// </remarks>
+    public static byte[] WithTaggedTableWithMergedCells()
+    {
+        using var document = NewDocument("DocDown Tagged Table");
+        var page = document.AddPage(PdfPageSize.A4);
+        var structure = document.StructureBuilder;
+        var root = structure.BeginElement(PdfStandardStructureType.Document);
+        var content = page.BeginContent();
+
+        var table = root.BeginChild(PdfStandardStructureType.Table);
+        Tagged(content, table.BeginChild(PdfStandardStructureType.Caption), TaggedTableCaption, 40, 720);
+
+        var header = table.BeginChild(PdfStandardStructureType.TR);
+        Tagged(content, header.BeginChild(PdfStandardStructureType.TH), "Region", 40, 690);
+        Tagged(content, header.BeginChild(PdfStandardStructureType.TH), "Q1", 200, 690);
+        Tagged(content, header.BeginChild(PdfStandardStructureType.TH), "Q2", 360, 690);
+        header.End();
+
+        var first = table.BeginChild(PdfStandardStructureType.TR);
+        var spanningRows = first.BeginChild(PdfStandardStructureType.TD);
+        spanningRows.SetCellSpan(2, 1);
+        Tagged(content, spanningRows, "North", 40, 665);
+        Tagged(content, first.BeginChild(PdfStandardStructureType.TD), "10", 200, 665);
+        Tagged(content, first.BeginChild(PdfStandardStructureType.TD), "12|14", 360, 665);
+        first.End();
+
+        var second = table.BeginChild(PdfStandardStructureType.TR);
+        var spanningColumns = second.BeginChild(PdfStandardStructureType.TD);
+        spanningColumns.SetCellSpan(1, 2);
+        Tagged(content, spanningColumns, "Pending review", 200, 640);
+        second.End();
+
+        table.End();
+        Tagged(content, root.BeginChild(PdfStandardStructureType.P), "A paragraph after the table.", 40, 600);
+        content.Finish();
+        root.End();
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Builds a one-page untagged PDF with a table drawn as a stroked grid of three columns and
+    ///     three rows, a paragraph above it and a paragraph below it.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The ruled-table case: nothing declares the table, so only the ruling lines tell PdfKit it
+    ///     is one. One cell holds a pipe (<c>a|b</c>) that must be escaped in the markdown table.
+    /// </remarks>
+    public static byte[] WithRuledTable() => Build("DocDown Ruled Table", content =>
+    {
+        ShowText(content, "The figures below come from the regional offices.", 12, 40, 760);
+        double[] columns = [40, 200, 360, 520];
+        double[] rows = [720, 695, 670, 645];
+        content.SetLineWidth(0.75);
+        foreach (var x in columns)
+        {
+            content.MoveTo(x, rows[0]).LineTo(x, rows[^1]);
+        }
+
+        foreach (var y in rows)
+        {
+            content.MoveTo(columns[0], y).LineTo(columns[^1], y);
+        }
+
+        content.Stroke();
+        string[][] cells =
+        [
+            ["Office", "Staff", "Code"],
+            ["Berlin", "42", "a|b"],
+            ["Madrid", "17", "c"]
+        ];
+        for (var row = 0; row < cells.Length; row++)
+        {
+            for (var column = 0; column < cells[row].Length; column++)
+            {
+                ShowText(content, cells[row][column], 11, columns[column] + 6, rows[row] - 17);
+            }
+        }
+
+        ShowText(content, "The paragraph after the table closes the page.", 12, 40, 600);
+    });
+
+    /// <summary>
+    ///     Builds a one-page tagged PDF with a lettered list whose second item holds a nested bulleted
+    ///     list, followed by a decimal list.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The lettered list declares <c>/LowerAlpha</c> numbering and labels <c>a)</c> and <c>b)</c>,
+    ///     which carry meaning and must be kept; the nested list declares <c>/Disc</c> and a bullet
+    ///     label, which says nothing a markdown marker does not; the decimal list's labels <c>1.</c>
+    ///     and <c>2.</c> become markdown's own numbers.
+    /// </remarks>
+    public static byte[] WithTaggedLists()
+    {
+        using var document = NewDocument("DocDown Tagged Lists");
+        var page = document.AddPage(PdfPageSize.A4);
+        var root = document.StructureBuilder.BeginElement(PdfStandardStructureType.Document);
+        var content = page.BeginContent();
+
+        var lettered = root.BeginChild(PdfStandardStructureType.L);
+        lettered.ListNumbering = PdfStructureListNumbering.LowerAlpha;
+        TaggedItem(content, lettered, "a)", "Prepare the lettered agenda", 700);
+        var second = TaggedItem(content, lettered, "b)", "Review the lettered minutes", 680, keepOpen: true);
+        var nested = second.BeginChild(PdfStandardStructureType.L);
+        nested.ListNumbering = PdfStructureListNumbering.Disc;
+        TaggedItem(content, nested, "\u2022", "Nested bullet about attendance", 660, indent: 40);
+        TaggedItem(content, nested, "\u2022", "Nested bullet about actions", 640, indent: 40);
+        nested.End();
+        second.End();
+        lettered.End();
+
+        var numbered = root.BeginChild(PdfStandardStructureType.L);
+        numbered.ListNumbering = PdfStructureListNumbering.Decimal;
+        TaggedItem(content, numbered, "1.", "First numbered step", 600);
+        TaggedItem(content, numbered, "2.", "Second numbered step", 580);
+        numbered.End();
+
+        content.Finish();
+        root.End();
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Builds a one-page untagged PDF with a numbered list and a bulleted list between paragraphs.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The geometric-list case: only the labels at a shared left edge and the indented text
+    ///     beside them tell PdfKit these lines are lists.
+    /// </remarks>
+    public static byte[] WithUntaggedLists() => Build("DocDown Untagged Lists", content =>
+    {
+        ShowText(content, "Follow these steps in order.", 12, 40, 760);
+        string[] steps = ["Open the cover", "Remove the old filter", "Insert the new filter"];
+        for (var index = 0; index < steps.Length; index++)
+        {
+            var y = 730 - (index * 18);
+            ShowText(content, $"{index + 1}.", 12, 50, y);
+            ShowText(content, steps[index], 12, 70, y);
+        }
+
+        ShowText(content, "Remember these points as well.", 12, 40, 660);
+        string[] points = ["Wear gloves", "Keep the manual", "Recycle the old filter"];
+        for (var index = 0; index < points.Length; index++)
+        {
+            var y = 630 - (index * 18);
+            ShowText(content, "\u2022", 12, 50, y);
+            ShowText(content, points[index], 12, 70, y);
+        }
+
+        ShowText(content, "The page ends with a closing paragraph.", 12, 40, 560);
+    });
+
+    /// <summary>
     ///     Gets the PNG the image fixtures embed.
     /// </summary>
     /// <returns>A fresh copy of the PNG bytes.</returns>
     /// <remarks>Pure apart from the allocation.</remarks>
     public static byte[] PngBytes() => Convert.FromBase64String(PngBase64);
+
+    /// <summary>
+    ///     Draws one tagged line of text as the content of a structure element, and ends the element.
+    /// </summary>
+    /// <param name="content">The content stream to draw into.</param>
+    /// <param name="element">The element the text belongs to.</param>
+    /// <param name="text">The text.</param>
+    /// <param name="x">The x coordinate of the baseline start, in points.</param>
+    /// <param name="y">The y coordinate of the baseline, in points.</param>
+    /// <remarks>Side effect: draws and ends the element.</remarks>
+    private static void Tagged(PdfContentBuilder content, PdfStructureElementBuilder element, string text, double x, double y)
+    {
+        using (content.Tag(element))
+        {
+            ShowText(content, text, 11, x, y);
+        }
+
+        element.End();
+    }
+
+    /// <summary>
+    ///     Draws one tagged list item: its label and its body on one line.
+    /// </summary>
+    /// <param name="content">The content stream to draw into.</param>
+    /// <param name="list">The list the item belongs to.</param>
+    /// <param name="label">The label text.</param>
+    /// <param name="body">The body text.</param>
+    /// <param name="y">The y coordinate of the baseline, in points.</param>
+    /// <param name="indent">How far the item is indented from the list's left edge, in points.</param>
+    /// <param name="keepOpen">Whether the item is left open so a nested list can be added to it.</param>
+    /// <returns>The item element.</returns>
+    /// <remarks>Side effect: draws and, unless asked not to, ends the item.</remarks>
+    private static PdfStructureElementBuilder TaggedItem(
+        PdfContentBuilder content, PdfStructureElementBuilder list, string label, string body, double y,
+        double indent = 0, bool keepOpen = false)
+    {
+        var item = list.BeginChild(PdfStandardStructureType.LI);
+        Tagged(content, item.BeginChild(PdfStandardStructureType.Lbl), label, 50 + indent, y);
+        Tagged(content, item.BeginChild(PdfStandardStructureType.LBody), body, 75 + indent, y);
+        if (!keepOpen)
+        {
+            item.End();
+        }
+
+        return item;
+    }
 
     /// <summary>
     ///     Adds a plain Helvetica font.

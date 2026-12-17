@@ -8,8 +8,9 @@ namespace DemaConsulting.DocDown.Pdf;
 
 /// <summary>
 ///     Turns PdfKit's layout analysis of the selected pages into markdown in reading order —
-///     headings, paragraphs, and the links to the images extracted from each page — and records
-///     plain notes for the hidden text it left out and the pages it could not read as text.
+///     headings, paragraphs, tables, lists, and the links to the images extracted from each page —
+///     and records plain notes for the hidden text it left out, the pages it could not read as text,
+///     and the table cells markdown flattened.
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -28,7 +29,9 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         counted, by reason, in one note per page, without ever quoting it; the one exception is
 ///         the invisible OCR text layer of a scanned page, which is that page's only text and is
 ///         kept with a note saying where it came from. A page that is a scanned image with no text
-///         layer gets a note saying so. Headers, footers, and page numbers PdfKit recognizes as
+///         layer gets a note saying so. Tables and lists, tagged or found from the page geometry,
+///         are written as markdown tables and lists where they are read (see
+///         <see cref="PdfRegionWriter"/>). Headers, footers, and page numbers PdfKit recognizes as
 ///         decorations are still written to the page.
 ///     </para>
 ///     <para>
@@ -80,8 +83,9 @@ internal static class PdfTextExtractor
     ///         the content contract of this backend. Tagged structure is used where it is usable
     ///         (<see cref="PdfLayoutMode.Automatic"/>, with PdfKit's default structure-coverage
     ///         threshold, which is what a null <see cref="PdfLayoutOptions.Reading"/> selects).
-    ///         Tables and lists are not detected from geometry, and <c>/Artifact</c> content stays in
-    ///         the body. Images are analyzed as figures, which is what lets PdfKit tell a page that is
+    ///         Tables and lists come from the tags of a tagged page and from ruling lines, aligned
+    ///         whitespace, and list labels on an untagged one; <c>/Artifact</c> content stays in the
+    ///         body. Images are analyzed as figures, which is what lets PdfKit tell a page that is
     ///         only a scanned image from an empty one; the image links themselves are still placed per
     ///         page from the image extractor's results. Every grouping, reading order, and
     ///         header-and-footer option keeps PdfKit's stated default.
@@ -98,9 +102,14 @@ internal static class PdfTextExtractor
     {
         Mode = PdfLayoutMode.Automatic,
         Reading = null,
-        RegionDetection = PdfLayoutRegionDetection.Tagged,
+        RegionDetection = PdfLayoutRegionDetection.TaggedThenGeometric,
         StructuredRegions = true,
-        GeometricRegions = PdfGeometricRegionOptions.Default,
+        GeometricRegions = PdfGeometricRegionOptions.Default with
+        {
+            DetectRuledTables = true,
+            DetectWhitespaceTables = true,
+            DetectLists = true
+        },
         HonorArtifacts = false,
         IncludeImages = true,
         MaxLettersPerPage = 250_000,
@@ -136,8 +145,9 @@ internal static class PdfTextExtractor
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="document"/> or <paramref name="pages"/> is <see langword="null"/>.</exception>
     /// <remarks>
     ///     The selected pages are analyzed in one call, which lets PdfKit recognize the headers and
-    ///     footers that repeat across them. An empty selection is not analyzed, because a null page
-    ///     list would mean every page to PdfKit. Pure apart from reading the document.
+    ///     footers that repeat across them and join a table that continues onto the next page. An
+    ///     empty selection is not analyzed, because a null page list would mean every page to
+    ///     PdfKit. Pure apart from reading the document.
     /// </remarks>
     internal static PdfLayoutDocument? Analyze(
         PdfDocument document, IReadOnlyList<PdfPage> pages, CancellationToken cancellationToken)
@@ -170,14 +180,16 @@ internal static class PdfTextExtractor
     ///     <para>
     ///         Emits a <c>&lt;!-- docdown:page N --&gt;</c> marker before each page's content, so a
     ///         consumer can map any passage back to its source page, then the page's header
-    ///         decorations, its body blocks in reading order as headings or paragraphs, its other
-    ///         decorations, and the links to its images.
+    ///         decorations, its body in reading order (a table or list where it is read, and every
+    ///         other block as a heading or paragraph), its other decorations, and the links to its
+    ///         images.
     ///     </para>
     ///     <para>
     ///         Records, per page, a note counting the hidden characters left out by reason, a note
     ///         when the page's text is an OCR layer, and a note when the page is a scanned image with
-    ///         no text; and, for the document, a note naming the pages a text limit cut short. Side
-    ///         effect: records those notes on the sink; otherwise reads only.
+    ///         no text; and, for the document, a note naming the pages a text limit cut short and a
+    ///         note counting the table cells markdown flattened. Side effect: records those notes on
+    ///         the sink; otherwise reads only.
     ///     </para>
     /// </remarks>
     internal static PdfTextResult Extract(
@@ -221,11 +233,12 @@ internal static class PdfTextExtractor
         }
 
         ReportTruncatedPagesNote(sink, tally.TruncatedPageIndexes, layout.Pages.Count);
+        ReportFlattenedTableCellsNote(sink, tally.FlattenedCellCount);
         return tally.ToResult(markdown.ToString());
     }
 
     /// <summary>
-    ///     Appends one page's text and image links.
+    ///     Appends one page's text, tables, lists, and image links.
     /// </summary>
     /// <param name="markdown">The builder to append to.</param>
     /// <param name="page">The analyzed page to render.</param>
@@ -233,11 +246,13 @@ internal static class PdfTextExtractor
     /// <param name="images">All extracted images, filtered here by page.</param>
     /// <param name="tally">The running document counts.</param>
     /// <remarks>
-    ///     Writes the page's header decorations first, then its body blocks in reading order, then
-    ///     every other decoration (footers, page numbers, margin text), so text PdfKit sets apart as
-    ///     page furniture still reaches the output in the place a reader meets it; the page's image
-    ///     links close it. Side effect: appends to <paramref name="markdown"/> and updates
-    ///     <paramref name="tally"/>.
+    ///     Writes the page's header decorations first, then its body in reading order, then every
+    ///     other decoration (footers, page numbers, margin text), so text PdfKit sets apart as page
+    ///     furniture still reaches the output in the place a reader meets it; the page's image links
+    ///     close it. Every block a region holds and every caption block of a table is consumed, so no
+    ///     text is written twice; a region is written where its first item (or its caption, when the
+    ///     caption comes first) is read. Side effect: appends to <paramref name="markdown"/> and
+    ///     updates <paramref name="tally"/>.
     /// </remarks>
     private static void AppendPage(
         StringBuilder markdown, PdfLayoutPage page, PageTextReader reader, IReadOnlyList<PdfExtractedImage> images,
@@ -246,9 +261,25 @@ internal static class PdfTextExtractor
         AppendDecorations(
             markdown, page.Decorations.Where(decoration => decoration.Kind == PdfLayoutDecorationKind.Header), reader, tally);
 
-        foreach (var block in page.Blocks)
+        var consumed = new HashSet<PdfLayoutItem>(ReferenceEqualityComparer.Instance);
+        var regionsByStart = MapRegionsByStart(page, consumed);
+        foreach (var item in page.Items)
         {
-            AppendBlock(markdown, block, reader, tally);
+            if (regionsByStart.Remove(item.ReadingIndex, out var regions))
+            {
+                AppendRegions(markdown, regions, reader, tally);
+            }
+
+            if (item is PdfLayoutBlock block && !consumed.Contains(block))
+            {
+                AppendBlock(markdown, block, reader, tally);
+            }
+        }
+
+        // A region whose start the walk did not meet is still written rather than lost
+        foreach (var regions in regionsByStart.OrderBy(entry => entry.Key).Select(entry => entry.Value))
+        {
+            AppendRegions(markdown, regions, reader, tally);
         }
 
         AppendDecorations(
@@ -257,6 +288,93 @@ internal static class PdfTextExtractor
         foreach (var image in images.Where(image => image.PageNumber == page.PageIndex + 1))
         {
             AppendImageLink(markdown, image);
+        }
+    }
+
+    /// <summary>
+    ///     Maps each region of a page to the reading index it is written at, and consumes its items.
+    /// </summary>
+    /// <param name="page">The page whose regions are mapped.</param>
+    /// <param name="consumed">The set of items that must not be written again, filled here.</param>
+    /// <returns>The regions, keyed by the reading index of their first item or caption block.</returns>
+    /// <remarks>
+    ///     A table's caption found from geometry is a body block of its own and may be read before
+    ///     the table, so the table is written there, caption first. Side effect: fills
+    ///     <paramref name="consumed"/>.
+    /// </remarks>
+    private static Dictionary<int, List<PdfLayoutRegion>> MapRegionsByStart(
+        PdfLayoutPage page, HashSet<PdfLayoutItem> consumed)
+    {
+        var regionsByStart = new Dictionary<int, List<PdfLayoutRegion>>();
+        foreach (var region in page.Regions)
+        {
+            var start = region.FirstItemIndex;
+            consumed.UnionWith(region.ContentItems);
+            if (region is PdfLayoutTable table)
+            {
+                consumed.UnionWith(table.CaptionBlocks);
+                start = table.CaptionBlocks
+                    .Select(block => block.ReadingIndex)
+                    .Where(index => index >= 0)
+                    .Append(start)
+                    .Min();
+            }
+
+            if (!regionsByStart.TryGetValue(start, out var regions))
+            {
+                regions = [];
+                regionsByStart[start] = regions;
+            }
+
+            regions.Add(region);
+        }
+
+        return regionsByStart;
+    }
+
+    /// <summary>
+    ///     Appends tables and lists as markdown.
+    /// </summary>
+    /// <param name="markdown">The builder to append to.</param>
+    /// <param name="regions">The regions to append, in reading order.</param>
+    /// <param name="reader">The page's visible-text reader.</param>
+    /// <param name="tally">The running document counts.</param>
+    /// <remarks>
+    ///     A table is counted once however many pages it spans, by its structure path; a region with
+    ///     no visible text writes nothing. Side effect: appends to <paramref name="markdown"/> and
+    ///     updates <paramref name="tally"/>.
+    /// </remarks>
+    private static void AppendRegions(
+        StringBuilder markdown, List<PdfLayoutRegion> regions, PageTextReader reader, DocumentTally tally)
+    {
+        foreach (var region in regions)
+        {
+            switch (region)
+            {
+                case PdfLayoutTable table:
+                    var rendered = PdfRegionWriter.WriteTable(table, reader.VisibleText);
+                    tally.FlattenedCellCount += rendered.FlattenedCells;
+                    if (rendered.Markdown.Length > 0)
+                    {
+                        markdown.Append(rendered.Markdown).Append('\n');
+                        tally.TablePaths.Add(table.StructurePath);
+                    }
+
+                    break;
+
+                case PdfLayoutList list:
+                    var items = PdfRegionWriter.WriteList(list, reader.VisibleText);
+                    if (items.Markdown.Length > 0)
+                    {
+                        markdown.Append(items.Markdown).Append('\n');
+                        tally.ListItemCount += items.ItemCount;
+                    }
+
+                    break;
+
+                default:
+                    break;
+            }
         }
     }
 
@@ -452,6 +570,27 @@ internal static class PdfTextExtractor
             $"The text of {truncatedPageIndexes.Count.ToString(CultureInfo.InvariantCulture)} of "
             + $"{selectedPages.ToString(CultureInfo.InvariantCulture)} selected pages was cut short by a "
             + $"text-extraction limit (pages {pageList}); only the text found before the limit is included."));
+    }
+
+    /// <summary>
+    ///     Reports when markdown table rendering could not preserve merged or nested table structure.
+    /// </summary>
+    /// <param name="sink">The sink to report through.</param>
+    /// <param name="flattenedCellCount">The number of cells flattened across all tables.</param>
+    /// <remarks>
+    ///     Worded exactly as the Word backend words the same fact, so a reader meets one sentence for
+    ///     one condition whatever the source format. Side effect: records a note on the sink.
+    /// </remarks>
+    private static void ReportFlattenedTableCellsNote(IExtractionSink sink, int flattenedCellCount)
+    {
+        if (flattenedCellCount == 0)
+        {
+            return;
+        }
+
+        var flattenedText = flattenedCellCount.ToString(CultureInfo.InvariantCulture);
+        sink.ReportNote(new ExtractionNote(
+            $"{flattenedText} merged or nested table cells were flattened because GitHub-flavored markdown cannot represent that table structure."));
     }
 
     /// <summary>
@@ -654,6 +793,15 @@ internal static class PdfTextExtractor
         /// <summary>Gets or sets the number of paragraphs written.</summary>
         public int ParagraphCount { get; set; }
 
+        /// <summary>Gets or sets the number of list items written.</summary>
+        public int ListItemCount { get; set; }
+
+        /// <summary>Gets or sets the number of table cells flattened.</summary>
+        public int FlattenedCellCount { get; set; }
+
+        /// <summary>Gets the structure paths of the tables written, so a table spanning pages counts once.</summary>
+        public HashSet<string> TablePaths { get; } = new(StringComparer.Ordinal);
+
         /// <summary>Gets the zero-based indexes of the pages a text limit cut short, in page order.</summary>
         public SortedSet<int> TruncatedPageIndexes { get; } = [];
 
@@ -663,7 +811,8 @@ internal static class PdfTextExtractor
         /// <param name="markdown">The rendered markdown.</param>
         /// <returns>The result.</returns>
         /// <remarks>Pure.</remarks>
-        public PdfTextResult ToResult(string markdown) => new(markdown, HeadingCount, ParagraphCount);
+        public PdfTextResult ToResult(string markdown) => new(
+            markdown, HeadingCount, ParagraphCount, TablePaths.Count, ListItemCount);
     }
 }
 
@@ -673,9 +822,12 @@ internal static class PdfTextExtractor
 /// <param name="Markdown">The rendered markdown, which may contain only page markers.</param>
 /// <param name="HeadingCount">The number of markdown headings emitted from tagged PDF structure.</param>
 /// <param name="ParagraphCount">The number of markdown paragraphs emitted from page text blocks.</param>
+/// <param name="TableCount">The number of tables written, a table spanning pages counted once.</param>
+/// <param name="ListItemCount">The number of list items written, nested ones included.</param>
 /// <remarks>
 ///     Returned from the text-rendering pass so the extractor can report the content inventory from
 ///     the same facts that produced <paramref name="Markdown"/>, rather than scanning markdown after
 ///     the fact. Immutable and thread-safe.
 /// </remarks>
-internal sealed record PdfTextResult(string Markdown, int HeadingCount, int ParagraphCount);
+internal sealed record PdfTextResult(
+    string Markdown, int HeadingCount, int ParagraphCount, int TableCount, int ListItemCount);

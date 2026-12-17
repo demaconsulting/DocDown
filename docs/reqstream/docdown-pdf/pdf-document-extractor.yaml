@@ -138,8 +138,8 @@ sections:
           - id: DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
             title: >-
               PdfDocumentExtractor shall report content-inventory counts for selected pages,
-              headings, paragraphs, inline images, comments, and distinct comment authors,
-              including zero where it genuinely looked and found none.
+              headings, paragraphs, tables, list items, inline images, comments, and distinct comment
+              authors, including zero where it genuinely looked and found none.
             justification: |
               The governing reporting principle is to say what was extracted and where, not to judge
               the document. Counts from the same extraction walk that produced the output keep empty
@@ -150,12 +150,15 @@ sections:
               the counts and the reported comments, so the two can never describe different walks.
               A document that declares no pages is reported with zero counts rather than as
               unreadable, which depends on the parser telling it apart from one that lost every page.
+              Tables and list items use the Word backend's labels, so the same structure is counted
+              under the same name whatever the source format.
             children:
               - DocDown-OTS-PdfKitCore-UnrecoverablePages
             tests:
               - PdfDocumentExtractor_ExtractAsync_NoTextLayer_WritesImageBackedContentWithZeroTextCountsAndScannedPageNote
               - PdfDocumentExtractor_ExtractAsync_ZeroPageDocument_ReportsZeroCountInventoryWithoutThrowing
               - PdfDocumentExtractor_ExtractAsync_AnnotatedDocument_InventoriesComments
+              - PdfDocumentExtractor_ExtractAsync_TablesAndLists_InventoriesTablesAndListItems
 
           - id: DocDownPdf-PdfDocumentExtractor-MapsParserFailures
             title: >-

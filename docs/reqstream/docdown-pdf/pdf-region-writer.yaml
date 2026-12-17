@@ -1,0 +1,65 @@
+---
+# Software Unit Requirements for PdfRegionWriter
+#
+# PdfRegionWriter renders the tables and lists PdfKit's layout analysis finds on a page as
+# GitHub-flavored markdown tables and markdown lists, through a text function the caller supplies so
+# that cell and item text is the same visible, cleaned text the rest of the page uses.
+
+sections:
+  - title: DocDownPdf Requirements
+    sections:
+      - title: PdfRegionWriter Requirements
+        requirements:
+          - id: DocDownPdf-PdfRegionWriter-WritesGfmTables
+            title: >-
+              PdfRegionWriter shall write a table region as a rectangular GitHub-flavored markdown table
+              whose header row is the region's header row, or its first row when it declares none, with
+              pipes in cell text escaped, and shall write nothing for a table with no cell text.
+            justification: |
+              A markdown table needs a header row and one line per row; an unescaped pipe would split a
+              cell, and an empty table shell would be noise.
+            children:
+              - DocDown-OTS-PdfKitLayout-Regions
+            tests:
+              - PdfRegionWriter_WriteTable_TaggedTableWithMergedCells_FlattensSpansAndEscapesPipe
+              - PdfRegionWriter_WriteTable_RuledTableWithoutHeaderRow_UsesFirstRowAsHeader
+              - PdfRegionWriter_WriteTable_NoVisibleCellText_WritesNothing
+              - PdfRegionWriter_WriteTable_NullTable_ThrowsArgumentNullException
+
+          - id: DocDownPdf-PdfRegionWriter-FlattensMergedCells
+            title: >-
+              PdfRegionWriter shall place a spanning cell's text in the first grid cell it covers, leave
+              the other covered cells empty, and return the number of cells flattened by a span or by a
+              region nested in a cell.
+            justification: |
+              Markdown has no merged or nested cell; keeping the text once and counting the loss lets
+              the caller report the approximation.
+            children:
+              - DocDown-OTS-PdfKitLayout-Regions
+            tests:
+              - PdfRegionWriter_WriteTable_TaggedTableWithMergedCells_FlattensSpansAndEscapesPipe
+
+          - id: DocDownPdf-PdfRegionWriter-WritesTableCaption
+            title: >-
+              PdfRegionWriter shall write a table's caption on this page as its own paragraph
+              immediately before the table.
+            justification: |
+              The caption says what the table is; a markdown table has no caption, so it is written as
+              the line that introduces the table.
+            tests:
+              - PdfRegionWriter_WriteTable_TaggedTableWithMergedCells_FlattensSpansAndEscapesPipe
+
+          - id: DocDownPdf-PdfRegionWriter-WritesMarkdownLists
+            title: >-
+              PdfRegionWriter shall write a list region as an ordered markdown list when its numbering is
+              decimal, alphabetic, or roman and as an unordered list otherwise, keeping a label that holds
+              a letter or digit other than the decimal number markdown writes itself, dropping a bare
+              bullet glyph, and indenting a nested list under its item.
+            justification: |
+              The list kind and a meaningful label such as "a)" carry the document's numbering; a bullet
+              glyph repeats what the markdown marker already says.
+            children:
+              - DocDown-OTS-PdfKitLayout-Regions
+            tests:
+              - PdfRegionWriter_WriteList_TaggedLists_KeepsMeaningfulLabelsAndNests
+              - PdfRegionWriter_WriteList_UntaggedLists_WritesOrderedAndUnorderedLists

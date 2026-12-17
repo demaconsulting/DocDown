@@ -3,13 +3,14 @@ package DocDownPdf {
     public import DocDownPdf_PdfDocDownBuilderExtensions::*;
     public import DocDownPdf_PdfDocumentExtractor::*;
     public import DocDownPdf_PdfImageExtractor::*;
+    public import DocDownPdf_PdfRegionWriter::*;
     public import DocDownPdf_PdfTextExtractor::*;
     private import SoftwareItemMetadata::*;
     private import OtsDependencies::*;
 
     doc
     /*
-     * DemaConsulting.DocDown.Pdf is a .NET library that extracts text, embedded images, document
+     * DemaConsulting.DocDown.Pdf is a .NET library that extracts text (with its tables and lists), embedded images, document
      * metadata, and reviewer annotations from PDF documents into the DocDown output
      * contract. It reads PDFs through DemaConsulting.PdfKit (with its CJK CMap add-on) and decodes embedded images through
      * DemaConsulting.CanvasNet.Pdf. It is 100% managed and ships no native assets, and page
@@ -29,6 +30,7 @@ package DocDownPdf {
         part pdfDocumentExtractor : PdfDocumentExtractor;
         part pdfTextExtractor : PdfTextExtractor;
         part pdfImageExtractor : PdfImageExtractor;
+        part pdfRegionWriter : PdfRegionWriter;
         part pdfAnnotationExtractor : PdfAnnotationExtractor;
         part pdfDocDownBuilderExtensions : PdfDocDownBuilderExtensions;
 

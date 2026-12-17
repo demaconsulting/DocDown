@@ -571,6 +571,11 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
         sink.ReportContentFeature(new ContentFeature("headings", text.HeadingCount, LookedFor: true));
         sink.ReportContentFeature(new ContentFeature("paragraphs", text.ParagraphCount, "paragraph", LookedFor: true));
 
+        // Tables and list items use the Word backend's vocabulary, so the same structure is counted
+        // under the same label whatever the source format
+        sink.ReportContentFeature(new ContentFeature("tables", text.TableCount));
+        sink.ReportContentFeature(new ContentFeature("list items", text.ListItemCount));
+
         if (options.IncludeEmbeddedImages && (images.Written > 0 || images.Found == 0))
         {
             sink.ReportContentFeature(new ContentFeature(

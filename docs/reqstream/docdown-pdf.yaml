@@ -35,7 +35,8 @@
 # white, clipped away, in a layer that is off, drawn invisibly on an ordinary page, and the like),
 # which earlier releases wrote like any other text, is left out and counted in a note
 # (DocDownPdf-HiddenTextOmittedWithNote), except the invisible OCR layer of a scanned page, which
-# is kept with a note (DocDownPdf-OcrLayerTextKeptWithNote).
+# is kept with a note (DocDownPdf-OcrLayerTextKeptWithNote). Tables and lists are written as
+# markdown tables and lists rather than as paragraphs (DocDownPdf-Tables, DocDownPdf-Lists).
 #
 # SUPERSEDED REQUIREMENT: DocDownPdf-EmptyDocument
 # required an explicit empty-document gap. It is superseded, not satisfied, because DocDown now
@@ -372,6 +373,62 @@ sections:
           - DocDown-OTS-PdfKitLayout-HiddenText
         tests:
           - DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextWithNote
+
+      - id: DocDownPdf-Tables
+        title: >-
+          The system shall write each table found in a PDF, tagged or detected from ruling lines or
+          aligned columns, as a GitHub-flavored markdown table where it is read, with its caption on
+          its own line immediately before it, and shall count the tables in the content inventory.
+        tags: [system]
+        justification: |
+          A table written as a run of paragraphs loses the row and column relationships a reader
+          relies on. A markdown table keeps them in a form a language model reads reliably, and the
+          caption before it says what the table is.
+        children:
+          - DocDownPdf-PdfTextExtractor-RendersRegionsInReadingOrder
+          - DocDownPdf-PdfTextExtractor-ReportsTableAndListCounts
+          - DocDownPdf-PdfRegionWriter-WritesGfmTables
+          - DocDownPdf-PdfRegionWriter-WritesTableCaption
+          - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
+          - DocDown-OTS-PdfKitLayout-Regions
+        tests:
+          - DocDownPdf_Extract_TaggedTableWithMergedCells_RendersMarkdownTableWithFlattenedNote
+          - DocDownPdf_Extract_UntaggedRuledTable_RendersMarkdownTable
+
+      - id: DocDownPdf-MergedTableCellsUseNote
+        title: >-
+          The system shall keep the text of a merged table cell in the first cell it covers, leave the
+          other covered cells empty, and record one plain note counting the cells flattened.
+        tags: [system]
+        justification: |
+          GitHub-flavored markdown has no merged cell, so a merge can only be approximated. Keeping
+          the text once and stating the count, in the same sentence the Word backend uses, makes the
+          approximation observable instead of silent.
+        children:
+          - DocDownPdf-PdfRegionWriter-FlattensMergedCells
+          - DocDownPdf-PdfTextExtractor-NotesFlattenedTableCells
+        tests:
+          - DocDownPdf_Extract_TaggedTableWithMergedCells_RendersMarkdownTableWithFlattenedNote
+
+      - id: DocDownPdf-Lists
+        title: >-
+          The system shall write each list found in a PDF, tagged or detected from its labels, as a
+          markdown list where it is read: ordered when its numbering is decimal, alphabetic, or roman
+          and unordered otherwise, keeping a meaningful label, nesting a list the structure nests, and
+          counting the list items in the content inventory.
+        tags: [system]
+        justification: |
+          A list written as paragraphs loses its items' boundaries and order. A markdown list keeps
+          them; a label such as "a)" carries meaning a markdown number does not, while a bullet glyph
+          says nothing the markdown marker does not.
+        children:
+          - DocDownPdf-PdfTextExtractor-RendersRegionsInReadingOrder
+          - DocDownPdf-PdfTextExtractor-ReportsTableAndListCounts
+          - DocDownPdf-PdfRegionWriter-WritesMarkdownLists
+          - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
+          - DocDown-OTS-PdfKitLayout-Regions
+        tests:
+          - DocDownPdf_Extract_TaggedAndUntaggedLists_RendersMarkdownLists
 
       - id: DocDownPdf-EmptyDocumentReportsZeroCountInventory
         title: >-

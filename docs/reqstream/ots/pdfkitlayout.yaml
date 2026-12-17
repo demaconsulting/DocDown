@@ -88,3 +88,20 @@ sections:
               - PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextWithNote
               - PdfTextExtractor_Extract_ScannedPageWithoutTextLayer_NotesNoOcr
               - DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextWithNote
+
+          - id: DocDown-OTS-PdfKitLayout-Regions
+            title: >-
+              PdfKit.Layout shall report the tables and lists of a page — from the tags of a tagged page,
+              and from ruling lines, aligned columns, and list labels of an untagged one — with their
+              rows, cells, spans, header rows, captions, items, labels, numbering, and nesting, and the
+              items each region holds.
+            justification: |
+              Tables and lists are written as markdown structures from exactly these regions, and the
+              items a region holds are kept from being written again as paragraphs.
+            tags: [ots]
+            tests:
+              - PdfRegionWriter_WriteTable_TaggedTableWithMergedCells_FlattensSpansAndEscapesPipe
+              - PdfRegionWriter_WriteTable_RuledTableWithoutHeaderRow_UsesFirstRowAsHeader
+              - PdfRegionWriter_WriteList_TaggedLists_KeepsMeaningfulLabelsAndNests
+              - PdfRegionWriter_WriteList_UntaggedLists_WritesOrderedAndUnorderedLists
+              - DocDownPdf_Extract_UntaggedRuledTable_RendersMarkdownTable

@@ -513,6 +513,18 @@ reviews:
       - "src/DemaConsulting.DocDown.Pdf/PdfImageExtractor.cs"               # unit source
       - "test/DemaConsulting.DocDown.Pdf.Tests/PdfImageExtractorTests.cs"   # unit tests
 
+  # DocDownPdf-PdfRegionWriter Unit Review (one per unit)
+  - id: DocDownPdf-PdfRegionWriter
+    title: Review that DemaConsulting.DocDown.Pdf PdfRegionWriter Implementation is Correct
+    context:
+      - "docs/design/docdown-pdf.md"
+      - "docs/reqstream/docdown-pdf.yaml"
+    paths:
+      - "docs/reqstream/docdown-pdf/pdf-region-writer.yaml"                 # unit requirements
+      - "docs/design/docdown-pdf/pdf-region-writer.md"                      # unit design
+      - "docs/verification/docdown-pdf/pdf-region-writer.md"                # unit verification
+      - "src/DemaConsulting.DocDown.Pdf/PdfRegionWriter.cs"                 # unit source
+      - "test/DemaConsulting.DocDown.Pdf.Tests/PdfRegionWriterTests.cs"     # unit tests
   # DocDownPdf-PdfAnnotationExtractor Unit Review (one per unit)
   - id: DocDownPdf-PdfAnnotationExtractor
     title: Review that DemaConsulting.DocDown.Pdf PdfAnnotationExtractor Implementation is Correct

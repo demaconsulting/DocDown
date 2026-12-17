@@ -155,3 +155,38 @@ sections:
               - DocDown-OTS-PdfKitLayout-ContentKind
             tests:
               - PdfTextExtractor_Extract_ScannedPageWithoutTextLayer_NotesNoOcr
+
+          - id: DocDownPdf-PdfTextExtractor-RendersRegionsInReadingOrder
+            title: >-
+              PdfTextExtractor shall write each table and list region where it is read, through
+              PdfRegionWriter, and shall not write the blocks a region or a table caption holds again as
+              paragraphs.
+            justification: |
+              A table or list written twice, once as structure and once as loose paragraphs, would
+              double the content and mislead a reader about its structure.
+            children:
+              - DocDown-OTS-PdfKitLayout-Regions
+            tests:
+              - PdfTextExtractor_Extract_TaggedTable_RendersTableInReadingOrderWithFlattenedNote
+              - PdfTextExtractor_Extract_UntaggedLists_RendersListsAndCountsItems
+
+          - id: DocDownPdf-PdfTextExtractor-NotesFlattenedTableCells
+            title: >-
+              PdfTextExtractor shall record one plain note counting the table cells flattened across the
+              document, worded as the Word backend words it.
+            justification: |
+              One sentence for one condition, whatever the source format, keeps notes comparable across
+              backends.
+            tests:
+              - PdfTextExtractor_Extract_TaggedTable_RendersTableInReadingOrderWithFlattenedNote
+
+          - id: DocDownPdf-PdfTextExtractor-ReportsTableAndListCounts
+            title: >-
+              PdfTextExtractor shall return the number of tables it wrote, a table spanning pages counted
+              once, and the number of list items it wrote.
+            justification: |
+              The content inventory is reported from the same walk that produced the markdown, never
+              from a scan of the output.
+            tests:
+              - PdfTextExtractor_Extract_TaggedTable_RendersTableInReadingOrderWithFlattenedNote
+              - PdfTextExtractor_Extract_UntaggedLists_RendersListsAndCountsItems

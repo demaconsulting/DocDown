@@ -476,6 +476,57 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
+    ///     Proves a table is written as a markdown table where it is read, its blocks are not
+    ///     repeated as paragraphs, and its flattened cells are noted and counted.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_TaggedTable_RendersTableInReadingOrderWithFlattenedNote()
+    {
+        // Arrange: a tagged, captioned table with merged cells, followed by a paragraph
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithTaggedTableWithMergedCells());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the caption, then the table, then the paragraph, with no cell written as a paragraph
+        var caption = result.Markdown.IndexOf(PdfFidelityFixtures.TaggedTableCaption + "\n\n| Region |", StringComparison.Ordinal);
+        var paragraph = result.Markdown.IndexOf("A paragraph after the table.", StringComparison.Ordinal);
+        Assert.True(caption >= 0 && paragraph > caption, "the table is missing or out of reading order");
+        Assert.DoesNotContain("\n\nNorth\n\n", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(1, result.TableCount);
+        Assert.Equal(1, result.ParagraphCount);
+
+        // Assert: the two cells the spans cover are counted in the Word backend's sentence
+        var note = Assert.Single(sink.Notes).Message;
+        Assert.Equal(
+            "2 merged or nested table cells were flattened because GitHub-flavored markdown cannot represent that table structure.",
+            note);
+    }
+
+    /// <summary>
+    ///     Proves lists are written as markdown lists in reading order and their items counted.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_UntaggedLists_RendersListsAndCountsItems()
+    {
+        // Arrange: a numbered and a bulleted list between paragraphs
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithUntaggedLists());
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: both lists sit between the paragraphs that surround them
+        var intro = result.Markdown.IndexOf("Follow these steps in order.", StringComparison.Ordinal);
+        var steps = result.Markdown.IndexOf("1. Open the cover\n2. Remove the old filter\n", StringComparison.Ordinal);
+        var points = result.Markdown.IndexOf("- Wear gloves\n- Keep the manual\n", StringComparison.Ordinal);
+        var closing = result.Markdown.IndexOf("The page ends with a closing paragraph.", StringComparison.Ordinal);
+        Assert.True(intro >= 0 && steps > intro && points > steps && closing > points, "a list is missing or out of order");
+        Assert.Equal(6, result.ListItemCount);
+        Assert.Equal(3, result.ParagraphCount);
+    }
+
+    /// <summary>
     ///     Proves text that exists only in an annotation's appearance stream is not written to the
     ///     page content.
     /// </summary>

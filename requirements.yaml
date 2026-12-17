@@ -32,6 +32,7 @@ includes:
   - docs/reqstream/docdown-pdf/platform-requirements.yaml
   - docs/reqstream/docdown-pdf/pdf-document-extractor.yaml
   - docs/reqstream/docdown-pdf/pdf-text-extractor.yaml
+  - docs/reqstream/docdown-pdf/pdf-region-writer.yaml
   - docs/reqstream/docdown-pdf/pdf-image-extractor.yaml
   - docs/reqstream/docdown-pdf/pdf-annotation-extractor.yaml
   - docs/reqstream/docdown-pdf/pdf-doc-down-builder-extensions.yaml
