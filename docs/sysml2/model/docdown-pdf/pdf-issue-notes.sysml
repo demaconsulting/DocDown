@@ -3,7 +3,7 @@ package DocDownPdf_PdfIssueNotes {
     private import OtsDependencies::*;
 
     part def PdfIssueNotes {
-        doc /* Turns the problems PdfKit records while reading a document into plain notes aggregated per page and per issue code, skipping informational issues and conditions another note already states, and never quoting PdfKit's messages. */
+        doc /* Turns the problems PdfKit records while reading a document into plain notes, one per issue code for the whole document with at most twenty named pages, skipping informational issues and conditions another note already states, words the bounded page lists the other PDF notes share, and describes a damaged document's issues by code, never quoting PdfKit's messages. */
 
         metadata info : SoftwareInfo {
             sourceFiles = ("src/DemaConsulting.DocDown.Pdf/PdfIssueNotes.cs");

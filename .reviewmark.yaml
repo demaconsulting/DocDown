@@ -438,6 +438,7 @@ reviews:
       - "test/DemaConsulting.DocDown.Pdf.Tests/PdfGoldenTests.cs"           # golden summary tests
       - "test/DemaConsulting.DocDown.Pdf.Tests/TestData/PdfFixtures.cs"     # generated test fixtures
       - "test/DemaConsulting.DocDown.Pdf.Tests/TestData/PdfFidelityFixtures.cs"  # generated fidelity fixtures
+      - "test/DemaConsulting.DocDown.Pdf.Tests/TestData/PdfContainmentFixtures.cs"  # generated containment fixtures
       - "test/DemaConsulting.DocDown.Pdf.Tests/TestData/PngChunks.cs"       # test PNG chunk reader
       - "src/DemaConsulting.DocDown.Pdf/NamespaceDoc.cs"                    # namespace documentation
 

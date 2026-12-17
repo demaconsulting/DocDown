@@ -55,12 +55,12 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     /// <remarks>A real PDF exported from Microsoft Word, carrying headings, a paragraph, a bulleted list and a table.</remarks>
     private const string ProbeResourceName = "DemaConsulting.DocDown.Pdf.Resources.probe.pdf";
 
-    /// <summary>The maximum number of parser issues quoted in a damaged-document message or note.</summary>
+    /// <summary>The maximum number of parser issue codes described in a damaged-document message or note.</summary>
     /// <remarks>
-    ///     PdfKit can record up to a hundred issues for a badly damaged file; quoting every one would
-    ///     bury the message. The count of the remainder is always stated.
+    ///     A badly damaged file can record issues of many kinds; describing every one would bury the
+    ///     message. The number of further codes is always stated.
     /// </remarks>
-    private const int MaxQuotedIssues = 5;
+    private const int MaxDescribedIssueCodes = 5;
 
     /// <summary>The prefix of every PdfKit error code in the encryption family.</summary>
     /// <remarks>
@@ -147,7 +147,7 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
             .ExtractAsync(document, pages, figureText, sink, options, cancellationToken).ConfigureAwait(false);
 
         var textResult = PdfTextExtractor.Extract(
-            layout, information?.Title, imageResult.Images, sink, cancellationToken);
+            layout, pages, information?.Title, imageResult.Images, sink, cancellationToken);
         await sink.WriteContentAsync(textResult.Markdown, cancellationToken).ConfigureAwait(false);
 
         // Reviewer commentary travels separately from the content: it describes the document rather
@@ -319,7 +319,8 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     /// <param name="document">The opened document, read before it is disposed.</param>
     /// <returns>
     ///     One sentence saying the PDF is damaged, how many pages its page tree declares when it
-    ///     declares any, whether the file had to be rebuilt, and PdfKit's own issues.
+    ///     declares any, whether the file had to be rebuilt, and the kinds of issue PdfKit recorded,
+    ///     by code.
     /// </returns>
     /// <remarks>
     ///     The declared count is what tells the reader pages existed and were lost, rather than that
@@ -397,8 +398,9 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     /// <remarks>
     ///     A truncated or damaged file that PdfKit repairs yields only the pages and objects the
     ///     repair could find, so the output can be a fraction of the document while looking complete.
-    ///     The note states the repair, the number of pages recovered, and PdfKit's own account of the
-    ///     damage, which is the factual record an <see cref="ExtractionNote"/> exists to carry; the
+    ///     The note states the repair, the number of pages recovered, and the kinds of damage PdfKit
+    ///     recorded, by code and in DocDown's own words (see <see cref="DescribeIssues"/>), which is
+    ///     the factual record an <see cref="ExtractionNote"/> exists to carry; the
     ///     extraction itself stays produced, because the recovered content is real. A repaired
     ///     document that opened with no page and no page-loss issue declares no pages (see
     ///     <see cref="OpenDocument"/>), so nothing was lost from it and nothing was recovered: its
@@ -440,10 +442,10 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     /// <remarks>
     ///     The layout analysis carries the issues of every analyzed page and of the document's
     ///     structure; the document carries the issues found while opening it. Those are left to the
-    ///     repair note when the document was repaired, because that note already quotes them. An
+    ///     repair note when the document was repaired, because that note already describes them. An
     ///     issue both sources report is reported once. <see cref="PdfIssueNotes"/> aggregates the
-    ///     rest per page and per code and skips what another note states. Side effect: records notes
-    ///     on the sink.
+    ///     rest into one note per code for the whole document and skips what another note states.
+    ///     Side effect: records notes on the sink.
     /// </remarks>
     private static void ReportIssueNotes(
         IExtractionSink sink, PdfDocument document, PdfLayoutDocument? layout, PdfTextResult text,
@@ -456,33 +458,23 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     }
 
     /// <summary>
-    ///     Quotes the issues PdfKit recorded while reading a damaged document, for a message or note.
+    ///     Describes the issues PdfKit recorded while reading a damaged document, for a message or note.
     /// </summary>
-    /// <param name="document">The document whose issues are quoted.</param>
+    /// <param name="document">The document whose issues are described.</param>
     /// <returns>
-    ///     A parenthesized, space-prefixed list such as <c> (issue one; issue two)</c>, bounded to
-    ///     <see cref="MaxQuotedIssues"/> issues with the remainder counted, or an empty string when
-    ///     PdfKit recorded none.
+    ///     A parenthesized, space-prefixed list such as <c> (1 defect in the file's structure
+    ///     (xref.rebuilt))</c>, naming at most <see cref="MaxDescribedIssueCodes"/> codes with the
+    ///     number of further codes stated, or an empty string when PdfKit recorded none.
     /// </returns>
     /// <remarks>
-    ///     Each issue is quoted inside one sentence, so its own closing full stop is dropped. Pure
-    ///     apart from reading the document.
+    ///     Each issue is described by PdfKit's stable code and a phrase DocDown fixes for its kind
+    ///     (see <see cref="PdfIssueNotes.DescribeByCode"/>), never by PdfKit's message, because a
+    ///     message can echo bytes of the damaged document. Pure apart from reading the document.
     /// </remarks>
     private static string DescribeIssues(PdfDocument document)
     {
-        var messages = document.Issues
-            .Select(issue => issue.Message.Trim().TrimEnd('.').Trim())
-            .Where(message => message.Length > 0)
-            .ToList();
-        if (messages.Count == 0)
-        {
-            return string.Empty;
-        }
-
-        var quoted = string.Join("; ", messages.Take(MaxQuotedIssues));
-        return messages.Count > MaxQuotedIssues
-            ? $" ({quoted}; and {(messages.Count - MaxQuotedIssues).ToString(CultureInfo.InvariantCulture)} more)"
-            : $" ({quoted})";
+        var described = PdfIssueNotes.DescribeByCode(document.Issues, MaxDescribedIssueCodes);
+        return described.Length == 0 ? string.Empty : $" ({described})";
     }
 
     /// <summary>
@@ -608,6 +600,13 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
         // under the same label whatever the source format
         sink.ReportContentFeature(new ContentFeature("tables", text.TableCount));
         sink.ReportContentFeature(new ContentFeature("list items", text.ListItemCount));
+
+        // What the pages left out on purpose and how they were read are counts, not notes: each is
+        // something DocDown did deliberately or a fact about a page, not a step it could not complete
+        foreach (var feature in text.PageFeatures)
+        {
+            sink.ReportContentFeature(feature);
+        }
 
         if (options.IncludeEmbeddedImages && (images.Written > 0 || images.Found == 0))
         {

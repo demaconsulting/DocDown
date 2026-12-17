@@ -81,8 +81,9 @@ public class PdfRegionWriterTests
     }
 
     /// <summary>
-    ///     Proves a lettered list keeps its meaningful labels, a nested bulleted list is indented
-    ///     under its item without its bullet glyphs, and a decimal list uses markdown's own numbers.
+    ///     Proves a lettered list keeps its meaningful labels behind unordered markers, a nested
+    ///     bulleted list is indented under its item without its bullet glyphs, and a decimal list
+    ///     uses markdown's own numbers.
     /// </summary>
     [Fact]
     public void PdfRegionWriter_WriteList_TaggedLists_KeepsMeaningfulLabelsAndNests()
@@ -97,12 +98,13 @@ public class PdfRegionWriterTests
         var letteredResult = global::DemaConsulting.DocDown.Pdf.PdfRegionWriter.WriteList(lettered, TextOf);
         var numberedResult = global::DemaConsulting.DocDown.Pdf.PdfRegionWriter.WriteList(numbered, TextOf);
 
-        // Assert: the lettered list is ordered, keeps "a)" and "b)", and nests the bullets under item b
+        // Assert: the lettered list keeps "a)" and "b)" behind unordered markers, so no item is
+        // marked twice, and nests the bullets under item b
         Assert.Equal(
-            "1. a) Prepare the lettered agenda\n"
-            + "2. b) Review the lettered minutes\n"
-            + "   - Nested bullet about attendance\n"
-            + "   - Nested bullet about actions\n",
+            "- a) Prepare the lettered agenda\n"
+            + "- b) Review the lettered minutes\n"
+            + "  - Nested bullet about attendance\n"
+            + "  - Nested bullet about actions\n",
             letteredResult.Markdown);
         Assert.Equal(4, letteredResult.ItemCount);
 
@@ -132,6 +134,121 @@ public class PdfRegionWriterTests
     }
 
     /// <summary>
+    ///     Proves a table whose header row is not its first row is written with that header row
+    ///     first and every other row after it, in order.
+    /// </summary>
+    [Fact]
+    public void PdfRegionWriter_WriteTable_HeaderRowNotFirst_WritesHeaderRowFirst()
+    {
+        // Arrange: a tagged table whose second row is its header row
+        var table = Assert.IsType<PdfLayoutTable>(Assert.Single(RegionsOf(PdfContainmentFixtures.WithHeaderRowNotFirst())));
+
+        // Act: write it
+        var result = global::DemaConsulting.DocDown.Pdf.PdfRegionWriter.WriteTable(table, TextOf);
+
+        // Assert: the header row heads the table, and the rows around it keep their order
+        Assert.Equal(
+            "| Region | Q1 | Q2 |\n"
+            + "| --- | --- | --- |\n"
+            + "| Preliminary | figures | only |\n"
+            + "| North | 10 | 12 |\n",
+            result.Markdown);
+        Assert.Equal(0, result.FlattenedCells);
+    }
+
+    /// <summary>
+    ///     Proves a list nested in a table cell is written as plain text in that cell and counted
+    ///     as flattened.
+    /// </summary>
+    [Fact]
+    public void PdfRegionWriter_WriteTable_ListNestedInCell_FlattensItIntoTheCellAndCountsIt()
+    {
+        // Arrange: a tagged table whose second cell holds a bulleted list
+        var table = Assert.IsType<PdfLayoutTable>(Assert.Single(RegionsOf(PdfContainmentFixtures.WithListNestedInCell())));
+
+        // Act: write it
+        var result = global::DemaConsulting.DocDown.Pdf.PdfRegionWriter.WriteTable(table, TextOf);
+
+        // Assert: the list's text is the cell's text, on the cell's one line, and it is counted
+        Assert.Equal(
+            "| Kit | Contents |\n"
+            + "| --- | --- |\n"
+            + "| Travel | \u2022 Cable \u2022 Charger |\n",
+            result.Markdown);
+        Assert.Equal(1, result.FlattenedCells);
+    }
+
+    /// <summary>
+    ///     Proves a list whose first item holds only a nested list still nests that list, under a
+    ///     bare marker.
+    /// </summary>
+    [Fact]
+    public void PdfRegionWriter_WriteList_FirstItemHoldsOnlyNestedList_NestsItUnderBareMarker()
+    {
+        // Arrange: a tagged list whose first item is nothing but a nested list
+        var list = Assert.IsType<PdfLayoutList>(Assert.Single(RegionsOf(PdfContainmentFixtures.WithFirstItemHoldingOnlyNestedList())));
+
+        // Act: write it
+        var result = global::DemaConsulting.DocDown.Pdf.PdfRegionWriter.WriteList(list, TextOf);
+
+        // Assert: the nested items are indented under a bare first marker; the bare marker is not an item
+        Assert.Equal(
+            "-\n"
+            + "  - Nested first point\n"
+            + "  - Nested second point\n"
+            + "- Outer second item\n",
+            result.Markdown);
+        Assert.Equal(3, result.ItemCount);
+    }
+
+    /// <summary>
+    ///     Proves a table nested in a list item is written as an indented line of plain text under
+    ///     the item and counted as flattened.
+    /// </summary>
+    [Fact]
+    public void PdfRegionWriter_WriteList_TableNestedInItem_WritesItAsTextAndCountsIt()
+    {
+        // Arrange: a tagged numbered list whose first item holds a small table
+        var list = Assert.IsType<PdfLayoutList>(Assert.Single(RegionsOf(PdfContainmentFixtures.WithTableNestedInListItem())));
+
+        // Act: write it
+        var result = global::DemaConsulting.DocDown.Pdf.PdfRegionWriter.WriteList(list, TextOf);
+
+        // Assert: the table's text is one line under its item, and it is counted as flattened
+        Assert.Equal(
+            "1. Compare the two offices\n"
+            + "   Berlin 42 Madrid 17\n"
+            + "2. Report the result\n",
+            result.Markdown);
+        Assert.Equal(2, result.ItemCount);
+        Assert.Equal(1, result.FlattenedRegions);
+    }
+
+    /// <summary>
+    ///     Proves a table PdfKit detected from aligned columns of text, with no ruling lines, is
+    ///     written as a markdown table.
+    /// </summary>
+    [Fact]
+    public void PdfRegionWriter_WriteTable_WhitespaceTable_WritesMarkdownTable()
+    {
+        // Arrange: the table PdfKit detected from whitespace alone
+        var table = Assert.IsType<PdfLayoutTable>(Assert.Single(RegionsOf(PdfContainmentFixtures.WithWhitespaceTable())));
+
+        // Act: write it
+        var result = global::DemaConsulting.DocDown.Pdf.PdfRegionWriter.WriteTable(table, TextOf);
+
+        // Assert: the aligned columns are the table's columns, the first row its header
+        Assert.Equal(
+            "| Office | Staff | Opened |\n"
+            + "| --- | --- | --- |\n"
+            + "| Berlin | 42 | 1998 |\n"
+            + "| Madrid | 17 | 2004 |\n"
+            + "| Oslo | 9 | 2011 |\n"
+            + "| Vienna | 23 | 2015 |\n",
+            result.Markdown);
+    }
+
+    /// <summary>
     ///     Proves a null region is rejected as a caller error.
     /// </summary>
     [Fact]
@@ -147,13 +264,22 @@ public class PdfRegionWriterTests
     /// </summary>
     /// <param name="bytes">The generated document bytes.</param>
     /// <returns>The outermost regions of the first page, in reading order.</returns>
-    /// <remarks>Asks for tagged and geometric regions, as the text extractor does.</remarks>
+    /// <remarks>Asks for tagged and geometric regions, ruled, whitespace, and list alike, as the text extractor does.</remarks>
     private static IReadOnlyList<PdfLayoutRegion> RegionsOf(byte[] bytes)
     {
         using var document = PdfFixtures.Open(bytes);
         var layout = PdfLayoutAnalyzer.Analyze(
             document,
-            PdfLayoutOptions.Default with { RegionDetection = PdfLayoutRegionDetection.TaggedThenGeometric },
+            PdfLayoutOptions.Default with
+            {
+                RegionDetection = PdfLayoutRegionDetection.TaggedThenGeometric,
+                GeometricRegions = PdfGeometricRegionOptions.Default with
+                {
+                    DetectRuledTables = true,
+                    DetectWhitespaceTables = true,
+                    DetectLists = true
+                }
+            },
             Ct);
         return layout.Pages[0].Regions;
     }

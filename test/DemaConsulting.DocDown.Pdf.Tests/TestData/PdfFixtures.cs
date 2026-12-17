@@ -328,8 +328,9 @@ public static class PdfFixtures
     /// <returns>The bytes of the built document.</returns>
     /// <remarks>
     ///     The hidden-text case: the second line is shown in text rendering mode 3 (neither filled
-    ///     nor stroked), the way a scanned page carries its recognized text layer under the scan.
-    ///     DocDown keeps hidden text in the page content, so both lines must reach the markdown.
+    ///     nor stroked), the way a scanned page carries its recognized text layer. The page has no
+    ///     image, so it is not a scan: only the visible line may reach the markdown, and the
+    ///     invisible one is left out and counted.
     /// </remarks>
     public static byte[] WithInvisibleText() => Build("DocDown Invisible Text", (_, content) =>
     {
@@ -393,7 +394,7 @@ public static class PdfFixtures
     /// <remarks>
     ///     The unmarked page-furniture case: every page carries the same header line at the top edge
     ///     and the same footer line at the bottom edge around a body paragraph of its own, which is the
-    ///     repetition layout analysis recognizes as decorations. DocDown still writes that text.
+    ///     repetition layout analysis recognizes as decorations, which DocDown leaves out and counts.
     /// </remarks>
     public static byte[] WithRunningHeaderAndFooter(int pageCount)
     {

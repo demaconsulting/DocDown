@@ -5,7 +5,8 @@ namespace DemaConsulting.DocDown.Pdf.Tests;
 
 /// <summary>
 ///     Unit tests for the PDF issue notes, proving how the problems PdfKit records are aggregated
-///     into plain notes per page and per code, and which ones are left to other notes.
+///     into one plain note per code for the whole document, which ones are left to other notes,
+///     and how page lists and issue groups are worded.
 /// </summary>
 /// <remarks>
 ///     The issues are built directly as PdfKit <see cref="PdfIssue"/> records, so every filtering
@@ -18,10 +19,11 @@ public class PdfIssueNotesTests
     private static readonly PdfIssueNoteContext NothingElseReported = new(new HashSet<int>(), MetadataNoteRecorded: false);
 
     /// <summary>
-    ///     Proves many issues of one code on one page become one note with their count and code.
+    ///     Proves many issues of one code on one page become one note with their count and code,
+    ///     and each code gets its own note, in code order.
     /// </summary>
     [Fact]
-    public void PdfIssueNotes_Report_RepeatedIssuesOnOnePage_AggregatesIntoOneNoteWithCount()
+    public void PdfIssueNotes_Report_RepeatedIssuesOnOnePage_AggregatesIntoOneNotePerCodeWithCount()
     {
         // Arrange: 500 identical unknown-operator warnings and one font defect on page 5
         var issues = Enumerable.Range(0, 500)
@@ -32,13 +34,39 @@ public class PdfIssueNotesTests
         // Act: report them
         PdfIssueNotes.Report(sink, issues, NothingElseReported);
 
-        // Assert: one note names the page, each code with its count, in code order
-        var note = Assert.Single(sink.Notes).Message;
+        // Assert: one note per code, each with its count and the page, ordered by code
         Assert.Equal(
-            "Page 5: the PDF reader reported problems on this page: "
-            + $"500 drawing operations it could not apply ({PdfErrorCodes.ContentUnknownOperator}); "
-            + $"1 font defect that can make text wrong or missing ({PdfErrorCodes.FontDefect}).",
-            note);
+            [
+                $"The PDF reader reported 500 drawing operations it could not apply ({PdfErrorCodes.ContentUnknownOperator}) on page 5.",
+                $"The PDF reader reported 1 font defect that can make text wrong or missing ({PdfErrorCodes.FontDefect}) on page 5."
+            ],
+            sink.Notes.Select(note => note.Message));
+    }
+
+    /// <summary>
+    ///     Proves one code recorded on many pages is one note for the document, naming the first
+    ///     twenty pages and counting the rest.
+    /// </summary>
+    [Fact]
+    public void PdfIssueNotes_Report_SameCodeOnManyPages_ReportsOneNoteWithBoundedPageList()
+    {
+        // Arrange: two unknown-operator warnings on each of 25 pages
+        var issues = Enumerable.Range(0, 25)
+            .SelectMany(page => new[]
+            {
+                Issue(PdfIssueKind.ContentOperation, PdfErrorCodes.ContentUnknownOperator, page),
+                Issue(PdfIssueKind.ContentOperation, PdfErrorCodes.ContentUnknownOperator, page)
+            });
+        var sink = new RecordingSink();
+
+        // Act: report them
+        PdfIssueNotes.Report(sink, issues, NothingElseReported);
+
+        // Assert: one note with the exact total, twenty named pages, and the rest counted
+        Assert.Equal(
+            $"The PDF reader reported 50 drawing operations it could not apply ({PdfErrorCodes.ContentUnknownOperator}) "
+            + "on pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, and 5 more pages.",
+            Assert.Single(sink.Notes).Message);
     }
 
     /// <summary>
@@ -100,22 +128,23 @@ public class PdfIssueNotesTests
         PdfIssueNotes.Report(sink, [issue], new PdfIssueNoteContext(new HashSet<int> { 2 }, MetadataNoteRecorded: false));
 
         // Assert: the limit is reported for page 3
-        var note = Assert.Single(sink.Notes).Message;
-        Assert.StartsWith("Page 3: ", note, StringComparison.Ordinal);
-        Assert.Contains($"1 processing limit that cut its work short ({PdfErrorCodes.LimitExceeded})", note, StringComparison.Ordinal);
+        Assert.Equal(
+            $"The PDF reader reported 1 processing limit that cut its work short ({PdfErrorCodes.LimitExceeded}) on page 3.",
+            Assert.Single(sink.Notes).Message);
     }
 
     /// <summary>
-    ///     Proves the document-level note comes first, then the pages in ascending order, and that an
-    ///     issue message is never quoted.
+    ///     Proves an issue of the document as a whole and issues on pages are each placed where they
+    ///     occurred, and that an issue message is never quoted.
     /// </summary>
     [Fact]
-    public void PdfIssueNotes_Report_DocumentAndPageIssues_ReportsDocumentFirstThenPagesWithoutQuoting()
+    public void PdfIssueNotes_Report_DocumentAndPageIssues_PlacesEachWithoutQuoting()
     {
-        // Arrange: issues on page 3, on the document, and on page 1, with messages that must not leak
+        // Arrange: a structure defect on the document and on page 3, and a syntax error on page 1,
+        // with messages that must not leak
         PdfIssue[] issues =
         [
-            Issue(PdfIssueKind.UnreadableStream, PdfErrorCodes.ContentUnreadable, 2, PdfIssueSeverity.Error),
+            Issue(PdfIssueKind.StructureDefect, PdfErrorCodes.StructureDefect, 2),
             Issue(PdfIssueKind.StructureDefect, PdfErrorCodes.StructureDefect, null),
             Issue(PdfIssueKind.ContentSyntax, PdfErrorCodes.ContentSyntaxError, 0)
         ];
@@ -124,16 +153,59 @@ public class PdfIssueNotesTests
         // Act: report them
         PdfIssueNotes.Report(sink, issues, NothingElseReported);
 
-        // Assert: document, page 1, page 3 — and no message text
-        Assert.Collection(
+        // Assert: each code's note says where it occurred, and no message text is quoted
+        Assert.Contains(
             sink.Notes,
-            note => Assert.Equal(
-                "The PDF reader reported problems with the document as a whole: "
-                + $"1 defect in the document's tag structure ({PdfErrorCodes.StructureDefect}).",
-                note.Message),
-            note => Assert.StartsWith("Page 1: ", note.Message, StringComparison.Ordinal),
-            note => Assert.StartsWith("Page 3: ", note.Message, StringComparison.Ordinal));
+            note => note.Message == $"The PDF reader reported 2 defects in the document's tag structure ({PdfErrorCodes.StructureDefect}) "
+                    + "for the document as a whole and on page 3.");
+        Assert.Contains(
+            sink.Notes,
+            note => note.Message == "The PDF reader reported 1 damaged piece of page content it had to skip or repair "
+                    + $"({PdfErrorCodes.ContentSyntaxError}) on page 1.");
+        Assert.Equal(2, sink.Notes.Count);
         Assert.DoesNotContain(sink.Notes, note => note.Message.Contains("secret", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Proves page lists are worded for one, two, several, and more than twenty pages.
+    /// </summary>
+    [Fact]
+    public void PdfIssueNotes_DescribePages_PageSets_WordsBoundedLists()
+    {
+        // Act + Assert: each size of list reads naturally and is bounded
+        Assert.Equal("page 4", PdfIssueNotes.DescribePages([3]));
+        Assert.Equal("pages 1 and 2", PdfIssueNotes.DescribePages([1, 0]));
+        Assert.Equal("pages 1, 2, and 5", PdfIssueNotes.DescribePages([0, 1, 4]));
+        Assert.Equal(
+            "pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, and 1 more page",
+            PdfIssueNotes.DescribePages(Enumerable.Range(0, 21).ToList()));
+    }
+
+    /// <summary>
+    ///     Proves issues are described by code and a fixed phrase, never by their message, with the
+    ///     codes beyond the limit counted.
+    /// </summary>
+    [Fact]
+    public void PdfIssueNotes_DescribeByCode_DamagedDocumentIssues_DescribesByCodeWithoutQuoting()
+    {
+        // Arrange: two page-tree defects and one structure defect, with messages that must not leak
+        PdfIssue[] issues =
+        [
+            Issue(PdfIssueKind.PageAccessFailure, PdfErrorCodes.PageAccessFailure, null, PdfIssueSeverity.Error),
+            Issue(PdfIssueKind.PageAccessFailure, PdfErrorCodes.PageAccessFailure, null, PdfIssueSeverity.Error),
+            Issue(PdfIssueKind.StructureDefect, PdfErrorCodes.StructureDefect, null)
+        ];
+
+        // Act: describe them in full, and with room for one code only
+        var full = PdfIssueNotes.DescribeByCode(issues, 5);
+        var bounded = PdfIssueNotes.DescribeByCode(issues, 1);
+
+        // Assert: one phrase per code, ordered by code, the remainder counted, and no message quoted
+        Assert.Contains($"2 defects in the document's page tree ({PdfErrorCodes.PageAccessFailure})", full, StringComparison.Ordinal);
+        Assert.Contains($"1 defect in the document's tag structure ({PdfErrorCodes.StructureDefect})", full, StringComparison.Ordinal);
+        Assert.EndsWith("; and 1 more kind of problem", bounded, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret", full, StringComparison.Ordinal);
+        Assert.Equal(string.Empty, PdfIssueNotes.DescribeByCode([], 5));
     }
 
     /// <summary>
@@ -150,7 +222,7 @@ public class PdfIssueNotesTests
 
         // Assert: the code identifies it exactly
         Assert.Equal(
-            "Page 1: the PDF reader reported problems on this page: 1 other problem (future.code).",
+            "The PDF reader reported 1 other problem (future.code) on page 1.",
             Assert.Single(sink.Notes).Message);
     }
 

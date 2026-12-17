@@ -28,8 +28,8 @@ concurrent extractions.
 - **`PdfInfoFields`** (`internal sealed record`) - the title, author, subject, keywords, creator,
   producer, and raw creation and modification date strings, as read from the document; `null` in
   place of the record when the information dictionary cannot be read.
-- **`MaxQuotedIssues`** (private `const int`, 5) - bounds how many PdfKit issues a damaged-document
-  message or repair note quotes; the number of the rest is stated.
+- **`MaxDescribedIssueCodes`** (private `const int`, 5) - bounds how many PdfKit issue codes a
+  damaged-document message or repair note describes; the number of further codes is stated.
 
 The instance is immutable after construction. All run-specific facts live in local variables inside
 `ExtractAsync`.
@@ -83,20 +83,23 @@ The instance is immutable after construction. All run-specific facts live in loc
   `page.access-failure` alongside it. The stable code, never the message prose, identifies the issue.
 - **`DescribePageLoss`** (private) - the explanation for such a document, built before it is
   disposed: `The PDF is damaged: {its page tree declares N page(s), but }no page could be recovered
-  from it{, even after its cross-reference data was rebuilt}{ (PdfKit's issues)}.` The declared-count
+  from it{, even after its cross-reference data was rebuilt}{ (PdfKit's issues, by code)}.` The declared-count
   clause appears only when `DeclaredPageCount` is greater than zero, so the reader can tell pages were
   lost rather than that the document was empty; the rebuilt clause appears only when `IsRepaired`.
 - **`ReportRepairNote`** (private) - when PdfKit reports `IsRepaired`, records one plain note: the PDF
   is damaged and had to be repaired to be read; then, for a document with pages, the number of pages
   recovered ("1 page was recovered" or "N pages were recovered") and that content the repair could not
   recover is not included, or, for a document with no page, that it declares no pages, so there was no
-  page content to recover; and PdfKit's issues quoted in parentheses. A repaired document reaching
+  page content to recover; and PdfKit's issues described by code in parentheses. A repaired document reaching
   this method with no page declares none, because `OpenDocument` has already rejected one that lost
   every page, so its note never counts zero recovered pages. The extraction stays `Produced`, because
   the recovered content is real. Nothing is recorded for an intact document.
-- **`DescribeIssues`** (private) - quotes `PdfDocument.Issues` for the failure message and the repair
-  note: each message with its closing full stop dropped, joined with semicolons, bounded to
-  `MaxQuotedIssues` (five) with the remainder counted; empty when PdfKit recorded none.
+- **`DescribeIssues`** (private) - describes `PdfDocument.Issues` for the failure message and the repair
+  note through `PdfIssueNotes.DescribeByCode`: one fixed phrase per PdfKit code with its count and the code
+  in parentheses (`1 defect in the document's page tree (pages.none-recoverable)`), bounded to
+  `MaxDescribedIssueCodes` (five) codes with the number of further codes stated; empty when PdfKit recorded
+  none. PdfKit's messages are never quoted, because a message can echo bytes of the damaged document,
+  including text a reader never sees.
 - **`RegisterCjkCMaps`** (private) - calls `PdfKitCjk.Register()` so a CID font that names a predefined CJK CMap
   and has no ToUnicode map is decoded. `PdfKit.Core` would otherwise load the add-on by reflection the first time it
   needs a predefined CMap, which a trimmed, single-file, or ahead-of-time compiled host can defeat; PdfKit documents a
@@ -130,7 +133,7 @@ The instance is immutable after construction. All run-specific facts live in loc
 - **`ReportIssueNotes`** (private) - passes PdfKit's issues to `PdfIssueNotes.Report`: the layout
   analysis's issues (every analyzed page and the document's structure), and the issues
   `PdfDocument.Issues` recorded while opening the document unless the document was repaired, because
-  the repair note already quotes those; an issue both sources hold is passed once. The context it
+  the repair note already describes those; an issue both sources hold is passed once. The context it
   supplies names the pages the truncation note covers and whether the unreadable-information note was
   recorded, so `PdfIssueNotes` reports neither again.
 - **`ReportContentFeatures`** (private) - records the `pages`, `headings`, `paragraphs`, `tables`, `list items`, and,
@@ -139,7 +142,13 @@ The instance is immutable after construction. All run-specific facts live in loc
   commentary leaves `content.md` entirely for `review-comments.md`, so the inventory is the only place the summary says
   a PDF carries any at all; both counts are declared looked for, so a zero still states that the extraction inspected
   them. The vocabulary matches what the Word, Excel, and PowerPoint backends report; `tables` and `list items` use the
-  Word backend's labels and, like Word's, are not declared looked for, so a zero stays out of the summary.
+  Word backend's labels and, like Word's, are not declared looked for, so a zero stays out of the summary. After the
+  list items come the text extractor's `PageFeatures`: `hidden characters omitted` (always, zero included), and, when
+  not zero, `page decoration blocks omitted`, `pages without a text layer`, `pages with OCR-layer text`, and
+  `private-use characters`, each with a short detail naming the pages, as the Word backend reports a skipped table of
+  contents. They are counts rather than notes because each records something DocDown did on purpose or a fact about a
+  page, not a step it could not complete. No change to the serialized shape is involved: the inventory is an open
+  list of label, count, and detail.
 - **`ReportReviewComments`** (private) - reports each remark `PdfAnnotationExtractor` read through
   `IExtractionSink.ReportReviewComment`, formatting its
   location as `Page {n}`. The location wording lives here rather than in the annotation extractor

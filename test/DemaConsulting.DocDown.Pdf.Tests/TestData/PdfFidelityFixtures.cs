@@ -685,7 +685,7 @@ public static class PdfFidelityFixtures
     /// <param name="x">The x coordinate of the baseline start, in points.</param>
     /// <param name="y">The y coordinate of the baseline, in points.</param>
     /// <remarks>Side effect: draws and ends the element.</remarks>
-    private static void Tagged(PdfContentBuilder content, PdfStructureElementBuilder element, string text, double x, double y)
+    internal static void Tagged(PdfContentBuilder content, PdfStructureElementBuilder element, string text, double x, double y)
     {
         using (content.Tag(element))
         {
@@ -707,7 +707,7 @@ public static class PdfFidelityFixtures
     /// <param name="keepOpen">Whether the item is left open so a nested list can be added to it.</param>
     /// <returns>The item element.</returns>
     /// <remarks>Side effect: draws and, unless asked not to, ends the item.</remarks>
-    private static PdfStructureElementBuilder TaggedItem(
+    internal static PdfStructureElementBuilder TaggedItem(
         PdfContentBuilder content, PdfStructureElementBuilder list, string label, string body, double y,
         double indent = 0, bool keepOpen = false)
     {
@@ -758,7 +758,7 @@ public static class PdfFidelityFixtures
     /// <param name="document">The document to add the font to.</param>
     /// <returns>The reference of the font dictionary.</returns>
     /// <remarks>Side effect: adds the font object.</remarks>
-    private static PdfReference Helvetica(PdfDocument document) => document.AddObject(new PdfDictionary
+    internal static PdfReference Helvetica(PdfDocument document) => document.AddObject(new PdfDictionary
     {
         ["Type"] = PdfName.Of("Font"),
         ["Subtype"] = PdfName.Of("Type1"),
@@ -773,7 +773,7 @@ public static class PdfFidelityFixtures
     /// <param name="draw">Draws the page content; the content stream is finished after it returns.</param>
     /// <returns>The bytes of the built document.</returns>
     /// <remarks>Shared by the single-page fixtures so each one states only what it draws.</remarks>
-    private static byte[] Build(string title, Action<PdfContentBuilder> draw)
+    internal static byte[] Build(string title, Action<PdfContentBuilder> draw)
     {
         using var document = NewDocument(title);
         var content = document.AddPage(PdfPageSize.A4).BeginContent();
@@ -791,7 +791,7 @@ public static class PdfFidelityFixtures
     /// <param name="x">The x coordinate of the baseline start, in points.</param>
     /// <param name="y">The y coordinate of the baseline, in points.</param>
     /// <remarks>Uses a standard-14 font so no font program is embedded. Side effect: draws.</remarks>
-    private static void ShowText(PdfContentBuilder content, string text, double size, double x, double y) =>
+    internal static void ShowText(PdfContentBuilder content, string text, double size, double x, double y) =>
         content.BeginText().SetFont(PdfStandardFont.Helvetica, size).MoveText(x, y).ShowText(text).EndText();
 
     /// <summary>
@@ -800,7 +800,7 @@ public static class PdfFidelityFixtures
     /// <param name="title">The document title to record.</param>
     /// <returns>The new document; the caller disposes it.</returns>
     /// <remarks>Fixed metadata keeps the bytes of every fixture the same on every run.</remarks>
-    private static PdfDocument NewDocument(string title)
+    internal static PdfDocument NewDocument(string title)
     {
         var document = PdfDocument.Create();
         document.Info.Title = title;

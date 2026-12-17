@@ -3,14 +3,15 @@ using System.Text;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.PdfKit;
 using DemaConsulting.PdfKit.Layout;
+using PdfKitImageExtractor = DemaConsulting.PdfKit.PdfImageExtractor;
 
 namespace DemaConsulting.DocDown.Pdf;
 
 /// <summary>
 ///     Turns PdfKit's layout analysis of the selected pages into markdown in reading order —
 ///     headings, paragraphs, tables, lists, and the links to the images extracted from each page —
-///     and records plain notes for every piece of page content it left out or could not read
-///     faithfully.
+///     counts the page content it deliberately left out, and records plain notes for the content it
+///     could not read faithfully.
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -25,12 +26,15 @@ namespace DemaConsulting.DocDown.Pdf;
 ///     </para>
 ///     <para>
 ///         The markdown is the text a reader of the page sees. Text PdfKit marks as hidden (white
-///         on white, clipped away, in a layer that is off, and so on) is left out word by word and
-///         counted, by reason, in one note per page, without ever quoting it; the one exception is
-///         the invisible OCR text layer of a scanned page, which is that page's only text and is
-///         kept with a note saying where it came from. Running headers, footers, page numbers, and
-///         <c>/Artifact</c> content are page furniture rather than document text, so they are left
-///         out and counted in one note for the document. Tables and lists are written as markdown
+///         on white, clipped away, in a layer that is off, drawn invisibly, and so on) is left out
+///         word by word and counted, by reason, in the content inventory, without ever quoting it.
+///         The one exception is the invisible OCR text layer of a scanned page, which is that page's
+///         only text: it is kept only on a page that one image nearly covers and that carries almost
+///         no visible text, and only where its sole hidden reason is the invisible rendering mode.
+///         Running headers, footers, page numbers, and <c>/Artifact</c> content are page furniture
+///         rather than document text, so they are left out and counted in the inventory too, as are
+///         the pages with no text layer, the pages whose text came from an OCR layer, and the
+///         private-use characters. Tables and lists are written as markdown
 ///         tables and lists (see <see cref="PdfRegionWriter"/>), a figure's image link is placed
 ///         where the figure is read, a paragraph a column break splits is joined again (a page
 ///         break is not crossed, so every passage stays under its own page marker), and the text is
@@ -62,20 +66,47 @@ internal static class PdfTextExtractor
     /// <remarks>A deeper tagged level is clamped here rather than dropped.</remarks>
     private const int DeepestHeadingLevel = 6;
 
-    /// <summary>The maximum number of page numbers named in the truncated-pages note.</summary>
+    /// <summary>The hidden reason of the text layer OCR puts over a scanned image.</summary>
     /// <remarks>
-    ///     Bounds the note text for a pathological document while still naming enough pages to be
-    ///     actionable; the count stated in the note is always exact.
+    ///     Such a layer is drawn invisibly (text rendering mode 3). Only text hidden for this one
+    ///     reason, and for no other, can be kept, and only on a page that qualifies as a scanned page
+    ///     (see <see cref="PageTextReader"/>); text with any other hidden reason is omitted there as
+    ///     on any other page.
     /// </remarks>
-    private const int MaxNamedPages = 20;
+    private const PdfHiddenReasons OcrLayerReason = PdfHiddenReasons.InvisibleRenderMode;
 
-    /// <summary>The hidden reasons of the text layer OCR puts over or under a scanned image.</summary>
+    /// <summary>
+    ///     The smallest share of the page's visible area (its crop box, as displayed) that one image
+    ///     must cover for the page to count as a scanned page whose invisible text can be kept.
+    /// </summary>
     /// <remarks>
-    ///     Such a layer is drawn invisibly, and the scanned image is often painted over it; text
-    ///     hidden only for these reasons on a page PdfKit classifies as an OCR layer is that page's
-    ///     text and is kept. Text hidden for any other reason is omitted on that page as on any other.
+    ///     A scanner writes the whole page as one image, so a genuine scan covers nearly all of it;
+    ///     80 percent leaves room for the margins a producer trims, while a page that merely carries a
+    ///     picture or a logo stays far below it. Without such an image, invisible text is never kept.
     /// </remarks>
-    private const PdfHiddenReasons OcrLayerReasons = PdfHiddenReasons.InvisibleRenderMode | PdfHiddenReasons.Occluded;
+    internal const double OcrPageMinImageCoverage = 0.8;
+
+    /// <summary>
+    ///     The largest share of the page's letters that may be visible on a page whose invisible
+    ///     text is kept as an OCR layer.
+    /// </summary>
+    /// <remarks>
+    ///     A scanned page's text is all in its invisible layer; a few visible letters (a stamp, a
+    ///     page number added after scanning) are allowed, but a page that also carries meaningful
+    ///     visible text is a text page, and invisible text beside visible text is the shape of a
+    ///     planted instruction, so it is omitted. See also <see cref="OcrPageVisibleLetterAllowance"/>.
+    /// </remarks>
+    internal const double OcrPageMaxVisibleLetterShare = 0.05;
+
+    /// <summary>
+    ///     The number of visible letters below which a page's visible text is never meaningful
+    ///     enough to disqualify its OCR layer, whatever share of the page's letters they are.
+    /// </summary>
+    /// <remarks>
+    ///     A short OCR layer (a scanned slip with a few words) and a visible page number would
+    ///     otherwise exceed <see cref="OcrPageMaxVisibleLetterShare"/> on proportion alone.
+    /// </remarks>
+    internal const int OcrPageVisibleLetterAllowance = 20;
 
     /// <summary>
     ///     The layout options every analysis starts from; the page selection is applied per call.
@@ -195,7 +226,11 @@ internal static class PdfTextExtractor
     /// <remarks>
     ///     The key identifies the very drawing operation the image extractor lists, so a caption is
     ///     offered for the image it belongs to rather than for one guessed from its position. A
-    ///     caption is read as visible, cleaned text, exactly as it is written to the page. Pure.
+    ///     caption is read as visible, cleaned text, with every kind of hidden text left out — an
+    ///     OCR layer included, because a caption is never the text of a scanned page. A tagged
+    ///     figure's alternate description (<c>/Alt</c>) is the author's own description of the image,
+    ///     not page text, so it is offered as it is, as the Word backend offers a picture's
+    ///     description. Pure.
     /// </remarks>
     internal static IReadOnlyDictionary<PdfImageDrawKey, PdfFigureText> CollectFigureText(PdfLayoutDocument? layout)
     {
@@ -207,7 +242,7 @@ internal static class PdfTextExtractor
 
         foreach (var page in layout.Pages)
         {
-            var reader = new PageTextReader(page);
+            var reader = new PageTextReader(page, 0);
             foreach (var figure in page.Figures)
             {
                 if (figure.Image is not { } image || PdfImageDrawKey.Of(page.PageIndex, image) is not { } key)
@@ -229,12 +264,13 @@ internal static class PdfTextExtractor
     ///     Builds the markdown for the analyzed pages and records the notes about what it left out.
     /// </summary>
     /// <param name="layout">The analyzed pages, or <see langword="null"/> when no page was selected.</param>
+    /// <param name="pages">The selected pages the layout was analyzed from, measured for a scanned page's image. Must not be null.</param>
     /// <param name="documentTitle">The document title to head the output with, or <see langword="null"/> when unknown.</param>
     /// <param name="images">The images extracted from the same pages, linked under the page they came from. Must not be null.</param>
     /// <param name="sink">The sink the notes are recorded on. Must not be null.</param>
     /// <param name="cancellationToken">A token to observe for cancellation; it is checked between pages.</param>
     /// <returns>The rendered markdown together with the counts it emitted.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="images"/> or <paramref name="sink"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="pages"/>, <paramref name="images"/>, or <paramref name="sink"/> is <see langword="null"/>.</exception>
     /// <remarks>
     ///     <para>
     ///         Emits a <c>&lt;!-- docdown:page N --&gt;</c> marker before each page's content, so a
@@ -244,18 +280,20 @@ internal static class PdfTextExtractor
     ///         is linked at the end of its page.
     ///     </para>
     ///     <para>
-    ///         Records, per page, a note counting the hidden characters left out by reason, a note
-    ///         when the page's text is an OCR layer, a note when the page is a scanned image with no
-    ///         text, and a note counting private-use characters and glyphs without Unicode text; and,
-    ///         for the document, a note naming the pages a text limit cut short, a note counting the
-    ///         page decorations left out, and a note counting the table cells markdown flattened.
-    ///         Side effect: records those notes on the sink; otherwise reads only.
+    ///         Counts, for the content inventory, the hidden characters left out by reason, the page
+    ///         decorations left out, the pages with no text layer, the pages whose text is a kept OCR
+    ///         layer, and the private-use characters; and records, for the document, a note counting
+    ///         the glyphs without Unicode text, a note naming the pages a text limit cut short, and a
+    ///         note counting the table cells markdown flattened. Each note and count names at most
+    ///         <see cref="PdfIssueNotes.MaxNamedPages"/> pages. Side effect: records those notes on
+    ///         the sink; otherwise reads only.
     ///     </para>
     /// </remarks>
     internal static PdfTextResult Extract(
-        PdfLayoutDocument? layout, string? documentTitle, IReadOnlyList<PdfExtractedImage> images,
-        IExtractionSink sink, CancellationToken cancellationToken)
+        PdfLayoutDocument? layout, IReadOnlyList<PdfPage> pages, string? documentTitle,
+        IReadOnlyList<PdfExtractedImage> images, IExtractionSink sink, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(pages);
         ArgumentNullException.ThrowIfNull(images);
         ArgumentNullException.ThrowIfNull(sink);
 
@@ -273,6 +311,7 @@ internal static class PdfTextExtractor
             return tally.ToResult(markdown.ToString());
         }
 
+        var sourcePages = pages.ToDictionary(page => page.Index);
         foreach (var page in layout.Pages)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -287,13 +326,19 @@ internal static class PdfTextExtractor
                 .Append(pageNumber.ToString(CultureInfo.InvariantCulture))
                 .Append(" -->\n\n");
 
-            var reader = new PageTextReader(page);
+            // Only a page PdfKit classifies as an OCR layer can keep invisible text, so only such a
+            // page is measured for the scanned image that must lie under it
+            var coverage = page.ContentKind == PdfLayoutContentKind.OcrLayer
+                           && sourcePages.TryGetValue(page.PageIndex, out var sourcePage)
+                ? LargestImageCoverage(sourcePage, cancellationToken)
+                : 0;
+            var reader = new PageTextReader(page, coverage);
             AppendPage(markdown, page, reader, images, tally);
-            ReportPageNotes(sink, page, reader);
+            tally.RecordPage(page, reader);
         }
 
+        ReportUnmappedGlyphsNote(sink, tally.UnmappedGlyphCount, tally.UnmappedGlyphPageIndexes);
         ReportTruncatedPagesNote(sink, tally.TruncatedPageIndexes, layout.Pages.Count);
-        ReportDecorationsNote(sink, tally.DecorationCount);
         ReportFlattenedTableCellsNote(sink, tally.FlattenedCellCount);
         return tally.ToResult(markdown.ToString());
     }
@@ -437,6 +482,7 @@ internal static class PdfTextExtractor
 
                 case PdfLayoutList list:
                     var items = PdfRegionWriter.WriteList(list, reader.VisibleText);
+                    tally.FlattenedCellCount += items.FlattenedRegions;
                     if (items.Markdown.Length > 0)
                     {
                         markdown.Append(items.Markdown).Append('\n');
@@ -568,114 +614,73 @@ internal static class PdfTextExtractor
     }
 
     /// <summary>
-    ///     Reports the notes about one page: hidden text left out, an OCR layer, a scanned image with
-    ///     no text, and characters that may be read wrongly.
+    ///     Measures the largest share of a page's visible area that one visible drawn image covers.
     /// </summary>
-    /// <param name="sink">The sink to report through.</param>
-    /// <param name="page">The analyzed page.</param>
-    /// <param name="reader">The page's visible-text reader, holding the hidden text it left out.</param>
+    /// <param name="page">The page to measure.</param>
+    /// <param name="cancellationToken">A token to observe for cancellation; it is passed into the image listing.</param>
+    /// <returns>The share, from 0 to 1, of the displayed page (its crop box) the largest visible image covers.</returns>
     /// <remarks>
-    ///     Each note is one sentence naming the page; none quotes the page's text. Nothing is
-    ///     reported for an ordinary page. Side effect: records notes on the sink.
+    ///     PdfKit's layout analysis sets a page-sized image apart as a page background rather than a
+    ///     figure, so the page's drawn images are listed here directly. A hidden image (clipped out,
+    ///     transparent, in a layer that is off) does not count, and each image is clipped to the
+    ///     displayed page first, so an image drawn beyond the page edges counts only for the part of
+    ///     the page it covers. Pure apart from reading the page.
     /// </remarks>
-    private static void ReportPageNotes(IExtractionSink sink, PdfLayoutPage page, PageTextReader reader)
+    private static double LargestImageCoverage(PdfPage page, CancellationToken cancellationToken)
     {
-        var pageNumber = (page.PageIndex + 1).ToString(CultureInfo.InvariantCulture);
-
-        if (reader.HiddenCharacterCount > 0)
+        var pageWidth = page.DisplayWidth;
+        var pageHeight = page.DisplayHeight;
+        if (pageWidth <= 0 || pageHeight <= 0)
         {
-            var reasons = string.Join(
-                "; ",
-                reader.HiddenCharactersByReason.Select(entry => string.Format(
-                    CultureInfo.InvariantCulture, "{0}: {1}", DescribeHiddenReason(entry.Key), entry.Value)));
-            var counted = reader.HiddenCharacterCount == 1
-                ? "1 hidden character was"
-                : string.Format(CultureInfo.InvariantCulture, "{0} hidden characters were", reader.HiddenCharacterCount);
-            sink.ReportNote(new ExtractionNote($"Page {pageNumber}: {counted} left out of content.md ({reasons})."));
+            return 0;
         }
 
-        switch (page.ContentKind)
+        var largest = 0.0;
+        foreach (var image in PdfKitImageExtractor.Extract(page, null, cancellationToken))
         {
-            case PdfLayoutContentKind.OcrLayer:
-                sink.ReportNote(new ExtractionNote(
-                    $"Page {pageNumber}: the text in content.md comes from an invisible OCR text layer over a "
-                    + "scanned image; its accuracy depends on that OCR."));
-                break;
+            if (image.IsHidden || image.DisplayBounds is not { } bounds)
+            {
+                continue;
+            }
 
-            case PdfLayoutContentKind.ImageOnly:
-                sink.ReportNote(new ExtractionNote(
-                    $"Page {pageNumber} appears to be a scanned image with no text layer; DocDown performs no OCR, "
-                    + "so content.md has no text for this page."));
-                break;
-
-            default:
-                break;
+            var width = Math.Min(bounds.Right, pageWidth) - Math.Max(bounds.X, 0);
+            var height = Math.Min(bounds.Bottom, pageHeight) - Math.Max(bounds.Y, 0);
+            if (width > 0 && height > 0)
+            {
+                largest = Math.Max(largest, width * height / (pageWidth * pageHeight));
+            }
         }
 
-        ReportUnreadableGlyphsNote(sink, pageNumber, page.Statistics);
+        return largest;
     }
 
     /// <summary>
-    ///     Reports a note for a page whose characters may be read wrongly.
+    ///     Reports one note for the document counting the glyphs that have no Unicode text.
     /// </summary>
     /// <param name="sink">The sink to report through.</param>
-    /// <param name="pageNumber">The 1-based page number, already formatted.</param>
-    /// <param name="statistics">PdfKit's counts of the page's private-use characters and unmapped glyphs.</param>
+    /// <param name="unmappedGlyphCount">The number of glyphs without a Unicode mapping on the selected pages.</param>
+    /// <param name="pageIndexes">The zero-based indexes of the pages those glyphs are on.</param>
     /// <remarks>
-    ///     A private-use character has no standard meaning, and a glyph without a Unicode mapping has
-    ///     no text at all, so the text of either in content.md may be missing or wrong. Side effect:
-    ///     records a note on the sink.
+    ///     A glyph without a Unicode mapping has no text at all, so DocDown could not read it: its
+    ///     text in content.md is missing or wrong. That is a step DocDown attempted and could not
+    ///     complete, so it is a note rather than a count; one note covers the whole document, naming
+    ///     at most <see cref="PdfIssueNotes.MaxNamedPages"/> pages. Nothing is reported when every
+    ///     glyph was mapped. Side effect: records a note on the sink.
     /// </remarks>
-    private static void ReportUnreadableGlyphsNote(IExtractionSink sink, string pageNumber, PdfTextStatistics statistics)
+    private static void ReportUnmappedGlyphsNote(IExtractionSink sink, int unmappedGlyphCount, SortedSet<int> pageIndexes)
     {
-        var clauses = new List<string>();
-        if (statistics.PrivateUseCount > 0)
-        {
-            clauses.Add(statistics.PrivateUseCount == 1
-                ? "1 character is a private-use code point with no standard meaning"
-                : string.Format(
-                    CultureInfo.InvariantCulture,
-                    "{0} characters are private-use code points with no standard meaning",
-                    statistics.PrivateUseCount));
-        }
-
-        if (statistics.UnmappedGlyphCount > 0)
-        {
-            clauses.Add(statistics.UnmappedGlyphCount == 1
-                ? "1 glyph has no Unicode mapping"
-                : string.Format(
-                    CultureInfo.InvariantCulture, "{0} glyphs have no Unicode mapping", statistics.UnmappedGlyphCount));
-        }
-
-        if (clauses.Count == 0)
+        if (unmappedGlyphCount == 0)
         {
             return;
         }
 
+        var counted = unmappedGlyphCount == 1
+            ? "1 glyph has"
+            : string.Format(CultureInfo.InvariantCulture, "{0} glyphs have", unmappedGlyphCount);
         sink.ReportNote(new ExtractionNote(
-            $"Page {pageNumber}: {string.Join(" and ", clauses)}; their text in content.md may be missing or wrong."));
+            $"{counted} no Unicode mapping ({PdfIssueNotes.DescribePages(pageIndexes)}); "
+            + "their text in content.md may be missing or wrong."));
     }
-
-    /// <summary>
-    ///     States a hidden-text reason in plain words.
-    /// </summary>
-    /// <param name="reason">A single hidden-text reason.</param>
-    /// <returns>A short phrase such as <c>clipped out of view</c>.</returns>
-    /// <remarks>A reason PdfKit adds later gets a generic phrase. Pure.</remarks>
-    private static string DescribeHiddenReason(PdfHiddenReasons reason) => reason switch
-    {
-        PdfHiddenReasons.InvisibleRenderMode => "drawn invisibly",
-        PdfHiddenReasons.ClippedOut => "clipped out of view",
-        PdfHiddenReasons.OutsideCropBox => "outside the visible page area",
-        PdfHiddenReasons.OptionalContentHidden => "in a layer that is turned off",
-        PdfHiddenReasons.Transparent => "fully transparent",
-        PdfHiddenReasons.ZeroSize => "of zero size",
-        PdfHiddenReasons.BelowMinimumSize => "too small to read",
-        PdfHiddenReasons.SameColorAsBackground => "same color as the background",
-        PdfHiddenReasons.Occluded => "covered by something drawn over it",
-        PdfHiddenReasons.SoftMasked => "possibly hidden by a soft mask",
-        _ => "hidden for another reason"
-    };
 
     /// <summary>
     ///     Reports a plain note naming the pages whose text a limit cut short.
@@ -695,42 +700,11 @@ internal static class PdfTextExtractor
             return;
         }
 
-        var named = string.Join(
-            ", ",
-            truncatedPageIndexes.Take(MaxNamedPages).Select(index => (index + 1).ToString(CultureInfo.InvariantCulture)));
-        var pageList = truncatedPageIndexes.Count > MaxNamedPages ? $"{named}, and others" : named;
-
         sink.ReportNote(new ExtractionNote(
             $"The text of {truncatedPageIndexes.Count.ToString(CultureInfo.InvariantCulture)} of "
             + $"{selectedPages.ToString(CultureInfo.InvariantCulture)} selected pages was cut short by a "
-            + $"text-extraction limit (pages {pageList}); only the text found before the limit is included."));
-    }
-
-    /// <summary>
-    ///     Reports one note counting the page decorations left out of the content.
-    /// </summary>
-    /// <param name="sink">The sink to report through.</param>
-    /// <param name="decorationCount">The number of decoration blocks on the selected pages.</param>
-    /// <remarks>
-    ///     Running headers, footers, page numbers, and artifacts repeat on page after page and are
-    ///     not document text, so they are left out; one note for the document says how many, without
-    ///     quoting them, so the omission is never silent and never floods the record. Side effect:
-    ///     records a note on the sink.
-    /// </remarks>
-    private static void ReportDecorationsNote(IExtractionSink sink, int decorationCount)
-    {
-        if (decorationCount == 0)
-        {
-            return;
-        }
-
-        var counted = decorationCount == 1
-            ? "1 page decoration block (a running header, footer, page number, or other page furniture) was"
-            : string.Format(
-                CultureInfo.InvariantCulture,
-                "{0} page decoration blocks (running headers, footers, page numbers, and other page furniture) were",
-                decorationCount);
-        sink.ReportNote(new ExtractionNote($"{counted} left out of content.md."));
+            + $"text-extraction limit ({PdfIssueNotes.DescribePages(truncatedPageIndexes)}); only the text "
+            + "found before the limit is included."));
     }
 
     /// <summary>
@@ -758,15 +732,27 @@ internal static class PdfTextExtractor
     ///     Reads the visible text of a page's blocks and tallies the hidden text it leaves out.
     /// </summary>
     /// <remarks>
-    ///     One instance per page, because whether invisible text is kept depends on the page (an OCR
-    ///     layer) and the tally feeds that page's note. Under PdfKit's hidden-text marking a word is
-    ///     either wholly hidden or wholly visible, so hidden text is left out word by word, which
-    ///     also keeps the visible words of a block that mixes both. Not thread-safe.
+    ///     <para>
+    ///         One instance per page, because whether invisible text is kept depends on the page and
+    ///         the tallies feed that page's counts. Under PdfKit's hidden-text marking a word is
+    ///         either wholly hidden or wholly visible, so hidden text is left out word by word, which
+    ///         also keeps the visible words of a block that mixes both.
+    ///     </para>
+    ///     <para>
+    ///         Invisible text is kept only on a page that is shaped like a scan with an OCR layer, and
+    ///         every condition must hold, because invisible text on any other page is the shape of a
+    ///         planted instruction: PdfKit classifies the page as an OCR layer (at least half of its
+    ///         letters are invisible); one drawn image covers at least
+    ///         <see cref="OcrPageMinImageCoverage"/> of the page; and the page's visible letters are
+    ///         fewer than <see cref="OcrPageVisibleLetterAllowance"/> or at most
+    ///         <see cref="OcrPageMaxVisibleLetterShare"/> of its letters. Even then, only a word
+    ///         whose sole hidden reason is <see cref="OcrLayerReason"/> is kept. Not thread-safe.
+    ///     </para>
     /// </remarks>
     private sealed class PageTextReader
     {
-        /// <summary>Whether the page's text is an OCR layer whose invisible text is kept.</summary>
-        private readonly bool _isOcrLayer;
+        /// <summary>Whether the page qualifies as a scanned page whose invisible OCR text is kept.</summary>
+        private readonly bool _keepsOcrLayer;
 
         /// <summary>The hidden characters left out, by single reason, in reason order.</summary>
         private readonly SortedDictionary<PdfHiddenReasons, int> _hiddenByReason = [];
@@ -775,9 +761,15 @@ internal static class PdfTextExtractor
         ///     Initializes a new instance of the <see cref="PageTextReader"/> class.
         /// </summary>
         /// <param name="page">The page whose blocks are read.</param>
-        /// <remarks>Reads only the page's content kind.</remarks>
-        public PageTextReader(PdfLayoutPage page) =>
-            _isOcrLayer = page.ContentKind == PdfLayoutContentKind.OcrLayer;
+        /// <param name="imageCoverage">
+        ///     The share of the displayed page the largest visible image covers, from 0 to 1; 0 when
+        ///     it was not measured, which keeps no invisible text.
+        /// </param>
+        /// <remarks>Reads the page's content kind and letters to decide whether it is a scanned page.</remarks>
+        public PageTextReader(PdfLayoutPage page, double imageCoverage) =>
+            _keepsOcrLayer = page.ContentKind == PdfLayoutContentKind.OcrLayer
+                             && imageCoverage >= OcrPageMinImageCoverage
+                             && HasNoMeaningfulVisibleText(page);
 
         /// <summary>Gets the number of hidden characters left out so far.</summary>
         /// <remarks>A character hidden for several reasons is counted once here and once per reason in the breakdown.</remarks>
@@ -785,6 +777,34 @@ internal static class PdfTextExtractor
 
         /// <summary>Gets the hidden characters left out so far, by single reason, in reason order.</summary>
         public IReadOnlyDictionary<PdfHiddenReasons, int> HiddenCharactersByReason => _hiddenByReason;
+
+        /// <summary>Gets the number of invisible OCR-layer characters kept so far.</summary>
+        /// <remarks>Always zero on a page that does not qualify as a scanned page.</remarks>
+        public int KeptOcrCharacterCount { get; private set; }
+
+        /// <summary>
+        ///     Decides whether a page carries no meaningful visible text.
+        /// </summary>
+        /// <param name="page">The analyzed page.</param>
+        /// <returns>
+        ///     <see langword="true"/> when the page's visible letters are fewer than
+        ///     <see cref="OcrPageVisibleLetterAllowance"/> or at most
+        ///     <see cref="OcrPageMaxVisibleLetterShare"/> of all its letters.
+        /// </returns>
+        /// <remarks>
+        ///     Every letter of the page is counted — body blocks, figures, and decorations — and
+        ///     whitespace is not. Pure.
+        /// </remarks>
+        private static bool HasNoMeaningfulVisibleText(PdfLayoutPage page)
+        {
+            var letters = page.Blocks.SelectMany(block => block.Letters)
+                .Concat(page.Figures.SelectMany(figure => figure.Letters))
+                .Concat(page.Decorations.SelectMany(decoration => decoration.Block.Letters))
+                .Where(letter => !string.IsNullOrWhiteSpace(letter.Text))
+                .ToList();
+            var visible = letters.Count(letter => !letter.IsHidden);
+            return visible < OcrPageVisibleLetterAllowance || visible <= letters.Count * OcrPageMaxVisibleLetterShare;
+        }
 
         /// <summary>
         ///     Reads blocks as one line of visible, cleaned text.
@@ -809,6 +829,11 @@ internal static class PdfTextExtractor
         {
             if (!block.IsHidden || IsKept(block.HiddenReasons))
             {
+                if (block.IsHidden)
+                {
+                    KeptOcrCharacterCount += CountHiddenLetters(block.Letters);
+                }
+
                 return block.GetText(BlockTextOptions);
             }
 
@@ -846,6 +871,11 @@ internal static class PdfTextExtractor
                     continue;
                 }
 
+                if (word.IsHidden)
+                {
+                    KeptOcrCharacterCount += CountHiddenLetters(word.Letters);
+                }
+
                 if (builder.Length > 0)
                 {
                     builder.Append(separator.Length == 0 ? string.Empty : " ");
@@ -860,11 +890,22 @@ internal static class PdfTextExtractor
         /// <summary>
         ///     Decides whether text hidden for the given reasons is kept.
         /// </summary>
-        /// <param name="reasons">The reasons the text is hidden.</param>
-        /// <returns><see langword="true"/> only on an OCR-layer page for text hidden for the OCR layer's own reasons.</returns>
+        /// <param name="reasons">The union of the reasons the text's letters are hidden.</param>
+        /// <returns>
+        ///     <see langword="true"/> only on a page that qualifies as a scanned page, for text whose
+        ///     sole hidden reason is the invisible rendering mode of an OCR layer.
+        /// </returns>
         /// <remarks>Pure.</remarks>
-        private bool IsKept(PdfHiddenReasons reasons) =>
-            _isOcrLayer && reasons != PdfHiddenReasons.None && (reasons & ~OcrLayerReasons) == PdfHiddenReasons.None;
+        private bool IsKept(PdfHiddenReasons reasons) => _keepsOcrLayer && reasons == OcrLayerReason;
+
+        /// <summary>
+        ///     Counts the hidden letters of kept text, without its whitespace.
+        /// </summary>
+        /// <param name="letters">The letters of the kept word or block.</param>
+        /// <returns>The number of hidden letters that are not whitespace.</returns>
+        /// <remarks>Pure.</remarks>
+        private static int CountHiddenLetters(IEnumerable<PdfLetter> letters) =>
+            letters.Count(letter => letter.IsHidden && !string.IsNullOrWhiteSpace(letter.Text));
 
         /// <summary>
         ///     Counts the hidden characters of a word left out.
@@ -927,11 +968,83 @@ internal static class PdfTextExtractor
         /// <summary>Gets or sets the number of page decoration blocks left out.</summary>
         public int DecorationCount { get; set; }
 
+        /// <summary>Gets the number of glyphs without a Unicode mapping.</summary>
+        public int UnmappedGlyphCount { get; private set; }
+
+        /// <summary>Gets the zero-based indexes of the pages with a glyph without a Unicode mapping.</summary>
+        public SortedSet<int> UnmappedGlyphPageIndexes { get; } = [];
+
         /// <summary>Gets the structure paths of the tables written, so a table spanning pages counts once.</summary>
         public HashSet<string> TablePaths { get; } = new(StringComparer.Ordinal);
 
         /// <summary>Gets the zero-based indexes of the pages a text limit cut short, in page order.</summary>
         public SortedSet<int> TruncatedPageIndexes { get; } = [];
+
+        /// <summary>Gets the hidden characters left out, by single reason, in reason order.</summary>
+        private SortedDictionary<PdfHiddenReasons, int> HiddenByReason { get; } = [];
+
+        /// <summary>Gets or sets the number of hidden characters left out.</summary>
+        private int HiddenCharacterCount { get; set; }
+
+        /// <summary>Gets the zero-based indexes of the pages with hidden characters left out.</summary>
+        private SortedSet<int> HiddenPageIndexes { get; } = [];
+
+        /// <summary>Gets the zero-based indexes of the pages with no text layer.</summary>
+        private SortedSet<int> ImageOnlyPageIndexes { get; } = [];
+
+        /// <summary>Gets the zero-based indexes of the pages whose invisible OCR text was kept.</summary>
+        private SortedSet<int> OcrPageIndexes { get; } = [];
+
+        /// <summary>Gets or sets the number of invisible OCR characters kept.</summary>
+        private int KeptOcrCharacterCount { get; set; }
+
+        /// <summary>Gets or sets the number of private-use characters.</summary>
+        private int PrivateUseCount { get; set; }
+
+        /// <summary>Gets the zero-based indexes of the pages with private-use characters.</summary>
+        private SortedSet<int> PrivateUsePageIndexes { get; } = [];
+
+        /// <summary>
+        ///     Adds the counts of one rendered page.
+        /// </summary>
+        /// <param name="page">The analyzed page, whose content kind and statistics are read.</param>
+        /// <param name="reader">The page's visible-text reader, after the page was rendered.</param>
+        /// <remarks>Side effect: updates the counts.</remarks>
+        public void RecordPage(PdfLayoutPage page, PageTextReader reader)
+        {
+            if (reader.HiddenCharacterCount > 0)
+            {
+                HiddenCharacterCount += reader.HiddenCharacterCount;
+                HiddenPageIndexes.Add(page.PageIndex);
+                foreach (var (reason, count) in reader.HiddenCharactersByReason)
+                {
+                    HiddenByReason[reason] = HiddenByReason.GetValueOrDefault(reason) + count;
+                }
+            }
+
+            if (reader.KeptOcrCharacterCount > 0)
+            {
+                KeptOcrCharacterCount += reader.KeptOcrCharacterCount;
+                OcrPageIndexes.Add(page.PageIndex);
+            }
+
+            if (page.ContentKind == PdfLayoutContentKind.ImageOnly)
+            {
+                ImageOnlyPageIndexes.Add(page.PageIndex);
+            }
+
+            if (page.Statistics.PrivateUseCount > 0)
+            {
+                PrivateUseCount += page.Statistics.PrivateUseCount;
+                PrivateUsePageIndexes.Add(page.PageIndex);
+            }
+
+            if (page.Statistics.UnmappedGlyphCount > 0)
+            {
+                UnmappedGlyphCount += page.Statistics.UnmappedGlyphCount;
+                UnmappedGlyphPageIndexes.Add(page.PageIndex);
+            }
+        }
 
         /// <summary>
         ///     Builds the result of the rendering.
@@ -940,7 +1053,99 @@ internal static class PdfTextExtractor
         /// <returns>The result.</returns>
         /// <remarks>Pure.</remarks>
         public PdfTextResult ToResult(string markdown) => new(
-            markdown, HeadingCount, ParagraphCount, TablePaths.Count, ListItemCount, TruncatedPageIndexes.ToHashSet());
+            markdown, HeadingCount, ParagraphCount, TablePaths.Count, ListItemCount, TruncatedPageIndexes.ToHashSet())
+        {
+            PageFeatures = BuildPageFeatures()
+        };
+
+        /// <summary>
+        ///     States a hidden-text reason in plain words.
+        /// </summary>
+        /// <param name="reason">A single hidden-text reason.</param>
+        /// <returns>A short phrase such as <c>clipped out of view</c>.</returns>
+        /// <remarks>A reason PdfKit adds later gets a generic phrase. Pure.</remarks>
+        private static string DescribeHiddenReason(PdfHiddenReasons reason) => reason switch
+        {
+            PdfHiddenReasons.InvisibleRenderMode => "drawn invisibly",
+            PdfHiddenReasons.ClippedOut => "clipped out of view",
+            PdfHiddenReasons.OutsideCropBox => "outside the visible page area",
+            PdfHiddenReasons.OptionalContentHidden => "in a layer that is turned off",
+            PdfHiddenReasons.Transparent => "fully transparent",
+            PdfHiddenReasons.ZeroSize => "of zero size",
+            PdfHiddenReasons.BelowMinimumSize => "too small to read",
+            PdfHiddenReasons.SameColorAsBackground => "same color as the background",
+            PdfHiddenReasons.Occluded => "covered by something drawn over it",
+            PdfHiddenReasons.SoftMasked => "possibly hidden by a soft mask",
+            _ => "hidden for another reason"
+        };
+
+        /// <summary>
+        ///     Builds the content-inventory counts of what the pages left out or how they were read.
+        /// </summary>
+        /// <returns>The counts, in a fixed order.</returns>
+        /// <remarks>
+        ///     The hidden-character count is always stated, a zero included, because DocDown looked for
+        ///     hidden text on every page and "none was left out" is itself the reassurance a reader of
+        ///     the output needs; the other counts are stated only when they are not zero, as the Word
+        ///     backend states a skipped table of contents. None of these is a note: each records
+        ///     something DocDown did on purpose or a fact about the page, not a step it could not
+        ///     complete. Pure.
+        /// </remarks>
+        private List<ContentFeature> BuildPageFeatures()
+        {
+            var features = new List<ContentFeature>
+            {
+                new("hidden characters omitted", HiddenCharacterCount, "hidden character omitted", LookedFor: true)
+                {
+                    Detail = HiddenCharacterCount == 0
+                        ? null
+                        : string.Join(
+                              ", ",
+                              HiddenByReason.Select(entry => string.Format(
+                                  CultureInfo.InvariantCulture, "{0}: {1}", DescribeHiddenReason(entry.Key), entry.Value)))
+                          + $"; {PdfIssueNotes.DescribePages(HiddenPageIndexes)}"
+                }
+            };
+
+            if (DecorationCount > 0)
+            {
+                features.Add(new ContentFeature("page decoration blocks omitted", DecorationCount, "page decoration block omitted")
+                {
+                    Detail = "running headers, footers, page numbers, margin text, and other page furniture"
+                });
+            }
+
+            if (ImageOnlyPageIndexes.Count > 0)
+            {
+                features.Add(new ContentFeature("pages without a text layer", ImageOnlyPageIndexes.Count, "page without a text layer")
+                {
+                    Detail = $"{PdfIssueNotes.DescribePages(ImageOnlyPageIndexes)}; likely scanned, and DocDown performs no OCR"
+                });
+            }
+
+            if (OcrPageIndexes.Count > 0)
+            {
+                features.Add(new ContentFeature("pages with OCR-layer text", OcrPageIndexes.Count, "page with OCR-layer text")
+                {
+                    Detail = string.Format(
+                        CultureInfo.InvariantCulture,
+                        "{0}; {1} invisible OCR {2} kept as the page text, only as accurate as that OCR",
+                        PdfIssueNotes.DescribePages(OcrPageIndexes),
+                        KeptOcrCharacterCount,
+                        KeptOcrCharacterCount == 1 ? "character" : "characters")
+                });
+            }
+
+            if (PrivateUseCount > 0)
+            {
+                features.Add(new ContentFeature("private-use characters", PrivateUseCount, "private-use character")
+                {
+                    Detail = $"{PdfIssueNotes.DescribePages(PrivateUsePageIndexes)}; no standard meaning, so their text may be wrong"
+                });
+            }
+
+            return features;
+        }
     }
 
     /// <summary>
@@ -1054,4 +1259,13 @@ internal static class PdfTextExtractor
 /// </remarks>
 internal sealed record PdfTextResult(
     string Markdown, int HeadingCount, int ParagraphCount, int TableCount, int ListItemCount,
-    IReadOnlySet<int> TruncatedPageIndexes);
+    IReadOnlySet<int> TruncatedPageIndexes)
+{
+    /// <summary>
+    ///     Gets the content-inventory counts of what the pages left out on purpose and how they were
+    ///     read: hidden characters omitted, page decorations omitted, pages without a text layer,
+    ///     pages with OCR-layer text, and private-use characters.
+    /// </summary>
+    /// <remarks>Reported by the extractor after the structural counts; never null.</remarks>
+    public IReadOnlyList<ContentFeature> PageFeatures { get; init; } = [];
+}

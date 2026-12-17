@@ -55,19 +55,20 @@ sections:
             tests:
               - PdfDocumentExtractor_ProbeAvailability_ManagedOnlyBackend_ReportsAvailableWithoutIo
 
-          - id: DocDownPdf-PdfDocumentExtractor-RegistersCjkCMaps
+          - id: DocDownPdf-PdfDocumentExtractor-ReadsPredefinedCMapText
             title: >-
-              PdfDocumentExtractor shall register the predefined CJK CMaps with the PDF parser before
-              it reads any page.
+              PdfDocumentExtractor shall extract the text of a CID font that names a predefined CJK CMap
+              and carries no ToUnicode map.
             justification: |
-              The parser can decode a CID font that names a predefined CJK CMap and has no ToUnicode
-              map only when the CMaps are registered. Registering them explicitly, rather than relying
-              on the parser discovering the add-on by reflection, keeps that text readable in a
-              trimmed, single-file, or ahead-of-time compiled host.
+              Chinese, Japanese, and Korean documents commonly draw their text with such fonts, whose
+              codes only the predefined CMaps and the character collections' CID-to-Unicode maps turn
+              into text; without them that text would be lost or unreadable. How the CMaps are made
+              available is a design decision recorded in the design.
             children:
               - DocDown-OTS-PdfKitCjk-PredefinedCMaps
             tests:
               - PdfDocumentExtractor_ExtractAsync_CjkPredefinedCMapFont_ExtractsText
+
           - id: DocDownPdf-PdfDocumentExtractor-ReportsDocumentInfo
             title: >-
               PdfDocumentExtractor shall report the document's declared title and author and its page
@@ -138,8 +139,10 @@ sections:
           - id: DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
             title: >-
               PdfDocumentExtractor shall report content-inventory counts for selected pages,
-              headings, paragraphs, tables, list items, inline images, comments, and distinct comment
-              authors, including zero where it genuinely looked and found none.
+              headings, paragraphs, tables, list items, hidden characters omitted, inline images,
+              comments, and distinct comment authors, including zero where it genuinely looked and found
+              none, and, when there are any, the page decoration blocks omitted, the pages without a text
+              layer, the pages with OCR-layer text, and the private-use characters.
             justification: |
               The governing reporting principle is to say what was extracted and where, not to judge
               the document. Counts from the same extraction walk that produced the output keep empty
@@ -151,31 +154,50 @@ sections:
               A document that declares no pages is reported with zero counts rather than as
               unreadable, which depends on the parser telling it apart from one that lost every page.
               Tables and list items use the Word backend's labels, so the same structure is counted
-              under the same name whatever the source format.
+              under the same name whatever the source format. What DocDown leaves out on purpose and
+              how a page was read are counts rather than notes, because neither is a step DocDown
+              could not complete; the hidden-character count is stated even at zero, because "none was
+              left out" is itself the reassurance a reader of the output needs.
             children:
               - DocDown-OTS-PdfKitCore-UnrecoverablePages
             tests:
-              - PdfDocumentExtractor_ExtractAsync_NoTextLayer_WritesImageBackedContentWithZeroTextCountsAndScannedPageNote
+              - PdfDocumentExtractor_ExtractAsync_NoTextLayer_WritesImageBackedContentAndCountsPageWithoutTextLayer
               - PdfDocumentExtractor_ExtractAsync_ZeroPageDocument_ReportsZeroCountInventoryWithoutThrowing
               - PdfDocumentExtractor_ExtractAsync_AnnotatedDocument_InventoriesComments
               - PdfDocumentExtractor_ExtractAsync_TablesAndLists_InventoriesTablesAndListItems
 
           - id: DocDownPdf-PdfDocumentExtractor-ReportsParserIssues
             title: >-
-              PdfDocumentExtractor shall pass the issues PdfKit recorded while opening the document and
-              while analyzing the selected pages to PdfIssueNotes, leaving a repaired document's own
-              issues to the repair note and telling PdfIssueNotes which truncation and metadata notes
-              were recorded.
+              PdfDocumentExtractor shall report, as notes, the problems of warning severity or higher
+              that the PDF reader recorded while opening the document and analyzing the selected pages,
+              each problem once, except a repaired document's own problems, which its repair note
+              describes, and the conditions the truncation and unreadable-information notes already
+              state.
             justification: |
-              The orchestrator is the one place that knows every note already recorded, so it supplies
-              that context; the repair note already quotes a repaired document's issues, and reporting
-              them again would state the damage twice.
+              A damaged page can be written with operations skipped or fonts misread, so the reader's
+              problems must be visible; stating any of them twice, once in the repair note or a
+              condition's own note and again here, would make the record misleading.
             children:
               - DocDown-OTS-PdfKitCore-IssueModel
               - DocDown-OTS-PdfKitLayout-Issues
             tests:
               - PdfDocumentExtractor_ExtractAsync_RepeatedContentIssue_ReportsOneAggregatedNote
               - PdfDocumentExtractor_ExtractAsync_RepairedDocument_LeavesItsIssuesToTheRepairNote
+
+          - id: DocDownPdf-PdfDocumentExtractor-DescribesDamageByCode
+            title: >-
+              PdfDocumentExtractor shall describe the damage PdfKit recorded in a repaired document's
+              repair note and in a page-loss failure explanation by PdfKit's issue codes and fixed
+              plain-language phrases, never by PdfKit's messages.
+            justification: |
+              A PdfKit message can echo bytes of the damaged document, including text a reader never
+              sees; describing the damage by code keeps document text out of the notes, summary.txt,
+              manifest.json, and the failure explanation.
+            children:
+              - DocDown-OTS-PdfKitCore-IssueModel
+            tests:
+              - PdfDocumentExtractor_ExtractAsync_RepairedDocumentWithPages_ExtractsRecoveredPagesWithRepairNote
+              - PdfDocumentExtractor_ExtractAsync_UnrecoverablePageTree_PropagatesDamageFaultForCore
 
           - id: DocDownPdf-PdfDocumentExtractor-MapsParserFailures
             title: >-

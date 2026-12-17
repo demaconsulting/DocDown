@@ -36,17 +36,20 @@ source document; when the text of a CID font that names a predefined CJK CMap an
 when parser and page-rendering environment facts are recorded; when a requested page range restricts both the extraction
 and the reviewer comments reported from it; when reviewer annotations are reported as review comments located by page
 and an annotation-free document reports none; when the content inventory reports factual zero counts for text-free or
-page-less inputs and counts tables and list items; when PdfKit's issues are reported as one aggregated note per page,
-and a repaired document's issues only in its repair note; when parser faults, including a missing password, propagate
-for Core to convert into unreadable results, naming encryption only for an encryption refusal and naming the unsupported
-feature for any other, while a document whose user password is empty is extracted like an unencrypted one; when a
-document from which PdfKit reports no page could be recovered, repaired or intact, propagates as a damage fault naming
-the loss, while a valid document declaring no pages is extracted with zero counts; when a document PdfKit repaired with
-pages recovered is extracted with a note stating the repair, a repaired document declaring no pages is extracted with
-zero counts and a note stating the repair and that it declares no pages, and an intact document gets no such note; when
-an unreadable information dictionary leaves the extraction produced with the metadata absent and a note; and when the
-self-test cases report a passing parse round trip and a skipped page-rendering case. Any hidden parser fault, invented
-count, silent partial extraction, or I/O performed by the availability probe is a failure.
+page-less inputs, including zero hidden characters omitted, counts a scanned page as a page without a text layer rather
+than in a note, and counts tables and list items; when PdfKit's issues are reported as one aggregated note per code for
+the whole document, and a repaired document's issues only in its repair note; when parser faults, including a missing
+password, propagate for Core to convert into unreadable results, naming encryption only for an encryption refusal and
+naming the unsupported feature for any other, while a document whose user password is empty is extracted like an
+unencrypted one; when a document from which PdfKit reports no page could be recovered, repaired or intact, propagates as
+a damage fault naming the loss and describing PdfKit's issues by code, while a valid document declaring no pages is
+extracted with zero counts; when a document PdfKit repaired with pages recovered is extracted with a note stating the
+repair and describing the damage by PdfKit's issue codes, never its messages, a repaired document declaring no pages is
+extracted with zero counts and a note stating the repair and that it declares no pages, and an intact document gets no
+such note; when an unreadable information dictionary leaves the extraction produced with the metadata absent and a note;
+and when the self-test cases report a passing parse round trip and a skipped page-rendering case. Any hidden parser
+fault, invented count, silent partial extraction, quoted PdfKit message, or I/O performed by the availability probe is a
+failure.
 
 ### Test Scenarios
 
@@ -57,13 +60,14 @@ count, silent partial extraction, or I/O performed by the availability probe is 
 Proves the extractor's identity, display name, supported format, and priority match the documented
 surface. Evidence for `DocDownPdf-PdfDocumentExtractor-DescribesSupportedContract`.
 
-#### Predefined CJK CMaps are registered before pages are read
+#### The text of a predefined-CMap CJK font is extracted
 
 **Test**: `PdfDocumentExtractor_ExtractAsync_CjkPredefinedCMapFont_ExtractsText`
 
 A page whose Japanese line is drawn with a CID font that names `UniJIS-UCS2-H` and has no ToUnicode map is extracted
 with that text in the content, no replacement character, and no note, which is possible only when the predefined
-CMaps were registered before the page was read. Evidence for `DocDownPdf-PdfDocumentExtractor-RegistersCjkCMaps`.
+CMaps were available before the page was read. Evidence for `DocDownPdf-PdfDocumentExtractor-ReadsPredefinedCMapText`,
+`DocDown-OTS-PdfKitCjk`, and `DocDown-OTS-PdfKitCjk-PredefinedCMaps`.
 
 #### The availability probe is unconditional, cheap, and side-effect free
 
@@ -77,7 +81,7 @@ report rendered-page support. Evidence for `DocDownPdf-PdfDocumentExtractor-Prob
 **Test**: `PdfDocumentExtractor_ExtractAsync_DocumentWithMetadata_ReportsTitleAuthorAndPageCount`
 
 Proves the title, author, and page count recorded on the sink come from the source document.
-Evidence for `DocDownPdf-PdfDocumentExtractor-ReportsDocumentInfo`.
+Evidence for `DocDownPdf-PdfDocumentExtractor-ReportsDocumentInfo` and `DocDown-OTS-PdfKitCore-DocumentMetadata`.
 
 #### Self-reported metadata is mapped with provenance
 
@@ -86,7 +90,8 @@ Evidence for `DocDownPdf-PdfDocumentExtractor-ReportsDocumentInfo`.
 
 Prove the declared title and author reach the self-reported metadata attributed to the PDF document
 information, and that a document with no information dictionary reports nothing and lists the interesting
-fields as absent. Evidence for `DocDownPdf-PdfDocumentExtractor-ReportsDocumentMetadata`.
+fields as absent. Evidence for `DocDownPdf-PdfDocumentExtractor-ReportsDocumentMetadata`; the first is also evidence
+for `DocDown-OTS-PdfKitCore-DocumentMetadata`.
 
 #### PDF date strings are parsed to ISO-8601 UTC or omitted
 
@@ -138,13 +143,15 @@ write a review artifact. Evidence for `DocDownPdf-PdfDocumentExtractor-ReportsRe
 
 #### Text-free and page-less documents report zero-count inventory
 
-**Tests**: `PdfDocumentExtractor_ExtractAsync_NoTextLayer_WritesImageBackedContentWithZeroTextCountsAndScannedPageNote`,
+**Tests**: `PdfDocumentExtractor_ExtractAsync_NoTextLayer_WritesImageBackedContentAndCountsPageWithoutTextLayer`,
 `PdfDocumentExtractor_ExtractAsync_ZeroPageDocument_ReportsZeroCountInventoryWithoutThrowing`
 
 Proves the extractor reports content-feature counts from the extraction walk itself, including zero
-headings, paragraphs, tables, and list items for a scanned page (whose only note says it is a scanned
-image with no text layer) and all-zero counts for a zero-page document. Evidence for
-`DocDownPdf-PdfDocumentExtractor-ReportsContentInventory`.
+headings, paragraphs, tables, list items, and hidden characters omitted for a scanned page, which records no note and
+is counted instead as one of the `pages without a text layer` with the detail `page 1; likely scanned, and DocDown
+performs no OCR`, and all-zero counts, `hidden characters omitted` among them, for a zero-page document. Evidence for
+`DocDownPdf-PdfDocumentExtractor-ReportsContentInventory`; the zero-page document is also evidence for
+`DocDown-OTS-PdfKitCore-UnrecoverablePages`.
 
 #### Tables and list items are inventoried
 
@@ -159,8 +166,9 @@ items reports six list items and no table, under the Word backend's `tables` and
 **Tests**: `PdfDocumentExtractor_ExtractAsync_RepeatedContentIssue_ReportsOneAggregatedNote`,
 `PdfDocumentExtractor_ExtractAsync_RepairedDocument_LeavesItsIssuesToTheRepairNote`
 
-Proves a page whose content uses an unknown operator 500 times yields one note counting the 500 issues under their
-code, and that a document PdfKit repaired yields only the repair note, which already quotes its issues. Evidence for
+Proves a page whose content uses an unknown operator 500 times yields the one note `The PDF reader reported 500
+drawing operations it could not apply (content.unknown-operator) on page 1.`, and that a document PdfKit repaired
+yields only the repair note, which already describes its issues. Evidence for
 `DocDownPdf-PdfDocumentExtractor-ReportsParserIssues`, `DocDown-OTS-PdfKitCore-IssueModel`, and
 `DocDown-OTS-PdfKitLayout-Issues`.
 
@@ -185,9 +193,10 @@ Proves the extractor does not suppress parser faults before Core can convert the
 document encrypted under a security handler the parser does not implement surfaces with an
 explanation naming encryption and the parser's `PdfException` kept as
 the inner exception, and a truncated document the parser repaired without recovering any page surfaces
-as an `InvalidDataException` naming the damage and that no page could be recovered, quoting the
-parser's issue text without doubled punctuation, rather than as an empty extraction. Evidence for
-`DocDownPdf-PdfDocumentExtractor-MapsParserFailures`.
+as an `InvalidDataException` naming the damage and that no page could be recovered, describing the
+parser's issues inside one sentence without doubled punctuation, rather than as an empty extraction. Evidence for
+`DocDownPdf-PdfDocumentExtractor-MapsParserFailures`, `DocDown-OTS-PdfKitCore-ProtectedDocuments`, and
+`DocDown-OTS-PdfKitCore-UnrecoverablePages`.
 
 #### A document whose page tree yields no page surfaces as a damage fault
 
@@ -200,11 +209,12 @@ page tree object begins, which PdfKit repairs without finding any page tree and 
 page could be recovered, alongside that it cannot reach any page. Prove both surface as an
 `InvalidDataException` naming the damage and that no
 page could be recovered, rather than as an empty extraction: the first states that the page tree
-declares 2 pages and quotes PdfKit's issue text without doubled punctuation, so the decision does
-not depend on the repair flag; the second states that the cross-reference data was rebuilt and claims
-no declared count. Together with the zero-page scenario, which stays produced with zero counts, they
-prove the extractor follows PdfKit's own page-loss report. Evidence for
-`DocDownPdf-PdfDocumentExtractor-MapsParserFailures`.
+declares 2 pages and describes PdfKit's issues by code, naming `pages.none-recoverable` in parentheses without
+doubled punctuation, so the decision does not depend on the repair flag; the second states that the cross-reference
+data was rebuilt and claims no declared count. Together with the zero-page scenario, which stays produced with zero
+counts, they prove the extractor follows PdfKit's own page-loss report. Evidence for
+`DocDownPdf-PdfDocumentExtractor-MapsParserFailures` and `DocDown-OTS-PdfKitCore-UnrecoverablePages`; the first is
+also evidence for `DocDownPdf-PdfDocumentExtractor-DescribesDamageByCode`.
 
 #### A password-protected document surfaces as an encryption fault
 
@@ -216,7 +226,7 @@ handler, which PdfKit implements, and a user password the extractor does not hav
 the parser's exception kept as the inner exception. There is no separate wrong-password scenario:
 DocDown never supplies a password, so PdfKit's failed attempt with the empty password is the only way
 a password can be wrong, and it is this scenario. Evidence for
-`DocDownPdf-PdfDocumentExtractor-MapsParserFailures`.
+`DocDownPdf-PdfDocumentExtractor-MapsParserFailures` and `DocDown-OTS-PdfKitCore-ProtectedDocuments`.
 
 #### A document whose user password is empty is extracted
 
@@ -225,7 +235,8 @@ a password can be wrong, and it is this scenario. Evidence for
 The fixture is written by PdfKit's own writer with AES-256 encryption, an empty user password, and an
 owner password. PdfKit opens such a document with the empty password itself. Proves the extraction is
 produced with its one page reported and its text written, and that no note mentions encryption.
-Evidence for `DocDownPdf-PdfDocumentExtractor-ExtractsEmptyUserPasswordDocument`.
+Evidence for `DocDownPdf-PdfDocumentExtractor-ExtractsEmptyUserPasswordDocument` and
+`DocDown-OTS-PdfKitCore-EmptyUserPassword`.
 
 #### An unsupported feature other than encryption is named, not called encryption
 
@@ -236,7 +247,7 @@ which PdfKit refuses with a `PdfUnsupportedFeatureException` carrying the `filte
 the same exception type it uses for an unsupported security handler. Proves the fault surfaces as an
 `InvalidDataException` whose message says the feature is not supported and names the filter and
 PdfKit's code, does not mention encryption, and keeps PdfKit's exception as the inner exception.
-Evidence for `DocDownPdf-PdfDocumentExtractor-MapsParserFailures`.
+Evidence for `DocDownPdf-PdfDocumentExtractor-MapsParserFailures` and `DocDown-OTS-PdfKitCore-ProtectedDocuments`.
 
 #### A repaired document is extracted from its recovered pages with a note
 
@@ -246,8 +257,11 @@ Evidence for `DocDownPdf-PdfDocumentExtractor-MapsParserFailures`.
 The first fixture is a two-page document cut off after its first page. Proves the outcome is
 `Produced`, the reported page count is the one recovered page, its text is written and the lost
 page's is not, and one note says the document was damaged and repaired, that one page was recovered,
-and quotes PdfKit's page-tree issue in parentheses. The second proves an intact document records no
-repair note. Evidence for `DocDownPdf-PdfDocumentExtractor-NotesRepairedDocument`.
+and describes the page-tree damage in parentheses by PdfKit's issue code and a fixed phrase; it also proves the note
+names the code of an issue PdfKit recorded and contains none of PdfKit's messages. The second proves an intact
+document records no repair note. Evidence for `DocDownPdf-PdfDocumentExtractor-NotesRepairedDocument` and
+`DocDown-OTS-PdfKitCore-ProtectedDocuments`; the first is also evidence for
+`DocDownPdf-PdfDocumentExtractor-DescribesDamageByCode` and `DocDown-OTS-PdfKitCore-IssueModel`.
 
 #### A repaired document that declares no pages is extracted with zero counts and a note
 
@@ -258,7 +272,8 @@ begins, so PdfKit must rebuild its structure; it records the repair and no page 
 outcome is `Produced` with a page count of zero, no page marker in the content, and every content
 feature counted zero, and that the one note says the document was damaged and had to be repaired and
 declares no pages, without counting recovered pages or saying content is not included. Evidence for
-`DocDownPdf-PdfDocumentExtractor-NotesRepairedEmptyDocument`.
+`DocDownPdf-PdfDocumentExtractor-NotesRepairedEmptyDocument`, `DocDown-OTS-PdfKitCore-ProtectedDocuments`, and
+`DocDown-OTS-PdfKitCore-UnrecoverablePages`.
 
 #### An unreadable information dictionary costs only the metadata
 
@@ -267,7 +282,7 @@ declares no pages, without counting recovered pages or saying content is not inc
 The fixture's `/Info` dictionary is cut off mid-entry. Proves the outcome is `Produced` with the
 page's text written, no title or author is reported, the metadata lists title, author, subject, and
 keywords as absent, and one note says the information dictionary could not be read. Evidence for
-`DocDownPdf-PdfDocumentExtractor-ContainsUnreadableInformation`.
+`DocDownPdf-PdfDocumentExtractor-ContainsUnreadableInformation` and `DocDown-OTS-PdfKitCore-DocumentMetadata`.
 
 #### Self-test cases run and report honestly
 
@@ -281,4 +296,5 @@ reported as skipped rather than as failed. Evidence for
 
 **Test**: `PdfDocumentExtractor_ExtractAsync_NullContext_ThrowsArgumentNullException`
 
-Proves the extraction context is mandatory. This is a defensive test with no linked requirement.
+Proves the extraction context is mandatory. This scenario verifies argument validation only and is evidence for no
+requirement.

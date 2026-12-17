@@ -16,7 +16,7 @@ typed annotations, a raw-letter text extractor, and a document writer used to ge
 
 - `PdfDocument.Open(ReadOnlyMemory<byte>, string?, PdfOpenOptions?)` (called with the buffered byte array),
   `PdfDocument.Dispose`, `IsRepaired`, `Issues`, `PageCount`, `DeclaredPageCount`, and `Pages`; on each
-  `PdfIssue` its `Severity`, `Code`, and `Message`, with `PdfErrorCodes.PagesNoneRecoverable` identifying a document
+  `PdfIssue` its `Severity`, `Kind`, and `Code`, with `PdfErrorCodes.PagesNoneRecoverable` identifying a document
   from which no page could be recovered
 - `PdfDocument.Info` (`Title`, `Author`, `Subject`, `Keywords`, `Creator`, `Producer`, and `Dictionary` for the raw
   `CreationDate` and `ModDate` strings, read with `PdfDictionary.Get<PdfString>` and `PdfString.ToText`)
@@ -26,7 +26,8 @@ typed annotations, a raw-letter text extractor, and a document writer used to ge
   `PdfArray`, `PdfDictionary`, and `PdfName` to read a damaged annotation entry's `/Subtype`
 - The issue model of `PdfIssue`: `Kind` (`PdfIssueKind`), `Severity` (`PdfIssueSeverity`), `Code`,
   `PageIndex`, and `LimitName`, from `PdfDocument.Issues` and from the layout analysis; `PdfIssueNotes`
-  aggregates them per page and code and never quotes `Message`
+  aggregates them into one note per code and describes a damaged document's issues by code, and no DocDown note or
+  failure explanation quotes `Message`
 - `PdfHiddenReasons`, `PdfLetter` (`IsHidden`, `HiddenReasons`, `Text`), `PdfTextExtractionOptions`
   (every member, stated explicitly for the layout analysis, with `HiddenText = PdfHiddenTextHandling.Mark`),
   `PdfTextNormalizer.Normalize` with `PdfUnicodeNormalization.NFC`, and `PdfTextStatistics`
@@ -34,6 +35,8 @@ typed annotations, a raw-letter text extractor, and a document writer used to ge
 - `PdfImageExtractor.Extract(PdfPage, PdfImageExtractionOptions?, CancellationToken)`, and on each
   `PdfPageImage`: `Width`, `Height`, `Filters`, and `Location` (`PdfContentLocation.GetPath()`, the drawing
   operation that painted the image, which keys the image to the layout figure that reports the same location);
+  `DisplayBounds` and `IsHidden`, which `PdfTextExtractor` reads, with `PdfPage.DisplayWidth` and `DisplayHeight`, to
+  measure the visible image under a possible OCR layer;
   the listed image and its document are handed to
   `CanvasNet.Pdf`'s image decoder, which reads the image's dictionary and stored data through them
 - `PdfPageImage.TryExportFile(out PdfExportedImage?, out string?, CancellationToken)` and the `PdfExportedImage` it

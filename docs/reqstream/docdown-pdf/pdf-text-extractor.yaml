@@ -4,8 +4,9 @@
 # PdfTextExtractor runs PdfKit's layout analysis over the selected pages and turns it into markdown in
 # reading order: headings, paragraphs (joined across a column break), tables and lists (written by
 # PdfRegionWriter), and the links to each page's images (at the figure that draws them). It leaves
-# hidden text and page decorations out, cleans the text, marks page boundaries, reports the counts it
-# wrote, and records the notes that say what it left out or could not read faithfully.
+# hidden text and page decorations out, cleans the text, marks page boundaries, returns the counts it
+# wrote and the counts of what it left out on purpose, and records the notes that say what it could
+# not read faithfully.
 #
 # SUPERSEDED REQUIREMENT: DocDownPdf-PdfTextExtractor-ReportsNoTextLayer
 # required the unit to report a separate no-text-layer condition. It is superseded, not satisfied,
@@ -33,7 +34,8 @@ sections:
           - id: DocDownPdf-PdfTextExtractor-NotesTruncatedPages
             title: >-
               PdfTextExtractor shall write the text found on a page before a text-extraction limit
-              stopped it and record a plain note naming every page whose text was cut short.
+              stopped it and record one plain note counting the pages whose text was cut short and naming
+              at most twenty of them.
             justification: |
               The layout analysis reads a bounded number of letters per page, so a pathologically
               dense page can be read only in part. Keeping the text that was read preserves real
@@ -108,73 +110,91 @@ sections:
           - id: DocDownPdf-PdfTextExtractor-OmitsHiddenText
             title: >-
               PdfTextExtractor shall leave out of the markdown, word by word, every word PdfKit marks as
-              hidden, except on a page whose text is an OCR layer.
+              hidden, except a word whose only hidden reason is the invisible rendering mode on a page
+              that qualifies as a scanned page.
             justification: |
               Under PdfKit's hidden-text marking a word is wholly hidden or wholly visible, and a white
               word can share a line with visible ones. Filtering per word keeps the visible words of a
-              mixed block while leaving out exactly what a reader cannot see.
+              mixed block while leaving out exactly what a reader cannot see, in paragraphs, table cells,
+              table captions, list items, and figure captions alike.
             children:
               - DocDown-OTS-PdfKitLayout-HiddenText
             tests:
-              - PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndNotesCountByReason
-              - PdfTextExtractor_Extract_ClippedText_OmitsItWithPageNote
-              - PdfTextExtractor_Extract_HiddenLayerText_OmitsItWithPageNote
-              - PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItWithPageNote
+              - PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndCountsThemByReason
+              - PdfTextExtractor_Extract_ClippedText_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_HiddenLayerText_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_InvisibleInstructionsWithoutPageImage_OmitsThem
 
-          - id: DocDownPdf-PdfTextExtractor-NotesHiddenTextByReason
+          - id: DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason
             title: >-
-              PdfTextExtractor shall record, for each page with hidden text left out, one plain note
-              counting the characters left out, in total and by reason, without quoting them.
+              PdfTextExtractor shall return, for the content inventory, the number of hidden characters
+              it left out, with a breakdown by reason and the pages they were on, without quoting them.
             justification: |
-              The omission must be observable without reintroducing the hidden text, so the note
-              carries counts and plain-language reasons only.
+              The omission must be observable without reintroducing the hidden text, so the count
+              carries numbers, plain-language reasons, and page numbers only. Leaving hidden text out is
+              deliberate, so it is a count in the inventory, not a note.
             children:
               - DocDown-OTS-PdfKitLayout-HiddenText
             tests:
-              - PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndNotesCountByReason
-              - PdfTextExtractor_Extract_ClippedText_OmitsItWithPageNote
-              - PdfTextExtractor_Extract_HiddenLayerText_OmitsItWithPageNote
-              - PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItWithPageNote
+              - PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndCountsThemByReason
+              - PdfTextExtractor_Extract_ClippedText_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_HiddenLayerText_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItAndCountsIt
 
           - id: DocDownPdf-PdfTextExtractor-KeepsOcrLayerText
             title: >-
-              PdfTextExtractor shall keep, on a page PdfKit classifies as an OCR layer, the text hidden
-              only because it is drawn invisibly or covered by the scan, and record a plain note that the
-              page's text comes from an invisible OCR layer.
+              PdfTextExtractor shall keep invisible text only on a page that PdfKit classifies as an OCR
+              layer, that one visible image covers for at least 80 percent of its displayed area, and
+              whose visible letters are fewer than 20 or at most 5 percent of its letters; only a word
+              whose sole hidden reason is the invisible rendering mode is kept, and the page and the
+              characters kept are counted for the content inventory.
             justification: |
-              That layer is the scanned page's only text. Any other hidden text on the page is still
-              left out, so the exception covers exactly the OCR layer.
+              A scanned page's OCR layer is its only text, so omitting it would lose the page. PdfKit's
+              classification alone needs only that most letters be invisible, which a planted
+              instruction beside one visible line satisfies; requiring a page-sized image under the text
+              and no meaningful visible text beside it confines the exception to a scan. Text hidden for
+              any further reason on such a page is still left out.
             children:
               - DocDown-OTS-PdfKitLayout-ContentKind
+              - DocDown-OTS-PdfKitCore-ImageBounds
             tests:
-              - PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextWithNote
+              - PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt
+              - PdfTextExtractor_Extract_InvisibleInstructionsWithoutPageImage_OmitsThem
+              - PdfTextExtractor_Extract_InvisibleTextOverSmallImage_OmitsIt
+              - PdfTextExtractor_Extract_InvisibleTextBesideVisibleParagraphOnScan_OmitsIt
+              - PdfTextExtractor_Extract_OcrLayerPageWithClippedInvisibleLine_KeepsLayerAndOmitsClippedLine
 
-          - id: DocDownPdf-PdfTextExtractor-NotesScannedPages
+          - id: DocDownPdf-PdfTextExtractor-CountsPagesWithoutTextLayer
             title: >-
-              PdfTextExtractor shall record, for each page PdfKit classifies as an image with no text,
-              a plain note that the page appears to be a scanned image with no text layer and that DocDown
-              performs no OCR.
+              PdfTextExtractor shall return, for the content inventory, the number of pages PdfKit
+              classifies as an image with no text, naming the pages and stating that DocDown performs no
+              OCR.
             justification: |
               An empty page in content.md would otherwise leave a reader to guess whether text was lost.
+              Whether a page has a text layer is a fact about the document, not a step DocDown could not
+              complete, so it is a count rather than a note; one count for the document stays bounded
+              however many pages are scanned.
             children:
               - DocDown-OTS-PdfKitLayout-ContentKind
             tests:
-              - PdfTextExtractor_Extract_ScannedPageWithoutTextLayer_NotesNoOcr
+              - PdfTextExtractor_Extract_ScannedPageWithoutTextLayer_CountsPageWithoutTextLayer
+              - PdfTextExtractor_Extract_ManyScannedPages_CountsThemOnceWithBoundedPageList
 
           - id: DocDownPdf-PdfTextExtractor-OmitsDecorations
             title: >-
               PdfTextExtractor shall write none of the page decorations PdfKit sets apart — running
-              headers, footers, page numbers, margin text, and artifacts — and record one plain note for
-              the document counting the decoration blocks left out.
+              headers, footers, page numbers, margin text, and artifacts — and return the number of
+              decoration blocks left out for the content inventory.
             justification: |
-              Decorations repeat on every page and are not document text; one note for the document
-              keeps the omission observable without flooding the record.
+              Decorations repeat on every page and are not document text; one count for the document
+              keeps the deliberate omission observable without flooding the record.
             children:
               - DocDown-OTS-PdfKitLayout-Decorations
             tests:
               - PdfTextExtractor_Extract_ArtifactMarkedText_OmitsItAndCountsItAsDecoration
-              - PdfTextExtractor_Extract_RunningHeaderAndFooter_OmitsDecorationsWithOneNote
-
+              - PdfTextExtractor_Extract_RunningHeaderAndFooter_OmitsDecorationsAndCountsThem
+              - PdfTextExtractor_Extract_PageNumbersAndMarginText_OmitsThemAsDecorations
           - id: DocDownPdf-PdfTextExtractor-JoinsColumnContinuations
             title: >-
               PdfTextExtractor shall join a block with the later parts of the same paragraph that PdfKit
@@ -202,33 +222,49 @@ sections:
               - PdfTextExtractor_Extract_LineEndHyphens_JoinsBrokenWordsAndKeepsCompounds
               - PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansRebuiltText
 
-          - id: DocDownPdf-PdfTextExtractor-NotesUnreadableGlyphs
+          - id: DocDownPdf-PdfTextExtractor-CountsPrivateUseCharacters
             title: >-
-              PdfTextExtractor shall record, for each page with private-use characters or glyphs without
-              a Unicode mapping, one plain note counting them.
+              PdfTextExtractor shall return, for the content inventory, the number of private-use
+              characters on the selected pages, naming the pages and saying their text may be wrong.
             justification: |
-              The text written for such characters may be missing or wrong while looking ordinary;
-              PdfKit's page statistics count them exactly.
+              A private-use character has no standard meaning, so its text may be wrong while looking
+              ordinary. It is a fact about the document's fonts, not a step DocDown could not complete,
+              so it is a count; PdfKit's page statistics count it exactly.
             children:
               - DocDown-OTS-PdfKitLayout-Statistics
             tests:
-              - PdfTextExtractor_Extract_PrivateUseText_NotesCount
+              - PdfTextExtractor_Extract_PrivateUseText_CountsThem
+
+          - id: DocDownPdf-PdfTextExtractor-NotesUnmappedGlyphs
+            title: >-
+              PdfTextExtractor shall record one plain note for the document counting the glyphs that have
+              no Unicode mapping and naming at most twenty of the pages they are on.
+            justification: |
+              A glyph without a Unicode mapping has no text DocDown could read, so its text is missing or
+              wrong: a step that could not complete, which is what a note carries. One note for the
+              document keeps a long document from flooding the record.
+            children:
+              - DocDown-OTS-PdfKitLayout-Statistics
+            tests:
               - PdfTextExtractor_Extract_UnmappedGlyphs_NotesCount
 
           - id: DocDownPdf-PdfTextExtractor-RendersRegionsInReadingOrder
             title: >-
-              PdfTextExtractor shall write each table and list region where it is read, through
-              PdfRegionWriter, and shall not write the blocks a region or a table caption holds again as
-              paragraphs.
+              PdfTextExtractor shall write each table and list of a page at the point in the page's
+              reading order where it is read, and shall write no text of a table, a table caption, or a
+              list a second time as a paragraph.
             justification: |
               A table or list written twice, once as structure and once as loose paragraphs, would
-              double the content and mislead a reader about its structure.
+              double the content and mislead a reader about its structure; written anywhere but where it
+              is read, it would separate the structure from the text that introduces it.
             children:
-              - DocDown-OTS-PdfKitLayout-Regions
+              - DocDown-OTS-PdfKitLayout-TaggedTables
+              - DocDown-OTS-PdfKitLayout-RuledTables
+              - DocDown-OTS-PdfKitLayout-WhitespaceTables
+              - DocDown-OTS-PdfKitLayout-Lists
             tests:
               - PdfTextExtractor_Extract_TaggedTable_RendersTableInReadingOrderWithFlattenedNote
               - PdfTextExtractor_Extract_UntaggedLists_RendersListsAndCountsItems
-
           - id: DocDownPdf-PdfTextExtractor-NotesFlattenedTableCells
             title: >-
               PdfTextExtractor shall record one plain note counting the table cells flattened across the

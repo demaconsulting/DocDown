@@ -8,9 +8,11 @@ for this OTS item are defined in the PdfKit.Layout OTS Software Requirements doc
 PdfKit.Layout is the managed layout analysis `DemaConsulting.DocDown.Pdf` renders page text from. It must analyze
 pages through a fully managed API, group letters into words and blocks in reading order, flag a page whose letters it
 cut short, and report the heading levels and structure types a tagged document declares — and none for a page laid
-out from geometry. It must also mark hidden text per word with its reasons, classify each page's content, report tables,
-lists, figures, and decorations, link the parts of a broken paragraph, return cleaned block text, count unreadable
-glyphs, and report the problems it found.
+out from geometry. It must also mark hidden text per word with its reasons, classify each page's content, report tagged
+tables and detect ruled and whitespace tables, report lists and the tables and lists nested in cells and items, report
+figures with their captions and alternate descriptions, set decorations such as page numbers and margin text apart,
+link the parts of a broken paragraph, return cleaned block text, count unreadable glyphs, and report the problems it
+found.
 
 ### Verification Approach
 
@@ -68,51 +70,97 @@ geometry and yields no heading. Evidence for `DocDown-OTS-PdfKitLayout-TaggedHea
 
 #### Hidden text is marked per word with its reasons
 
-**Tests**: `PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndNotesCountByReason`,
-`PdfTextExtractor_Extract_ClippedText_OmitsItWithPageNote`,
-`PdfTextExtractor_Extract_HiddenLayerText_OmitsItWithPageNote`,
-`PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItWithPageNote`,
-`DocDownPdf_Extract_WhiteOnWhiteText_OmitsItAndNotesCountByReason`
+**Tests**: `PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndCountsThemByReason`,
+`PdfTextExtractor_Extract_ClippedText_OmitsItAndCountsIt`,
+`PdfTextExtractor_Extract_HiddenLayerText_OmitsItAndCountsIt`,
+`PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItAndCountsIt`,
+`PdfTextExtractor_Extract_OcrLayerPageWithClippedInvisibleLine_KeepsLayerAndOmitsClippedLine`,
+`DocDownPdf_Extract_WhiteOnWhiteText_OmitsItAndCountsItByReason`
 
-A white word sharing a line with visible words is left out alone, and each fixture's note names the reason PdfKit
-gave, so the marking is per word and carries its reasons. Evidence for `DocDown-OTS-PdfKitLayout-HiddenText`.
+A white word sharing a line with visible words is left out alone, and each fixture's `hidden characters omitted`
+count names the reason PdfKit gave, so the marking is per word and carries its reasons. An invisible line drawn
+outside the clip on a scanned OCR page is counted under both `drawn invisibly` and `clipped out of view` and left out
+while the OCR layer is kept, so PdfKit reports every reason a letter is hidden, not only the first. Evidence for
+`DocDown-OTS-PdfKitLayout-HiddenText`.
 
 #### Page content kinds
 
-**Tests**: `PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextWithNote`,
-`PdfTextExtractor_Extract_ScannedPageWithoutTextLayer_NotesNoOcr`,
-`DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextWithNote`
+**Tests**: `PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt`,
+`PdfTextExtractor_Extract_ScannedPageWithoutTextLayer_CountsPageWithoutTextLayer`,
+`DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt`
 
 A full-page image with an invisible text layer is classified as an OCR layer, and a full-page image without text as
 an image with no text. Evidence for `DocDown-OTS-PdfKitLayout-ContentKind`.
 
-#### Tables and lists
+#### Tagged tables
 
 **Tests**: `PdfRegionWriter_WriteTable_TaggedTableWithMergedCells_FlattensSpansAndEscapesPipe`,
-`PdfRegionWriter_WriteTable_RuledTableWithoutHeaderRow_UsesFirstRowAsHeader`,
-`PdfRegionWriter_WriteList_TaggedLists_KeepsMeaningfulLabelsAndNests`,
-`PdfRegionWriter_WriteList_UntaggedLists_WritesOrderedAndUnorderedLists`,
+`PdfRegionWriter_WriteTable_HeaderRowNotFirst_WritesHeaderRowFirst`,
+`PdfTextExtractor_Extract_TaggedTable_RendersTableInReadingOrderWithFlattenedNote`,
+`DocDownPdf_Extract_TaggedTableWithMergedCells_RendersMarkdownTableWithFlattenedNote`
+
+A tagged table's caption, header cells, row and column spans, and the items it holds are reported, so the table is
+written caption first with its spans flattened and none of its cells repeated as a paragraph; and a header row the
+tags declare as the table's second row is reported as the header row, so it leads the markdown table. Evidence for
+`DocDown-OTS-PdfKitLayout-TaggedTables`.
+
+#### Ruled tables
+
+**Tests**: `PdfRegionWriter_WriteTable_RuledTableWithoutHeaderRow_UsesFirstRowAsHeader`,
 `DocDownPdf_Extract_UntaggedRuledTable_RendersMarkdownTable`
 
-A tagged table's caption, header cells, and spans, a ruled grid with no tags, tagged lists with numbering, labels, and
-nesting, and lists found from their labels are all reported as regions with the structure the markdown needs.
-Evidence for `DocDown-OTS-PdfKitLayout-Regions`.
+A table an untagged page draws as a grid of ruling lines is detected with its rows and cells and written as a
+markdown table between its paragraphs. Evidence for `DocDown-OTS-PdfKitLayout-RuledTables`.
+
+#### Whitespace tables
+
+**Tests**: `PdfRegionWriter_WriteTable_WhitespaceTable_WritesMarkdownTable`,
+`DocDownPdf_Extract_UntaggedWhitespaceTable_RendersMarkdownTable`
+
+A five-row table an untagged page sets only as aligned columns of text, with no ruling lines, is detected with its
+three columns and five rows and written as the exact markdown table between its paragraphs. Evidence for
+`DocDown-OTS-PdfKitLayout-WhitespaceTables`.
+
+#### Lists
+
+**Tests**: `PdfRegionWriter_WriteList_TaggedLists_KeepsMeaningfulLabelsAndNests`,
+`PdfRegionWriter_WriteList_UntaggedLists_WritesOrderedAndUnorderedLists`,
+`PdfRegionWriter_WriteList_FirstItemHoldsOnlyNestedList_NestsItUnderBareMarker`,
+`DocDownPdf_Extract_TaggedAndUntaggedLists_RendersMarkdownLists`
+
+Tagged lists are reported with their numbering, labels, and the list nested in an item, including a first item that
+holds nothing but a nested list, and lists on an untagged page are found from their labels, all with the structure the
+markdown needs. Evidence for `DocDown-OTS-PdfKitLayout-Lists`.
+
+#### Nested regions
+
+**Tests**: `PdfRegionWriter_WriteTable_ListNestedInCell_FlattensItIntoTheCellAndCountsIt`,
+`PdfRegionWriter_WriteList_TableNestedInItem_WritesItAsTextAndCountsIt`
+
+A bulleted list a tagged table nests in a cell is reported as a region of that cell, and a table a tagged list nests
+in an item as a region of that item, so each is written as plain text where it is nested and counted as flattened.
+Evidence for `DocDown-OTS-PdfKitLayout-NestedRegions`.
 
 #### Figures
 
 **Tests**: `PdfTextExtractor_CollectFigureText_CaptionedFigure_KeysCaptionByImageDrawOperation`,
-`PdfTextExtractor_Extract_CaptionedFigure_PlacesImageLinkAtFigure`
+`PdfTextExtractor_Extract_CaptionedFigure_PlacesImageLinkAtFigure`,
+`DocDownPdf_Extract_TaggedFigureWithAlternateDescription_DescribesImageByIt`
 
-An image with a `Figure 1:` caption below it is reported as a figure in reading order with its image and caption.
-Evidence for `DocDown-OTS-PdfKitLayout-Figures`.
+An image with a `Figure 1:` caption below it is reported as a figure in reading order with its image and caption, and
+a tagged figure with an `/Alt` entry and no caption is reported with its alternate description, which becomes the
+image's link text, file name, and manifest description. Evidence for `DocDown-OTS-PdfKitLayout-Figures`.
 
 #### Decorations
 
 **Tests**: `PdfTextExtractor_Extract_ArtifactMarkedText_OmitsItAndCountsItAsDecoration`,
-`PdfTextExtractor_Extract_RunningHeaderAndFooter_OmitsDecorationsWithOneNote`
+`PdfTextExtractor_Extract_RunningHeaderAndFooter_OmitsDecorationsAndCountsThem`,
+`PdfTextExtractor_Extract_PageNumbersAndMarginText_OmitsThemAsDecorations`,
+`DocDownPdf_Extract_PageNumbersAndMarginText_OmitsThemAndCountsThem`
 
-Artifact-marked header and footer text and a header and footer repeated over four pages are set apart as
-decorations. Evidence for `DocDown-OTS-PdfKitLayout-Decorations`.
+Artifact-marked header and footer text, a header and footer repeated over four pages, and the page numbers and
+repeated left-margin text of four pages are set apart as decorations, so none reaches the content and each is
+counted among the page decoration blocks omitted. Evidence for `DocDown-OTS-PdfKitLayout-Decorations`.
 
 #### Paragraph continuations
 
@@ -133,9 +181,10 @@ end `inter-` before `national` and `non-` before `English`, read as one paragrap
 
 #### Page statistics
 
-**Tests**: `PdfTextExtractor_Extract_PrivateUseText_NotesCount`, `PdfTextExtractor_Extract_UnmappedGlyphs_NotesCount`
+**Tests**: `PdfTextExtractor_Extract_PrivateUseText_CountsThem`, `PdfTextExtractor_Extract_UnmappedGlyphs_NotesCount`
 
-Three private-use characters and two glyphs without Unicode text are counted exactly. Evidence for
+Three private-use characters and two glyphs without Unicode text are counted exactly, the first in the `private-use
+characters` count and the second in the unmapped-glyph note. Evidence for
 `DocDown-OTS-PdfKitLayout-Statistics`.
 
 #### Analysis issues

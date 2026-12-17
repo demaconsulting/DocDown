@@ -1,21 +1,25 @@
 ## PdfTextExtractor Verification Design
 
 This document describes the unit-level verification strategy for `PdfTextExtractor`, which renders
-PdfKit's layout analysis of the selected pages into markdown and records the notes about what it left out.
+PdfKit's layout analysis of the selected pages into markdown, returns the content-inventory counts of what it left
+out on purpose or found about the pages, and records the notes about what it could not read faithfully.
 
 ### Verification Approach
 
 `PdfTextExtractor` is verified through unit tests in `PdfTextExtractorTests.cs` in
 `DemaConsulting.DocDown.Pdf.Tests`, with method names beginning with `PdfTextExtractor_`.
 
-The unit is driven directly against pages opened from generated fixtures (`PdfFixtures` and `PdfFidelityFixtures`),
+The unit is driven directly against pages opened from generated fixtures (`PdfFixtures`, `PdfFidelityFixtures`, and
+`PdfContainmentFixtures`),
 analyzed with `Analyze` and rendered with `Extract` in the order the orchestrator calls them, with extracted images
 supplied as plain values. Nothing is mocked. The behavior under test is the actual layout-analysis pipeline that
 recovers reading order, chooses paragraph structure, preserves page boundaries, and places image links.
 
 Assertions are property-based rather than golden. Reading-order recovery and segmentation are
 heuristic, so the tests assert ordering, structure, and zero-count behavior rather than exact
-markdown formatting.
+markdown formatting. The content-inventory counts the unit returns are found by their label, and their count and
+detail are compared exactly; the notes are recorded on a `RecordingSink`, and a test of a deliberate omission or a page
+characterization also asserts that no note is recorded.
 
 ### Test Environment
 
@@ -35,16 +39,22 @@ when a page cut short by a text-extraction limit keeps its text so far and is na
 an ordinary page records no note; when text-free or empty inputs yield zero heading and paragraph counts;
 when headings a tagged PDF declares are written at their declared level; when untagged PDFs do not
 acquire invented headings; when hidden text (white on white, clipped, in a layer that is off, or drawn
-invisibly on an ordinary page) is left out word by word with one page note counting it by reason, and
-an OCR layer is kept with its note; when a scanned page without text is noted; when page decorations
-are left out with one document note; when tables and lists are written as markdown where they are
-read, counted, and not repeated as paragraphs, with flattened cells noted; when a figure's caption is
-collected under its image's drawing operation and the image is linked at the figure; when a paragraph
-split by a column break is joined and one split by a page break is not; when ligatures are expanded,
-accents composed, and superscripts kept; when private-use characters and unmapped glyphs are noted;
-and when text found only in an annotation's appearance is not written. Any raw-page-text output,
-misplaced image link, invented heading, hidden text or decoration in the body, quoted hidden text,
-or annotation appearance text in the body is a failure.
+invisibly on an ordinary page) is left out word by word and counted by reason and page in the
+`hidden characters omitted` count, with no note; when invisible text is kept only on a page PdfKit classifies as an
+OCR layer that one page-sized image covers and that carries no meaningful visible text, the page counted in the
+`pages with OCR-layer text` count with the characters kept, and any word hidden for a further reason still left out;
+when invisible instructions beside a visible line with no image, invisible text over an image too small to be a
+scan, and invisible text beside a visible paragraph on a scan are all left out; when scanned pages without text are
+counted once in the `pages without a text layer` count, naming at most twenty pages; when page decorations, page
+numbers, and margin text are left out and counted in the `page decoration blocks omitted` count; when tables and
+lists are written as markdown where they are read, counted, and not repeated as paragraphs, with flattened cells
+noted; when a figure's caption is collected under its image's drawing operation and the image is linked at the
+figure; when a paragraph split by a column break is joined and one split by a page break is not; when ligatures are
+expanded, accents composed, and superscripts kept; when private-use characters are counted in the `private-use
+characters` count and glyphs without a Unicode mapping are stated in one document note; and when text found only in
+an annotation's appearance is not written. Any raw-page-text output, misplaced image link, invented heading, hidden
+text or decoration in the body, invisible text kept on a page that is not a scan, quoted hidden or decoration text,
+deliberate omission reported as a note, or annotation appearance text in the body is a failure.
 
 ### Test Scenarios
 
@@ -53,8 +63,8 @@ or annotation appearance text in the body is a failure.
 **Test**: `PdfTextExtractor_Extract_SingleTextPage_RendersParagraphsInReadingOrder`
 
 Proves the upper line of a simple page precedes the lower line in the emitted markdown. Evidence for
-`DocDownPdf-PdfTextExtractor-ReadingOrder`. This fixture paints its lines in reading order, so on
-its own it does not distinguish reading order from paint order; the next scenario does.
+`DocDownPdf-PdfTextExtractor-ReadingOrder` and `DocDown-OTS-PdfKitLayout-ReadingOrder`. This fixture paints its lines in
+reading order, so on its own it does not distinguish reading order from paint order; the next scenario does.
 
 #### Two columns drawn out of order are emitted in reading order
 
@@ -81,7 +91,7 @@ says its text was cut short. Evidence for `DocDownPdf-PdfTextExtractor-NotesTrun
 **Test**: `PdfTextExtractor_Extract_AnyPage_ProducesStructureRawPageTextDoesNot`
 
 Proves the extractor emits structure the raw page text does not provide. Evidence for
-`DocDownPdf-PdfTextExtractor-AvoidsRawPageText`.
+`DocDownPdf-PdfTextExtractor-AvoidsRawPageText` and `DocDown-OTS-PdfKitLayout-ReadingOrder`.
 
 #### Every page contributes a boundary marker
 
@@ -118,7 +128,8 @@ counts. Evidence for `DocDownPdf-PdfTextExtractor-ReportsZeroTextCounts`.
 
 Proves, on a page confirmed to be laid out from geometry rather than tagged structure, that the
 extractor emits plain paragraphs rather than guessing headings from appearance. Evidence for
-`DocDownPdf-PdfTextExtractor-AvoidsRawPageText` and `DocDownPdf-PdfTextExtractor-RendersTaggedHeadings`.
+`DocDownPdf-PdfTextExtractor-AvoidsRawPageText`, `DocDownPdf-PdfTextExtractor-RendersTaggedHeadings`, and
+`DocDown-OTS-PdfKitLayout-TaggedHeadings`.
 
 #### Tagged headings are written at their declared level
 
@@ -126,7 +137,8 @@ extractor emits plain paragraphs rather than guessing headings from appearance. 
 
 Proves, on a PdfKit-written tagged page, that an `H1` element becomes a level-one markdown heading, an
 unnumbered `H` element a level-two heading, and a `P` element a plain paragraph, with two headings and
-one paragraph counted. Evidence for `DocDownPdf-PdfTextExtractor-RendersTaggedHeadings`.
+one paragraph counted. Evidence for `DocDownPdf-PdfTextExtractor-RendersTaggedHeadings` and
+`DocDown-OTS-PdfKitLayout-TaggedHeadings`.
 
 #### A tagged heading deeper than six is clamped to level six
 
@@ -149,46 +161,102 @@ for `DocDownPdf-PdfTextExtractor-ReportsZeroTextCounts`.
 **Test**: `PdfTextExtractor_Extract_ArtifactMarkedText_OmitsItAndCountsItAsDecoration`
 
 Proves, on a page whose header and footer are written inside `/Artifact` marked-content sequences, that the body is
-written, neither artifact is, and one note counts two decoration blocks. Evidence for
+written, neither artifact is, the `page decoration blocks omitted` count is two, and no note is recorded. Evidence for
 `DocDownPdf-PdfTextExtractor-OmitsDecorations` and `DocDown-OTS-PdfKitLayout-Decorations`.
 
-#### Running headers and footers are left out with one note
+#### Running headers and footers are left out and counted once
 
-**Test**: `PdfTextExtractor_Extract_RunningHeaderAndFooter_OmitsDecorationsWithOneNote`
+**Test**: `PdfTextExtractor_Extract_RunningHeaderAndFooter_OmitsDecorationsAndCountsThem`
 
 Proves, on four pages repeating an unmarked header and footer, that every body paragraph is written, no header or
-footer text is, and a single note counts eight decoration blocks without quoting them. Evidence for
-`DocDownPdf-PdfTextExtractor-OmitsDecorations` and `DocDown-OTS-PdfKitLayout-Decorations`.
+footer text is, and a single `page decoration blocks omitted` count of eight for the document states them without
+quoting them, with no note recorded. Evidence for `DocDownPdf-PdfTextExtractor-OmitsDecorations` and
+`DocDown-OTS-PdfKitLayout-Decorations`.
 
-#### Hidden text is left out word by word with a note by reason
+#### Page numbers and margin text are left out and counted
 
-**Tests**: `PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndNotesCountByReason`,
-`PdfTextExtractor_Extract_ClippedText_OmitsItWithPageNote`,
-`PdfTextExtractor_Extract_HiddenLayerText_OmitsItWithPageNote`,
-`PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItWithPageNote`
+**Test**: `PdfTextExtractor_Extract_PageNumbersAndMarginText_OmitsThemAsDecorations`
+
+Proves, on four pages each numbered at the foot and carrying the same text in the left margin, that every body is
+written, neither the margin text nor a bare page number is, and the `page decoration blocks omitted` count is eight.
+Evidence for `DocDownPdf-PdfTextExtractor-OmitsDecorations` and `DocDown-OTS-PdfKitLayout-Decorations`.
+
+#### Hidden text is left out word by word and counted by reason
+
+**Tests**: `PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndCountsThemByReason`,
+`PdfTextExtractor_Extract_ClippedText_OmitsItAndCountsIt`,
+`PdfTextExtractor_Extract_HiddenLayerText_OmitsItAndCountsIt`,
+`PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItAndCountsIt`
 
 The white-on-white fixture paints one white word inside a visible line and one whole line white; the test proves the
-visible words of the mixed line survive, joined as the line joins them, while both hidden pieces are absent, and the
-single page note reads `42 hidden characters … (same color as the background: 42)`. The others prove the same for
-text clipped out of view, text in an optional-content layer that is off, and text drawn in text rendering mode 3 on
-an ordinary text page, each with its reason named. Evidence for `DocDownPdf-PdfTextExtractor-OmitsHiddenText`,
-`DocDownPdf-PdfTextExtractor-NotesHiddenTextByReason`, and `DocDown-OTS-PdfKitLayout-HiddenText`.
+visible words of the mixed line survive, joined as the line joins them, while both hidden pieces are absent, the
+`hidden characters omitted` count is 42 with the detail `same color as the background: 42; page 1`, and no note is
+recorded. The others prove the same for text clipped out of view (`clipped out of view: 48; page 1`), text in an
+optional-content layer that is off (`in a layer that is turned off: 47`), and text drawn in text rendering mode 3 on
+an ordinary text page (`drawn invisibly: 33; page 1`). Evidence for `DocDownPdf-PdfTextExtractor-OmitsHiddenText`,
+`DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason`, and `DocDown-OTS-PdfKitLayout-HiddenText`.
 
-#### An OCR layer is kept with a note
+#### Invisible instructions beside a visible line with no image are left out
 
-**Test**: `PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextWithNote`
+**Test**: `PdfTextExtractor_Extract_InvisibleInstructionsWithoutPageImage_OmitsThem`
+
+Reproduces the formal review's planted instruction: one visible line and two lines drawn in text rendering mode 3,
+with no image, a page PdfKit may classify as an OCR layer because most of its letters are invisible. Proves only the
+visible line is written, neither instruction appears, no `pages with OCR-layer text` count is reported, and the
+invisible characters are counted as `drawn invisibly` in the `hidden characters omitted` count. Evidence for
+`DocDownPdf-PdfTextExtractor-OmitsHiddenText` and `DocDownPdf-PdfTextExtractor-KeepsOcrLayerText`.
+
+#### Invisible text over an image too small to be a scan is left out
+
+**Test**: `PdfTextExtractor_Extract_InvisibleTextOverSmallImage_OmitsIt`
+
+Proves invisible text over an image covering about half of the page, short of the 80 percent a scan needs, is not
+written, no `pages with OCR-layer text` count is reported, and the `hidden characters omitted` count is above zero.
+Evidence for `DocDownPdf-PdfTextExtractor-KeepsOcrLayerText` and `DocDown-OTS-PdfKitCore-ImageBounds`.
+
+#### Invisible text beside a visible paragraph on a scan is left out
+
+**Test**: `PdfTextExtractor_Extract_InvisibleTextBesideVisibleParagraphOnScan_OmitsIt`
+
+Proves, on a full-page image carrying a meaningful visible paragraph and three invisible lines, that the visible
+paragraph is written, the invisible lines are not, and no `pages with OCR-layer text` count is reported. Evidence for
+`DocDownPdf-PdfTextExtractor-KeepsOcrLayerText`.
+
+#### An OCR layer is kept and counted
+
+**Test**: `PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt`
 
 Proves, on a full-page image with an invisible text layer (classified by PdfKit as an OCR layer), that the layer's
-text is written and the only note says the page's text comes from an invisible OCR layer. Evidence for
-`DocDownPdf-PdfTextExtractor-KeepsOcrLayerText` and `DocDown-OTS-PdfKitLayout-ContentKind`.
+text is written, the `hidden characters omitted` count is zero, no note is recorded, and the `pages with OCR-layer
+text` count is one with the detail `page 1; 79 invisible OCR characters kept as the page text, only as accurate as
+that OCR`. Evidence for `DocDownPdf-PdfTextExtractor-KeepsOcrLayerText`, `DocDown-OTS-PdfKitCore-ImageBounds`, and
+`DocDown-OTS-PdfKitLayout-ContentKind`.
 
-#### A scanned page without text is noted
+#### A clipped invisible line on an OCR page is still left out
 
-**Test**: `PdfTextExtractor_Extract_ScannedPageWithoutTextLayer_NotesNoOcr`
+**Test**: `PdfTextExtractor_Extract_OcrLayerPageWithClippedInvisibleLine_KeepsLayerAndOmitsClippedLine`
 
-Proves a page that is one large image and no text yields no paragraph and one note that it appears to be a scanned
-image with no text layer and that DocDown performs no OCR. Evidence for
-`DocDownPdf-PdfTextExtractor-NotesScannedPages` and `DocDown-OTS-PdfKitLayout-ContentKind`.
+Proves, on a scanned page with an OCR layer and one further invisible line drawn outside the clip, that the layer's
+text is written and the page counted as an OCR page, while the clipped line is not written and the `hidden
+characters omitted` detail names both `drawn invisibly` and `clipped out of view`, because only a word whose sole
+hidden reason is the invisible rendering mode is kept. Evidence for `DocDownPdf-PdfTextExtractor-KeepsOcrLayerText`
+and `DocDown-OTS-PdfKitLayout-HiddenText`.
+
+#### A scanned page without text is counted
+
+**Test**: `PdfTextExtractor_Extract_ScannedPageWithoutTextLayer_CountsPageWithoutTextLayer`
+
+Proves a page that is one large image and no text yields no paragraph, a `pages without a text layer` count of one
+with the detail `page 1; likely scanned, and DocDown performs no OCR`, and no note. Evidence for
+`DocDownPdf-PdfTextExtractor-CountsPagesWithoutTextLayer` and `DocDown-OTS-PdfKitLayout-ContentKind`.
+
+#### Many scanned pages are counted once with a bounded page list
+
+**Test**: `PdfTextExtractor_Extract_ManyScannedPages_CountsThemOnceWithBoundedPageList`
+
+Proves 25 pages, each one large image with no text, give one `pages without a text layer` count of 25 whose detail
+names pages 1 to 20 and ends the list with `and 5 more pages`, and no note. Evidence for
+`DocDownPdf-PdfTextExtractor-CountsPagesWithoutTextLayer`.
 
 #### Paragraphs split by a column break are joined, and by a page break are not
 
@@ -218,16 +286,26 @@ before the capital `English`, is one paragraph reading `international` and `non-
 same kind of paragraph with one white word, a `fi` ligature glyph, and a combining acute accent, so the block mixes
 hidden and visible words and is rebuilt from its visible words; it proves the rebuilt paragraph reads
 `The first international café meeting with the non-English delegates was brief.`, contains neither the hidden word
-nor the ligature or combining characters, and that the one page note counts the eight hidden characters. Evidence for
-`DocDownPdf-PdfTextExtractor-CleansText`; the first is also evidence for `DocDown-OTS-PdfKitLayout-BlockText`.
+nor the ligature or combining characters, that the `hidden characters omitted` detail is `same color as the
+background: 8; page 1`, and that no note is recorded. Evidence for `DocDownPdf-PdfTextExtractor-CleansText`; the
+first is also evidence for `DocDown-OTS-PdfKitLayout-BlockText` and the second for
+`DocDown-OTS-PdfKitCore-TextNormalization`.
 
-#### Private-use characters and unmapped glyphs are noted
+#### Private-use characters are counted
 
-**Tests**: `PdfTextExtractor_Extract_PrivateUseText_NotesCount`, `PdfTextExtractor_Extract_UnmappedGlyphs_NotesCount`
+**Test**: `PdfTextExtractor_Extract_PrivateUseText_CountsThem`
 
-Proves a page with three private-use characters and a page with two glyphs of a font without a Unicode mapping each
-get one note counting them. Evidence for `DocDownPdf-PdfTextExtractor-NotesUnreadableGlyphs` and
-`DocDown-OTS-PdfKitLayout-Statistics`.
+Proves a page with three private-use characters gives a `private-use characters` count of three with the detail
+`page 1; no standard meaning, so their text may be wrong`, and no note. Evidence for
+`DocDownPdf-PdfTextExtractor-CountsPrivateUseCharacters` and `DocDown-OTS-PdfKitLayout-Statistics`.
+
+#### Glyphs without a Unicode mapping are noted once
+
+**Test**: `PdfTextExtractor_Extract_UnmappedGlyphs_NotesCount`
+
+Proves a page with readable text and two glyphs of a font without a Unicode mapping writes the readable text and
+records the single document note `2 glyphs have no Unicode mapping (page 1); their text in content.md may be missing
+or wrong.` Evidence for `DocDownPdf-PdfTextExtractor-NotesUnmappedGlyphs` and `DocDown-OTS-PdfKitLayout-Statistics`.
 
 #### Tables and lists are written where they are read and counted
 
@@ -238,8 +316,8 @@ Proves a tagged, captioned table is written caption first and before the paragra
 written again as a paragraph, one table counted, and the Word backend's flattened-cells sentence counting two cells;
 and that a numbered and a bulleted list are written between the paragraphs around them, with six list items
 counted. Evidence for `DocDownPdf-PdfTextExtractor-RendersRegionsInReadingOrder`,
-`DocDownPdf-PdfTextExtractor-NotesFlattenedTableCells`, `DocDownPdf-PdfTextExtractor-ReportsTableAndListCounts`, and
-`DocDown-OTS-PdfKitLayout-Regions`.
+`DocDownPdf-PdfTextExtractor-NotesFlattenedTableCells`, and `DocDownPdf-PdfTextExtractor-ReportsTableAndListCounts`;
+the tagged table is also evidence for `DocDown-OTS-PdfKitLayout-TaggedTables`.
 
 #### A figure's caption is keyed by its image, and its link placed at the figure
 
@@ -265,11 +343,12 @@ supporting scenario for the design's `AnnotationAppearances = None` choice, with
 
 **Test**: `PdfTextExtractor_Extract_NullPages_ThrowsArgumentNullException`
 
-Proves the page list is mandatory. This is a defensive test with no linked requirement.
+Proves the page list is mandatory. This scenario verifies argument validation only and is evidence for no
+requirement.
 
 #### A null sink is rejected
 
 **Test**: `PdfTextExtractor_Extract_NullSink_ThrowsArgumentNullException`
 
-Proves a missing sink, which carries the truncated-pages note, is refused at the boundary with
-`ArgumentNullException`.
+Proves a missing sink, which carries the truncated-pages and unmapped-glyph notes, is refused at the boundary with
+`ArgumentNullException`. This scenario verifies argument validation only and is evidence for no requirement.

@@ -85,7 +85,10 @@ lives for the duration of one call.
   selected text becomes the `ImageHint.PreferredName` (the file-name hint); a descriptive selection
   becomes the link text through `ImageLinkText.Alt`; and a selection that is not the bare fallback is
   recorded as the hint's `Description` and `DescriptionSource`. An image no figure describes keeps
-  its reference as the link text, no naming hint, and no description, as before.
+  its reference as the link text, no naming hint, and no description, as before. The caption is visible text with
+  hidden text already left out; the alternate description is the author's own description of the image, never painted
+  on the page, and is used unfiltered, as Word uses a picture's description — an accepted risk the system design
+  records.
 - **`ReasonOf`** (private) - the decoder's reason text without its trailing period (CanvasNet.Pdf
   always ends a reason with one, and the note quotes the reason mid-sentence), else its reason code,
   else a generic phrase, so the note always says why.

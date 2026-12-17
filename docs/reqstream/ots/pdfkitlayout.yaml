@@ -72,53 +72,107 @@ sections:
               per word and the reasons per letter.
             tags: [ots]
             tests:
-              - PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndNotesCountByReason
-              - PdfTextExtractor_Extract_ClippedText_OmitsItWithPageNote
-              - PdfTextExtractor_Extract_HiddenLayerText_OmitsItWithPageNote
-              - PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItWithPageNote
-              - DocDownPdf_Extract_WhiteOnWhiteText_OmitsItAndNotesCountByReason
+              - PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndCountsThemByReason
+              - PdfTextExtractor_Extract_ClippedText_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_HiddenLayerText_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_OcrLayerPageWithClippedInvisibleLine_KeepsLayerAndOmitsClippedLine
+              - DocDownPdf_Extract_WhiteOnWhiteText_OmitsItAndCountsItByReason
 
           - id: DocDown-OTS-PdfKitLayout-ContentKind
             title: >-
-              PdfKit.Layout shall classify each page as text, an OCR layer over a scan, an image with no
-              text, or empty.
+              PdfKit.Layout shall classify each page as text, an OCR layer (at least half of its letters
+              invisible), an image with no text, or empty.
             justification: |
-              The OCR-layer exception to hidden text and the scanned-page note both rest on this
-              classification.
+              The scanned-page count rests on the image-with-no-text classification, and the OCR-layer
+              classification is the first of the conditions under which invisible text is kept. It is
+              not relied on alone, because it needs no image under the text.
             tags: [ots]
             tests:
-              - PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextWithNote
-              - PdfTextExtractor_Extract_ScannedPageWithoutTextLayer_NotesNoOcr
-              - DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextWithNote
+              - PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt
+              - PdfTextExtractor_Extract_ScannedPageWithoutTextLayer_CountsPageWithoutTextLayer
+              - DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt
 
-          - id: DocDown-OTS-PdfKitLayout-Regions
+          - id: DocDown-OTS-PdfKitLayout-TaggedTables
             title: >-
-              PdfKit.Layout shall report the tables and lists of a page — from the tags of a tagged page,
-              and from ruling lines, aligned columns, and list labels of an untagged one — with their
-              rows, cells, spans, header rows, captions, items, labels, numbering, and nesting, and the
-              items each region holds.
+              PdfKit.Layout shall report the tables a tagged page declares with their rows, cells, row
+              and column spans, header rows, and captions, and the items each table holds.
             justification: |
-              Tables and lists are written as markdown structures from exactly these regions, and the
-              items a region holds are kept from being written again as paragraphs.
+              Tagged tables are written as markdown tables from exactly these regions, a declared
+              header row leads the table wherever it stands, and the items a table holds are kept from
+              being written again as paragraphs.
             tags: [ots]
             tests:
               - PdfRegionWriter_WriteTable_TaggedTableWithMergedCells_FlattensSpansAndEscapesPipe
+              - PdfRegionWriter_WriteTable_HeaderRowNotFirst_WritesHeaderRowFirst
+              - PdfTextExtractor_Extract_TaggedTable_RendersTableInReadingOrderWithFlattenedNote
+              - DocDownPdf_Extract_TaggedTableWithMergedCells_RendersMarkdownTableWithFlattenedNote
+
+          - id: DocDown-OTS-PdfKitLayout-RuledTables
+            title: >-
+              PdfKit.Layout shall detect a table an untagged page draws as a grid of ruling lines, with
+              its rows and cells.
+            justification: |
+              Most untagged PDFs draw their tables with rules; without detection the cells would be
+              written as loose paragraphs.
+            tags: [ots]
+            tests:
               - PdfRegionWriter_WriteTable_RuledTableWithoutHeaderRow_UsesFirstRowAsHeader
+              - DocDownPdf_Extract_UntaggedRuledTable_RendersMarkdownTable
+
+          - id: DocDown-OTS-PdfKitLayout-WhitespaceTables
+            title: >-
+              PdfKit.Layout shall detect a table an untagged page sets only as aligned columns of text,
+              with no ruling lines, with its rows and cells.
+            justification: |
+              Many reports set small tables as aligned columns alone; detecting them from the whitespace
+              keeps their rows and columns.
+            tags: [ots]
+            tests:
+              - PdfRegionWriter_WriteTable_WhitespaceTable_WritesMarkdownTable
+              - DocDownPdf_Extract_UntaggedWhitespaceTable_RendersMarkdownTable
+
+          - id: DocDown-OTS-PdfKitLayout-Lists
+            title: >-
+              PdfKit.Layout shall report the lists of a page — from the tags of a tagged page and from
+              the labels of an untagged one — with their items, labels, numbering, and the lists nested
+              in their items.
+            justification: |
+              Lists are written as markdown lists from these regions: the numbering chooses ordered or
+              unordered markers, a meaningful label is kept, and a nested list is indented under its
+              item.
+            tags: [ots]
+            tests:
               - PdfRegionWriter_WriteList_TaggedLists_KeepsMeaningfulLabelsAndNests
               - PdfRegionWriter_WriteList_UntaggedLists_WritesOrderedAndUnorderedLists
-              - DocDownPdf_Extract_UntaggedRuledTable_RendersMarkdownTable
+              - PdfRegionWriter_WriteList_FirstItemHoldsOnlyNestedList_NestsItUnderBareMarker
+              - DocDownPdf_Extract_TaggedAndUntaggedLists_RendersMarkdownLists
+
+          - id: DocDown-OTS-PdfKitLayout-NestedRegions
+            title: >-
+              PdfKit.Layout shall report a table or list a tagged document nests inside a table cell or a
+              list item as a region of that cell or item.
+            justification: |
+              Markdown cannot nest a list in a table cell or a table in a list item, so such a region is
+              written as plain text and counted as flattened, which needs it reported where it is
+              nested.
+            tags: [ots]
+            tests:
+              - PdfRegionWriter_WriteTable_ListNestedInCell_FlattensItIntoTheCellAndCountsIt
+              - PdfRegionWriter_WriteList_TableNestedInItem_WritesItAsTextAndCountsIt
 
           - id: DocDown-OTS-PdfKitLayout-Figures
             title: >-
-              PdfKit.Layout shall report the figures of a page in reading order with their image, caption,
-              and alternate description.
+              PdfKit.Layout shall report the figures of a page in reading order with their image, their
+              caption, and, for a tagged figure, its alternate description.
             justification: |
-              A figure's image link is placed where the figure is read, and its caption describes the
-              image.
+              A figure's image link is placed where the figure is read, and its alternate description or
+              caption describes the image.
             tags: [ots]
             tests:
               - PdfTextExtractor_CollectFigureText_CaptionedFigure_KeysCaptionByImageDrawOperation
               - PdfTextExtractor_Extract_CaptionedFigure_PlacesImageLinkAtFigure
+              - DocDownPdf_Extract_TaggedFigureWithAlternateDescription_DescribesImageByIt
 
           - id: DocDown-OTS-PdfKitLayout-Decorations
             title: >-
@@ -130,8 +184,9 @@ sections:
             tags: [ots]
             tests:
               - PdfTextExtractor_Extract_ArtifactMarkedText_OmitsItAndCountsItAsDecoration
-              - PdfTextExtractor_Extract_RunningHeaderAndFooter_OmitsDecorationsWithOneNote
-
+              - PdfTextExtractor_Extract_RunningHeaderAndFooter_OmitsDecorationsAndCountsThem
+              - PdfTextExtractor_Extract_PageNumbersAndMarginText_OmitsThemAsDecorations
+              - DocDownPdf_Extract_PageNumbersAndMarginText_OmitsThemAndCountsThem
           - id: DocDown-OTS-PdfKitLayout-Continuations
             title: >-
               PdfKit.Layout shall link the parts of a paragraph broken by a column or page break, with the
@@ -160,17 +215,18 @@ sections:
               PdfKit.Layout shall count, per page, the private-use characters and the glyphs without
               Unicode text.
             justification: |
-              Those counts are reported in a page note saying the text may be missing or wrong.
+              The private-use characters are counted in the content inventory, and the glyphs without
+              Unicode text are stated in a note saying their text may be missing or wrong.
             tags: [ots]
             tests:
-              - PdfTextExtractor_Extract_PrivateUseText_NotesCount
+              - PdfTextExtractor_Extract_PrivateUseText_CountsThem
               - PdfTextExtractor_Extract_UnmappedGlyphs_NotesCount
 
           - id: DocDown-OTS-PdfKitLayout-Issues
             title: >-
               PdfKit.Layout shall report the problems found while analyzing each page and the document.
             justification: |
-              Those problems are aggregated into notes per page and per code.
+              Those problems are aggregated into one note per code for the whole document.
             tags: [ots]
             tests:
               - PdfDocumentExtractor_ExtractAsync_RepeatedContentIssue_ReportsOneAggregatedNote

@@ -5,8 +5,9 @@
 `DemaConsulting.DocDown.Pdf` is the managed PDF extraction backend for DocDown. It reads document metadata, page
 text, embedded images, and reviewer annotations from a PDF and writes the extracted facts through
 `IExtractionSink`. Its reporting model is intentionally narrow: DocDown reports what it extracted
-and where. Ordinary document absences become content-inventory counts, and attempted steps that
-could not complete become short factual notes.
+and where. Ordinary document absences, deliberate omissions, and facts about how a page was read
+become content-inventory counts, and attempted steps that could not complete become short factual
+notes.
 
 ## Architecture
 
@@ -16,25 +17,29 @@ The system is flat: it has no subsystems. Seven units divide the work.
   page-rendering environment facts, buffers the source, opens the document, selects pages, reports
   document metadata, registers the predefined CJK CMaps, runs the layout analysis before image
   extraction so figure captions can describe images, delegates image and text extraction, writes the
-  markdown content, reports the content inventory (including tables and list items), reports the
-  reviewer comments the selected pages carry, reports PdfKit's issues through PdfIssueNotes, notes a
-  document PdfKit had to repair, and returns `ExtractionOutcome.Produced` on normal completion. Parser faults
+  markdown content, reports the content inventory (including tables, list items, and what the pages
+  left out on purpose), reports the reviewer comments the selected pages carry, reports PdfKit's issues
+  through PdfIssueNotes, notes a document PdfKit had to repair (describing its damage by PdfKit's
+  codes), and returns `ExtractionOutcome.Produced` on normal completion. Parser faults
   propagate to Core, which converts them to `ExtractionOutcome.Unreadable`; an unreadable document
   information dictionary costs only the metadata and is noted.
 - **PdfTextExtractor** turns PdfKit's layout analysis into markdown in reading order: the headings a
   tagged document declares, paragraphs joined across a column break (never across a page break),
   tables and lists through PdfRegionWriter, and image links placed at the figure that drew them. It
-  leaves hidden text (except a scanned page's OCR layer) and page decorations out, expands ligatures,
-  removes line-end hyphenation, normalizes to NFC, emits page markers, counts what it wrote, and notes
-  hidden text by reason, OCR layers, scanned pages, unreadable glyphs, flattened table cells, left-out
-  decorations, and pages a layout limit cut short. It also collects each figure's caption for the
-  image extractor.
+  leaves hidden text (except the OCR layer of a page shaped like a scan) and page decorations out,
+  expands ligatures, removes line-end hyphenation, normalizes to NFC, emits page markers, and counts
+  what it wrote and what it left out on purpose: hidden characters by reason, page decorations, pages
+  without a text layer, pages with OCR-layer text, and private-use characters. It notes unmapped
+  glyphs, flattened table cells, and pages a layout limit cut short. It also collects each figure's
+  caption and alternate description for the image extractor.
 - **PdfRegionWriter** writes a table region as a GitHub-flavored markdown table (header row first,
-  merged cells flattened and counted, pipes escaped, caption before the table) and a list region as a
-  markdown list (ordered or unordered, meaningful labels kept, nested lists indented).
-- **PdfIssueNotes** turns the warning-or-worse problems PdfKit recorded into one note per page and one
-  for the document, each code stated with a count and a plain-language phrase, skipping what another
-  note already states.
+  merged cells and nested regions flattened and counted, pipes escaped, caption before the table) and
+  a list region as a markdown list (numbered, labeled, or unordered, meaningful labels kept without a
+  second marker, nested lists indented).
+- **PdfIssueNotes** turns the warning-or-worse problems PdfKit recorded into one note per code for the
+  whole document, each stated with a count, a plain-language phrase, and at most twenty page numbers,
+  skipping what another note already states. It also words the bounded page lists every PDF note and
+  count shares, and describes a damaged document's issues by code for the repair note.
 - **PdfImageExtractor** lists the images each selected page draws, writes an image a PNG can carry
   losslessly as PdfKit's PNG export of its stored data (labeled rewrapped to PNG), decodes every other
   one through CanvasNet.Pdf's single-image decoder (a JPEG whose stored file faithfully represents the drawn image
@@ -55,8 +60,14 @@ The system is flat: it has no subsystems. Seven units divide the work.
 This package uses only two reporting mechanisms beyond the extracted artifacts themselves:
 
 - **Content inventory** for counts the extractor knows exactly from the structures it walked,
-  including zero when it genuinely looked for something and found none.
-- **Extraction notes** for facts about an attempted extraction step that could not complete.
+  including zero when it genuinely looked for something and found none. What DocDown leaves out on
+  purpose (hidden characters, page decorations) and how a page was read (pages without a text layer,
+  pages with OCR-layer text, private-use characters) are counts too, labeled as the Word backend labels
+  its skipped table of contents, because none of them is a step DocDown could not complete.
+- **Extraction notes** for facts about an attempted extraction step that could not complete: PdfKit's
+  warning-or-worse issues, glyphs without a Unicode mapping, truncated pages, flattened table cells,
+  a repair, and image and annotation failures. Each condition is one note for the document, naming
+  at most twenty pages, so a long document cannot flood the record.
 
 The package uses no third reporting channel beyond inventory and notes. A note states a fact about
 the extraction step; it does not judge the document.
@@ -87,11 +98,13 @@ Additional interface constraints:
 - **DemaConsulting.DocDown.Core** - the extraction contract, sink interfaces, options, metadata model, note model,
   and output layout. See the *DemaConsulting.DocDown.Core System Design*.
 - **PdfKit.Core** (OTS) - managed PDF parsing (with repair), page access, the document-information
-  dictionary, annotations, the list of images each page draws, and the lossless export of a
-  PNG-compatible image's stored data into a PNG file. See *PdfKit.Core* in the OTS integration design.
+  dictionary, annotations, the list of images each page draws with their bounds and visibility, the
+  lossless export of a PNG-compatible image's stored data into a PNG file, the stable issue codes, and
+  the text normalizer. See *PdfKit.Core* in the OTS integration design.
 - **PdfKit.Layout** (OTS) - word, block, and reading-order analysis, the heading levels of tagged
-  structure, hidden-text marks, page content kinds, tables and lists, figures and captions, page
-  decorations, paragraph continuations, cleaned block text, page statistics, and analysis issues. See
+  structure, hidden-text marks, page content kinds, tagged and detected tables and lists and the regions
+  nested in them, figures with their captions and alternate descriptions, page decorations, paragraph
+  continuations, cleaned block text, page statistics, and analysis issues. See
   *PdfKit.Layout* in the OTS integration design.
 - **PdfKit.CJK** (OTS) - the predefined CJK CMaps, registered explicitly so the text of a CID font that
   has no ToUnicode map can be read. See *PdfKit.CJK* in the OTS integration design.
@@ -118,7 +131,8 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   any other feature PdfKit does not support is wrapped so the explanation names that feature instead, never encryption;
   and a damaged file from which PdfKit reports that no page could be recovered, whether or not it had to repair the
   file, is rejected the same way rather than reported as an empty document. A repaired file that yields pages is
-  extracted as far as it was recovered, and a plain note states the repair, the pages recovered, and PdfKit's issues, so
+  extracted as far as it was recovered, and a plain note states the repair, the pages recovered, and the kinds of
+  damage PdfKit recorded, by code, so
   the partial output never passes as the whole document; a repaired file that declares no pages is extracted with zero
   counts, and its note states the repair and that it declares no pages. Two defects are contained rather than
   propagated: annotation reading is guarded per page, so a damaged comment cannot cost a reader a document whose text
@@ -127,17 +141,37 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
 - **Truncation disclosure.** PdfKit's layout analysis bounds the letters it reads per page; a page
   it cut short keeps the text found before the limit and is named in a plain note.
 - **Hidden-text containment.** Text a reader cannot see (white on white, clipped away, in a layer
-  that is off, drawn invisibly on an ordinary page, and the like) is a known way to plant content a
-  human never sees. It is left out word by word, counted by reason in one note per page, and quoted
-  nowhere: not in `content.md`, not in a note (PdfKit's issue messages are never quoted, because they
-  can echo document text), and not in the summary or manifest. The one exception is the invisible OCR
-  layer of a page PdfKit classifies as a scan with a text layer, which is that page's only text and is
-  kept with a note saying it comes from OCR.
-- **Honest omission and degradation.** Every left-out or degraded piece of content is stated as a
-  count: page decorations (one note for the document), flattened table cells (the Word backend's
-  sentence), private-use characters and unmapped glyphs (per page), a scanned page with no text layer
-  (per page), and PdfKit's warning-or-worse issues (one note per page and one for the document,
-  aggregated per code). Each condition is stated once: an issue another note covers is skipped.
+  that is off, drawn invisibly, and the like) is a known way to plant content a human never sees. It is
+  left out word by word wherever it occurs — paragraphs, table cells, table captions, list items, and
+  figure captions — counted by reason in the content inventory, and quoted nowhere: not in
+  `content.md`, not in an image's link text, file name, or manifest description, not in a note
+  (PdfKit's messages are never quoted, in issue notes, the repair note, or the page-loss explanation,
+  because they can echo document text), and not in the summary or manifest.
+- **OCR-layer exception, narrowed.** PdfKit classifies a page as an OCR layer when at least half of its
+  letters are invisible, which needs no image: a planted instruction beside one visible line satisfies
+  it. Invisible text is therefore kept only when every condition holds: PdfKit classifies the page as
+  an OCR layer; one visible image the page draws covers at least 80 percent of the displayed page
+  (`OcrPageMinImageCoverage`), measured from PdfKit.Core's image listing because PdfKit.Layout sets a
+  page-sized image apart as a background rather than a figure; and the page's visible letters are fewer
+  than 20 (`OcrPageVisibleLetterAllowance`) or at most 5 percent of its letters
+  (`OcrPageMaxVisibleLetterShare`). Even then only a word whose sole hidden reason is the invisible
+  rendering mode is kept; text hidden for any further reason is omitted and counted. The kept pages and
+  characters are counted in the inventory, so a reader knows the text is only as accurate as the OCR.
+  Residual risk: a document crafted as a page-sized image with an invisible text layer and almost no
+  visible text still has that layer kept, because it is indistinguishable from a genuine scan; its
+  text is then exactly what the page claims to say, and the inventory states that it came from OCR.
+- **Alternate descriptions are author text (accepted risk).** A tagged figure's `/Alt` is never painted
+  on the page: it is the author's own description of the image, which is what assistive technology
+  reads. Like the Word backend's picture descriptions, it is offered to Core's `ImageTextSelector` and
+  can become the image's link text, part of its file name, and its manifest description. It is not
+  hidden page content, so it is not filtered; a hostile document could place instructions in it, and
+  this exposure is accepted and stated in the user guide.
+- **Honest omission and degradation.** Every deliberately left-out or degraded piece of content is
+  stated: page decorations, hidden characters, pages without a text layer, pages with OCR-layer text,
+  and private-use characters as content-inventory counts for the document; flattened table cells (the
+  Word backend's sentence), unmapped glyphs, and PdfKit's warning-or-worse issues (one note per code
+  for the document) as notes. Every count and note names at most twenty pages. Each condition is
+  stated once: an issue another note or count covers is skipped.
 - **Count-from-source reporting.** Content inventory counts come from the same extraction walk that
   produced the markdown and images, so zero counts describe what was actually looked for rather than
   what a later heuristic inferred.
@@ -156,7 +190,8 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
    note when an attempted image step could not complete.
 5. `PdfTextExtractor` renders the analyzed pages to markdown (with `PdfRegionWriter` writing tables
    and lists), emits page markers, places image links at their figures, records its notes, and returns
-   the heading, paragraph, table, and list-item counts from the same rendering pass.
+   the heading, paragraph, table, and list-item counts and the counts of what it left out on purpose
+   from the same rendering pass.
 6. `PdfDocumentExtractor` writes the markdown, then asks `PdfAnnotationExtractor` to read the same
    selected pages' annotations once, and reports the content inventory, including the comment
    counts, from the results already gathered.
@@ -205,7 +240,8 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   decoder's reason; its stored bytes are never written under a name that would misrepresent them.
 - **Notes are reserved for incomplete steps.** A note is emitted only when DocDown attempted a step
   and could not complete it. An image decoded or passed through successfully is counted as extracted
-  and carries no extra note.
+  and carries no extra note, and text left out on purpose or a page read from an OCR layer is counted
+  in the inventory rather than noted.
 - **Commentary is separated from content.** Reviewer annotations are reported through the
   review-comment channel and never written into `content.md`. A remark describes the document rather
   than belonging to it, and a reader who cannot tell the two apart cannot trust either.

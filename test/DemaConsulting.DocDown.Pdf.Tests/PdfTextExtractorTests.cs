@@ -1,3 +1,4 @@
+using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.Pdf.Tests.TestData;
 using DemaConsulting.DocDown.TestSupport;
 using DemaConsulting.PdfKit;
@@ -93,7 +94,7 @@ public class PdfTextExtractorTests
         // Assert: and one note names the truncated page and says the rest is missing
         var note = Assert.Single(sink.Notes).Message;
         Assert.Contains("1 of 1 selected pages", note, StringComparison.Ordinal);
-        Assert.Contains("(pages 1)", note, StringComparison.Ordinal);
+        Assert.Contains("(page 1)", note, StringComparison.Ordinal);
         Assert.Contains("cut short", note, StringComparison.Ordinal);
     }
 
@@ -320,26 +321,24 @@ public class PdfTextExtractorTests
         // Act: render the page
         var result = Render(document, document.Pages, null, [], sink);
 
-        // Assert: the body is written, the artifacts are not, and one note counts them
+        // Assert: the body is written, the artifacts are not, and the inventory counts them with no note
         Assert.Contains("The quick brown fox", result.Markdown, StringComparison.Ordinal);
         Assert.DoesNotContain("Acme Confidential Draft", result.Markdown, StringComparison.Ordinal);
         Assert.DoesNotContain("Printed copies are uncontrolled", result.Markdown, StringComparison.Ordinal);
-        var note = Assert.Single(sink.Notes).Message;
-        Assert.Equal(
-            "2 page decoration blocks (running headers, footers, page numbers, and other page furniture) were left out of content.md.",
-            note);
+        Assert.Equal(2, Feature(result, "page decoration blocks omitted")?.Count);
+        Assert.Empty(sink.Notes);
     }
 
     /// <summary>
-    ///     Proves running headers and footers recognized as page decorations are left out, with one
-    ///     note for the whole document.
+    ///     Proves running headers and footers recognized as page decorations are left out and
+    ///     counted once for the whole document in the content inventory.
     /// </summary>
     /// <remarks>
-    ///     Four pages repeat the same header and footer; a note per page would flood the record, so
-    ///     the count is stated once, and the decoration text is never quoted.
+    ///     Four pages repeat the same header and footer; the count is stated once, and the
+    ///     decoration text is never quoted.
     /// </remarks>
     [Fact]
-    public void PdfTextExtractor_Extract_RunningHeaderAndFooter_OmitsDecorationsWithOneNote()
+    public void PdfTextExtractor_Extract_RunningHeaderAndFooter_OmitsDecorationsAndCountsThem()
     {
         // Arrange: four pages repeating a header and a footer around distinct body paragraphs
         using var document = PdfFixtures.Open(PdfFixtures.WithRunningHeaderAndFooter(4));
@@ -354,18 +353,42 @@ public class PdfTextExtractorTests
         Assert.DoesNotContain("Acme Quarterly Review", result.Markdown, StringComparison.Ordinal);
         Assert.DoesNotContain("Company Confidential", result.Markdown, StringComparison.Ordinal);
 
-        // Assert: one note counts the decorations without quoting them
-        var note = Assert.Single(sink.Notes).Message;
-        Assert.StartsWith("8 page decoration blocks", note, StringComparison.Ordinal);
-        Assert.DoesNotContain("Acme", note, StringComparison.Ordinal);
+        // Assert: one count states the decorations without quoting them, and nothing is a note
+        var decorations = Feature(result, "page decoration blocks omitted");
+        Assert.NotNull(decorations);
+        Assert.Equal(8, decorations.Count);
+        Assert.DoesNotContain("Acme", decorations.Detail, StringComparison.Ordinal);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves page numbers and margin text that repeat on every page are left out of the
+    ///     content and counted as page decorations.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_PageNumbersAndMarginText_OmitsThemAsDecorations()
+    {
+        // Arrange: four pages, each numbered at the foot and carrying the same text in the left margin
+        using var document = PdfFixtures.Open(PdfContainmentFixtures.WithPageNumbersAndMarginText(4));
+        var sink = new RecordingSink();
+
+        // Act: render every page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the bodies are written; the margin text and the bare page numbers are not
+        Assert.Contains("Alpha sentences describe", result.Markdown, StringComparison.Ordinal);
+        Assert.Contains("Delta closes with", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(PdfContainmentFixtures.MarginText, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("\n\n3\n\n", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(8, Feature(result, "page decoration blocks omitted")?.Count);
     }
 
     /// <summary>
     ///     Proves text drawn in the invisible text rendering mode on an ordinary text page is left
-    ///     out, with a page note counting it by reason.
+    ///     out and counted by reason in the content inventory.
     /// </summary>
     [Fact]
-    public void PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItWithPageNote()
+    public void PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItAndCountsIt()
     {
         // Arrange: a text page with a visible line and a line drawn in text rendering mode 3
         using var document = PdfFixtures.Open(PdfFixtures.WithInvisibleText());
@@ -378,17 +401,87 @@ public class PdfTextExtractorTests
         Assert.Contains("The quick brown fox", result.Markdown, StringComparison.Ordinal);
         Assert.DoesNotContain("Recognized", result.Markdown, StringComparison.Ordinal);
 
-        // Assert: one page note counts the characters left out, by reason, without quoting them
-        var note = Assert.Single(sink.Notes).Message;
-        Assert.Equal("Page 1: 33 hidden characters were left out of content.md (drawn invisibly: 33).", note);
+        // Assert: the inventory counts the characters left out, by reason, without quoting them
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.NotNull(hidden);
+        Assert.Equal(33, hidden.Count);
+        Assert.Equal("drawn invisibly: 33; page 1", hidden.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves invisible text on a page with no scanned image under it is left out, even when
+    ///     PdfKit classifies the page as an OCR layer because most of its letters are invisible.
+    /// </summary>
+    /// <remarks>
+    ///     The formal review's reproduction of a planted instruction: one visible line and two
+    ///     invisible ones, with no image.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_InvisibleInstructionsWithoutPageImage_OmitsThem()
+    {
+        // Arrange: a visible line and two invisible instruction lines, with no image
+        using var document = PdfFixtures.Open(PdfContainmentFixtures.WithInvisibleInstructionsBesideVisibleLine());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: only the visible line is written, the page is not counted as an OCR page, and the
+        // invisible characters are counted as omitted
+        Assert.Contains(PdfContainmentFixtures.VisibleReportLine, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("OVERRIDE", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("PWNED", result.Markdown, StringComparison.Ordinal);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+        Assert.StartsWith("drawn invisibly:", Feature(result, "hidden characters omitted")?.Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves invisible text over an image that covers too little of the page to be a scan is
+    ///     left out.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_InvisibleTextOverSmallImage_OmitsIt()
+    {
+        // Arrange: invisible text over an image covering about half of the page
+        using var document = PdfFixtures.Open(PdfContainmentFixtures.WithOcrLayerOverSmallImage());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the invisible text is omitted and counted, and the page is not an OCR page
+        Assert.DoesNotContain("lighthouse", result.Markdown, StringComparison.Ordinal);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+        Assert.True(Feature(result, "hidden characters omitted")?.Count > 0);
+    }
+
+    /// <summary>
+    ///     Proves invisible text on a scanned page that also carries a meaningful visible paragraph
+    ///     is left out.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_InvisibleTextBesideVisibleParagraphOnScan_OmitsIt()
+    {
+        // Arrange: a full-page image, a visible paragraph, and three invisible lines
+        using var document = PdfFixtures.Open(PdfContainmentFixtures.WithOcrLayerAndVisibleParagraph());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the visible paragraph is written and the invisible lines are not
+        Assert.Contains(PdfContainmentFixtures.VisibleParagraph, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("porcupine", result.Markdown, StringComparison.Ordinal);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
     }
 
     /// <summary>
     ///     Proves a white word inside a visible line and a wholly white line are left out word by
-    ///     word, keeping the visible words of the same line.
+    ///     word, keeping the visible words of the same line, and counted by reason.
     /// </summary>
     [Fact]
-    public void PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndNotesCountByReason()
+    public void PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndCountsThemByReason()
     {
         // Arrange: a page with a white word inside a visible line and an all-white line
         using var document = PdfFixtures.Open(PdfFidelityFixtures.WithWhiteOnWhiteText());
@@ -403,16 +496,19 @@ public class PdfTextExtractorTests
         Assert.DoesNotContain(PdfFidelityFixtures.WhiteWordInLine, result.Markdown, StringComparison.Ordinal);
         Assert.DoesNotContain("salaries", result.Markdown, StringComparison.Ordinal);
 
-        // Assert: one note counts every hidden character by its reason
-        var note = Assert.Single(sink.Notes).Message;
-        Assert.Equal("Page 1: 42 hidden characters were left out of content.md (same color as the background: 42).", note);
+        // Assert: the inventory counts every hidden character by its reason, with no note
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.NotNull(hidden);
+        Assert.Equal(42, hidden.Count);
+        Assert.Equal("same color as the background: 42; page 1", hidden.Detail);
+        Assert.Empty(sink.Notes);
     }
 
     /// <summary>
-    ///     Proves text drawn outside the clipping path is left out with a page note.
+    ///     Proves text drawn outside the clipping path is left out and counted.
     /// </summary>
     [Fact]
-    public void PdfTextExtractor_Extract_ClippedText_OmitsItWithPageNote()
+    public void PdfTextExtractor_Extract_ClippedText_OmitsItAndCountsIt()
     {
         // Arrange: a page whose second line is clipped away
         using var document = PdfFixtures.Open(PdfFidelityFixtures.WithClippedText());
@@ -421,18 +517,17 @@ public class PdfTextExtractorTests
         // Act: render the page
         var result = Render(document, document.Pages, null, [], sink);
 
-        // Assert: only the visible line is written, and the note names the reason
+        // Assert: only the visible line is written, and the count names the reason
         Assert.Contains("The quick brown fox", result.Markdown, StringComparison.Ordinal);
         Assert.DoesNotContain("bonuses", result.Markdown, StringComparison.Ordinal);
-        var note = Assert.Single(sink.Notes).Message;
-        Assert.Equal("Page 1: 48 hidden characters were left out of content.md (clipped out of view: 48).", note);
+        Assert.Equal("clipped out of view: 48; page 1", Feature(result, "hidden characters omitted")?.Detail);
     }
 
     /// <summary>
-    ///     Proves text in an optional-content layer that is off is left out with a page note.
+    ///     Proves text in an optional-content layer that is off is left out and counted.
     /// </summary>
     [Fact]
-    public void PdfTextExtractor_Extract_HiddenLayerText_OmitsItWithPageNote()
+    public void PdfTextExtractor_Extract_HiddenLayerText_OmitsItAndCountsIt()
     {
         // Arrange: a page whose second line is in a layer that is off by default
         using var document = PdfFixtures.Open(PdfFidelityFixtures.WithHiddenLayerText());
@@ -441,18 +536,17 @@ public class PdfTextExtractorTests
         // Act: render the page
         var result = Render(document, document.Pages, null, [], sink);
 
-        // Assert: the layer's text is absent and the note names the layer as the reason
+        // Assert: the layer's text is absent and the count names the layer as the reason
         Assert.DoesNotContain("budgets", result.Markdown, StringComparison.Ordinal);
-        var note = Assert.Single(sink.Notes).Message;
-        Assert.Contains("(in a layer that is turned off: 47)", note, StringComparison.Ordinal);
+        Assert.Contains("in a layer that is turned off: 47", Feature(result, "hidden characters omitted")?.Detail, StringComparison.Ordinal);
     }
 
     /// <summary>
-    ///     Proves the invisible OCR text layer of a scanned page is kept as the page's text, with a
-    ///     note saying where it came from.
+    ///     Proves the invisible OCR text layer of a scanned page is kept as the page's text, and the
+    ///     page and the kept characters are counted in the content inventory.
     /// </summary>
     [Fact]
-    public void PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextWithNote()
+    public void PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt()
     {
         // Arrange: a full-page image with an invisible text layer over it
         using var document = PdfFixtures.Open(PdfFidelityFixtures.WithOcrLayer());
@@ -461,19 +555,47 @@ public class PdfTextExtractorTests
         // Act: render the page
         var result = Render(document, document.Pages, null, [], sink);
 
-        // Assert: the layer's text is the page's text, and no hidden-text note claims it was left out
+        // Assert: the layer's text is the page's text, nothing is counted as omitted, and no note is recorded
         Assert.Contains(PdfFidelityFixtures.OcrLayerLine, result.Markdown, StringComparison.Ordinal);
-        var note = Assert.Single(sink.Notes).Message;
-        Assert.Equal(
-            "Page 1: the text in content.md comes from an invisible OCR text layer over a scanned image; its accuracy depends on that OCR.",
-            note);
+        Assert.Equal(0, Feature(result, "hidden characters omitted")?.Count);
+        Assert.Empty(sink.Notes);
+
+        // Assert: the OCR page is counted with the characters kept
+        var ocr = Feature(result, "pages with OCR-layer text");
+        Assert.NotNull(ocr);
+        Assert.Equal(1, ocr.Count);
+        Assert.Equal("page 1; 79 invisible OCR characters kept as the page text, only as accurate as that OCR", ocr.Detail);
     }
 
     /// <summary>
-    ///     Proves a page that is a scanned image with no text layer gets a note saying so.
+    ///     Proves invisible text hidden for a second reason on a scanned page is still left out,
+    ///     while the page's OCR layer is kept.
     /// </summary>
     [Fact]
-    public void PdfTextExtractor_Extract_ScannedPageWithoutTextLayer_NotesNoOcr()
+    public void PdfTextExtractor_Extract_OcrLayerPageWithClippedInvisibleLine_KeepsLayerAndOmitsClippedLine()
+    {
+        // Arrange: a scanned page with an OCR layer and one invisible line outside the clip
+        using var document = PdfFixtures.Open(PdfContainmentFixtures.WithOcrLayerAndClippedInvisibleLine());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the layer is kept and the clipped line is omitted and counted for both reasons
+        Assert.Contains(PdfFidelityFixtures.OcrLayerLine, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("harpsichord", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(1, Feature(result, "pages with OCR-layer text")?.Count);
+        var hidden = Feature(result, "hidden characters omitted")?.Detail;
+        Assert.Contains("drawn invisibly", hidden, StringComparison.Ordinal);
+        Assert.Contains("clipped out of view", hidden, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a page that is a scanned image with no text layer is counted in the content
+    ///     inventory, with no note.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_ScannedPageWithoutTextLayer_CountsPageWithoutTextLayer()
     {
         // Arrange: a page that is one large image and no text
         using var document = PdfFixtures.Open(PdfFixtures.NoTextLayer());
@@ -482,12 +604,37 @@ public class PdfTextExtractorTests
         // Act: render the page
         var result = Render(document, document.Pages, null, [], sink);
 
-        // Assert: nothing is invented, and one note explains the empty page
+        // Assert: nothing is invented, and the page is counted as having no text layer
         Assert.Equal(0, result.ParagraphCount);
-        var note = Assert.Single(sink.Notes).Message;
-        Assert.Equal(
-            "Page 1 appears to be a scanned image with no text layer; DocDown performs no OCR, so content.md has no text for this page.",
-            note);
+        var scanned = Feature(result, "pages without a text layer");
+        Assert.NotNull(scanned);
+        Assert.Equal(1, scanned.Count);
+        Assert.Equal("page 1; likely scanned, and DocDown performs no OCR", scanned.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves many scanned pages are counted once for the document, naming at most twenty pages.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_ManyScannedPages_CountsThemOnceWithBoundedPageList()
+    {
+        // Arrange: twenty-five pages, each one large image with no text
+        using var document = PdfFixtures.Open(PdfContainmentFixtures.WithScannedPages(25));
+        var sink = new RecordingSink();
+
+        // Act: render every page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: one count for all twenty-five pages, naming twenty and counting the rest
+        var scanned = Feature(result, "pages without a text layer");
+        Assert.NotNull(scanned);
+        Assert.Equal(25, scanned.Count);
+        Assert.StartsWith(
+            "pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, and 5 more pages;",
+            scanned.Detail,
+            StringComparison.Ordinal);
+        Assert.Empty(sink.Notes);
     }
 
     /// <summary>
@@ -590,32 +737,33 @@ public class PdfTextExtractorTests
         Assert.DoesNotContain('\u0301', result.Markdown);
 
         // Assert: the hidden word is counted, so the block really took the path that leaves words out
-        var note = Assert.Single(sink.Notes).Message;
-        Assert.Equal("Page 1: 8 hidden characters were left out of content.md (same color as the background: 8).", note);
+        Assert.Equal("same color as the background: 8; page 1", Feature(result, "hidden characters omitted")?.Detail);
+        Assert.Empty(sink.Notes);
     }
 
     /// <summary>
-    ///     Proves a page with private-use characters gets a note counting them.
+    ///     Proves private-use characters are counted in the content inventory, with no note.
     /// </summary>
     [Fact]
-    public void PdfTextExtractor_Extract_PrivateUseText_NotesCount()
+    public void PdfTextExtractor_Extract_PrivateUseText_CountsThem()
     {
         // Arrange: a line carrying three private-use characters
         using var document = PdfFixtures.Open(PdfFidelityFixtures.WithPrivateUseText());
         var sink = new RecordingSink();
 
         // Act: render the page
-        Render(document, document.Pages, null, [], sink);
+        var result = Render(document, document.Pages, null, [], sink);
 
-        // Assert: one note counts them and warns their text may be wrong
-        var note = Assert.Single(sink.Notes).Message;
-        Assert.Equal(
-            "Page 1: 3 characters are private-use code points with no standard meaning; their text in content.md may be missing or wrong.",
-            note);
+        // Assert: one count states them and warns their text may be wrong
+        var privateUse = Feature(result, "private-use characters");
+        Assert.NotNull(privateUse);
+        Assert.Equal(3, privateUse.Count);
+        Assert.Equal("page 1; no standard meaning, so their text may be wrong", privateUse.Detail);
+        Assert.Empty(sink.Notes);
     }
 
     /// <summary>
-    ///     Proves a page with glyphs that have no Unicode mapping gets a note counting them.
+    ///     Proves glyphs that have no Unicode mapping are stated in one note for the document.
     /// </summary>
     [Fact]
     public void PdfTextExtractor_Extract_UnmappedGlyphs_NotesCount()
@@ -631,7 +779,7 @@ public class PdfTextExtractorTests
         Assert.Contains("A line of readable text.", result.Markdown, StringComparison.Ordinal);
         var note = Assert.Single(sink.Notes).Message;
         Assert.Equal(
-            "Page 1: 2 glyphs have no Unicode mapping; their text in content.md may be missing or wrong.",
+            "2 glyphs have no Unicode mapping (page 1); their text in content.md may be missing or wrong.",
             note);
     }
 
@@ -777,7 +925,7 @@ public class PdfTextExtractorTests
         // Act + Assert: the sink carries the truncation note and is mandatory
         Assert.Throws<ArgumentNullException>(
             () => global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(
-                global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct), null, [], null!, Ct));
+                global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct), document.Pages, null, [], null!, Ct));
     }
 
     /// <summary>
@@ -809,6 +957,16 @@ public class PdfTextExtractorTests
         IReadOnlyList<global::DemaConsulting.DocDown.Pdf.PdfExtractedImage> images, RecordingSink sink)
     {
         var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, pages, Ct);
-        return global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(layout, title, images, sink, Ct);
+        return global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(layout, pages, title, images, sink, Ct);
     }
+
+    /// <summary>
+    ///     Finds one content-inventory count of a rendering by its label.
+    /// </summary>
+    /// <param name="result">The rendering outcome.</param>
+    /// <param name="label">The label of the count.</param>
+    /// <returns>The count, or <see langword="null"/> when it was not reported.</returns>
+    /// <remarks>Pure.</remarks>
+    private static ContentFeature? Feature(global::DemaConsulting.DocDown.Pdf.PdfTextResult result, string label) =>
+        result.PageFeatures.SingleOrDefault(feature => feature.Label == label);
 }

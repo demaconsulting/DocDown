@@ -256,10 +256,10 @@ public class PdfDocumentExtractorTests
 
     /// <summary>
     ///     Proves a text-free scanned document still writes image-backed content, reports zero text
-    ///     counts, and notes that the page is a scanned image with no text layer.
+    ///     counts, and counts the page as having no text layer in the inventory rather than in a note.
     /// </summary>
     [Fact]
-    public async Task PdfDocumentExtractor_ExtractAsync_NoTextLayer_WritesImageBackedContentWithZeroTextCountsAndScannedPageNote()
+    public async Task PdfDocumentExtractor_ExtractAsync_NoTextLayer_WritesImageBackedContentAndCountsPageWithoutTextLayer()
     {
         // Arrange: a purely graphical page carrying no glyphs at all
         var sink = new RecordingSink();
@@ -273,8 +273,7 @@ public class PdfDocumentExtractorTests
         Assert.Contains("<!-- docdown:page 1 -->", content, StringComparison.Ordinal);
         Assert.Contains("](images/0001-image.png)", content, StringComparison.Ordinal);
         Assert.DoesNotContain("quick brown fox", content, StringComparison.Ordinal);
-        var note = Assert.Single(sink.Notes).Message;
-        Assert.StartsWith("Page 1 appears to be a scanned image with no text layer", note, StringComparison.Ordinal);
+        Assert.Empty(sink.Notes);
         Assert.Collection(
             sink.ContentFeatures,
             feature =>
@@ -301,6 +300,17 @@ public class PdfDocumentExtractorTests
             {
                 Assert.Equal("list items", feature.Label);
                 Assert.Equal(0, feature.Count);
+            },
+            feature =>
+            {
+                Assert.Equal("hidden characters omitted", feature.Label);
+                Assert.Equal(0, feature.Count);
+            },
+            feature =>
+            {
+                Assert.Equal("pages without a text layer", feature.Label);
+                Assert.Equal(1, feature.Count);
+                Assert.Equal("page 1; likely scanned, and DocDown performs no OCR", feature.Detail);
             },
             feature =>
             {
@@ -356,13 +366,13 @@ public class PdfDocumentExtractorTests
         // Assert: one note counts the 500 issues under their code
         var note = Assert.Single(sink.Notes).Message;
         Assert.Equal(
-            "Page 1: the PDF reader reported problems on this page: 500 drawing operations it could not apply (content.unknown-operator).",
+            "The PDF reader reported 500 drawing operations it could not apply (content.unknown-operator) on page 1.",
             note);
     }
 
     /// <summary>
-    ///     Proves the issues of a repaired document are left to the repair note, which already quotes
-    ///     them, rather than reported a second time.
+    ///     Proves the issues of a repaired document are left to the repair note, which already
+    ///     describes them, rather than reported a second time.
     /// </summary>
     [Fact]
     public async Task PdfDocumentExtractor_ExtractAsync_RepairedDocument_LeavesItsIssuesToTheRepairNote()
@@ -451,6 +461,11 @@ public class PdfDocumentExtractorTests
             },
             feature =>
             {
+                Assert.Equal("hidden characters omitted", feature.Label);
+                Assert.Equal(0, feature.Count);
+            },
+            feature =>
+            {
                 Assert.Equal("inline images", feature.Label);
                 Assert.Equal(0, feature.Count);
             },
@@ -492,7 +507,7 @@ public class PdfDocumentExtractorTests
         Assert.Contains("damaged", exception.Message, StringComparison.Ordinal);
         Assert.Contains("no page could be recovered", exception.Message, StringComparison.Ordinal);
 
-        // Assert: the parser's issue text is quoted inside one sentence without doubled punctuation
+        // Assert: the parser's issues are described inside one sentence without doubled punctuation
         Assert.EndsWith(").", exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(".)", exception.Message, StringComparison.Ordinal);
     }
@@ -520,7 +535,8 @@ public class PdfDocumentExtractorTests
         Assert.Contains("declares 2 pages", exception.Message, StringComparison.Ordinal);
         Assert.Contains("no page could be recovered", exception.Message, StringComparison.Ordinal);
 
-        // Assert: the parser's issue text is quoted inside one sentence without doubled punctuation
+        // Assert: the parser's issues are described by code inside one sentence, never by their message
+        Assert.Contains("(" + global::DemaConsulting.PdfKit.PdfErrorCodes.PagesNoneRecoverable + ")", exception.Message, StringComparison.Ordinal);
         Assert.EndsWith(").", exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(".)", exception.Message, StringComparison.Ordinal);
     }
@@ -676,12 +692,18 @@ public class PdfDocumentExtractorTests
         Assert.Contains("Recovered page one.", markdown, StringComparison.Ordinal);
         Assert.DoesNotContain("Lost page two.", markdown, StringComparison.Ordinal);
 
-        // Assert: and one note states the repair, the pages recovered, and the parser's account of the damage
+        // Assert: and one note states the repair, the pages recovered, and the kinds of damage found
         var note = Assert.Single(sink.Notes, candidate => candidate.Message.Contains("repaired", StringComparison.Ordinal));
         Assert.Contains("damaged", note.Message, StringComparison.Ordinal);
         Assert.Contains("1 page was recovered", note.Message, StringComparison.Ordinal);
         Assert.Contains("page tree", note.Message, StringComparison.Ordinal);
         Assert.EndsWith(").", note.Message, StringComparison.Ordinal);
+
+        // Assert: the damage is described by PdfKit's codes, never by its messages
+        using var parsed = global::DemaConsulting.PdfKit.PdfDocument.Open(PdfFixtures.TruncatedAfterFirstPage());
+        Assert.NotEmpty(parsed.Issues);
+        Assert.Contains(parsed.Issues, issue => note.Message.Contains($"({issue.Code})", StringComparison.Ordinal));
+        Assert.All(parsed.Issues, issue => Assert.DoesNotContain(issue.Message.Trim().TrimEnd('.'), note.Message, StringComparison.Ordinal));
     }
 
     /// <summary>

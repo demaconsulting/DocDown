@@ -3,7 +3,7 @@ package DocDownPdf_PdfTextExtractor {
     private import OtsDependencies::*;
 
     part def PdfTextExtractor {
-        doc /* Renders PdfKit's layout analysis of the selected pages into markdown in reading order — tagged headings, paragraphs joined across a column break, tables and lists through PdfRegionWriter, and image links at their figures — leaves hidden text (except an OCR layer) and page decorations out, cleans the text, and notes hidden text by reason, OCR layers, scanned pages, unreadable glyphs, flattened table cells, left-out decorations, and pages a layout limit cut short. */
+        doc /* Renders PdfKit's layout analysis of the selected pages into markdown in reading order — tagged headings, paragraphs joined across a column break, tables and lists through PdfRegionWriter, and image links at their figures — leaves hidden text (except the OCR layer of a page shaped like a scan) and page decorations out, cleans the text, counts for the content inventory the hidden characters by reason, decorations, pages without a text layer, pages with OCR-layer text, and private-use characters, and notes unmapped glyphs, flattened table cells, and pages a layout limit cut short. */
 
         metadata info : SoftwareInfo {
             sourceFiles = ("src/DemaConsulting.DocDown.Pdf/PdfTextExtractor.cs");
@@ -14,7 +14,7 @@ package DocDownPdf_PdfTextExtractor {
         }
     }
 
-    // Reads the selected pages of the PdfKit document and normalizes rebuilt text with PdfKit's text normalizer
+    // Reads the selected pages of the PdfKit document, measures the images of a possible OCR-layer page, and normalizes rebuilt text with PdfKit's text normalizer
     dependency PdfTextExtractor to PdfKitCore;
     // Recovers words, blocks, reading order, tagged heading levels, hidden-text marks, regions, figures, decorations, continuations, and page statistics through PdfKit's layout analysis
     dependency PdfTextExtractor to PdfKitLayout;

@@ -22,22 +22,26 @@ it is the layout companion of `PdfKit.Core`, is fully managed with no dependency
   `PdfTextExtractionOptions` (from `PdfKit.Core`) with `HiddenText = Mark` and every other text option stated
 - `PdfBlockTextOptions` (`LineBreaks = false`, `Dehyphenate = true`, `ExpandLigatures = true`,
   `UnicodeNormalization = NFC`) through `PdfLayoutBlock.GetText`
-- `PdfLayoutDocument.Pages` and `Issues`; `PdfLayoutPage.PageIndex`, `Items`, `Regions`, `Figures`, `Decorations`,
-  `ContentKind`, `Statistics`, and `IsTruncated` (a page whose letters the analysis cut short, which
-  `PdfTextExtractor` names in a plain note)
+- `PdfLayoutDocument.Pages` and `Issues`; `PdfLayoutPage.PageIndex`, `Items`, `Blocks`, `Regions`, `Figures`,
+  `Decorations` (with `PdfLayoutDecoration.Block` and its `Letters`), `ContentKind`, `Statistics`, and `IsTruncated`
+  (a page whose letters the analysis cut short, which `PdfTextExtractor` names in a plain note)
 - `PdfLayoutItem.ReadingIndex`, `PageIndex`, `HeadingLevel`, and `StructureType`; `PdfLayoutBlock.Lines`,
-  `IsHidden`, `HiddenReasons`, `NextPart`; `PdfLayoutLine.Text` and `Words`; `PdfLayoutWord.Text`, `IsHidden`,
-  `HiddenReasons`, and `Letters`
+  `IsHidden`, `HiddenReasons`, `NextPart`, and `Letters`; `PdfLayoutLine.Text` and `Words`; `PdfLayoutWord.Text`,
+  `IsHidden`, `HiddenReasons`, and `Letters`
 - `PdfLayoutRegion.FirstItemIndex`, `ContentItems`, and `StructurePath`; `PdfLayoutTable.Rows`, `ColumnCount`, and
   `CaptionBlocks`; `PdfLayoutTableRow.Index`, `IsHeader`, and `Cells`; `PdfLayoutTableCell.Column`, `RowSpan`,
   `ColSpan`, `IsHeader`, `Blocks`, and `Regions`; `PdfLayoutList.ListNumbering` and `ListItems`;
   `PdfLayoutListItem.Index`, `LabelBlocks`, `BodyBlocks`, and `Regions`
-- `PdfLayoutFigure.Image`, `CaptionBlocks`, and `AlternateDescription`
+- `PdfLayoutFigure.Image`, `CaptionBlocks`, `AlternateDescription`, and `Letters`
 
 The options are pinned explicitly so that DocDown's content contract is stated in DocDown's code rather than inherited
-from a library default: hidden text is marked (so it can be left out word by word, counted, and kept on an OCR layer),
-`/Artifact` content and repeating headers, footers, and page numbers become decorations that are left out, images
-become figures whose captions describe them, and tables and lists come from tags and from geometry. Font-statistics
+from a library default: hidden text is marked (so it can be left out word by word, counted, and kept on a page shaped
+like a scan), `/Artifact` content and repeating headers, footers, page numbers, and margin text become decorations
+that are left out, images become figures whose captions and alternate descriptions describe them, and tables and
+lists come from tags and from ruling lines, aligned columns, and list labels. `ContentKind == OcrLayer` is one of the
+conditions for keeping invisible text, never the only one: it needs only that half of a page's letters be invisible,
+and a page-sized image is set apart as a page background rather than a figure, so the image under an OCR layer is
+measured through `PdfKit.Core`'s image listing instead. Font-statistics
 headings are not used, and the layout analysis exposes no heading level or flag of its own for an untagged page, so
 an untagged page never gains a heading.
 
@@ -55,7 +59,7 @@ signature; the same reflection test that guards `PdfKit.Core` covers it.
 
 **Native assets.** None. `PdfKit.Layout` is fully managed, and its only dependency is `PdfKit.Core`. The inspection of
 the shipped tool package (`DocDownTool_Package_CarriesNoNativeAssets`), which carries it, checks nothing is under
-`runtimes/`.
+`runtimes/` and that the assembly is present.
 
 ### Licensing
 

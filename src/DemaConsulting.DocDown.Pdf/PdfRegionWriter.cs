@@ -17,8 +17,8 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         carries it, mirroring the Word backend's table writer: row one of a table is the header
 ///         (a header row the region declares, else the first row), the grid stays rectangular, and
 ///         where GitHub-flavored markdown cannot represent the structure (a merged cell, a table or
-///         list nested in a cell) the content is kept in the first cell it covers and the loss is
-///         counted rather than dropped.
+///         list nested in a cell, a table nested in a list item) the content is kept as plain text
+///         in the first place it fits and the loss is counted rather than dropped.
 ///     </para>
 ///     <para>
 ///         The unit never reads a block's text itself: the caller passes the function that turns
@@ -121,16 +121,21 @@ internal static class PdfRegionWriter
     /// </summary>
     /// <param name="list">The list region of one page. Must not be null.</param>
     /// <param name="textOf">Turns a sequence of blocks into one line of visible, cleaned text. Must not be null.</param>
-    /// <returns>The markdown (empty when no item has any text) and the number of list items written, nested ones included.</returns>
+    /// <returns>
+    ///     The markdown (empty when no item has any text), the number of list items written, nested
+    ///     ones included, and the number of tables nested in an item that were written as plain text.
+    /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when an argument is <see langword="null"/>.</exception>
     /// <remarks>
-    ///     A list whose numbering is decimal, alphabetic, or roman is written as an ordered list and
-    ///     every other list as an unordered one. A decimal label is replaced by markdown's own
-    ///     number; any other meaningful label (such as <c>a)</c>) is kept in front of the item's
-    ///     text, while a bare bullet glyph or dash is dropped, because the markdown marker already
-    ///     says the same. A list nested in an item is indented under that item; an item that holds
-    ///     nothing but a nested list (the way a tagged PDF often nests one) nests it under the item
-    ///     before. Pure.
+    ///     A list whose numbering is decimal is written as an ordered list with the document's own
+    ///     numbers. A lettered or roman list keeps each item's label (such as <c>a)</c>) behind an
+    ///     unordered marker, so the item is not marked twice; one whose labels are missing is
+    ///     numbered by position instead. Every other list is unordered, and a bare bullet glyph or
+    ///     dash label is dropped, because the markdown marker already says the same. A list nested in
+    ///     an item is indented under that item; an item that holds nothing but a nested list (the way
+    ///     a tagged PDF often nests one) nests it under the item before, or under a bare marker when
+    ///     it is the first item. A table nested in an item is written as an indented line of text and
+    ///     counted as flattened. Pure.
     /// </remarks>
     internal static PdfListMarkdown WriteList(PdfLayoutList list, Func<IReadOnlyList<PdfLayoutBlock>, string> textOf)
     {
@@ -138,8 +143,8 @@ internal static class PdfRegionWriter
         ArgumentNullException.ThrowIfNull(textOf);
 
         var builder = new StringBuilder();
-        var count = AppendList(builder, list, string.Empty, textOf);
-        return new PdfListMarkdown(builder.ToString(), count);
+        var (count, flattened) = AppendList(builder, list, string.Empty, textOf);
+        return new PdfListMarkdown(builder.ToString(), count, flattened);
     }
 
     /// <summary>
@@ -253,36 +258,134 @@ internal static class PdfRegionWriter
     /// <param name="list">The list to append.</param>
     /// <param name="indent">The indentation of this list's markers.</param>
     /// <param name="textOf">Turns blocks into visible, cleaned text.</param>
-    /// <returns>The number of items appended, nested ones included.</returns>
-    /// <remarks>Side effect: appends to <paramref name="builder"/>.</remarks>
-    private static int AppendList(
+    /// <returns>The number of items appended, nested ones included, and the number of nested tables flattened into text.</returns>
+    /// <remarks>
+    ///     Each block is read once, before anything is written, because reading tallies the hidden
+    ///     text left out. An item that holds only a nested list continues the item before it; when it
+    ///     is the first item, a bare marker stands in for the parent item so the nested list is
+    ///     still indented under one. Side effect: appends to <paramref name="builder"/>.
+    /// </remarks>
+    private static (int Items, int Flattened) AppendList(
         StringBuilder builder, PdfLayoutList list, string indent, Func<IReadOnlyList<PdfLayoutBlock>, string> textOf)
     {
-        var ordered = OrderedNumberings.Contains(list.ListNumbering.Value);
-        var count = 0;
-        var childIndent = indent;
-        foreach (var item in list.ListItems)
-        {
-            var label = item.LabelBlocks.Count > 0 ? textOf(item.LabelBlocks) : string.Empty;
-            var body = item.BodyBlocks.Count > 0 ? textOf(item.BodyBlocks) : string.Empty;
+        var items = list.ListItems
+            .Select(item => (
+                Item: item,
+                Label: item.LabelBlocks.Count > 0 ? textOf(item.LabelBlocks) : string.Empty,
+                Body: item.BodyBlocks.Count > 0 ? textOf(item.BodyBlocks) : string.Empty))
+            .ToList();
+        var style = StyleOf(list, items.Select(entry => (entry.Label, entry.Body)).ToList());
 
-            // An item holding only a nested list continues the item before it
+        var count = 0;
+        var flattened = 0;
+        string? childIndent = null;
+        foreach (var (item, label, body) in items)
+        {
             if (label.Length == 0 && body.Length == 0)
             {
-                count += AppendNestedRegions(builder, item, childIndent, textOf);
+                // The first item holding only a nested list gets a bare marker to nest under
+                if (childIndent is null)
+                {
+                    var bare = MarkerOf(style, item.Index, string.Empty).Marker;
+                    builder.Append(indent).Append(bare.TrimEnd()).Append('\n');
+                    childIndent = indent + new string(' ', bare.Length);
+                }
+
+                var (nestedItems, nestedFlattened) = AppendNestedRegions(builder, item, childIndent, textOf);
+                count += nestedItems;
+                flattened += nestedFlattened;
                 continue;
             }
 
-            var (marker, keptLabel) = ordered ? OrderedMarker(item.Index, label) : UnorderedMarker(label);
+            var (marker, keptLabel) = MarkerOf(style, item.Index, label);
             var text = keptLabel.Length > 0 && body.Length > 0 ? $"{keptLabel} {body}" : keptLabel + body;
             builder.Append(indent).Append(marker).Append(text).Append('\n');
             count++;
 
             childIndent = indent + new string(' ', marker.Length);
-            count += AppendNestedRegions(builder, item, childIndent, textOf);
+            var (childItems, childFlattened) = AppendNestedRegions(builder, item, childIndent, textOf);
+            count += childItems;
+            flattened += childFlattened;
         }
 
-        return count;
+        return (count, flattened);
+    }
+
+    /// <summary>
+    ///     Chooses how the items of a list are marked.
+    /// </summary>
+    /// <param name="list">The list.</param>
+    /// <param name="items">The label and body text of each item, in order.</param>
+    /// <returns>The style of the list's markers.</returns>
+    /// <remarks>
+    ///     An ordered list whose labels are all decimal numbers is numbered with them; an ordered
+    ///     list whose every item carries a label of another kind (a letter or a roman numeral) keeps
+    ///     those labels behind an unordered marker, because a markdown number in front of
+    ///     <c>a)</c> would mark the item twice; any other ordered list is numbered by position and
+    ///     keeps whatever labels it has. Every other list is unordered. Pure.
+    /// </remarks>
+    private static ListStyle StyleOf(PdfLayoutList list, IReadOnlyList<(string Label, string Body)> items)
+    {
+        if (!OrderedNumberings.Contains(list.ListNumbering.Value))
+        {
+            return ListStyle.Unordered;
+        }
+
+        var withText = items.Where(item => item.Label.Length > 0 || item.Body.Length > 0).ToList();
+        if (withText.All(item => item.Label.Length == 0 || DecimalLabel(item.Label) is not null))
+        {
+            return ListStyle.Numbered;
+        }
+
+        return withText.All(item => item.Label.Length > 0) ? ListStyle.Labeled : ListStyle.Numbered;
+    }
+
+    /// <summary>
+    ///     Chooses the marker of one item and the part of its label to keep.
+    /// </summary>
+    /// <param name="style">The style of the item's list.</param>
+    /// <param name="index">The zero-based index of the item in the whole list.</param>
+    /// <param name="label">The item's label text, which may be empty.</param>
+    /// <returns>The marker (such as <c>3. </c> or <c>- </c>) and the label text to keep in front of the item's text.</returns>
+    /// <remarks>
+    ///     A numbered item uses its decimal label as its number, so the document's numbering is
+    ///     kept, and otherwise its position, keeping a label of another kind as text; a labeled item
+    ///     keeps its label behind <c>- </c>; an unordered item drops a label with no letter or digit
+    ///     (a bullet, a dash, a private-use symbol glyph), which says no more than the marker does.
+    ///     Pure.
+    /// </remarks>
+    private static (string Marker, string KeptLabel) MarkerOf(ListStyle style, int index, string label)
+    {
+        switch (style)
+        {
+            case ListStyle.Numbered when DecimalLabel(label) is { } number:
+                return (string.Format(CultureInfo.InvariantCulture, "{0}. ", number), string.Empty);
+
+            case ListStyle.Numbered:
+                return (string.Format(CultureInfo.InvariantCulture, "{0}. ", index + 1), label);
+
+            case ListStyle.Labeled:
+                return ("- ", label);
+
+            default:
+                return ("- ", label.Any(char.IsLetterOrDigit) ? label : string.Empty);
+        }
+    }
+
+    /// <summary>
+    ///     Reads a label as a decimal list number.
+    /// </summary>
+    /// <param name="label">The label text, such as <c>3.</c> or <c>(3)</c>.</param>
+    /// <returns>The number, or <see langword="null"/> when the label is not a decimal number.</returns>
+    /// <remarks>Pure.</remarks>
+    private static int? DecimalLabel(string label)
+    {
+        var digits = label.Trim().Trim('(', ')', '.', ':', '[', ']');
+        return digits.Length > 0
+               && digits.All(char.IsAsciiDigit)
+               && int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+            ? number
+            : null;
     }
 
     /// <summary>
@@ -292,24 +395,29 @@ internal static class PdfRegionWriter
     /// <param name="item">The item whose nested regions are appended.</param>
     /// <param name="indent">The indentation of the nested content: the content column of the item.</param>
     /// <param name="textOf">Turns blocks into visible, cleaned text.</param>
-    /// <returns>The number of list items appended.</returns>
+    /// <returns>The number of list items appended and the number of nested tables flattened into text.</returns>
     /// <remarks>
     ///     A nested list keeps its structure; a table nested in a list item cannot be represented
-    ///     inside the item, so its text is written as an indented line of the item. Side effect:
-    ///     appends to <paramref name="builder"/>.
+    ///     inside the item, so its text is written as an indented line of the item and counted as
+    ///     flattened, exactly as a region nested in a table cell is. Side effect: appends to
+    ///     <paramref name="builder"/>.
     /// </remarks>
-    private static int AppendNestedRegions(
+    private static (int Items, int Flattened) AppendNestedRegions(
         StringBuilder builder, PdfLayoutListItem item, string indent, Func<IReadOnlyList<PdfLayoutBlock>, string> textOf)
     {
         var count = 0;
+        var flattened = 0;
         foreach (var region in item.Regions)
         {
             if (region is PdfLayoutList nested)
             {
-                count += AppendList(builder, nested, indent, textOf);
+                var (nestedItems, nestedFlattened) = AppendList(builder, nested, indent, textOf);
+                count += nestedItems;
+                flattened += nestedFlattened;
                 continue;
             }
 
+            flattened++;
             var text = textOf(region.ContentItems.OfType<PdfLayoutBlock>().ToList());
             if (text.Length > 0)
             {
@@ -317,44 +425,23 @@ internal static class PdfRegionWriter
             }
         }
 
-        return count;
+        return (count, flattened);
     }
 
     /// <summary>
-    ///     Chooses the marker of an item of an ordered list and the part of its label to keep.
+    ///     How the items of one list are marked.
     /// </summary>
-    /// <param name="index">The zero-based index of the item in the whole list.</param>
-    /// <param name="label">The item's label text, which may be empty.</param>
-    /// <returns>The marker (such as <c>3. </c>) and the label text to keep in front of the item's text.</returns>
-    /// <remarks>
-    ///     A decimal label becomes the marker's number, so the document's numbering is kept; any
-    ///     other label (a letter, a roman numeral) is kept as text after a marker numbered from the
-    ///     item's position. Pure.
-    /// </remarks>
-    private static (string Marker, string KeptLabel) OrderedMarker(int index, string label)
+    private enum ListStyle
     {
-        var digits = label.Trim().Trim('(', ')', '.', ':', '[', ']');
-        if (digits.Length > 0
-            && digits.All(char.IsAsciiDigit)
-            && int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
-        {
-            return (string.Format(CultureInfo.InvariantCulture, "{0}. ", number), string.Empty);
-        }
+        /// <summary>Unordered markers; a bullet-glyph label is dropped and any other label kept.</summary>
+        Unordered,
 
-        return (string.Format(CultureInfo.InvariantCulture, "{0}. ", index + 1), label);
+        /// <summary>Numbered markers, from decimal labels or from the item's position.</summary>
+        Numbered,
+
+        /// <summary>Unordered markers with each item's own letter or roman label kept, so no item is marked twice.</summary>
+        Labeled
     }
-
-    /// <summary>
-    ///     Chooses the marker of an item of an unordered list and the part of its label to keep.
-    /// </summary>
-    /// <param name="label">The item's label text, which may be empty.</param>
-    /// <returns>The marker <c>- </c> and the label text to keep: none for a bullet glyph, the label otherwise.</returns>
-    /// <remarks>
-    ///     A label with no letter or digit (a bullet, a dash, a private-use symbol glyph) says no
-    ///     more than the markdown marker does, so it is dropped. Pure.
-    /// </remarks>
-    private static (string Marker, string KeptLabel) UnorderedMarker(string label) =>
-        ("- ", label.Any(char.IsLetterOrDigit) ? label : string.Empty);
 }
 
 /// <summary>
@@ -370,5 +457,6 @@ internal sealed record PdfTableMarkdown(string Markdown, int FlattenedCells);
 /// </summary>
 /// <param name="Markdown">The list, one line per item, or empty when no item has text.</param>
 /// <param name="ItemCount">The number of list items written, nested ones included.</param>
+/// <param name="FlattenedRegions">The number of tables nested in an item that were written as plain text.</param>
 /// <remarks>Immutable and thread-safe.</remarks>
-internal sealed record PdfListMarkdown(string Markdown, int ItemCount);
+internal sealed record PdfListMarkdown(string Markdown, int ItemCount, int FlattenedRegions);

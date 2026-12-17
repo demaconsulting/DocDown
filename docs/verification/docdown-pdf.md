@@ -19,9 +19,11 @@ from internal calls, which keeps the system evidence at the same surface a consu
 
 The suite now treats ordinary document absences as inventory questions, not as failure signals. A
 zero-page PDF is expected to report zero counted features. A scanned page with no glyphs is expected
-to produce image-backed output without an extraction note. Plain notes are reserved for attempted
-steps that could not complete, such as an undecodable image or an image skipped for a size
-limit.
+to produce image-backed output without an extraction note, counted instead among the pages without a text layer.
+What DocDown leaves out on purpose — hidden characters and page decorations — and what it finds about the pages — an
+OCR layer kept as a page's text and private-use characters — are content-inventory counts, not notes. Plain notes are
+reserved for attempted steps that could not complete, such as an undecodable image, an image skipped for a size
+limit, a glyph with no Unicode mapping, a page cut short, a repaired document, or a problem the PDF reader reported.
 
 ### Test fixtures are generated; the self-test probe and golden summaries are committed
 
@@ -87,15 +89,21 @@ Per IEC 62304 Section 5.7.2, a system-level `DemaConsulting.DocDown.Pdf` test ru
   a JPEG whose stored file is not faithful to the drawn image is written as a decoded PNG.
 - A valid document that declares no pages reports zero counted content features rather than an
   explanatory note.
-- A scanned document with no glyphs still produces useful output, with a note that the page appears
-  to be a scanned image with no text layer and that DocDown performs no OCR; an OCR layer is kept as
-  the page's text with a note saying so.
-- Hidden text is absent from every artifact and counted by reason in one note per page; page
-  decorations are absent and counted in one note; PdfKit's issues are aggregated into one note per
-  page; private-use characters and unmapped glyphs are counted per page.
-- Tables and lists are written as markdown tables and lists, with flattened table cells noted; a
-  figure's image is described by its caption; a paragraph split by a column break is joined and one
-  split by a page break is not; ligatures are expanded and text normalized to NFC.
+- A scanned document with no glyphs still produces useful output, with no note and the page counted in the
+  `pages without a text layer` count, which states that DocDown performs no OCR; an OCR layer is kept as the page's
+  text only on a page shaped like a scan, with the page and the characters kept counted in the `pages with OCR-layer
+  text` count and no note.
+- Hidden text — white, clipped, in a layer that is off, drawn invisibly on a page that is not a scan, or hidden in a
+  table cell, a table caption, a list item, or a figure caption — is absent from the content of every artifact, from
+  every file name, and from every note, and counted by reason and page in the `hidden characters omitted` count, which
+  is reported even at zero; page decorations, page numbers, and margin text are absent and counted in the `page
+  decoration blocks omitted` count; each PdfKit issue code is one note for the whole document naming at most twenty
+  pages; private-use characters are counted in the `private-use characters` count and glyphs without a Unicode
+  mapping are stated in one note for the document.
+- Tables, tagged, ruled, or drawn as aligned columns of text, and lists are written as markdown tables and lists, with
+  flattened table cells noted; a figure's image is described by its caption or by a tagged figure's alternate
+  description; a paragraph split by a column break is joined and one split by a page break is not; ligatures are
+  expanded and text normalized to NFC.
 - An undecodable image and a size-limited image each produce a plain factual note naming what
   happened; a JPEG whose JPEG data the decoder does not support is written as its original bytes with a
   note saying so.
@@ -241,37 +249,55 @@ failure. Evidence for `DocDownPdf-ImageSizeLimitsUseNotes`.
 Proves deliberate image suppression leaves no written images, records the suppression plainly, and
 keeps `content.md` free of links to missing files. Evidence for `DocDownPdf-ImageSuppressionUsesNote`.
 
-### A scanned PDF produces image-backed output with a scanned-page note
+### A scanned PDF produces image-backed output and counts the page
 
-**Test**: `DocDownPdf_Extract_ScannedPdfWithNoTextLayer_ProducesImageBackedOutputWithScannedPageNote`
+**Test**: `DocDownPdf_Extract_ScannedPdfWithNoTextLayer_ProducesImageBackedOutputAndCountsPage`
 
-Proves a page with no glyphs still yields its page marker and extracted image, invents no body text, and carries one
-note, also written to `summary.txt`, that the page appears to be a scanned image with no text layer and that DocDown
-performs no OCR. Evidence for `DocDownPdf-ScannedPagesUseNote`.
+Proves a page with no glyphs still yields its page marker and extracted image, invents no body text, records no note,
+and is counted in `summary.txt` as `1 page without a text layer (page 1; likely scanned, and DocDown performs no
+OCR)`. Evidence for `DocDownPdf-ScannedPagesCounted`.
 
 ### Hidden text is left out, counted by reason, and quoted nowhere
 
-**Tests**: `DocDownPdf_Extract_WhiteOnWhiteText_OmitsItAndNotesCountByReason`,
+**Tests**: `DocDownPdf_Extract_WhiteOnWhiteText_OmitsItAndCountsItByReason`,
 `DocDownPdf_Extract_HiddenText_IsQuotedInNoArtifact`
 
-Proves a white word inside a visible line and a wholly white line are absent from `content.md` while the visible
-words survive, with one note counting 42 characters as the same color as the background; and that the hidden token
-of a white-on-white, a clipped, and a hidden-layer fixture appears in no Markdown, text, or JSON file of the scratch
-folder and in no note. Evidence for `DocDownPdf-HiddenTextOmittedWithNote`.
+The first proves a white word inside a visible line and a wholly white line are absent from `content.md` while the
+visible words survive, no note is recorded, `summary.txt` carries `42 hidden characters omitted (same color as the
+background: 42; page 1)`, and `manifest.json` counts 42 under `hidden characters omitted`. The second is a theory
+whose rows are `white`, `clipped`, `layer`, `invisible`, `instruction`, `reply`, `small-image`, `beside-visible`,
+`table-cell`, `table-caption`, `list-item`, `figure-caption`, and `ocr-clipped`: text painted white, clipped, in a
+layer that is off, or drawn invisibly on a text page; the two invisible instruction lines of the reviewer's
+reproduction, one visible line and two lines in rendering mode 3 with no image; invisible text over an image too small
+to be a scan and beside a visible paragraph on a scan; a hidden word in a table cell, a table caption, a list item,
+and a figure caption; and an invisible line clipped out of view on a genuine OCR page. With page images requested,
+each row proves its hidden token appears, ignoring case, in the content of no Markdown, text, or JSON file of the
+scratch folder, in no file name, and in no note. Evidence for `DocDownPdf-HiddenTextOmittedAndCounted`; the theory is
+also evidence for `DocDownPdf-OcrLayerTextKeptAndCounted`.
 
-### An OCR layer is kept with a note
+### An OCR layer is kept and counted
 
-**Test**: `DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextWithNote`
+**Test**: `DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt`
 
-Proves the invisible text layer over a full-page image is written to `content.md` and one note says it comes from
-an OCR layer whose accuracy depends on that OCR. Evidence for `DocDownPdf-OcrLayerTextKeptWithNote`.
+Proves the invisible text layer over a full-page image is written to `content.md`, no note is recorded, and
+`summary.txt` carries `1 page with OCR-layer text (page 1; 79 invisible OCR characters kept as the page text, only as
+accurate as that OCR)` and `0 hidden characters omitted`. Evidence for `DocDownPdf-OcrLayerTextKeptAndCounted`.
 
 ### Parser issues become one aggregated note
 
 **Test**: `DocDownPdf_Extract_PageWithRepeatedContentIssue_ReportsOneAggregatedNote`
 
-Proves a page whose content uses an undefined operator 500 times is extracted with its text and exactly one note
-counting the 500 issues with PdfKit's code. Evidence for `DocDownPdf-ParserIssuesUseNotes`.
+Proves a page whose content uses an undefined operator 500 times is extracted with its text and exactly one note,
+`The PDF reader reported 500 drawing operations it could not apply (content.unknown-operator) on page 1.` Evidence
+for `DocDownPdf-ParserIssuesUseNotes`.
+
+### The same issue on many pages is one note
+
+**Test**: `DocDownPdf_Extract_SameIssueOnManyPages_ReportsOneNote`
+
+Proves a 25-page document with two uses of an undefined operator on every page is extracted with exactly one note,
+stating the total of 50 drawing operations under `content.unknown-operator`, naming pages 1 to 20, and ending `and 5
+more pages.`, rather than one note per page. Evidence for `DocDownPdf-ParserIssuesUseNotes`.
 
 ### Tables are written as markdown tables
 
@@ -281,13 +307,23 @@ counting the 500 issues with PdfKit's code. Evidence for `DocDownPdf-ParserIssue
 Proves a tagged, captioned table with a row span, a column span, and a pipe is written caption first as the exact
 markdown table, with the Word backend's flattened-cells note counting two cells and the table in the manifest's
 inventory; and that an untagged table drawn as a ruled grid is written as a markdown table between its paragraphs
-with no note. Evidence for `DocDownPdf-Tables` and `DocDownPdf-MergedTableCellsUseNote`.
+with no note. Evidence for `DocDownPdf-Tables`; the tagged table is also evidence for
+`DocDownPdf-MergedTableCellsUseNote`.
+
+### An untagged table of aligned columns is written as a markdown table
+
+**Test**: `DocDownPdf_Extract_UntaggedWhitespaceTable_RendersMarkdownTable`
+
+Proves an untagged page whose five-row table is drawn only as aligned columns of text, with no ruling lines, is
+written to `content.md` as the exact markdown table of its three columns, between the paragraph before it and the
+paragraph after it. Evidence for `DocDownPdf-Tables`.
 
 ### Lists are written as markdown lists
 
 **Test**: `DocDownPdf_Extract_TaggedAndUntaggedLists_RendersMarkdownLists`
 
-Proves a tagged lettered list keeps `a)` and `b)` and nests its bulleted list, a tagged decimal list uses markdown
+Proves a tagged lettered list is written as `- a) Prepare the lettered agenda` and `- b) Review the lettered
+minutes`, keeping its labels without a second marker, and nests its bulleted list, a tagged decimal list uses markdown
 numbers, and untagged numbered and bulleted lists are written as ordered and unordered lists. Evidence for
 `DocDownPdf-Lists`.
 
@@ -299,12 +335,31 @@ Proves the figure's image link carries the caption as its text and comes before 
 as text, and that the manifest records the caption as the image's description with source `caption`. Evidence for
 `DocDownPdf-FigureCaptions`.
 
-### Page decorations are left out with one note
+### A tagged figure's image is described by its alternate description
 
-**Test**: `DocDownPdf_Extract_RunningHeaderAndFooter_OmitsThemWithOneNote`
+**Test**: `DocDownPdf_Extract_TaggedFigureWithAlternateDescription_DescribesImageByIt`
 
-Proves four pages' running header and footer are absent from `content.md` while the body is written, with one note
-counting eight decoration blocks. Evidence for `DocDownPdf-DecorationsOmittedWithNote`.
+Proves the image a tagged figure with an `/Alt` entry and no caption draws is linked in `content.md` with the
+alternate description as its link text and as the source of its file name,
+`images/0001-bar-chart-of-the-quarterly-revenue.png`, and that the manifest records the alternate description as the
+image's description. Evidence for `DocDownPdf-FigureCaptions`.
+
+### Page decorations are left out and counted once
+
+**Test**: `DocDownPdf_Extract_RunningHeaderAndFooter_OmitsThemAndCountsThem`
+
+Proves four pages' running header and footer are absent from `content.md` while the body is written, no note is
+recorded, and `summary.txt` carries `8 page decoration blocks omitted (running headers, footers, page numbers, margin
+text, and other page furniture)` without quoting the decorations. Evidence for
+`DocDownPdf-DecorationsOmittedAndCounted`.
+
+### Page numbers and margin text are left out and counted
+
+**Test**: `DocDownPdf_Extract_PageNumbersAndMarginText_OmitsThemAndCountsThem`
+
+Proves four pages each numbered at the foot and carrying the same text in the left margin are written with their
+bodies but without the margin text or a bare page number, no note is recorded, and `summary.txt` carries `8 page
+decoration blocks omitted`. Evidence for `DocDownPdf-DecorationsOmittedAndCounted`.
 
 ### Paragraphs are joined across a column break but not a page break
 
@@ -328,15 +383,18 @@ Evidence for `DocDownPdf-TextCleanup`.
 
 Proves a paragraph whose lines end `inter-` before `national` and `non-` before `English` reaches `content.md`
 as one paragraph reading `international` and `non-English`, and that the same kind of paragraph with one white
-word, a ligature glyph, and a combining accent reaches `content.md` equally cleaned, without the hidden word and with
-one note counting its eight characters. Evidence for `DocDownPdf-TextCleanup`.
+word, a ligature glyph, and a combining accent reaches `content.md` equally cleaned, without the hidden word, with no
+note, and with `summary.txt` carrying `8 hidden characters omitted (same color as the background: 8; page 1)`.
+Evidence for `DocDownPdf-TextCleanup`.
 
-### Unreadable glyphs are noted per page
+### Private-use characters are counted and unmapped glyphs noted
 
-**Test**: `DocDownPdf_Extract_PrivateUseAndUnmappedGlyphs_ReportPageNotes`
+**Test**: `DocDownPdf_Extract_PrivateUseAndUnmappedGlyphs_CountsPrivateUseAndNotesUnmappedGlyphs`
 
-Proves a page with private-use characters and a page with unmapped glyphs each get exactly one note counting them,
-with no parser-issue note repeating the condition. Evidence for `DocDownPdf-UnreadableGlyphsUseNote`.
+Proves a page with three private-use characters records no note and is counted as 3 under `private-use characters`
+in `manifest.json`, and that a page with two unmapped glyphs gets exactly the one note `2 glyphs have no Unicode
+mapping (page 1); their text in content.md may be missing or wrong.`, with no parser-issue note repeating the
+condition. Evidence for `DocDownPdf-UnreadableGlyphsCountedAndNoted`.
 
 ### A page-rendering request produces a plain note and no rendered pages
 
@@ -402,8 +460,8 @@ layout. Evidence for `DocDownPdf-MalformedDocument`.
 
 Proves a two-page PDF cut off after its first page is extracted from the page PdfKit's repair
 recovered — its text is present and the lost page's text is not — as a produced result carrying a
-note that says the document was repaired, states the number of pages recovered, and quotes PdfKit's
-page-tree issue. Evidence for `DocDownPdf-RepairedDocumentUsesNote`.
+note that says the document was repaired, states the number of pages recovered, and describes the page-tree damage
+found. Evidence for `DocDownPdf-RepairedDocumentUsesNote`.
 
 ### A repaired document that declares no pages reports zero-count inventory with a repair note
 
@@ -439,14 +497,14 @@ Proves every artifact produced by one run matches the second run byte for byte. 
 
 **Test**: `DocDownPdf_Extract_AnnotatedPdf_WritesReviewCommentsArtifact`
 
-Proves a PDF carrying reviewer annotations produces `review-comments.md` through the full engine.
+Proves a PDF carrying reviewer annotations produces `review-comments.md` through the full engine. Evidence for
+`DocDownPdf-ReviewComments`.
 
 ### A document without annotations writes no review-comments artifact
 
 **Test**: `DocDownPdf_Extract_PdfWithoutAnnotations_WritesNoReviewCommentsArtifact`
 
-Proves an uncommented PDF produces no `review-comments.md`. This is supporting evidence for the
-annotation requirements.
+Proves an uncommented PDF produces no `review-comments.md`. Evidence for `DocDownPdf-ReviewComments`.
 
 ### Golden summaries match for representative scenarios
 

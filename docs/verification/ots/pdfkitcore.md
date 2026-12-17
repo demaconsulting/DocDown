@@ -16,7 +16,9 @@ and page count and signal a dictionary it cannot load; report, as an error with 
 page tree no page could be recovered; open a document whose user password is empty without one being supplied; and
 signal an encrypted document it cannot open, a feature it
 does not support (with a code that tells the two apart), and a repair it had to make, rather than returning corrupt
-content silently.
+content silently. It must also describe each problem it records with a kind, a severity, a stable code, and a page;
+report the drawing location, displayed bounds, and visibility of each image a page draws; and expand ligatures and
+normalize text to NFC on request.
 
 ### Verification Approach
 
@@ -171,10 +173,12 @@ wrong-password case; no other is claimed. The third proves an unencrypted docume
 filter the parser does not implement raises a `PdfUnsupportedFeatureException` with the `filter.unsupported` code, not
 an `encryption` code, which the extractor keeps as the inner exception of an explanation naming the filter. The fourth
 and seventh prove a two-page file cut off after its first page is repaired with that page recovered and a page-tree
-issue recorded, which the extractor turns into a produced extraction of the recovered page with a note quoting the
-issue, at the unit and system level; the fifth proves a file that declares no pages and has lost its cross-reference
-table is reported as repaired, which the extractor states in its note; the sixth proves an intact file is not reported
-as repaired. Evidence for `DocDown-OTS-PdfKitCore-ProtectedDocuments`.
+issue recorded, which the extractor turns into a produced extraction of the recovered page with a note describing the
+issue by its code, at the unit and system level; the fifth proves a file that declares no pages and has lost its
+cross-reference table is reported as repaired, which the extractor states in its note; the sixth proves an intact file
+is not reported as repaired. Evidence for `DocDown-OTS-PdfKitCore-ProtectedDocuments`; the fourth is also evidence for
+`DocDown-OTS-PdfKitCore-IssueModel` (see *Issue model*) and the fifth for `DocDown-OTS-PdfKitCore-UnrecoverablePages`
+(see *Unrecoverable page tree*).
 
 #### A document whose user password is empty is opened
 
@@ -204,7 +208,9 @@ repairs without finding any page tree and still reports that no page could be re
 case too. Each becomes an unreadable result naming the loss. The fourth and fifth prove
 the distinction: a valid document that declares no pages, and one the parser had to repair that declares no pages,
 carry no such report and are extracted with zero counts. The system test proves the intact-file case end to end, as
-an unreadable result stating the declared pages. Evidence for `DocDown-OTS-PdfKitCore-UnrecoverablePages`.
+an unreadable result stating the declared pages. Evidence for `DocDown-OTS-PdfKitCore-UnrecoverablePages`; the fifth
+is also evidence for `DocDown-OTS-PdfKitCore-ProtectedDocuments` (see *Protected and damaged documents are
+signaled*).
 
 #### The shipped package carries no native asset
 
@@ -216,10 +222,15 @@ Checks the packed tool package carries `DemaConsulting.PdfKit.Core.dll` in each 
 #### Issue model
 
 **Tests**: `PdfDocumentExtractor_ExtractAsync_RepeatedContentIssue_ReportsOneAggregatedNote`,
-`DocDownPdf_Extract_PageWithRepeatedContentIssue_ReportsOneAggregatedNote`
+`PdfDocumentExtractor_ExtractAsync_RepairedDocumentWithPages_ExtractsRecoveredPagesWithRepairNote`,
+`DocDownPdf_Extract_PageWithRepeatedContentIssue_ReportsOneAggregatedNote`,
+`DocDownPdf_Extract_SameIssueOnManyPages_ReportsOneNote`
 
 Each of the 500 issues of a damaged page carries the kind, severity, stable code, and page that let them be
-aggregated into one note. Evidence for `DocDown-OTS-PdfKitCore-IssueModel`.
+aggregated into one note, and the two issues on each of 25 pages carry the pages that let one note for the document
+total them and name the first twenty. The repaired document's issues carry the stable code its repair note names in
+place of the issue's message. Evidence for `DocDown-OTS-PdfKitCore-IssueModel`; the repaired document is also
+evidence for `DocDown-OTS-PdfKitCore-ProtectedDocuments` (see *Protected and damaged documents are signaled*).
 
 #### Image drawing location
 
@@ -230,3 +241,26 @@ aggregated into one note. Evidence for `DocDown-OTS-PdfKitCore-IssueModel`.
 The image PdfKit's image listing returns and the image of the layout figure report the same drawing location, so
 the figure's caption is found under the listed image's key and describes it. Evidence for
 `DocDown-OTS-PdfKitCore-ImageDrawLocation`.
+
+#### Image bounds and visibility
+
+**Tests**: `PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt`,
+`PdfTextExtractor_Extract_InvisibleTextOverSmallImage_OmitsIt`,
+`DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt`
+
+DocDown keeps a page's invisible text as an OCR layer only when the image listing reports one visible image covering
+at least 80 percent of the displayed page. A full-page image under an invisible text layer is reported with bounds
+that cover the page, so its OCR layer is kept and counted, at the unit and system level; an image covering about half
+of the page is reported with bounds short of that, so the invisible text over it is left out. Evidence for
+`DocDown-OTS-PdfKitCore-ImageBounds`.
+
+#### Text normalization
+
+**Tests**: `PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansRebuiltText`,
+`DocDownPdf_Extract_LineEndHyphensWithHiddenWord_CleansTextAndOmitsHiddenWord`
+
+A block that mixes a hidden word with visible ones is rebuilt by DocDown from its visible words and cleaned with
+PdfKit.Core's text normalizer. The rebuilt paragraph, drawn with a `fi` ligature glyph and a combining acute accent,
+reads `The first international café meeting with the non-English delegates was brief.` with neither the ligature nor
+the combining character left, at the unit and system level, so the normalizer expanded the ligature and composed the
+accent to NFC. Evidence for `DocDown-OTS-PdfKitCore-TextNormalization`.

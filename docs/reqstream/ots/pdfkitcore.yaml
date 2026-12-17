@@ -205,13 +205,15 @@ sections:
               PdfKit.Core shall describe each problem it records while reading a document with a kind, a
               severity, a stable code, and the page it concerns.
             justification: |
-              DemaConsulting.DocDown.Pdf turns those problems into notes aggregated per page and per code,
-              which depends on the code being stable and the severity telling a lost-content defect from
-              an informational one.
+              DemaConsulting.DocDown.Pdf turns those problems into one note per code for the whole
+              document, and describes a damaged document's damage by code, which depends on the code
+              being stable and the severity telling a lost-content defect from an informational one.
             tags: [ots]
             tests:
               - PdfDocumentExtractor_ExtractAsync_RepeatedContentIssue_ReportsOneAggregatedNote
+              - PdfDocumentExtractor_ExtractAsync_RepairedDocumentWithPages_ExtractsRecoveredPagesWithRepairNote
               - DocDownPdf_Extract_PageWithRepeatedContentIssue_ReportsOneAggregatedNote
+              - DocDownPdf_Extract_SameIssueOnManyPages_ReportsOneNote
 
           - id: DocDown-OTS-PdfKitCore-ImageDrawLocation
             title: >-
@@ -226,3 +228,30 @@ sections:
               - PdfTextExtractor_CollectFigureText_CaptionedFigure_KeysCaptionByImageDrawOperation
               - PdfImageExtractor_ExtractAsync_FigureWithCaption_DescribesImageByCaption
               - DocDownPdf_Extract_CaptionedFigure_DescribesImageByCaption
+
+          - id: DocDown-OTS-PdfKitCore-ImageBounds
+            title: >-
+              PdfKit.Core shall report, for each image a page draws, its bounds on the displayed page and
+              whether a reader can see it.
+            justification: |
+              DemaConsulting.DocDown.Pdf keeps a page's invisible text as an OCR layer only when one
+              visible image covers most of the page; a page-sized image is a page background rather than
+              a layout figure, so its bounds and visibility come from the page's image listing.
+            tags: [ots]
+            tests:
+              - PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt
+              - PdfTextExtractor_Extract_InvisibleTextOverSmallImage_OmitsIt
+              - DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt
+
+          - id: DocDown-OTS-PdfKitCore-TextNormalization
+            title: >-
+              PdfKit.Core shall expand ligature characters and normalize text to Unicode normalization
+              form C on request.
+            justification: |
+              DemaConsulting.DocDown.Pdf rebuilds the text of a block whose hidden words it left out and
+              must clean that text exactly as PdfKit cleans a whole block, so the rebuilt paragraph is
+              normalized with PdfKit's own text normalizer.
+            tags: [ots]
+            tests:
+              - PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansRebuiltText
+              - DocDownPdf_Extract_LineEndHyphensWithHiddenWord_CleansTextAndOmitsHiddenWord
