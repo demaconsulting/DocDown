@@ -416,6 +416,47 @@ sections:
         tests:
           - DocDownPdf_Extract_ReplacementText_IsQuotedInNoArtifact
 
+      - id: DocDownPdf-GlyphTextLongerThanGlyphOmittedAndCounted
+        title: >-
+          The system shall leave the text of a drawn glyph whose Unicode text holds more than four
+          characters out of every output — the content document, summary.txt, manifest.json,
+          metadata.json, image link text, image file names, and the notes — while writing a ligature
+          glyph of up to four characters as its letters, and shall count the glyphs left out in the
+          content inventory as glyph text longer than the glyph.
+        tags: [system]
+        justification: |
+          A font's ToUnicode map can make one visible glyph, such as a period, read as a whole
+          sentence that no reader of the page sees, while every drawn letter counts as visible: the
+          same way to plant instructions for a language model as replacement text, through the font
+          instead. One glyph legitimately stands for several letters only as a ligature, the longest
+          of which is three letters (ffi), so four characters keeps every real ligature. Counting the
+          glyphs left out keeps the omission observable without quoting it.
+        children:
+          - DocDownPdf-PdfTextExtractor-OmitsGlyphTextLongerThanGlyph
+          - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
+          - DocDown-OTS-PdfKitCore-GlyphMetrics
+        tests:
+          - DocDownPdf_Extract_GlyphTextLongerThanGlyph_IsQuotedInNoArtifactAndCounted
+
+      - id: DocDownPdf-TextTooSmallToReadOmittedAndCounted
+        title: >-
+          The system shall leave text drawn smaller than 3 points, in height or in width along its
+          baseline after horizontal scaling and the text matrix, out of every output, keep text of a
+          readable size such as an 8-point footnote, and count the characters left out in the content
+          inventory as too small to read.
+        tags: [system]
+        justification: |
+          Text drawn at one point, or squeezed into a hairline by horizontal scaling while keeping its
+          full height, is on the page but cannot be read, so it is a way to plant content no one
+          reads. Three points is well below the smallest text a document sets for a reader, so
+          footnotes and fine print are kept.
+        children:
+          - DocDownPdf-PdfTextExtractor-OmitsTextTooSmallToRead
+          - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
+          - DocDown-OTS-PdfKitCore-GlyphMetrics
+        tests:
+          - DocDownPdf_Extract_TextTooSmallToRead_IsQuotedInNoArtifactAndCounted
+
       - id: DocDownPdf-DecorationsOmittedAndCounted
         title: >-
           The system shall leave running headers, running footers, page numbers, margin text, and

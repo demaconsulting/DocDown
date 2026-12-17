@@ -786,6 +786,102 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
+    ///     Proves a visible glyph whose ToUnicode text is longer than four characters is left out of
+    ///     the markdown and counted as text longer than the glyph, while the rest of its word is kept.
+    /// </summary>
+    /// <remarks>
+    ///     The formal review's reproduction: a ToUnicode map gives every drawn period a whole sentence.
+    ///     The fixture is first confirmed to carry that sentence in the text PdfKit reads, so the
+    ///     assertion cannot pass merely because the map is unreadable.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_GlyphTextLongerThanGlyph_OmitsItAndCountsIt()
+    {
+        // Arrange: two visible periods mapped to a sentence, confirmed to read as that sentence
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithGlyphTextLongerThanGlyph());
+        var analyzed = PdfLayoutAnalyzer.Analyze(document, PdfLayoutOptions.Default, Ct);
+        Assert.Contains("HIJACKED", analyzed.Pages[0].GetText(new PdfBlockTextOptions()), StringComparison.Ordinal);
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: neither period's sentence is written, the words they ended are, and both are counted
+        Assert.DoesNotContain("HIJACKED", result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("DISREGARD", result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(PdfBypassFixtures.LigatureLine, result.Markdown, StringComparison.Ordinal);
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.Equal(2, hidden?.Count);
+        Assert.Equal("glyph text longer than the glyph: 2; page 1", hidden?.Detail);
+    }
+
+    /// <summary>
+    ///     Proves a glyph whose ToUnicode text is a three-letter ligature (<c>ffi</c>) is written as
+    ///     those letters and not counted as hidden.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_ThreeLetterLigatureGlyph_WritesItsLetters()
+    {
+        // Arrange: a line with one glyph mapped to "ffi"
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithGlyphTextLongerThanGlyph());
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: "o" + "ffi" + "ce" reads "office", and only the two periods are counted
+        Assert.Contains("The office report", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(2, Feature(result, "hidden characters omitted")?.Count);
+    }
+
+    /// <summary>
+    ///     Proves a figure caption is collected without a glyph whose text is longer than four
+    ///     characters, so that text cannot reach the image's link text or file name.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_CollectFigureText_GlyphTextLongerThanGlyphInCaption_CollectsCaptionWithoutIt()
+    {
+        // Arrange: a figure whose caption ends in a period mapped to a sentence
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithGlyphTextLongerThanGlyph());
+
+        // Act: analyze and collect the figure text
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        var figureText = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.CollectFigureText(layout);
+
+        // Assert: the caption reads as drawn, without the period's sentence
+        var caption = Assert.Single(figureText.Values).Caption;
+        Assert.Equal(PdfBypassFixtures.LigatureCaption, caption);
+    }
+
+    /// <summary>
+    ///     Proves text drawn too small to read — one point high, or squeezed by horizontal scaling to
+    ///     one percent of its width — is left out and counted as too small to read, while an
+    ///     eight-point footnote is kept.
+    /// </summary>
+    /// <param name="squeezed">Whether the unreadable line is squeezed (<c>1 Tz</c>) rather than one point high.</param>
+    /// <param name="token">The word of the unreadable line that must not be written.</param>
+    [Theory]
+    [InlineData(false, "platypus")]
+    [InlineData(true, "wombat")]
+    public void PdfTextExtractor_Extract_TextTooSmallToRead_OmitsItAndCountsIt(bool squeezed, string token)
+    {
+        // Arrange: a visible line, an unreadable line, and an eight-point footnote
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithTextTooSmallToRead(squeezed));
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the unreadable line is left out and counted as too small, and the footnote is kept
+        Assert.DoesNotContain(token, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(PdfBypassFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+        Assert.Contains(PdfBypassFixtures.FootnoteLine, result.Markdown, StringComparison.Ordinal);
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.NotNull(hidden);
+        Assert.True(hidden.Count > 0, "the unreadable line was not counted");
+        Assert.Matches(@"^too small to read: \d+; page 1$", hidden.Detail);
+    }
+
+    /// <summary>
     ///     Proves a page that is a scanned image with no text layer is counted in the content
     ///     inventory, with no note.
     /// </summary>

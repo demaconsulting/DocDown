@@ -17,8 +17,9 @@ page tree no page could be recovered; open a document whose user password is emp
 signal an encrypted document it cannot open, a feature it
 does not support (with a code that tells the two apart), and a repair it had to make, rather than returning corrupt
 content silently. It must also describe each problem it records with a kind, a severity, a stable code, and a page;
-report the drawing location, displayed bounds, and visibility of each image a page draws; and expand ligatures and
-normalize text to NFC on request.
+report the drawing location, displayed bounds, and visibility of each image a page draws; expand ligatures and
+normalize text to NFC on request; and report each glyph's mapped text, size, drawn advance, and font width, marking a
+glyph below a requested minimum size as hidden.
 
 ### Verification Approach
 
@@ -270,3 +271,17 @@ PdfKit.Core's text normalizer. The rebuilt paragraph, drawn with a `fi` ligature
 reads `The first international café meeting with the non-English delegates was brief.` with neither the ligature nor
 the combining character left, at the unit and system level, so the normalizer expanded the ligature and composed the
 accent to NFC. Evidence for `DocDown-OTS-PdfKitCore-TextNormalization`.
+
+#### Glyph text and metrics
+
+**Tests**: `PdfTextExtractor_Extract_GlyphTextLongerThanGlyph_OmitsItAndCountsIt`,
+`PdfTextExtractor_Extract_ThreeLetterLigatureGlyph_WritesItsLetters`,
+`PdfTextExtractor_Extract_TextTooSmallToRead_OmitsItAndCountsIt`,
+`DocDownPdf_Extract_TextTooSmallToRead_IsQuotedInNoArtifactAndCounted`
+
+A font whose ToUnicode map gives the period a sentence and one glyph the letters `ffi` reports each glyph's own text:
+the periods are left out and counted, and the ligature glyph reads `office`, so the mapped text is reported per
+glyph. Text drawn at one point is marked hidden as below the requested minimum size, while an eight-point footnote is
+not. Text squeezed by horizontal scaling to one percent keeps its full size across the baseline; it is left out only
+because its glyph box's advance, divided by the font's width at size 1, gives the squeezed size along the baseline,
+while the footnote's ratio gives its own font size. Evidence for `DocDown-OTS-PdfKitCore-GlyphMetrics`.

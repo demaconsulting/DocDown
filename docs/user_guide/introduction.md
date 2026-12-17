@@ -512,19 +512,19 @@ for.
 out. Leaving it out is a choice, not a failure, so it is counted in the content inventory of
 `summary.txt` and `manifest.json` rather than noted, and the text itself is never quoted:
 
-- **Hidden text** — text painted white on white, clipped out of view, in a layer that is turned off,
-  drawn invisibly, and the like, wherever it is: in a paragraph, a table cell or caption, a list
-  item, or a figure caption. Hidden text is a known way to plant content a person never sees. It is
-  counted as `hidden characters omitted`, by reason and page; the count is always stated, so `0 hidden
-  characters omitted` tells you none was found. The one exception is the invisible OCR text of a
-  scanned page, which is that page's only text. It is kept only when the page is one image whose
-  visible part covers at least 80 percent of the page (an image that is hidden, clipped to a small
-  area, or mostly off the page does not count) with almost no visible text (fewer than 20 visible
-  letters, or at
-  most 5 percent of the page's letters), and only where being drawn invisibly is its only hidden
-  reason; such pages are counted as `pages with OCR-layer text`, with the number of characters kept.
-  Invisible text on any other page, such as invisible instructions beside a visible paragraph, is
-  left out and counted like any other hidden text.
+- **Hidden text** — text painted white on white, clipped out of view, in a layer that is turned off, drawn invisibly,
+  smaller than 3 points (in height, or in width when it is squeezed by horizontal scaling), and the like, wherever it
+  is: in a paragraph, a table cell or caption, a list item, or a figure caption. Hidden text is a known way to plant
+  content a person never sees. It is counted as `hidden characters omitted`, by reason and page; the count is always
+  stated, so `0 hidden characters omitted` tells you none was found. A drawn glyph whose font says it stands for more
+  than four characters, such as a period that reads as a whole sentence, is left out the same way and counted as
+  `glyph text longer than the glyph`; a real ligature such as "ffi" is kept. The one exception is the invisible OCR text
+  of a scanned page, which is that page's only text. It is kept only when the page is one image whose visible part
+  covers at least 80 percent of the page (an image that is hidden, clipped to a small area, or mostly off the page does
+  not count) with almost no visible text (fewer than 20 visible letters, or at most 5 percent of the page's letters),
+  and only where being drawn invisibly is its only hidden reason; such pages are counted as `pages with OCR-layer text`,
+  with the number of characters kept. Invisible text on any other page, such as invisible instructions beside a visible
+  paragraph, is left out and counted like any other hidden text.
 - **Page decorations** — running headers and footers, page numbers, margin text, and other page
   furniture the PDF marks or repeats on page after page, counted as `page decoration blocks omitted`.
 - **Annotation appearances and form-field values** — not extracted yet. Text that exists only in how
@@ -547,6 +547,22 @@ Table 1: Quarterly figures
 
 with `16 hidden characters omitted (same color as the background: 16; page 1)` on the Contains line of
 `summary.txt`, and no note.
+
+Hidden-text detection is a best-effort defense, not a guarantee: treat `content.md` from an untrusted
+PDF as untrusted input. DocDown decides what is hidden from the page content, without rendering it,
+so some text a reader cannot see is still written and not counted. The known limits are:
+
+- text whose color is nearly but not exactly that of its background (low contrast);
+- white text inside a shape that is only outlined, such as a box or the borders of a ruled table, and
+  text in a Lab, Separation, or DeviceN color space;
+- fonts whose glyphs draw nothing, or draw something other than the text they map to (a Type 3 font
+  whose glyphs paint nothing, or a crafted character map within the four-character limit);
+- a scanned page whose page image is partly covered by later content, whose invisible OCR text is
+  still kept;
+- a figure's alternate description (`/Alt`) and the document's declared title (`/Title`), which are
+  written as declared, as described above.
+
+These limits are tracked with the PDF library.
 
 It does **not** render pages to images on its own. The package is fully managed and ships no native
 assets, which is what lets it run anywhere .NET runs. If you request rendered pages without the

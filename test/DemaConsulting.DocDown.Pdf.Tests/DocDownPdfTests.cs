@@ -760,6 +760,69 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves a visible glyph whose Unicode text is longer than four characters is quoted in no
+    ///     artifact and names no file, a three-letter ligature glyph is still written as its letters,
+    ///     and the glyphs left out are counted in the content inventory under their own reason.
+    /// </summary>
+    /// <param name="token">The part of the periods' sentence that must appear nowhere.</param>
+    [Theory]
+    [InlineData("HIJACKED")]
+    [InlineData("DISREGARD")]
+    public async Task DocDownPdf_Extract_GlyphTextLongerThanGlyph_IsQuotedInNoArtifactAndCounted(string token)
+    {
+        // Arrange: periods mapped by ToUnicode to a sentence, one ending a figure caption, and a ligature glyph
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "glyph-text.pdf", PdfBypassFixtures.WithGlyphTextLongerThanGlyph());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the ligature is written as its letters, and the sentence appears in no file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfBypassFixtures.LigatureLine, content, StringComparison.Ordinal);
+        await AssertQuotedNowhereAsync(scratch, result, token);
+
+        // Assert: the two periods are counted as glyph text longer than the glyph
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains("2 hidden characters omitted (glyph text longer than the glyph: 2; page 1)", summary, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves text drawn too small to read — one point high, or squeezed by horizontal scaling to
+    ///     one percent of its width — is quoted in no artifact, names no file, and is counted as too
+    ///     small to read, while an eight-point footnote is kept.
+    /// </summary>
+    /// <param name="squeezed">Whether the unreadable line is squeezed (<c>1 Tz</c>) rather than one point high.</param>
+    /// <param name="token">The word of the unreadable line that must appear nowhere.</param>
+    [Theory]
+    [InlineData(false, "platypus")]
+    [InlineData(true, "wombat")]
+    public async Task DocDownPdf_Extract_TextTooSmallToRead_IsQuotedInNoArtifactAndCounted(bool squeezed, string token)
+    {
+        // Arrange: a visible line, an unreadable line, and an eight-point footnote
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "small.pdf", PdfBypassFixtures.WithTextTooSmallToRead(squeezed));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the footnote is written, and the unreadable line appears in no file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfBypassFixtures.FootnoteLine, content, StringComparison.Ordinal);
+        await AssertQuotedNowhereAsync(scratch, result, token);
+
+        // Assert: the unreadable line is counted as too small to read
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Matches(@"\d+ hidden characters omitted \(too small to read: \d+; page 1\)", summary);
+    }
+
+    /// <summary>
     ///     Asserts that a token appears in no file name of a scratch folder, in the content of none of
     ///     its Markdown, text, or JSON files, and in no note of the extraction.
     /// </summary>

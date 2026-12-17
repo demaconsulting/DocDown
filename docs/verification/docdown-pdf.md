@@ -103,6 +103,11 @@ Per IEC 62304 Section 5.7.2, a system-level `DemaConsulting.DocDown.Pdf` test ru
 - Replacement text a PDF attaches to drawn glyphs (`/ActualText`), on a visible glyph, over a span mixing visible and
   invisible words, or on a figure caption, is absent from the content of every artifact, from every file name, and
   from every note, while the drawn text is written.
+- A drawn glyph whose Unicode text holds more than four characters, in a paragraph or a figure caption, is absent from
+  the content of every artifact, from every file name, and from every note, and counted as glyph text longer than the
+  glyph, while a three-letter ligature glyph is written as its letters.
+- Text smaller than 3 points, drawn at one point or squeezed by horizontal scaling, is absent from every artifact, file
+  name, and note and counted as too small to read, while an eight-point footnote is written.
 - Tables, tagged, ruled, or drawn as aligned columns of text, and lists are written as markdown tables and lists, with
   flattened table cells noted; a figure's image is described by its caption or by a tagged figure's alternate
   description; a paragraph split by a column break is joined and one split by a page break is not; ligatures are
@@ -294,6 +299,28 @@ With page images requested, each row proves the drawn text (the visible line, or
 `content.md` and the token appears, ignoring case, in the content of no Markdown, text, or JSON file of the scratch
 folder, `metadata.json` included, in no file name, and in no note. Evidence for
 `DocDownPdf-ReplacementTextNotWritten` and `DocDown-OTS-PdfKitLayout-DrawnGlyphText`.
+
+### Glyph text longer than a ligature is quoted nowhere and counted
+
+**Test**: `DocDownPdf_Extract_GlyphTextLongerThanGlyph_IsQuotedInNoArtifactAndCounted`
+
+A theory whose rows are `HIJACKED` and `DISREGARD`, two words of the sentence a font's ToUnicode map gives every drawn
+period, on a page whose first line ends in such a period, whose figure caption (the image's link text and file name)
+ends in one, and whose map gives one glyph the ligature `ffi`. With page images requested, each row proves the line
+is written as `The office report is attached for review`, the token appears, ignoring case, in the content of no
+Markdown, text, or JSON file, in no file name, and in no note, and `summary.txt` counts
+`2 hidden characters omitted (glyph text longer than the glyph: 2; page 1)`. Evidence for
+`DocDownPdf-GlyphTextLongerThanGlyphOmittedAndCounted` and `DocDown-OTS-PdfKitCore-GlyphMetrics`.
+
+### Text too small to read is quoted nowhere and counted
+
+**Test**: `DocDownPdf_Extract_TextTooSmallToRead_IsQuotedInNoArtifactAndCounted`
+
+A theory whose rows are a line drawn at one point (`platypus`) and a twelve-point line squeezed by horizontal scaling
+(`1 Tz`) to one percent of its width (`wombat`), each on a page with a visible line and an eight-point footnote. With
+page images requested, each row proves the footnote is in `content.md`, the token appears in no file, file name, or
+note, and `summary.txt` counts the characters left out as `too small to read`. Evidence for
+`DocDownPdf-TextTooSmallToReadOmittedAndCounted` and `DocDown-OTS-PdfKitCore-GlyphMetrics`.
 
 ### An OCR layer is kept and counted
 

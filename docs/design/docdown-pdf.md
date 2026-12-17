@@ -154,6 +154,24 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   file name, and manifest description taken from a caption, is the text of the glyphs the page draws. A glyph whose
   own text a replacement would have repaired is written as it decodes, and one with no Unicode text is stated in the
   unmapped-glyph note.
+- **Glyph text no longer than a ligature.** A font's ToUnicode map gives each drawn glyph its text, and a crafted map
+  can make one visible period read as a whole sentence, the same bypass as a replacement text, through the font. A
+  glyph whose text holds more than four Unicode scalar values (`MaxGlyphTextLength`; the longest real ligature, `ffi`,
+  is three) is therefore left out of every text built from the page, letter by letter so the rest of its word is
+  kept, and counted among the hidden characters as glyph text longer than the glyph.
+- **Readable size only.** Text drawn smaller than 3 points (`MinimumLegibleSize`) is left out and counted as too
+  small to read, measured both across the baseline (PdfKit's minimum visible size) and along it: the glyph box's
+  drawn advance divided by the font's width at size 1, so text squeezed to a hairline by horizontal scaling (`Tz`) or
+  the text matrix, which keeps its full height, is caught too. Footnotes and fine print are well above the limit.
+- **Hidden-text detection limits (residual risk).** Hidden-text detection is a best-effort defense, and `content.md`
+  must be treated as untrusted input. Detection works from the content alone, nothing is rasterized, and most of it
+  is PdfKit's, so these cases still reach the output with no hidden characters counted: text whose color is near but
+  not within the tolerance of its background (low contrast); white text inside a shape that is only stroked, such as
+  an outlined box or the borders of a ruled table, and text in a Lab, Separation, or DeviceN color space; fonts whose
+  glyphs draw nothing or something other than their mapped text (a Type 3 font whose glyphs paint nothing, or a
+  crafted ToUnicode map within the length limit); and a scanned page's cover image that later content partly covers,
+  which still counts as covering the page, so its invisible OCR layer is kept. The figure `/Alt` and document `/Title`
+  risks below are accepted. Closing the detection gaps is tracked with the PDF library.
 - **OCR-layer exception, narrowed.** PdfKit classifies a page as an OCR layer when at least half of its
   letters are invisible, which needs no image: a planted instruction beside one visible line satisfies
   it. Invisible text is therefore kept only when every condition holds: PdfKit classifies the page as

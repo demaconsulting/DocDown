@@ -189,6 +189,44 @@ sections:
               - PdfTextExtractor_Extract_ReplacementTextOverVisibleAndInvisibleWords_WritesVisibleGlyphsOnly
               - PdfTextExtractor_CollectFigureText_ReplacementTextInCaption_CollectsDrawnGlyphsOnly
 
+          - id: DocDownPdf-PdfTextExtractor-OmitsGlyphTextLongerThanGlyph
+            title: >-
+              PdfTextExtractor shall leave out of paragraphs, headings, table cells, table captions, list
+              items, and figure captions each drawn glyph whose Unicode text holds more than four
+              characters, keeping the rest of its word and writing a glyph of up to four characters as
+              its letters, and shall count each glyph left out among the hidden characters omitted under
+              the reason "glyph text longer than the glyph".
+            justification: |
+              A font's ToUnicode map can give one visible glyph, such as a period, a whole sentence that
+              no reader of the page sees, while every drawn letter counts as visible. One glyph stands
+              for several letters legitimately only as a ligature, the longest of which is three letters
+              (ffi), so a limit of four leaves real ligatures intact. Leaving the glyph out keeps the
+              sentence out of the markdown and, through a figure caption, out of the image's link text
+              and file name; counting it keeps the omission observable without quoting it.
+            children:
+              - DocDown-OTS-PdfKitCore-GlyphMetrics
+            tests:
+              - PdfTextExtractor_Extract_GlyphTextLongerThanGlyph_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_ThreeLetterLigatureGlyph_WritesItsLetters
+              - PdfTextExtractor_CollectFigureText_GlyphTextLongerThanGlyphInCaption_CollectsCaptionWithoutIt
+
+          - id: DocDownPdf-PdfTextExtractor-OmitsTextTooSmallToRead
+            title: >-
+              PdfTextExtractor shall leave out each drawn glyph whose size on the page is below 3 points,
+              measured both across the baseline and along it after horizontal scaling and the text
+              matrix, and shall count it among the hidden characters omitted as too small to read.
+            justification: |
+              Text drawn at one point, or squeezed by horizontal scaling (Tz) or the text matrix into a
+              hairline while keeping its full height, is drawn but cannot be read, so it is a way to
+              plant content no one reads. PdfKit measures the size across the baseline only; measuring
+              along it too closes the squeeze. Three points stays well below the smallest footnote text,
+              so readable text is kept.
+            children:
+              - DocDown-OTS-PdfKitCore-GlyphMetrics
+              - DocDown-OTS-PdfKitLayout-HiddenText
+            tests:
+              - PdfTextExtractor_Extract_TextTooSmallToRead_OmitsItAndCountsIt
+
           - id: DocDownPdf-PdfTextExtractor-CountsPagesWithoutTextLayer
             title: >-
               PdfTextExtractor shall return, for the content inventory, the number of pages PdfKit

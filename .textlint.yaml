@@ -276,6 +276,19 @@ words:
   # not a misspelling.
   - rels
 
+  # The PostScript operators of a PDF ToUnicode CMap as the PDF specification spells them, written
+  # verbatim where a test fixture builds a font's character map and in the prose describing it.
+  # Specification tokens, not misspellings.
+  - bfchar
+  - beginbfchar
+  - endbfchar
+  - begincmap
+  - endcmap
+  - begincodespacerange
+  - endcodespacerange
+  - findresource
+  - defineresource
+  - currentdict
 # Ignore the raster and PDF payloads the PDF test fixtures build documents from. These are
 # generated binary data expressed as text so the repository stays free of committed binaries:
 # base64 image bytes, and PDF object syntax appended after a '\n' escape (which a spell checker

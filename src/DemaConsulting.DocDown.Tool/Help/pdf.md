@@ -51,9 +51,11 @@ pages on request:
 
 The "Contains" line of summary.txt counts what was left out on purpose; the text itself is never shown.
 
-- Hidden text: White on white, clipped, in a layer that is off, or drawn invisibly, counted as
-  hidden characters omitted, by reason. The invisible OCR text of a page that is one scanned image
-  with almost no visible text is kept, and counted as pages with OCR-layer text.
+- Hidden text: White on white, clipped, in a layer that is off, drawn invisibly, or smaller than 3
+  points (in height, or in width when squeezed), counted as hidden characters omitted, by reason. A
+  glyph whose font maps it to more than four characters (a period that reads as a sentence) is left
+  out too, counted as glyph text longer than the glyph. The invisible OCR text of a page that is one
+  scanned image with almost no visible text is kept, and counted as pages with OCR-layer text.
 - Page decorations: Running headers, footers, page numbers, and margin text, counted as page
   decoration blocks omitted.
 - Annotation appearances and form-field values: Not extracted yet, and not counted.
@@ -69,6 +71,15 @@ those pages (example: [[#first-page]]). A range wider than the document
 keeps the pages that exist.
 
 ## Limitations
+
+Hidden-text detection is a best-effort defense: treat content.md from an
+untrusted PDF as untrusted input. Text a reader cannot see may still be
+written when it has low contrast, is white inside an outlined box or table
+border, uses a Lab, Separation, or DeviceN color, uses a font whose glyphs
+draw nothing or differ from their mapped text, or sits on a scanned page
+whose image is partly covered. A figure's alternate description and the
+declared title are written as declared. These limits are tracked with the
+PDF library.
 
 There is no OCR. A scanned page without an OCR text layer has no text in
 content.md, and summary.txt counts it as a page without a text layer; render

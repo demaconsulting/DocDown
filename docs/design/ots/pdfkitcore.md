@@ -28,10 +28,12 @@ typed annotations, a raw-letter text extractor, and a document writer used to ge
   `PageIndex`, and `LimitName`, from `PdfDocument.Issues` and from the layout analysis; `PdfIssueNotes`
   aggregates them into one note per code and describes a damaged document's issues by code, and no DocDown note or
   failure explanation quotes `Message`
-- `PdfHiddenReasons`, `PdfLetter` (`IsHidden`, `HiddenReasons`, `Text`), `PdfTextExtractionOptions`
-  (every member, stated explicitly for the layout analysis, with `HiddenText = PdfHiddenTextHandling.Mark`),
-  `PdfTextNormalizer.Normalize` with `PdfUnicodeNormalization.NFC`, and `PdfTextStatistics`
-  (`PrivateUseCount` and `UnmappedGlyphCount`)
+- `PdfHiddenReasons`, `PdfLetter` (`IsHidden`, `HiddenReasons`, `Text`, `CharacterCode`, `IsVertical`, `Quad`,
+  and `Font`), `PdfDocumentFont.GetWidth`, `PdfQuadrilateral` (`BottomLeft` and `BottomRight`, whose distance is
+  the glyph's advance as drawn), `PdfTextExtractionOptions`
+  (every member, stated explicitly for the layout analysis, with `HiddenText = PdfHiddenTextHandling.Mark` and
+  `MinimumVisibleFontSize` at DocDown's legible minimum), `PdfTextNormalizer.Normalize` with
+  `PdfUnicodeNormalization.NFC`, and `PdfTextStatistics` (`PrivateUseCount` and `UnmappedGlyphCount`)
 - `PdfImageExtractor.Extract(PdfPage, PdfImageExtractionOptions?, CancellationToken)`, and on each
   `PdfPageImage`: `Width`, `Height`, `Filters`, and `Location` (`PdfContentLocation.GetPath()`, the drawing
   operation that painted the image, which keys the image to the layout figure that reports the same location);
