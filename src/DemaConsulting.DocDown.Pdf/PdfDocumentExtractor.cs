@@ -138,11 +138,13 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
         ReportDocumentInfo(sink, information, document.PageCount, pages.Count);
         sink.ReportDocumentMetadata(BuildDocumentMetadata(information));
 
-        // Images first: the text renderer places the links the sink allocates for them
-        var imageResult = await PdfImageExtractor
-            .ExtractAsync(document, pages, sink, options, cancellationToken).ConfigureAwait(false);
-
+        // Layout first, so each image can be described by the caption of the figure that draws it;
+        // then images, so the text renderer places the links the sink allocates for them
         var layout = PdfTextExtractor.Analyze(document, pages, cancellationToken);
+        var figureText = PdfTextExtractor.CollectFigureText(layout);
+        var imageResult = await PdfImageExtractor
+            .ExtractAsync(document, pages, figureText, sink, options, cancellationToken).ConfigureAwait(false);
+
         var textResult = PdfTextExtractor.Extract(
             layout, information?.Title, imageResult.Images, sink, cancellationToken);
         await sink.WriteContentAsync(textResult.Markdown, cancellationToken).ConfigureAwait(false);

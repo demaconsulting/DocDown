@@ -3,7 +3,7 @@ package DocDownPdf_PdfDocumentExtractor {
     private import OtsDependencies::*;
 
     part def PdfDocumentExtractor {
-        doc /* Orchestrates a PDF extraction: availability, CJK CMap registration, metadata, delegation, the content inventory including the comment and comment-author counts taken from a single annotation pass shared with the review comments, and notes. */
+        doc /* Orchestrates a PDF extraction: availability, CJK CMap registration, metadata, delegation (layout analysis before images, so figure captions describe images), the content inventory including the comment and comment-author counts taken from a single annotation pass shared with the review comments, and notes. */
 
         metadata info : SoftwareInfo {
             sourceFiles = ("src/DemaConsulting.DocDown.Pdf/PdfDocumentExtractor.cs");

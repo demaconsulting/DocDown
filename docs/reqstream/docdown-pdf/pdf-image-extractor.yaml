@@ -340,3 +340,20 @@ sections:
               refused at the boundary rather than surfacing as a fault part-way through the extraction.
             tests:
               - PdfImageExtractor_Extract_NullSink_ThrowsArgumentNullException
+
+          - id: DocDownPdf-PdfImageExtractor-DescribesImagesFromFigureText
+            title: >-
+              PdfImageExtractor shall offer the alternate description and caption of the figure that
+              draws an image to Core's image-text selector, and use the selection as the image's naming
+              hint, its link text when the selection is descriptive, and its recorded description and
+              source; an image no figure describes keeps its stable reference as its link text.
+            justification: |
+              Applying Core's shared policy describes a PDF figure exactly as the Word backend describes
+              a captioned picture, and keying the figure text by the image's drawing operation ties each
+              description to the image it belongs to.
+            children:
+              - DocDown-OTS-PdfKitCore-ImageDrawLocation
+            tests:
+              - PdfImageExtractor_ExtractAsync_FigureWithCaption_DescribesImageByCaption
+              - PdfImageExtractor_ExtractAsync_FigureWithAlternateDescription_PrefersDescription
+              - PdfImageExtractor_ExtractAsync_ImageWithoutFigureText_KeepsReferenceAndNoDescription

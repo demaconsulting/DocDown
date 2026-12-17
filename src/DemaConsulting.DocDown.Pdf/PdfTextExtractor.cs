@@ -31,7 +31,8 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         kept with a note saying where it came from. A page that is a scanned image with no text
 ///         layer gets a note saying so. Tables and lists, tagged or found from the page geometry,
 ///         are written as markdown tables and lists where they are read (see
-///         <see cref="PdfRegionWriter"/>). Headers, footers, and page numbers PdfKit recognizes as
+///         <see cref="PdfRegionWriter"/>), and a figure's image link is placed where the figure is
+///         read. Headers, footers, and page numbers PdfKit recognizes as
 ///         decorations are still written to the page.
 ///     </para>
 ///     <para>
@@ -85,9 +86,9 @@ internal static class PdfTextExtractor
     ///         threshold, which is what a null <see cref="PdfLayoutOptions.Reading"/> selects).
     ///         Tables and lists come from the tags of a tagged page and from ruling lines, aligned
     ///         whitespace, and list labels on an untagged one; <c>/Artifact</c> content stays in the
-    ///         body. Images are analyzed as figures, which is what lets PdfKit tell a page that is
-    ///         only a scanned image from an empty one; the image links themselves are still placed per
-    ///         page from the image extractor's results. Every grouping, reading order, and
+    ///         body. Images become figures, so an image's link can be placed where the figure is read
+    ///         and its caption offered as its description, and so PdfKit can tell a page that is only
+    ///         a scanned image from an empty one. Every grouping, reading order, and
     ///         header-and-footer option keeps PdfKit's stated default.
     ///     </para>
     ///     <para>
@@ -167,6 +168,44 @@ internal static class PdfTextExtractor
     }
 
     /// <summary>
+    ///     Collects the caption and alternate description of every figure that draws an image.
+    /// </summary>
+    /// <param name="layout">The analyzed pages, or <see langword="null"/> when none were analyzed.</param>
+    /// <returns>The figure text, keyed by the page and drawing operation of the figure's image.</returns>
+    /// <remarks>
+    ///     The key identifies the very drawing operation the image extractor lists, so a caption is
+    ///     offered for the image it belongs to rather than for one guessed from its position. A
+    ///     caption is read as visible, cleaned text, exactly as it is written to the page. Pure.
+    /// </remarks>
+    internal static IReadOnlyDictionary<PdfImageDrawKey, PdfFigureText> CollectFigureText(PdfLayoutDocument? layout)
+    {
+        var figureText = new Dictionary<PdfImageDrawKey, PdfFigureText>();
+        if (layout is null)
+        {
+            return figureText;
+        }
+
+        foreach (var page in layout.Pages)
+        {
+            var reader = new PageTextReader(page);
+            foreach (var figure in page.Figures)
+            {
+                if (figure.Image is not { } image || PdfImageDrawKey.Of(page.PageIndex, image) is not { } key)
+                {
+                    continue;
+                }
+
+                var caption = reader.VisibleText(figure.CaptionBlocks);
+                figureText.TryAdd(key, new PdfFigureText(
+                    caption.Length > 0 ? caption : null,
+                    string.IsNullOrWhiteSpace(figure.AlternateDescription) ? null : figure.AlternateDescription));
+            }
+        }
+
+        return figureText;
+    }
+
+    /// <summary>
     ///     Builds the markdown for the analyzed pages and records the notes about what it left out.
     /// </summary>
     /// <param name="layout">The analyzed pages, or <see langword="null"/> when no page was selected.</param>
@@ -180,9 +219,10 @@ internal static class PdfTextExtractor
     ///     <para>
     ///         Emits a <c>&lt;!-- docdown:page N --&gt;</c> marker before each page's content, so a
     ///         consumer can map any passage back to its source page, then the page's header
-    ///         decorations, its body in reading order (a table or list where it is read, and every
-    ///         other block as a heading or paragraph), its other decorations, and the links to its
-    ///         images.
+    ///         decorations, its body in reading order (a table or list where it is read, a figure's
+    ///         image link where the figure is read, and every other block as a heading or
+    ///         paragraph), and its other decorations. An image that no figure placed is linked at the
+    ///         end of its page.
     ///     </para>
     ///     <para>
     ///         Records, per page, a note counting the hidden characters left out by reason, a note
@@ -248,8 +288,8 @@ internal static class PdfTextExtractor
     /// <remarks>
     ///     Writes the page's header decorations first, then its body in reading order, then every
     ///     other decoration (footers, page numbers, margin text), so text PdfKit sets apart as page
-    ///     furniture still reaches the output in the place a reader meets it; the page's image links
-    ///     close it. Every block a region holds and every caption block of a table is consumed, so no
+    ///     furniture still reaches the output in the place a reader meets it; the images no figure
+    ///     placed close it. Every block a region holds and every caption block of a table is consumed, so no
     ///     text is written twice; a region is written where its first item (or its caption, when the
     ///     caption comes first) is read. Side effect: appends to <paramref name="markdown"/> and
     ///     updates <paramref name="tally"/>.
@@ -263,6 +303,9 @@ internal static class PdfTextExtractor
 
         var consumed = new HashSet<PdfLayoutItem>(ReferenceEqualityComparer.Instance);
         var regionsByStart = MapRegionsByStart(page, consumed);
+        var pageImages = images.Where(image => image.PageNumber == page.PageIndex + 1).ToList();
+        var placed = new HashSet<PdfExtractedImage>(ReferenceEqualityComparer.Instance);
+
         foreach (var item in page.Items)
         {
             if (regionsByStart.Remove(item.ReadingIndex, out var regions))
@@ -270,9 +313,23 @@ internal static class PdfTextExtractor
                 AppendRegions(markdown, regions, reader, tally);
             }
 
-            if (item is PdfLayoutBlock block && !consumed.Contains(block))
+            if (consumed.Contains(item))
             {
-                AppendBlock(markdown, block, reader, tally);
+                continue;
+            }
+
+            switch (item)
+            {
+                case PdfLayoutFigure figure:
+                    AppendFigureImages(markdown, page, figure, pageImages, placed);
+                    break;
+
+                case PdfLayoutBlock block:
+                    AppendBlock(markdown, block, reader, tally);
+                    break;
+
+                default:
+                    break;
             }
         }
 
@@ -285,7 +342,8 @@ internal static class PdfTextExtractor
         AppendDecorations(
             markdown, page.Decorations.Where(decoration => decoration.Kind != PdfLayoutDecorationKind.Header), reader, tally);
 
-        foreach (var image in images.Where(image => image.PageNumber == page.PageIndex + 1))
+        // An image no figure placed (a scanned page's background, an image inside a table) closes its page
+        foreach (var image in pageImages.Where(image => !placed.Contains(image)))
         {
             AppendImageLink(markdown, image);
         }
@@ -438,6 +496,34 @@ internal static class PdfTextExtractor
     }
 
     /// <summary>
+    ///     Appends the link of the extracted image a figure draws.
+    /// </summary>
+    /// <param name="markdown">The builder to append to.</param>
+    /// <param name="page">The page the figure is on.</param>
+    /// <param name="figure">The figure whose image is linked.</param>
+    /// <param name="pageImages">The images extracted from this page.</param>
+    /// <param name="placed">The images already linked, to which this one is added.</param>
+    /// <remarks>
+    ///     The image is found by the drawing operation that painted it, never by position. A figure
+    ///     whose image was not written (disabled, skipped, or undecodable) links nothing. Side
+    ///     effect: appends to <paramref name="markdown"/> and updates <paramref name="placed"/>.
+    /// </remarks>
+    private static void AppendFigureImages(
+        StringBuilder markdown, PdfLayoutPage page, PdfLayoutFigure figure, List<PdfExtractedImage> pageImages,
+        HashSet<PdfExtractedImage> placed)
+    {
+        if (figure.Image is not { } image || PdfImageDrawKey.Of(page.PageIndex, image) is not { } key)
+        {
+            return;
+        }
+
+        foreach (var extracted in pageImages.Where(extracted => extracted.DrawKey == key && placed.Add(extracted)))
+        {
+            AppendImageLink(markdown, extracted);
+        }
+    }
+
+    /// <summary>
     ///     Appends one image link.
     /// </summary>
     /// <param name="markdown">The builder to append to.</param>
@@ -447,7 +533,7 @@ internal static class PdfTextExtractor
     ///     keeps every link resolvable and every artifact contained. Side effect: appends.
     /// </remarks>
     private static void AppendImageLink(StringBuilder markdown, PdfExtractedImage image) =>
-        markdown.Append("![").Append(image.Description).Append("](").Append(image.RelativePath).Append(")\n\n");
+        markdown.Append("![").Append(image.AltText).Append("](").Append(image.RelativePath).Append(")\n\n");
 
     /// <summary>
     ///     Reads the markdown heading level a block's tagged structure declares.

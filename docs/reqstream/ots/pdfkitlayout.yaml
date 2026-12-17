@@ -105,3 +105,15 @@ sections:
               - PdfRegionWriter_WriteList_TaggedLists_KeepsMeaningfulLabelsAndNests
               - PdfRegionWriter_WriteList_UntaggedLists_WritesOrderedAndUnorderedLists
               - DocDownPdf_Extract_UntaggedRuledTable_RendersMarkdownTable
+
+          - id: DocDown-OTS-PdfKitLayout-Figures
+            title: >-
+              PdfKit.Layout shall report the figures of a page in reading order with their image, caption,
+              and alternate description.
+            justification: |
+              A figure's image link is placed where the figure is read, and its caption describes the
+              image.
+            tags: [ots]
+            tests:
+              - PdfTextExtractor_CollectFigureText_CaptionedFigure_KeysCaptionByImageDrawOperation
+              - PdfTextExtractor_Extract_CaptionedFigure_PlacesImageLinkAtFigure

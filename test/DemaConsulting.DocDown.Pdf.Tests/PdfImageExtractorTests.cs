@@ -1273,7 +1273,7 @@ public class PdfImageExtractorTests
         // Act + Assert: the sink is the unit's only output channel and is mandatory
         await Assert.ThrowsAsync<ArgumentNullException>(
             async () => await global::DemaConsulting.DocDown.Pdf.PdfImageExtractor.ExtractAsync(
-                document, document.Pages, null!, new ExtractionOptions(), Ct));
+                document, document.Pages, NoFigureText, null!, new ExtractionOptions(), Ct));
     }
 
     /// <summary>
@@ -1299,7 +1299,7 @@ public class PdfImageExtractorTests
         // Act + Assert: extraction surfaces the cancellation
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             async () => await global::DemaConsulting.DocDown.Pdf.PdfImageExtractor.ExtractAsync(
-                document, document.Pages, sink, new ExtractionOptions(), cancellation.Token));
+                document, document.Pages, NoFigureText, sink, new ExtractionOptions(), cancellation.Token));
 
         // Assert: nothing was written and no note mislabels the cancellation as a failure
         Assert.Empty(sink.Images);
@@ -1318,7 +1318,7 @@ public class PdfImageExtractorTests
         // Act: extract its images
         using var document = PdfFixtures.Open(PdfFixtures.WithEmbeddedJpeg());
         var result = await global::DemaConsulting.DocDown.Pdf.PdfImageExtractor.ExtractAsync(
-            document, document.Pages, sink, new ExtractionOptions(), Ct);
+            document, document.Pages, NoFigureText, sink, new ExtractionOptions(), Ct);
 
         // Assert: the image was offered to the sink but no link or written count results
         Assert.Equal(1, sink.Offered);
@@ -1444,6 +1444,99 @@ public class PdfImageExtractorTests
     }
 
     /// <summary>
+    ///     Proves an image a captioned figure draws is described by the caption: it names the file,
+    ///     becomes the link text, and is recorded as the image's description with its source.
+    /// </summary>
+    [Fact]
+    public async Task PdfImageExtractor_ExtractAsync_FigureWithCaption_DescribesImageByCaption()
+    {
+        // Arrange: the figure's caption keyed by the drawing operation of the image PdfKit lists
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithCaptionedFigure());
+        var key = KeyOfOnlyImage(document);
+        var figureText = new Dictionary<global::DemaConsulting.DocDown.Pdf.PdfImageDrawKey, global::DemaConsulting.DocDown.Pdf.PdfFigureText>
+        {
+            [key] = new(PdfFidelityFixtures.FigureCaption, null)
+        };
+        var sink = new RecordingSink();
+
+        // Act: extract the images
+        var result = await global::DemaConsulting.DocDown.Pdf.PdfImageExtractor.ExtractAsync(
+            document, document.Pages, figureText, sink, new ExtractionOptions(), Ct);
+
+        // Assert: the link text is the caption and the image carries its drawing key for placement
+        var image = Assert.Single(result.Images);
+        Assert.Equal(PdfFidelityFixtures.FigureCaption, image.AltText);
+        Assert.Equal(key, image.DrawKey);
+
+        // Assert: the caption names the file and is the recorded description, sourced as a caption
+        var hint = Assert.Single(sink.Images).Hint;
+        Assert.Equal(PdfFidelityFixtures.FigureCaption, hint.PreferredName);
+        Assert.Equal(PdfFidelityFixtures.FigureCaption, hint.Description);
+        Assert.Equal(ImageTextSelector.SourceName(ImageTextSource.Caption), hint.DescriptionSource);
+        Assert.Equal("page 1 image 1", hint.SourceRef);
+    }
+
+    /// <summary>
+    ///     Proves a figure's alternate description is preferred to its caption, as Core's image-text
+    ///     policy ranks a description above a caption.
+    /// </summary>
+    [Fact]
+    public async Task PdfImageExtractor_ExtractAsync_FigureWithAlternateDescription_PrefersDescription()
+    {
+        // Arrange: a figure offering both an alternate description and a caption
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithCaptionedFigure());
+        var key = KeyOfOnlyImage(document);
+        var figureText = new Dictionary<global::DemaConsulting.DocDown.Pdf.PdfImageDrawKey, global::DemaConsulting.DocDown.Pdf.PdfFigureText>
+        {
+            [key] = new(PdfFidelityFixtures.FigureCaption, "Bar chart [draft]")
+        };
+        var sink = new RecordingSink();
+
+        // Act: extract the images
+        var result = await global::DemaConsulting.DocDown.Pdf.PdfImageExtractor.ExtractAsync(
+            document, document.Pages, figureText, sink, new ExtractionOptions(), Ct);
+
+        // Assert: the description wins, escaped for the link text and verbatim in the manifest
+        Assert.Equal("Bar chart \\[draft\\]", Assert.Single(result.Images).AltText);
+        var hint = Assert.Single(sink.Images).Hint;
+        Assert.Equal("Bar chart [draft]", hint.Description);
+        Assert.Equal(ImageTextSelector.SourceName(ImageTextSource.Description), hint.DescriptionSource);
+    }
+
+    /// <summary>
+    ///     Proves an image no figure describes keeps its stable reference as link text and no description.
+    /// </summary>
+    [Fact]
+    public async Task PdfImageExtractor_ExtractAsync_ImageWithoutFigureText_KeepsReferenceAndNoDescription()
+    {
+        // Arrange: a document with one image and no figure text
+        var sink = new RecordingSink();
+
+        // Act: extract the images
+        var result = await ExtractAsync(PdfFidelityFixtures.WithCaptionedFigure(), sink);
+
+        // Assert: the reference is the link text, and nothing describes the image
+        Assert.Equal("page 1 image 1", Assert.Single(result.Images).AltText);
+        var hint = Assert.Single(sink.Images).Hint;
+        Assert.Null(hint.Description);
+        Assert.Null(hint.PreferredName);
+    }
+
+    /// <summary>
+    ///     Gets the drawing key of the only image a document's first page draws.
+    /// </summary>
+    /// <param name="document">The open document.</param>
+    /// <returns>The key.</returns>
+    /// <remarks>Reads the image through PdfKit's listing, as the unit does.</remarks>
+    private static global::DemaConsulting.DocDown.Pdf.PdfImageDrawKey KeyOfOnlyImage(global::DemaConsulting.PdfKit.PdfDocument document)
+    {
+        var listed = Assert.Single(global::DemaConsulting.PdfKit.PdfImageExtractor.Extract(document.Pages[0], null, Ct));
+        var key = global::DemaConsulting.DocDown.Pdf.PdfImageDrawKey.Of(0, listed);
+        Assert.NotNull(key);
+        return key.Value;
+    }
+
+    /// <summary>
     ///     Runs the image extractor over a generated document.
     /// </summary>
     /// <param name="bytes">The generated document bytes.</param>
@@ -1456,8 +1549,12 @@ public class PdfImageExtractorTests
     {
         using var document = PdfFixtures.Open(bytes);
         return await global::DemaConsulting.DocDown.Pdf.PdfImageExtractor.ExtractAsync(
-            document, document.Pages, sink, options ?? new ExtractionOptions(), Ct);
+            document, document.Pages, NoFigureText, sink, options ?? new ExtractionOptions(), Ct);
     }
+
+    /// <summary>Gets an empty figure-text map, for scenarios in which no figure describes an image.</summary>
+    private static IReadOnlyDictionary<global::DemaConsulting.DocDown.Pdf.PdfImageDrawKey, global::DemaConsulting.DocDown.Pdf.PdfFigureText> NoFigureText { get; } =
+        new Dictionary<global::DemaConsulting.DocDown.Pdf.PdfImageDrawKey, global::DemaConsulting.DocDown.Pdf.PdfFigureText>();
 }
 
 /// <summary>

@@ -112,6 +112,10 @@ internal static class PdfImageExtractor
     /// </summary>
     /// <param name="document">The open document the pages belong to; the decoder resolves image resources through it. Must not be null.</param>
     /// <param name="pages">The pages to extract from, already restricted to any requested range. Must not be null.</param>
+    /// <param name="figureText">
+    ///     The caption and alternate description of each figure, keyed by the page and drawing
+    ///     operation of the figure's image, offered as the image's description. Must not be null.
+    /// </param>
     /// <param name="sink">The sink every image is written through. Must not be null.</param>
     /// <param name="options">The effective extraction options governing suppression and limits. Must not be null.</param>
     /// <param name="cancellationToken">A token to observe for cancellation; it is checked between pages, between images, and around each export, and passed into the image listing and decoding.</param>
@@ -124,15 +128,19 @@ internal static class PdfImageExtractor
     /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
     /// <remarks>
     ///     Reports any decode-failure or size-skip notes before returning, so
-    ///     the extraction record explains every image this backend did not write as requested. Side
-    ///     effect: writes images and records notes on the sink.
+    ///     the extraction record explains every image this backend did not write as requested. An
+    ///     image a figure draws is described by that figure's text, chosen by Core's
+    ///     <see cref="ImageTextSelector"/> as the Word backend chooses it (see
+    ///     <see cref="DescribeImage(int, int, PdfFigureText?)"/>). Side effect: writes images and
+    ///     records notes on the sink.
     /// </remarks>
     internal static async ValueTask<PdfImageResult> ExtractAsync(
-        PdfDocument document, IReadOnlyList<PdfPage> pages, IExtractionSink sink, ExtractionOptions options,
-        CancellationToken cancellationToken)
+        PdfDocument document, IReadOnlyList<PdfPage> pages, IReadOnlyDictionary<PdfImageDrawKey, PdfFigureText> figureText,
+        IExtractionSink sink, ExtractionOptions options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(pages);
+        ArgumentNullException.ThrowIfNull(figureText);
         ArgumentNullException.ThrowIfNull(sink);
         ArgumentNullException.ThrowIfNull(options);
 
@@ -157,8 +165,12 @@ internal static class PdfImageExtractor
                 // Observe cancellation between images, not only between pages
                 cancellationToken.ThrowIfCancellationRequested();
                 accounting.Found++;
+                var drawKey = PdfImageDrawKey.Of(page.Index, image);
+                var text = drawKey is { } key && figureText.TryGetValue(key, out var found) ? found : null;
+                var description = DescribeImage(pageNumber, accounting.Found, text);
                 var extracted = await WriteImageAsync(
-                        document, pageNumber, image, decodeOptions, accounting, sink, options, cancellationToken)
+                        document, image, drawKey, description, decodeOptions, accounting, sink, options,
+                        cancellationToken)
                     .ConfigureAwait(false);
                 if (extracted is not null)
                 {
@@ -209,8 +221,9 @@ internal static class PdfImageExtractor
     ///     Writes one image through the sink, or records why it could not be written.
     /// </summary>
     /// <param name="document">The open document the image was listed from.</param>
-    /// <param name="pageNumber">The 1-based page the image was found on, used for provenance.</param>
     /// <param name="image">The image to write.</param>
+    /// <param name="drawKey">The page and drawing operation that painted the image, or <see langword="null"/> when unknown.</param>
+    /// <param name="description">The image's reference, naming hint, link text, and manifest description.</param>
     /// <param name="decodeOptions">The decoder options.</param>
     /// <param name="accounting">The running accounting to record a skip or failure into.</param>
     /// <param name="sink">The sink to write through.</param>
@@ -224,11 +237,11 @@ internal static class PdfImageExtractor
     ///     <paramref name="accounting"/>.
     /// </remarks>
     private static async ValueTask<PdfExtractedImage?> WriteImageAsync(
-        PdfDocument document, int pageNumber, PdfPageImage image, PdfImageDecodeOptions decodeOptions,
-        ImageAccounting accounting, IExtractionSink sink, ExtractionOptions options,
-        CancellationToken cancellationToken)
+        PdfDocument document, PdfPageImage image, PdfImageDrawKey? drawKey, ImageDescription description,
+        PdfImageDecodeOptions decodeOptions, ImageAccounting accounting, IExtractionSink sink,
+        ExtractionOptions options, CancellationToken cancellationToken)
     {
-        var reference = DescribeImage(pageNumber, accounting.Found);
+        var reference = description.Reference;
 
         // A dimension beyond the caller's limit is skipped deliberately, not failed
         if (options.MaxImageDimensionPx is { } maxDimension
@@ -253,13 +266,15 @@ internal static class PdfImageExtractor
 
         // Hand the bytes to Core, which allocates the name, deduplicates, and records the provenance
         var hint = new ImageHint(
-            PreferredName: null,
+            PreferredName: description.PreferredName,
             MediaType: encoded.Value.MediaType,
             WidthPx: encoded.Value.Width,
             HeightPx: encoded.Value.Height,
-            SourcePage: pageNumber,
+            SourcePage: description.PageNumber,
             SourceRef: reference,
-            Transform: encoded.Value.Transform);
+            Transform: encoded.Value.Transform,
+            Description: description.Description,
+            DescriptionSource: description.DescriptionSource);
         using var stream = new MemoryStream(encoded.Value.Bytes, writable: false);
         var path = await sink.AddImageAsync(stream, hint, cancellationToken).ConfigureAwait(false);
 
@@ -269,7 +284,7 @@ internal static class PdfImageExtractor
             return null;
         }
 
-        return new PdfExtractedImage(pageNumber, path, reference);
+        return new PdfExtractedImage(description.PageNumber, path, description.AltText, drawKey);
     }
 
     /// <summary>
@@ -459,8 +474,49 @@ internal static class PdfImageExtractor
     ///     both times, whereas the ordinal is unique and stable for a given document and page range.
     ///     That keeps note text and manifest provenance byte-deterministic across runs. Pure.
     /// </remarks>
-    private static string DescribeImage(int pageNumber, int ordinal) =>
+    private static string ReferenceOf(int pageNumber, int ordinal) =>
         string.Format(CultureInfo.InvariantCulture, "page {0} image {1}", pageNumber, ordinal);
+
+    /// <summary>
+    ///     Describes an image from the text of the figure that draws it, following Core's image-text policy.
+    /// </summary>
+    /// <param name="pageNumber">The 1-based page the image was found on.</param>
+    /// <param name="ordinal">The 1-based discovery ordinal across the whole extraction.</param>
+    /// <param name="figureText">The caption and alternate description of the figure, or <see langword="null"/> when no figure draws the image.</param>
+    /// <returns>The image's reference, naming hint, link text, and manifest description.</returns>
+    /// <remarks>
+    ///     The figure's alternate description is offered as a description and its caption as a
+    ///     caption, and <see cref="ImageTextSelector"/> chooses between them exactly as it does for
+    ///     the Word backend: the chosen text seeds the file name, a descriptive choice becomes the
+    ///     link text (escaped by <see cref="ImageLinkText.Alt(string?)"/>), and the manifest records
+    ///     the chosen text with its source. An image no figure describes keeps its stable reference
+    ///     as its link text and has no description. Pure.
+    /// </remarks>
+    private static ImageDescription DescribeImage(int pageNumber, int ordinal, PdfFigureText? figureText)
+    {
+        var reference = ReferenceOf(pageNumber, ordinal);
+        var selected = figureText is null
+            ? null
+            : ImageTextSelector.Select(
+            [
+                new ImageTextCandidate(figureText.AlternateDescription, ImageTextSource.Description),
+                new ImageTextCandidate(figureText.Caption, ImageTextSource.Caption)
+            ]);
+        if (selected is null)
+        {
+            return new ImageDescription(pageNumber, reference, null, reference, null, null);
+        }
+
+        var altText = selected.Confidence == ImageTextConfidence.Descriptive ? ImageLinkText.Alt(selected.Text) : reference;
+        var described = selected.Confidence != ImageTextConfidence.Fallback;
+        return new ImageDescription(
+            pageNumber,
+            reference,
+            selected.Text,
+            altText,
+            described ? selected.Text : null,
+            described ? ImageTextSelector.SourceName(selected.Source) : null);
+    }
 
     /// <summary>
     ///     Reports the decode-failure and size-skip notes.
@@ -677,19 +733,78 @@ internal static class PdfImageExtractor
     /// </remarks>
     private readonly record struct EncodedImage(
         byte[] Bytes, string MediaType, ImageTransform Transform, int Width, int Height);
+
+    /// <summary>
+    ///     How one image is identified, named, linked, and described.
+    /// </summary>
+    /// <param name="PageNumber">The 1-based page the image was found on.</param>
+    /// <param name="Reference">The stable reference (such as <c>page 2 image 3</c>) used in notes and as provenance.</param>
+    /// <param name="PreferredName">The naming hint, or <see langword="null"/> when no figure text was usable.</param>
+    /// <param name="AltText">The link text, already escaped for a markdown link.</param>
+    /// <param name="Description">The description recorded in the manifest, or <see langword="null"/>.</param>
+    /// <param name="DescriptionSource">The source of <paramref name="Description"/>, or <see langword="null"/>.</param>
+    /// <remarks>Chosen once, before the image is written, so every use of it agrees. Immutable and thread-safe.</remarks>
+    private readonly record struct ImageDescription(
+        int PageNumber, string Reference, string? PreferredName, string AltText, string? Description,
+        string? DescriptionSource);
 }
+
+/// <summary>
+///     Identifies the drawing operation that painted an image on a page.
+/// </summary>
+/// <param name="PageIndex">The zero-based index of the page.</param>
+/// <param name="Path">
+///     The indexes of the operations from the page content down to the image's drawing operation,
+///     separated by commas.
+/// </param>
+/// <remarks>
+///     PdfKit lists a page's images and reports a layout figure's image with the same content
+///     location, so this key ties a figure to the extracted image it draws without comparing
+///     positions. An image drawn twice is two operations and two keys. Immutable and thread-safe.
+/// </remarks>
+internal readonly record struct PdfImageDrawKey(int PageIndex, string Path)
+{
+    /// <summary>
+    ///     Gets the key of an image PdfKit listed or a figure reported.
+    /// </summary>
+    /// <param name="pageIndex">The zero-based index of the page the image is drawn on.</param>
+    /// <param name="image">The image.</param>
+    /// <returns>The key, or <see langword="null"/> when PdfKit reports no drawing location for the image.</returns>
+    /// <remarks>Pure.</remarks>
+    internal static PdfImageDrawKey? Of(int pageIndex, PdfPageImage image) =>
+        image.Location is { } location
+            ? new PdfImageDrawKey(
+                pageIndex,
+                string.Join(",", location.GetPath().Select(index => index.ToString(CultureInfo.InvariantCulture))))
+            : null;
+}
+
+/// <summary>
+///     The text a figure carries about its image.
+/// </summary>
+/// <param name="Caption">The visible text of the figure's caption, or <see langword="null"/>.</param>
+/// <param name="AlternateDescription">The alternate description a tagged figure declares, or <see langword="null"/>.</param>
+/// <remarks>
+///     Collected from the layout analysis and offered to the image extractor as candidate
+///     descriptions; free of PdfKit types. Immutable and thread-safe.
+/// </remarks>
+internal sealed record PdfFigureText(string? Caption, string? AlternateDescription);
 
 /// <summary>
 ///     One embedded image that was successfully written, with the path to link it by.
 /// </summary>
 /// <param name="PageNumber">The 1-based page the image was found on.</param>
 /// <param name="RelativePath">The relative path the sink allocated, used in the markdown link.</param>
-/// <param name="Description">The stable reference identifying the image, used as link text.</param>
+/// <param name="AltText">
+///     The link text, already escaped for a markdown link: the figure's description or caption when
+///     one describes the image, otherwise the stable reference identifying the image.
+/// </param>
+/// <param name="DrawKey">The drawing operation that painted the image, used to place its link at its figure, or <see langword="null"/>.</param>
 /// <remarks>
 ///     Returned rather than linked in place so the text extractor decides where in the markdown flow
 ///     each image appears. Immutable and thread-safe.
 /// </remarks>
-internal sealed record PdfExtractedImage(int PageNumber, string RelativePath, string Description);
+internal sealed record PdfExtractedImage(int PageNumber, string RelativePath, string AltText, PdfImageDrawKey? DrawKey = null);
 
 /// <summary>
 ///     The outcome of extracting a document's embedded images.

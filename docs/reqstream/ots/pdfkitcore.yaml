@@ -199,3 +199,17 @@ sections:
               - PdfDocumentExtractor_ExtractAsync_RepairedZeroPageDocument_ReportsZeroCountsWithRepairNote
               - PdfDocumentExtractor_ExtractAsync_IntactDocument_RecordsNoRepairNote
               - DocDownPdf_Extract_TruncatedPdf_ExtractsRecoveredPagesWithRepairNote
+
+          - id: DocDown-OTS-PdfKitCore-ImageDrawLocation
+            title: >-
+              PdfKit.Core shall report, for each image a page draws, the location of the drawing operation
+              that painted it, the same location for the image it lists and for the image of a layout
+              figure.
+            justification: |
+              DemaConsulting.DocDown.Pdf ties a figure's caption to the extracted image by that location,
+              so a description is never attached to an image chosen by position.
+            tags: [ots]
+            tests:
+              - PdfTextExtractor_CollectFigureText_CaptionedFigure_KeysCaptionByImageDrawOperation
+              - PdfImageExtractor_ExtractAsync_FigureWithCaption_DescribesImageByCaption
+              - DocDownPdf_Extract_CaptionedFigure_DescribesImageByCaption

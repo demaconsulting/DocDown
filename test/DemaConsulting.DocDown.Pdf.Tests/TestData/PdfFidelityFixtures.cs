@@ -113,6 +113,9 @@ public static class PdfFidelityFixtures
     /// <summary>The caption <see cref="WithTaggedTableWithMergedCells"/> declares for its table.</summary>
     public const string TaggedTableCaption = "Table 1: Quarterly figures";
 
+    /// <summary>The caption below the figure <see cref="WithCaptionedFigure"/> draws.</summary>
+    public const string FigureCaption = "Figure 1: Revenue by quarter";
+
     /// <summary>The 8x8 opaque PNG the image fixtures embed.</summary>
     private const string PngBase64 =
         "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAF0lEQVR4nGNkYGhQYGDARCwgAhsYnBIAaG8CXsbfrCgAAAAASUVORK5CYII=";
@@ -373,6 +376,20 @@ public static class PdfFidelityFixtures
         }
 
         ShowText(content, "The page ends with a closing paragraph.", 12, 40, 560);
+    });
+
+    /// <summary>
+    ///     Builds a one-page untagged PDF with a paragraph, a figure, and the figure's caption
+    ///     directly below it.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>The caption starts with <c>Figure 1:</c> and sits just below the image, which is how PdfKit recognizes it.</remarks>
+    public static byte[] WithCaptionedFigure() => Build("DocDown Captioned Figure", content =>
+    {
+        ShowText(content, "The chart below shows the revenue of each quarter.", 12, 40, 760);
+        content.DrawImage(PdfImage.FromPng(PngBytes()), 40, 560, 200, 180);
+        ShowText(content, FigureCaption, 10, 40, 545);
+        ShowText(content, "The text after the figure discusses the results.", 12, 40, 500);
     });
 
     /// <summary>

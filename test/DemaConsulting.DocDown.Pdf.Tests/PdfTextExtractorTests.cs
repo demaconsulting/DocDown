@@ -527,6 +527,52 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
+    ///     Proves the caption of a figure is collected under the drawing operation of its image.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_CollectFigureText_CaptionedFigure_KeysCaptionByImageDrawOperation()
+    {
+        // Arrange: a figure with a caption below it, and the key of the image PdfKit lists
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithCaptionedFigure());
+        var listed = Assert.Single(global::DemaConsulting.PdfKit.PdfImageExtractor.Extract(document.Pages[0], null, Ct));
+        var key = global::DemaConsulting.DocDown.Pdf.PdfImageDrawKey.Of(0, listed);
+        Assert.NotNull(key);
+
+        // Act: analyze and collect the figure text
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        var figureText = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.CollectFigureText(layout);
+
+        // Assert: the listed image's key carries the caption
+        Assert.Equal(PdfFidelityFixtures.FigureCaption, figureText[key.Value].Caption);
+    }
+
+    /// <summary>
+    ///     Proves an extracted image is linked where its figure is read, not at the end of its page.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_CaptionedFigure_PlacesImageLinkAtFigure()
+    {
+        // Arrange: the figure's image, identified by its drawing operation
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithCaptionedFigure());
+        var listed = Assert.Single(global::DemaConsulting.PdfKit.PdfImageExtractor.Extract(document.Pages[0], null, Ct));
+        var images = new[]
+        {
+            new global::DemaConsulting.DocDown.Pdf.PdfExtractedImage(
+                1, "images/0001-figure.png", "Figure 1", global::DemaConsulting.DocDown.Pdf.PdfImageDrawKey.Of(0, listed))
+        };
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, images, new RecordingSink());
+
+        // Assert: the link sits between the paragraph above the figure and the caption below it
+        var above = result.Markdown.IndexOf("The chart below", StringComparison.Ordinal);
+        var link = result.Markdown.IndexOf("![Figure 1](images/0001-figure.png)", StringComparison.Ordinal);
+        var caption = result.Markdown.IndexOf(PdfFidelityFixtures.FigureCaption, StringComparison.Ordinal);
+        var after = result.Markdown.IndexOf("The text after the figure", StringComparison.Ordinal);
+        Assert.True(above >= 0 && link > above && caption > link && after > caption, "the image link is not at its figure");
+    }
+
+    /// <summary>
     ///     Proves text that exists only in an annotation's appearance stream is not written to the
     ///     page content.
     /// </summary>

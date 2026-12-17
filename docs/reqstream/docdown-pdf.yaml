@@ -430,6 +430,26 @@ sections:
         tests:
           - DocDownPdf_Extract_TaggedAndUntaggedLists_RendersMarkdownLists
 
+      - id: DocDownPdf-FigureCaptions
+        title: >-
+          The system shall link an image a figure draws where the figure is read, and describe it by
+          the figure's alternate description or caption following Core's image-text policy, while the
+          caption also stays in the text.
+        tags: [system]
+        justification: |
+          A figure's caption is the document's own description of the picture; using it as the link
+          text and the manifest description tells a consumer what the image shows, and placing the
+          link at the figure keeps the picture next to the text that discusses it. The figure is tied
+          to its image by the drawing operation that painted it, never by a position guess.
+        children:
+          - DocDownPdf-PdfTextExtractor-ProvidesFigureText
+          - DocDownPdf-PdfTextExtractor-PlacesFigureImages
+          - DocDownPdf-PdfImageExtractor-DescribesImagesFromFigureText
+          - DocDown-OTS-PdfKitLayout-Figures
+          - DocDown-OTS-PdfKitCore-ImageDrawLocation
+        tests:
+          - DocDownPdf_Extract_CaptionedFigure_DescribesImageByCaption
+
       - id: DocDownPdf-EmptyDocumentReportsZeroCountInventory
         title: >-
           The system shall report zero counts for pages, headings, paragraphs, and inline images when

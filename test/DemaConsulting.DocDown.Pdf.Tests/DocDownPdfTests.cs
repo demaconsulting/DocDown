@@ -807,6 +807,36 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves an image a captioned figure draws is linked where the figure is read and described
+    ///     by its caption in the link text and the manifest, while the caption stays in the text.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_CaptionedFigure_DescribesImageByCaption()
+    {
+        // Arrange: an untagged page with a figure and its caption below it
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "figure.pdf", PdfFidelityFixtures.WithCaptionedFigure());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the link carries the caption, sits before the caption, and the caption is still text
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        var link = content.IndexOf($"![{PdfFidelityFixtures.FigureCaption}](images/", StringComparison.Ordinal);
+        var caption = content.IndexOf("\n\n" + PdfFidelityFixtures.FigureCaption + "\n\n", StringComparison.Ordinal);
+        Assert.True(link >= 0 && caption > link, "the described link or the caption text is missing or out of order");
+
+        // Assert: the manifest records the caption as the image's description, sourced as a caption
+        using var manifest = await ReadManifestAsync(scratch);
+        var image = Assert.Single(manifest.RootElement.GetProperty("images").EnumerateArray());
+        Assert.Equal(PdfFidelityFixtures.FigureCaption, image.GetProperty("description").GetString());
+        Assert.Equal("caption", image.GetProperty("descriptionSource").GetString());
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves a page-rendering request produces a plain note and no rendered page images.
     /// </summary>
     [Fact]

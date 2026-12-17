@@ -190,3 +190,29 @@ sections:
             tests:
               - PdfTextExtractor_Extract_TaggedTable_RendersTableInReadingOrderWithFlattenedNote
               - PdfTextExtractor_Extract_UntaggedLists_RendersListsAndCountsItems
+
+          - id: DocDownPdf-PdfTextExtractor-ProvidesFigureText
+            title: >-
+              PdfTextExtractor shall collect the visible caption text and the alternate description of
+              every figure that draws an image, keyed by the page and drawing operation of that image.
+            justification: |
+              The image extractor describes an image from its figure's text, and the drawing operation
+              ties the two together exactly rather than by position.
+            children:
+              - DocDown-OTS-PdfKitLayout-Figures
+              - DocDown-OTS-PdfKitCore-ImageDrawLocation
+            tests:
+              - PdfTextExtractor_CollectFigureText_CaptionedFigure_KeysCaptionByImageDrawOperation
+
+          - id: DocDownPdf-PdfTextExtractor-PlacesFigureImages
+            title: >-
+              PdfTextExtractor shall link an extracted image where the figure that drew it is read, and
+              link every other extracted image of the page at the end of the page.
+            justification: |
+              An image next to the text that discusses it is more useful than one collected at the page
+              end; an image no figure places is still linked rather than lost.
+            children:
+              - DocDown-OTS-PdfKitLayout-Figures
+            tests:
+              - PdfTextExtractor_Extract_CaptionedFigure_PlacesImageLinkAtFigure
+              - PdfTextExtractor_Extract_ExtractedImages_LinksThemUnderTheirOwnPage
