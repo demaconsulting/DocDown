@@ -35,8 +35,10 @@
 # white, clipped away, in a layer that is off, drawn invisibly on an ordinary page, and the like),
 # which earlier releases wrote like any other text, is left out and counted in a note
 # (DocDownPdf-HiddenTextOmittedWithNote), except the invisible OCR layer of a scanned page, which
-# is kept with a note (DocDownPdf-OcrLayerTextKeptWithNote). Tables and lists are written as
-# markdown tables and lists rather than as paragraphs (DocDownPdf-Tables, DocDownPdf-Lists).
+# is kept with a note (DocDownPdf-OcrLayerTextKeptWithNote). Running headers, footers, page numbers,
+# and /Artifact content, which earlier releases also wrote, are left out and counted in one note
+# (DocDownPdf-DecorationsOmittedWithNote). Tables and lists are written as markdown tables and lists
+# rather than as paragraphs (DocDownPdf-Tables, DocDownPdf-Lists).
 #
 # SUPERSEDED REQUIREMENT: DocDownPdf-EmptyDocument
 # required an explicit empty-document gap. It is superseded, not satisfied, because DocDown now
@@ -374,6 +376,22 @@ sections:
         tests:
           - DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextWithNote
 
+      - id: DocDownPdf-DecorationsOmittedWithNote
+        title: >-
+          The system shall leave running headers, running footers, page numbers, and content the PDF
+          marks as an artifact out of the content document, and record one plain note for the
+          document counting the decoration blocks left out.
+        tags: [system]
+        justification: |
+          Page furniture repeats on page after page and is not document text; written into the body
+          it interrupts every page's prose. One note for the whole document states the omission
+          without flooding the record or quoting the furniture.
+        children:
+          - DocDownPdf-PdfTextExtractor-OmitsDecorations
+          - DocDown-OTS-PdfKitLayout-Decorations
+        tests:
+          - DocDownPdf_Extract_RunningHeaderAndFooter_OmitsThemWithOneNote
+
       - id: DocDownPdf-Tables
         title: >-
           The system shall write each table found in a PDF, tagged or detected from ruling lines or
@@ -449,6 +467,55 @@ sections:
           - DocDown-OTS-PdfKitCore-ImageDrawLocation
         tests:
           - DocDownPdf_Extract_CaptionedFigure_DescribesImageByCaption
+
+      - id: DocDownPdf-ParagraphContinuation
+        title: >-
+          The system shall join the parts of a paragraph a column break splits on one page, and shall
+          not join parts a page break splits, so every passage stays under its own page marker.
+        tags: [system]
+        justification: |
+          A paragraph that runs from one column into the next is one paragraph to a reader; written as
+          two it is broken mid-sentence. Joining across a page break would move text away from the
+          page marker a consumer cites it by, so that case is left split.
+        children:
+          - DocDownPdf-PdfTextExtractor-JoinsColumnContinuations
+          - DocDown-OTS-PdfKitLayout-Continuations
+        tests:
+          - DocDownPdf_Extract_TwoColumnContinuation_JoinsParagraph
+          - DocDownPdf_Extract_PageBreakContinuation_KeepsPartsOnTheirPages
+
+      - id: DocDownPdf-TextCleanup
+        title: >-
+          The system shall expand ligature characters, remove the hyphen of a word broken at a line
+          end, and normalize the text to Unicode normalization form C, keeping compatibility characters
+          such as superscripts.
+        tags: [system]
+        justification: |
+          A ligature glyph ("ﬁ") or a decomposed accent makes words unsearchable and confuses a
+          language model, and a line-end hyphen splits a word in two. Form C composes accents without
+          the compatibility folding of form KC, which would turn "x²" into "x2" and change meaning.
+        children:
+          - DocDownPdf-PdfTextExtractor-CleansText
+          - DocDown-OTS-PdfKitLayout-BlockText
+        tests:
+          - DocDownPdf_Extract_LigatureText_ExpandsLigaturesAndNormalizesToNfc
+          - DocDownPdf_Extract_LineEndHyphens_JoinsBrokenWordsAndKeepsCompounds
+          - DocDownPdf_Extract_LineEndHyphensWithHiddenWord_CleansTextAndOmitsHiddenWord
+
+      - id: DocDownPdf-UnreadableGlyphsUseNote
+        title: >-
+          The system shall record, for each page with private-use characters or glyphs that have no
+          Unicode mapping, one plain note counting them and saying their text may be missing or wrong.
+        tags: [system]
+        justification: |
+          A private-use character has no standard meaning and an unmapped glyph has no text at all,
+          so the content written for them may be wrong while looking like ordinary text. Counting
+          them per page tells a reader where the text cannot be trusted.
+        children:
+          - DocDownPdf-PdfTextExtractor-NotesUnreadableGlyphs
+          - DocDown-OTS-PdfKitLayout-Statistics
+        tests:
+          - DocDownPdf_Extract_PrivateUseAndUnmappedGlyphs_ReportPageNotes
 
       - id: DocDownPdf-EmptyDocumentReportsZeroCountInventory
         title: >-

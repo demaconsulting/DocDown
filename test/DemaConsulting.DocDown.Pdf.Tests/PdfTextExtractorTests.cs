@@ -279,70 +279,61 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
-    ///     Proves text the producer marked as an <c>/Artifact</c> is kept in the page content.
+    ///     Proves text the producer marked as an <c>/Artifact</c> is left out of the page content
+    ///     and counted as a page decoration.
     /// </summary>
     /// <remarks>
-    ///     A reader that rebuilds a document's logical text drops artifacts, but a running header or
-    ///     footer is still text on the page, and DocDown's content contract is the complete page text.
-    ///     The fixture is first confirmed to carry marked artifacts — PdfKit's default analysis sets
-    ///     their text apart from the body — so the assertion cannot pass on unmarked text.
+    ///     A running header or footer the producer marks as pagination is page furniture, not
+    ///     document text. The body line between them must still be written.
     /// </remarks>
     [Fact]
-    public void PdfTextExtractor_Extract_ArtifactMarkedText_KeepsItInPageContent()
+    public void PdfTextExtractor_Extract_ArtifactMarkedText_OmitsItAndCountsItAsDecoration()
     {
         // Arrange: a page whose header and footer are marked as pagination artifacts
         using var document = PdfFixtures.Open(PdfFixtures.WithArtifactHeaderAndFooter());
-        var pages = document.Pages;
-        var honoring = PdfLayoutAnalyzer.Analyze(document, PdfLayoutOptions.Default, Ct);
-        Assert.DoesNotContain(
-            honoring.Pages[0].Blocks,
-            block => block.Text.Contains("Acme Confidential Draft", StringComparison.Ordinal));
+        var sink = new RecordingSink();
 
         // Act: render the page
-        var result = Render(document, pages, null, [], new RecordingSink());
+        var result = Render(document, document.Pages, null, [], sink);
 
-        // Assert: the artifact header and footer are in the markdown with the body, in page order
-        var header = result.Markdown.IndexOf("Acme Confidential Draft", StringComparison.Ordinal);
-        var body = result.Markdown.IndexOf("The quick brown fox", StringComparison.Ordinal);
-        var footer = result.Markdown.IndexOf("Printed copies are uncontrolled", StringComparison.Ordinal);
-        Assert.True(header >= 0, "the artifact header is missing from the page content");
-        Assert.True(footer >= 0, "the artifact footer is missing from the page content");
-        Assert.True(header < body && body < footer, "the artifact text is out of page order");
+        // Assert: the body is written, the artifacts are not, and one note counts them
+        Assert.Contains("The quick brown fox", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("Acme Confidential Draft", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("Printed copies are uncontrolled", result.Markdown, StringComparison.Ordinal);
+        var note = Assert.Single(sink.Notes).Message;
+        Assert.Equal(
+            "2 page decoration blocks (running headers, footers, page numbers, and other page furniture) were left out of content.md.",
+            note);
     }
 
     /// <summary>
-    ///     Proves running headers and footers recognized as page decorations are still written.
+    ///     Proves running headers and footers recognized as page decorations are left out, with one
+    ///     note for the whole document.
     /// </summary>
     /// <remarks>
-    ///     Layout analysis sets text that repeats at the page edges apart as decorations. The fixture
-    ///     is first confirmed to produce decorations, so the assertion exercises that path rather than
-    ///     ordinary body blocks; the decorations must then appear as plain paragraphs, the header
-    ///     before the page's body and the footer after it, and never as headings.
+    ///     Four pages repeat the same header and footer; a note per page would flood the record, so
+    ///     the count is stated once, and the decoration text is never quoted.
     /// </remarks>
     [Fact]
-    public void PdfTextExtractor_Extract_RunningHeaderAndFooter_KeepsDecorationsInPageContent()
+    public void PdfTextExtractor_Extract_RunningHeaderAndFooter_OmitsDecorationsWithOneNote()
     {
         // Arrange: four pages repeating a header and a footer around distinct body paragraphs
         using var document = PdfFixtures.Open(PdfFixtures.WithRunningHeaderAndFooter(4));
-        var pages = document.Pages;
-        var layout = PdfLayoutAnalyzer.Analyze(document, null, Ct);
-        Assert.Contains(layout.Pages, page => page.Decorations.Count > 0);
+        var sink = new RecordingSink();
 
         // Act: render every page
-        var result = Render(document, pages, null, [], new RecordingSink());
+        var result = Render(document, document.Pages, null, [], sink);
 
-        // Assert: each page's header precedes its body, its footer follows, and neither is a heading
-        var markdown = result.Markdown;
-        var pageTwo = markdown.IndexOf("<!-- docdown:page 2 -->", StringComparison.Ordinal);
-        var pageThree = markdown.IndexOf("<!-- docdown:page 3 -->", StringComparison.Ordinal);
-        var header = markdown.IndexOf("Acme Quarterly Review", pageTwo, StringComparison.Ordinal);
-        var body = markdown.IndexOf("Bravo numbers", pageTwo, StringComparison.Ordinal);
-        var footer = markdown.IndexOf("Company Confidential", pageTwo, StringComparison.Ordinal);
-        Assert.True(pageTwo < header && header < body && body < footer && footer < pageThree,
-            "the decorations of page 2 are missing or out of page order");
-        Assert.Equal(4, markdown.Split("Acme Quarterly Review").Length - 1);
-        Assert.Equal(4, markdown.Split("Company Confidential").Length - 1);
-        Assert.DoesNotContain("# Acme Quarterly Review", markdown, StringComparison.Ordinal);
+        // Assert: every body paragraph is written and no header or footer text is
+        Assert.Contains("Alpha sentences", result.Markdown, StringComparison.Ordinal);
+        Assert.Contains("Delta closes", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("Acme Quarterly Review", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("Company Confidential", result.Markdown, StringComparison.Ordinal);
+
+        // Assert: one note counts the decorations without quoting them
+        var note = Assert.Single(sink.Notes).Message;
+        Assert.StartsWith("8 page decoration blocks", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("Acme", note, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -472,6 +463,151 @@ public class PdfTextExtractorTests
         var note = Assert.Single(sink.Notes).Message;
         Assert.Equal(
             "Page 1 appears to be a scanned image with no text layer; DocDown performs no OCR, so content.md has no text for this page.",
+            note);
+    }
+
+    /// <summary>
+    ///     Proves a paragraph a column break splits is joined into one paragraph.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_TwoColumnContinuation_JoinsParagraph()
+    {
+        // Arrange: a paragraph running from the left column into the right one
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.TwoColumnContinuation());
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: the two parts are one paragraph, joined with a single space
+        Assert.Contains(
+            $"{PdfFidelityFixtures.ColumnBreakBefore} {PdfFidelityFixtures.ColumnBreakAfter}",
+            result.Markdown,
+            StringComparison.Ordinal);
+        Assert.Equal(1, result.ParagraphCount);
+    }
+
+    /// <summary>
+    ///     Proves a paragraph a page break splits is not joined, so each part stays under its own
+    ///     page marker.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_PageBreakContinuation_KeepsPartsOnTheirPages()
+    {
+        // Arrange: a paragraph running from the bottom of page one to the top of page two
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.PageBreakContinuation());
+
+        // Act: render both pages
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: the first part precedes the page-two marker and the second part follows it
+        var before = result.Markdown.IndexOf(PdfFidelityFixtures.PageBreakBefore, StringComparison.Ordinal);
+        var marker = result.Markdown.IndexOf("<!-- docdown:page 2 -->", StringComparison.Ordinal);
+        var after = result.Markdown.IndexOf(PdfFidelityFixtures.PageBreakAfter, StringComparison.Ordinal);
+        Assert.True(before >= 0 && marker > before && after > marker, "a part of the paragraph left its own page");
+    }
+
+    /// <summary>
+    ///     Proves ligatures are expanded, combining accents composed (NFC), and compatibility
+    ///     characters such as superscripts kept.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_LigatureAccentAndSuperscript_CleansTextToNfc()
+    {
+        // Arrange: a line drawn with a ligature glyph, a combining accent, and a superscript two
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithLigatureText());
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: "ﬁ" became "fi", "e" + U+0301 became "é", and "²" stayed "²"
+        Assert.Contains("find the caf\u00E9 in room 4\u00B2", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain('\uFB01', result.Markdown);
+        Assert.DoesNotContain('\u0301', result.Markdown);
+    }
+
+    /// <summary>
+    ///     Proves a hyphen that breaks a word at a line end is removed when the next line starts
+    ///     with a lowercase letter, and kept when it starts with a capital.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_LineEndHyphens_JoinsBrokenWordsAndKeepsCompounds()
+    {
+        // Arrange: one paragraph over three lines ending "inter-" (then "national") and "non-" (then "English")
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithLineEndHyphens());
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: the lines are one paragraph, the broken word joined and the compound kept
+        Assert.Contains(PdfFidelityFixtures.HyphenatedParagraph, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("inter-", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(1, result.ParagraphCount);
+    }
+
+    /// <summary>
+    ///     Proves a paragraph whose block mixes a hidden word with visible ones is cleaned exactly
+    ///     as a whole block is: broken words joined, compounds kept, ligatures expanded, and
+    ///     accents composed, with the hidden word left out.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansRebuiltText()
+    {
+        // Arrange: the hyphenated paragraph with a white word, a ligature glyph, and a combining accent
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithLineEndHyphensAndHiddenWord());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the visible words read as one cleaned paragraph, without the hidden word
+        Assert.Contains(PdfFidelityFixtures.HyphenatedParagraphWithHiddenWord, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(PdfFidelityFixtures.HiddenWordInHyphenatedParagraph, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain('\uFB01', result.Markdown);
+        Assert.DoesNotContain('\u0301', result.Markdown);
+
+        // Assert: the hidden word is counted, so the block really took the path that leaves words out
+        var note = Assert.Single(sink.Notes).Message;
+        Assert.Equal("Page 1: 8 hidden characters were left out of content.md (same color as the background: 8).", note);
+    }
+
+    /// <summary>
+    ///     Proves a page with private-use characters gets a note counting them.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_PrivateUseText_NotesCount()
+    {
+        // Arrange: a line carrying three private-use characters
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithPrivateUseText());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        Render(document, document.Pages, null, [], sink);
+
+        // Assert: one note counts them and warns their text may be wrong
+        var note = Assert.Single(sink.Notes).Message;
+        Assert.Equal(
+            "Page 1: 3 characters are private-use code points with no standard meaning; their text in content.md may be missing or wrong.",
+            note);
+    }
+
+    /// <summary>
+    ///     Proves a page with glyphs that have no Unicode mapping gets a note counting them.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_UnmappedGlyphs_NotesCount()
+    {
+        // Arrange: a line of two glyphs of a font with no ToUnicode map and an identity encoding
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithUnmappedGlyphs());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the readable line is written, and one note counts the unmapped glyphs
+        Assert.Contains("A line of readable text.", result.Markdown, StringComparison.Ordinal);
+        var note = Assert.Single(sink.Notes).Message;
+        Assert.Equal(
+            "Page 1: 2 glyphs have no Unicode mapping; their text in content.md may be missing or wrong.",
             note);
     }
 

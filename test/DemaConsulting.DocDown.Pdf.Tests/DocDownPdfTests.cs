@@ -837,6 +837,179 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves running headers and footers are left out of content.md with one document note.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_RunningHeaderAndFooter_OmitsThemWithOneNote()
+    {
+        // Arrange: four pages repeating a header and a footer
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "running.pdf", PdfFixtures.WithRunningHeaderAndFooter(4));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the body is written, the furniture is not, and one note counts it
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains("Bravo numbers", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("Acme Quarterly Review", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("Company Confidential", content, StringComparison.Ordinal);
+        Assert.Equal(
+            "8 page decoration blocks (running headers, footers, page numbers, and other page furniture) were left out of content.md.",
+            Assert.Single(result.Notes).Message);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a paragraph split by a column break is joined into one paragraph.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_TwoColumnContinuation_JoinsParagraph()
+    {
+        // Arrange: a paragraph running from the left column into the right one
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "columns.pdf", PdfFidelityFixtures.TwoColumnContinuation());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the parts meet in one paragraph
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(
+            $"{PdfFidelityFixtures.ColumnBreakBefore} {PdfFidelityFixtures.ColumnBreakAfter}",
+            content,
+            StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a paragraph split by a page break is not joined, so each part stays on its page.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_PageBreakContinuation_KeepsPartsOnTheirPages()
+    {
+        // Arrange: a paragraph running from page one onto page two
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "pages.pdf", PdfFidelityFixtures.PageBreakContinuation());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the page-two marker separates the two parts
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(
+            PdfFidelityFixtures.PageBreakBefore + "\n\n<!-- docdown:page 2 -->\n\n" + PdfFidelityFixtures.PageBreakAfter,
+            content,
+            StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves ligatures are expanded and text normalized to NFC, keeping a superscript.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_LigatureText_ExpandsLigaturesAndNormalizesToNfc()
+    {
+        // Arrange: a line with a ligature glyph, a combining accent, and a superscript two
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "ligature.pdf", PdfFidelityFixtures.WithLigatureText());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the cleaned text is in content.md
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains("find the caf\u00E9 in room 4\u00B2", content, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a hyphen that breaks a word at a line end is removed from content.md when the next
+    ///     line starts with a lowercase letter, and kept when it starts with a capital.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_LineEndHyphens_JoinsBrokenWordsAndKeepsCompounds()
+    {
+        // Arrange: one paragraph over three lines ending "inter-" (then "national") and "non-" (then "English")
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "hyphens.pdf", PdfFidelityFixtures.WithLineEndHyphens());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: content.md holds the paragraph with the broken word joined and the compound kept
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfFidelityFixtures.HyphenatedParagraph + "\n", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("inter-", content, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a paragraph that mixes a hidden word with visible ones reaches content.md cleaned
+    ///     exactly as any other paragraph: broken words joined, compounds kept, ligatures expanded,
+    ///     and accents composed, with the hidden word left out and counted.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_LineEndHyphensWithHiddenWord_CleansTextAndOmitsHiddenWord()
+    {
+        // Arrange: the hyphenated paragraph with a white word, a ligature glyph, and a combining accent
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "hyphens-hidden.pdf", PdfFidelityFixtures.WithLineEndHyphensAndHiddenWord());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: content.md holds the cleaned paragraph without the hidden word
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfFidelityFixtures.HyphenatedParagraphWithHiddenWord + "\n", content, StringComparison.Ordinal);
+        Assert.DoesNotContain(PdfFidelityFixtures.HiddenWordInHyphenatedParagraph, content, StringComparison.Ordinal);
+        Assert.DoesNotContain('\uFB01', content);
+        Assert.DoesNotContain('\u0301', content);
+
+        // Assert: the hidden word is counted in a note, never quoted
+        var note = Assert.Single(result.Notes).Message;
+        Assert.Equal("Page 1: 8 hidden characters were left out of content.md (same color as the background: 8).", note);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves pages with private-use characters or glyphs without a Unicode mapping get a note.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_PrivateUseAndUnmappedGlyphs_ReportPageNotes()
+    {
+        // Arrange: one page with private-use characters and one with unmapped glyphs
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var privateUse = WriteFixture(temp, "pua.pdf", PdfFidelityFixtures.WithPrivateUseText());
+        var unmapped = WriteFixture(temp, "unmapped.pdf", PdfFidelityFixtures.WithUnmappedGlyphs());
+
+        // Act: extract both
+        var privateUseResult = await engine.ExtractAsync(privateUse, Path.Join(temp.Path, "pua"), FixedOptions(), Ct);
+        var unmappedResult = await engine.ExtractAsync(unmapped, Path.Join(temp.Path, "unmapped"), FixedOptions(), Ct);
+
+        // Assert: each gets one page note counting the characters, and no parser-issue note repeats it
+        Assert.Equal(
+            "Page 1: 3 characters are private-use code points with no standard meaning; their text in content.md may be missing or wrong.",
+            Assert.Single(privateUseResult.Notes).Message);
+        Assert.Equal(
+            "Page 1: 2 glyphs have no Unicode mapping; their text in content.md may be missing or wrong.",
+            Assert.Single(unmappedResult.Notes).Message);
+    }
+
+    /// <summary>
     ///     Proves a page-rendering request produces a plain note and no rendered page images.
     /// </summary>
     [Fact]

@@ -116,6 +116,29 @@ public static class PdfFidelityFixtures
     /// <summary>The caption below the figure <see cref="WithCaptionedFigure"/> draws.</summary>
     public const string FigureCaption = "Figure 1: Revenue by quarter";
 
+    /// <summary>The words that end the left column of <see cref="TwoColumnContinuation"/> mid-sentence.</summary>
+    public const string ColumnBreakBefore = "continues past the bottom of the";
+
+    /// <summary>The words that start the right column of <see cref="TwoColumnContinuation"/>.</summary>
+    public const string ColumnBreakAfter = "first column into the second one";
+
+    /// <summary>The words that end page one of <see cref="PageBreakContinuation"/> mid-sentence.</summary>
+    public const string PageBreakBefore = "the sentence runs on past the end of the";
+
+    /// <summary>The words that start page two of <see cref="PageBreakContinuation"/>.</summary>
+    public const string PageBreakAfter = "page and finishes on the next page.";
+
+    /// <summary>The paragraph <see cref="WithLineEndHyphens"/> draws over three lines, as it must read once cleaned.</summary>
+    public const string HyphenatedParagraph =
+        "The committee reviewed the international agreement with the non-English delegates before noon.";
+
+    /// <summary>The paragraph <see cref="WithLineEndHyphensAndHiddenWord"/> draws, as it must read once cleaned.</summary>
+    public const string HyphenatedParagraphWithHiddenWord =
+        "The first international caf\u00E9 meeting with the non-English delegates was brief.";
+
+    /// <summary>The word <see cref="WithLineEndHyphensAndHiddenWord"/> paints white inside its paragraph.</summary>
+    public const string HiddenWordInHyphenatedParagraph = "secretly";
+
     /// <summary>The 8x8 opaque PNG the image fixtures embed.</summary>
     private const string PngBase64 =
         "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAF0lEQVR4nGNkYGhQYGDARCwgAhsYnBIAaG8CXsbfrCgAAAAASUVORK5CYII=";
@@ -393,6 +416,197 @@ public static class PdfFidelityFixtures
     });
 
     /// <summary>
+    ///     Builds a one-page untagged PDF with one paragraph that runs from the bottom of the left
+    ///     column to the top of the right column.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The left column ends with <see cref="ColumnBreakBefore"/>, mid-sentence and without a full
+    ///     stop, and the right column starts with <see cref="ColumnBreakAfter"/> in lowercase, which
+    ///     is how PdfKit recognizes one paragraph broken by a column break.
+    /// </remarks>
+    public static byte[] TwoColumnContinuation() => Build("DocDown Column Continuation", content =>
+    {
+        string[] left =
+        [
+            "Annual planning starts in the autumn when every",
+            "team lists its goals, its risks, and the budget it",
+            "expects to need. The draft plan that results from",
+            "this work is long and detailed, and its text",
+            ColumnBreakBefore
+        ];
+        string[] right =
+        [
+            ColumnBreakAfter + " without any break",
+            "in the middle of the sentence. Reviewers then read",
+            "the whole plan and send their comments back to",
+            "the teams before the final version is approved."
+        ];
+        for (var index = 0; index < left.Length; index++)
+        {
+            ShowText(content, left[index], 11, 40, 400 - (index * 14));
+        }
+
+        for (var index = 0; index < right.Length; index++)
+        {
+            ShowText(content, right[index], 11, 310, 790 - (index * 14));
+        }
+    });
+
+    /// <summary>
+    ///     Builds a two-page untagged PDF with one paragraph that runs from the bottom of page one to
+    ///     the top of page two.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     Page one ends with <see cref="PageBreakBefore"/> and page two starts with
+    ///     <see cref="PageBreakAfter"/> in lowercase, so PdfKit links the two parts; DocDown must
+    ///     still keep each part under its own page marker.
+    /// </remarks>
+    public static byte[] PageBreakContinuation()
+    {
+        using var document = NewDocument("DocDown Page Continuation");
+        var first = document.AddPage(PdfPageSize.A4).BeginContent();
+        ShowText(first, "Opening paragraph of the first page ends with a full stop.", 11, 40, 700);
+        ShowText(first, "A long paragraph starts near the bottom of the first page and", 11, 40, 80);
+        ShowText(first, PageBreakBefore, 11, 40, 66);
+        first.Finish();
+
+        var second = document.AddPage(PdfPageSize.A4).BeginContent();
+        ShowText(second, PageBreakAfter, 11, 40, 790);
+        ShowText(second, "A separate paragraph follows on the second page.", 11, 40, 700);
+        second.Finish();
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Builds a one-page PDF whose text uses a ligature glyph, a combining accent, and a
+    ///     superscript digit.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The font's encoding maps code 128 to the glyph <c>fi</c> (U+FB01), 129 to
+    ///     <c>acutecomb</c> (U+0301), and 130 to <c>twosuperior</c> (U+00B2). The line reads
+    ///     <c>ﬁnd the cafe´ in room 4²</c> as drawn; cleaned it must read <c>find the café in room
+    ///     4²</c>: the ligature expanded, the accent composed (NFC), and the superscript kept (NFKC
+    ///     would have turned it into a 2).
+    /// </remarks>
+    public static byte[] WithLigatureText()
+    {
+        using var document = NewDocument("DocDown Ligature Text");
+        var page = document.AddPage(PdfPageSize.A4);
+        page.Resources["Font"] = new PdfDictionary
+        {
+            ["F1"] = DifferencesFont(document, [(128, "fi"), (129, "acutecomb"), (130, "twosuperior")])
+        };
+        page.SetContent(Encoding.ASCII.GetBytes(
+            "BT /F1 12 Tf 40 700 Td (\\200nd the cafe\\201 in room 4\\202) Tj ET\n"));
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Builds a one-page PDF with one paragraph drawn over three lines, two of which end in a
+    ///     hyphen.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The line-end hyphenation case. The first line ends <c>inter-</c> and the next starts with
+    ///     the lowercase <c>national</c>, a word broken at the line end, so the hyphen is removed;
+    ///     the second line ends <c>non-</c> and the next starts with the capital <c>English</c>, so
+    ///     the hyphen is kept, as PdfKit's documented rule keeps it. The cleaned paragraph is
+    ///     <see cref="HyphenatedParagraph"/>.
+    /// </remarks>
+    public static byte[] WithLineEndHyphens() => Build("DocDown Line End Hyphens", content =>
+    {
+        ShowText(content, "The committee reviewed the inter-", 12, 40, 700);
+        ShowText(content, "national agreement with the non-", 12, 40, 686);
+        ShowText(content, "English delegates before noon.", 12, 40, 672);
+    });
+
+    /// <summary>
+    ///     Builds a one-page PDF with one paragraph drawn over three lines that ends two of them in a
+    ///     hyphen, paints one word white, and uses a ligature glyph and a combining accent.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The white word (<see cref="HiddenWordInHyphenatedParagraph"/>) makes the paragraph's block
+    ///     one that mixes hidden and visible words, so its text is rebuilt from the visible words
+    ///     rather than read whole, and the rebuilt text must be cleaned exactly as a whole block is.
+    ///     The font's encoding maps code 128 to the glyph <c>fi</c> (U+FB01) and 129 to
+    ///     <c>acutecomb</c> (U+0301). The first line ends <c>inter-</c> before the lowercase
+    ///     <c>national</c> and the second ends <c>non-</c> before the capital <c>English</c>. The
+    ///     cleaned paragraph is <see cref="HyphenatedParagraphWithHiddenWord"/>: the ligature
+    ///     expanded, the accent composed (NFC), the broken word joined, and the compound kept.
+    /// </remarks>
+    public static byte[] WithLineEndHyphensAndHiddenWord()
+    {
+        using var document = NewDocument("DocDown Line End Hyphens With Hidden Word");
+        var page = document.AddPage(PdfPageSize.A4);
+        page.Resources["Font"] = new PdfDictionary
+        {
+            ["F1"] = DifferencesFont(document, [(128, "fi"), (129, "acutecomb")])
+        };
+        page.SetContent(Encoding.ASCII.GetBytes(
+            "BT /F1 12 Tf 40 700 Td (The \\200rst ) Tj 1 1 1 rg "
+            + $"({HiddenWordInHyphenatedParagraph} ) Tj 0 0 0 rg (inter-) Tj ET\n"
+            + "BT /F1 12 Tf 40 686 Td (national cafe\\201 meeting with the non-) Tj ET\n"
+            + "BT /F1 12 Tf 40 672 Td (English delegates was brief.) Tj ET\n"));
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Builds a one-page PDF whose line contains three characters in the Unicode private-use area.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>The font's encoding maps code 128 to the glyph <c>uniE000</c> (U+E000), drawn three times.</remarks>
+    public static byte[] WithPrivateUseText()
+    {
+        using var document = NewDocument("DocDown Private Use Text");
+        var page = document.AddPage(PdfPageSize.A4);
+        page.Resources["Font"] = new PdfDictionary { ["F1"] = DifferencesFont(document, [(128, "uniE000")]) };
+        page.SetContent(Encoding.ASCII.GetBytes(
+            "BT /F1 12 Tf 40 700 Td (Symbols \\200\\200\\200 mark the checklist) Tj ET\n"));
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Builds a one-page PDF with a visible line and two glyphs of a CID font that has no
+    ///     ToUnicode map and an identity encoding, so they have no Unicode text.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>The font's character collection is Adobe-Identity, for which no CID to Unicode map exists.</remarks>
+    public static byte[] WithUnmappedGlyphs()
+    {
+        using var document = NewDocument("DocDown Unmapped Glyphs");
+        var page = document.AddPage(PdfPageSize.A4);
+        var descendant = document.AddObject(new PdfDictionary
+        {
+            ["Type"] = PdfName.Of("Font"),
+            ["Subtype"] = PdfName.Of("CIDFontType2"),
+            ["BaseFont"] = PdfName.Of("SomeFont"),
+            ["CIDSystemInfo"] = new PdfDictionary
+            {
+                ["Registry"] = PdfString.FromText("Adobe"),
+                ["Ordering"] = PdfString.FromText("Identity"),
+                ["Supplement"] = new PdfInteger(0)
+            }
+        });
+        var font = document.AddObject(new PdfDictionary
+        {
+            ["Type"] = PdfName.Of("Font"),
+            ["Subtype"] = PdfName.Of("Type0"),
+            ["BaseFont"] = PdfName.Of("SomeFont"),
+            ["Encoding"] = PdfName.Of("Identity-H"),
+            ["DescendantFonts"] = new PdfArray([descendant])
+        });
+        page.Resources["Font"] = new PdfDictionary { ["F1"] = Helvetica(document), ["F2"] = font };
+        page.SetContent(Encoding.ASCII.GetBytes(
+            "BT /F1 12 Tf 40 700 Td (A line of readable text.) Tj ET\n"
+            + "BT /F2 12 Tf 40 650 Td <00410042> Tj ET\n"));
+        return document.ToArray();
+    }
+
+    /// <summary>
     ///     Gets the PNG the image fixtures embed.
     /// </summary>
     /// <returns>A fresh copy of the PNG bytes.</returns>
@@ -443,6 +657,36 @@ public static class PdfFidelityFixtures
         }
 
         return item;
+    }
+
+    /// <summary>
+    ///     Adds a Helvetica font whose encoding maps some codes to named glyphs.
+    /// </summary>
+    /// <param name="document">The document to add the font to.</param>
+    /// <param name="differences">The codes and the glyph names they map to.</param>
+    /// <returns>The reference of the font dictionary.</returns>
+    /// <remarks>Side effect: adds the font object.</remarks>
+    private static PdfReference DifferencesFont(PdfDocument document, (int Code, string Glyph)[] differences)
+    {
+        var entries = new List<PdfObject>();
+        foreach (var (code, glyph) in differences)
+        {
+            entries.Add(new PdfInteger(code));
+            entries.Add(PdfName.Of(glyph));
+        }
+
+        return document.AddObject(new PdfDictionary
+        {
+            ["Type"] = PdfName.Of("Font"),
+            ["Subtype"] = PdfName.Of("Type1"),
+            ["BaseFont"] = PdfName.Of("Helvetica"),
+            ["Encoding"] = new PdfDictionary
+            {
+                ["Type"] = PdfName.Of("Encoding"),
+                ["BaseEncoding"] = PdfName.Of("WinAnsiEncoding"),
+                ["Differences"] = new PdfArray(entries)
+            }
+        });
     }
 
     /// <summary>

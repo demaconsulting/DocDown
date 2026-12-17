@@ -119,8 +119,12 @@ words:
   # file tokens (the PDF parser, layout analysis, and CJK CMap add-on, CanvasNet.Svg, and the System.Numerics.Tensors
   # package CanvasNet brings), British 'Neighbour' (quoted in Word design prose), and the
   # solution-file extension.
+  # PDF glyph names the fidelity fixtures map codes to (a combining acute accent and a superscript two), and
+  # PdfKit's Dehyphenate block-text option.
+  - acutecomb
   - canvasnetsvg
   - CCITT
+  - Dehyphenate
   - Flate
   - JBIG
   - Neighbour
@@ -130,6 +134,7 @@ words:
   - rasterizing
   - slnx
   - systemnumericstensors
+  - twosuperior
   - YCCK
   # Increment 4 (DemaConsulting.DocDown.Tool): the TestResults OTS item's package/file token
   - testresults

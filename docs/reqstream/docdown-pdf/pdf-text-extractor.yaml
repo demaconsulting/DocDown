@@ -1,9 +1,11 @@
 ---
 # Software Unit Requirements for PdfTextExtractor
 #
-# PdfTextExtractor turns a page's positioned glyphs into markdown paragraphs in reading order,
-# places the links to that page's images, marks page boundaries, reports text structure counts
-# from the same rendering pass, and names any page whose text a limit cut short.
+# PdfTextExtractor runs PdfKit's layout analysis over the selected pages and turns it into markdown in
+# reading order: headings, paragraphs (joined across a column break), tables and lists (written by
+# PdfRegionWriter), and the links to each page's images (at the figure that draws them). It leaves
+# hidden text and page decorations out, cleans the text, marks page boundaries, reports the counts it
+# wrote, and records the notes that say what it left out or could not read faithfully.
 #
 # SUPERSEDED REQUIREMENT: DocDownPdf-PdfTextExtractor-ReportsNoTextLayer
 # required the unit to report a separate no-text-layer condition. It is superseded, not satisfied,
@@ -155,6 +157,60 @@ sections:
               - DocDown-OTS-PdfKitLayout-ContentKind
             tests:
               - PdfTextExtractor_Extract_ScannedPageWithoutTextLayer_NotesNoOcr
+
+          - id: DocDownPdf-PdfTextExtractor-OmitsDecorations
+            title: >-
+              PdfTextExtractor shall write none of the page decorations PdfKit sets apart — running
+              headers, footers, page numbers, margin text, and artifacts — and record one plain note for
+              the document counting the decoration blocks left out.
+            justification: |
+              Decorations repeat on every page and are not document text; one note for the document
+              keeps the omission observable without flooding the record.
+            children:
+              - DocDown-OTS-PdfKitLayout-Decorations
+            tests:
+              - PdfTextExtractor_Extract_ArtifactMarkedText_OmitsItAndCountsItAsDecoration
+              - PdfTextExtractor_Extract_RunningHeaderAndFooter_OmitsDecorationsWithOneNote
+
+          - id: DocDownPdf-PdfTextExtractor-JoinsColumnContinuations
+            title: >-
+              PdfTextExtractor shall join a block with the later parts of the same paragraph that PdfKit
+              links to it on the same page, and shall not join a part on another page.
+            justification: |
+              A column break splits a paragraph a reader reads as one; a page break is kept, so text
+              stays under the page marker of the page it is on.
+            children:
+              - DocDown-OTS-PdfKitLayout-Continuations
+            tests:
+              - PdfTextExtractor_Extract_TwoColumnContinuation_JoinsParagraph
+              - PdfTextExtractor_Extract_PageBreakContinuation_KeepsPartsOnTheirPages
+
+          - id: DocDownPdf-PdfTextExtractor-CleansText
+            title: >-
+              PdfTextExtractor shall join a block's lines into one paragraph, removing the hyphen of a
+              word broken at a line end, expand ligature characters, and normalize the text to NFC.
+            justification: |
+              Ligatures and decomposed accents make words unsearchable and line-end hyphens split
+              them; NFC composes accents without folding compatibility characters such as superscripts.
+            children:
+              - DocDown-OTS-PdfKitLayout-BlockText
+            tests:
+              - PdfTextExtractor_Extract_LigatureAccentAndSuperscript_CleansTextToNfc
+              - PdfTextExtractor_Extract_LineEndHyphens_JoinsBrokenWordsAndKeepsCompounds
+              - PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansRebuiltText
+
+          - id: DocDownPdf-PdfTextExtractor-NotesUnreadableGlyphs
+            title: >-
+              PdfTextExtractor shall record, for each page with private-use characters or glyphs without
+              a Unicode mapping, one plain note counting them.
+            justification: |
+              The text written for such characters may be missing or wrong while looking ordinary;
+              PdfKit's page statistics count them exactly.
+            children:
+              - DocDown-OTS-PdfKitLayout-Statistics
+            tests:
+              - PdfTextExtractor_Extract_PrivateUseText_NotesCount
+              - PdfTextExtractor_Extract_UnmappedGlyphs_NotesCount
 
           - id: DocDownPdf-PdfTextExtractor-RendersRegionsInReadingOrder
             title: >-
