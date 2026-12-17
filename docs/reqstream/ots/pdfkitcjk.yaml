@@ -1,0 +1,37 @@
+---
+# PdfKit.CJK OTS Software Requirements
+#
+# Requirements for DemaConsulting.PdfKit.CJK, the add-on that supplies PdfKit with the predefined
+# Chinese, Japanese, and Korean CMaps and the CID to Unicode maps of the Adobe CJK character
+# collections. It is a runtime library shipped to consumers of DemaConsulting.DocDown.Pdf, so its
+# evidence comes from the DocDown tests that extract text through it.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: PdfKit.CJK Requirements
+        requirements:
+          - id: DocDown-OTS-PdfKitCjk
+            title: PdfKit.CJK shall supply its predefined CJK CMaps to PdfKit through a fully managed API.
+            justification: |
+              DemaConsulting.DocDown.Pdf ships this package to every consumer, so its managed-only
+              promise (DocDownPdf-ManagedOnly) depends on the package being managed with no native
+              asset.
+            tags: [ots]
+            tests:
+              - PdfDocumentExtractor_ExtractAsync_CjkPredefinedCMapFont_ExtractsText
+              - DocDownTool_Package_CarriesNoNativeAssets
+
+          - id: DocDown-OTS-PdfKitCjk-PredefinedCMaps
+            title: >-
+              PdfKit.CJK shall, once registered, let PdfKit read the text of a CID-keyed font that names
+              a predefined CJK CMap and carries no ToUnicode map.
+            justification: |
+              Many Chinese, Japanese, and Korean PDFs draw their text with a CID font that relies on a
+              predefined CMap such as UniJIS-UCS2-H instead of a ToUnicode map. Without the CMap and
+              the character collection's CID to Unicode map that text has no Unicode value and would be
+              missing from the extracted content.
+            tags: [ots]
+            tests:
+              - PdfDocumentExtractor_ExtractAsync_CjkPredefinedCMapFont_ExtractsText
+              - DocDownPdf_Extract_CjkPredefinedCMapText_ExtractsText

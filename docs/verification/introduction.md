@@ -212,6 +212,8 @@ The following runtime OTS items, shipped with the packages, are also covered:
   DemaConsulting.DocDown.Pdf.Rendering test suites rather than from a pipeline stage
 - **PdfKit.Layout** — managed PDF layout analysis, verified by transitive evidence from the
   DemaConsulting.DocDown.Pdf text-extraction tests rather than from a pipeline stage
+- **PdfKit.CJK** — predefined CJK CMaps for PdfKit, verified by transitive evidence from the
+  DemaConsulting.DocDown.Pdf CJK text-extraction tests and the inspection of the shipped tool package
 - **System.IO.Packaging** — managed OPC container reader, verified by direct evidence from the
   DemaConsulting.DocDown.Office Visio package-reader and Word extraction tests
 - **System.Numerics.Tensors** — Microsoft vector-math library CanvasNet depends on, verified by

@@ -32,7 +32,8 @@ image delegation, and text delegation are exercised against genuine parser behav
 Per IEC 62304 Section 5.5.2, a `PdfDocumentExtractor` unit test run passes when the documented identity, display name,
 supported format, and priority are stable; when the availability probe is cheap, side-effect free, non-throwing, and
 always available for the managed backend; when document information and PDF document metadata are reported from the
-source document; when parser and page-rendering environment facts are recorded; when a requested page range restricts
+source document; when the text of a CID font that names a predefined CJK CMap and has no ToUnicode map is extracted;
+when parser and page-rendering environment facts are recorded; when a requested page range restricts
 both the extraction and the reviewer comments reported from it; when reviewer annotations are reported as review
 comments located by page and an annotation-free document reports none; when the content inventory reports factual zero
 counts for text-free or page-less inputs; when parser faults, including a missing password, propagate for Core to
@@ -54,6 +55,14 @@ partial extraction, or I/O performed by the availability probe is a failure.
 
 Proves the extractor's identity, display name, supported format, and priority match the documented
 surface. Evidence for `DocDownPdf-PdfDocumentExtractor-DescribesSupportedContract`.
+
+#### Predefined CJK CMaps are registered before pages are read
+
+**Test**: `PdfDocumentExtractor_ExtractAsync_CjkPredefinedCMapFont_ExtractsText`
+
+A page whose Japanese line is drawn with a CID font that names `UniJIS-UCS2-H` and has no ToUnicode map is extracted
+with that text in the content, no replacement character, and no note, which is possible only when the predefined
+CMaps were registered before the page was read. Evidence for `DocDownPdf-PdfDocumentExtractor-RegistersCjkCMaps`.
 
 #### The availability probe is unconditional, cheap, and side-effect free
 

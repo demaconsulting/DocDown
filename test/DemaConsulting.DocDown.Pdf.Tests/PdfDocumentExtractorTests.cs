@@ -308,6 +308,30 @@ public class PdfDocumentExtractorTests
     }
 
     /// <summary>
+    ///     Proves the text of a CID font that uses a predefined CJK CMap and has no ToUnicode map is
+    ///     extracted through the registered CJK CMaps.
+    /// </summary>
+    /// <remarks>
+    ///     The font names <c>UniJIS-UCS2-H</c> and carries no ToUnicode map, so only the predefined
+    ///     CMap and the Adobe-Japan1 CID to Unicode map can turn its codes into text.
+    /// </remarks>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_CjkPredefinedCMapFont_ExtractsText()
+    {
+        // Arrange: a page whose Japanese line is drawn with a predefined-CMap CID font
+        var sink = new RecordingSink();
+
+        // Act: extract the document
+        await ExtractAsync(PdfFidelityFixtures.WithCjkPredefinedCMapText(), sink);
+
+        // Assert: the Japanese text is in the content, and no glyph was left without text
+        var content = Assert.Single(sink.ContentWrites);
+        Assert.Contains(PdfFidelityFixtures.CjkText, content, StringComparison.Ordinal);
+        Assert.DoesNotContain('\uFFFD', content);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
     ///     Proves a document with no pages completes with explicit zero-count inventory rather than throwing.
     /// </summary>
     [Fact]

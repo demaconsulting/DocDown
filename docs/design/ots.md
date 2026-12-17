@@ -19,8 +19,8 @@ the `api/` folder of each library's NuGet package. It is the tool that is absent
 artifact, not its product.
 
 **PdfKit, the CanvasNet family, the Open XML SDK, TestResults, and HelpCards are the exceptions, and deliberately so.**
-PdfKit (`PdfKit.Core` and `PdfKit.Layout`) is the runtime PDF parser and layout analysis that
-`DemaConsulting.DocDown.Pdf` depends on and that therefore flows to consumers of that package, together with
+PdfKit (`PdfKit.Core`, `PdfKit.Layout`, and the `PdfKit.CJK` CMap add-on) is the runtime PDF parser and layout analysis
+that `DemaConsulting.DocDown.Pdf` depends on and that therefore flows to consumers of that package, together with
 CanvasNet.Pdf's single-image decoder and CanvasNet; CanvasNet.Pdf, CanvasNet.Pptx, CanvasNet.Vsdx, and CanvasNet (with
 CanvasNet.Charts and CanvasNet.Svg, which CanvasNet.Pptx draws slide charts and SVG pictures with, and PdfKit.Core,
 which the PDF renderer opens documents with) are the fully-managed runtime libraries the optional rendering packages
@@ -67,6 +67,7 @@ OTS items fall into two categories:
 | CanvasNet.Vsdx | Visio rendering | Fully-managed Visio rasterization API |
 | HelpCards | Tool | Built-in help library: serves `docdown help` from embedded cards |
 | Open XML SDK | Office | Reads Word, Excel, and PowerPoint documents |
+| PdfKit.CJK | Pdf | Predefined CJK CMaps for CID fonts without a ToUnicode map |
 | PdfKit.Core | Pdf; Pdf rendering | Parses PDFs: pages, metadata, annotations, images |
 | PdfKit.Layout | Pdf | Words, blocks, reading order, and tagged headings |
 | System.IO.Packaging | Office | Opens an Office document's OPC container |

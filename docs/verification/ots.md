@@ -10,7 +10,7 @@ and pipeline-evidence-based verification (where a passing CI pipeline run, havin
 validated the expected output at each stage, constitutes proof that the tool executed correctly).
 
 **PdfKit, the CanvasNet family, the Open XML SDK, TestResults, and HelpCards are verified differently,
-and deliberately so.** None is a pipeline stage. PdfKit.Core and PdfKit.Layout are runtime libraries on the
+and deliberately so.** None is a pipeline stage. PdfKit.Core, PdfKit.Layout, and PdfKit.CJK are runtime libraries on the
 critical path of every `DemaConsulting.DocDown.Pdf` extraction, so their evidence is transitive from the extraction
 test suite. CanvasNet.Pdf, CanvasNet.Pptx, CanvasNet.Vsdx, and CanvasNet are on the critical path of every rendered
 page (and CanvasNet.Pdf and CanvasNet of every decoded embedded image), so their evidence is transitive from the Pdf
@@ -47,6 +47,7 @@ test scenarios. OTS tools are verified by the evidence they produce in CI: their
 | CanvasNet.Vsdx | Transitive: Visio rendering tests; tool package inspection |
 | HelpCards | Integration evidence from the DemaConsulting.DocDown.Tool help tests |
 | Open XML SDK | Transitive evidence from the Word, Excel and PowerPoint test suites |
+| PdfKit.CJK | Transitive: Pdf CJK text-extraction tests; tool package inspection |
 | PdfKit.Core | Transitive: Pdf tests and Pdf.Rendering page-count tests; tool package inspection |
 | PdfKit.Layout | Transitive: Pdf text-extraction tests; tool package inspection |
 | System.IO.Packaging | Direct evidence from the Visio package-reader and Word extraction tests |

@@ -76,6 +76,8 @@ Per IEC 62304 Section 5.7.2, a system-level `DemaConsulting.DocDown.Pdf` test ru
 - Text drawn in an order other than reading order (two columns painted interleaved) is written in
   reading order, and a page cut short by a text-extraction limit keeps its text so far and is named
   in a note.
+- Chinese, Japanese, or Korean text drawn with a CID font that names a predefined CJK CMap and has no
+  ToUnicode map is written to the content document.
 - An unreadable document information dictionary leaves the content extracted, the metadata absent,
   and a note explaining why.
 - Every extraction scenario writes the standard layout the consumer expects.
@@ -125,6 +127,13 @@ Proves a page whose content stream paints the two columns interleaved, right col
 written as the whole left column then the whole right column, each top to bottom. Paint-order output
 would start with the right column and alternate, so this scenario can only pass when reading order
 is recovered. Evidence for `DocDownPdf-TextContent`.
+
+### CJK text of a predefined-CMap font without a ToUnicode map is extracted
+
+**Test**: `DocDownPdf_Extract_CjkPredefinedCMapText_ExtractsText`
+
+Proves a page whose Japanese line is drawn with a CID font that names `UniJIS-UCS2-H` and carries no ToUnicode map
+is written to `content.md` with that text and no note. Evidence for `DocDownPdf-CjkText`.
 
 ### A page cut short by a text-extraction limit is named in a note
 

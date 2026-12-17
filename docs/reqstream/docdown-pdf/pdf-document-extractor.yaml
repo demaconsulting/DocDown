@@ -55,6 +55,19 @@ sections:
             tests:
               - PdfDocumentExtractor_ProbeAvailability_ManagedOnlyBackend_ReportsAvailableWithoutIo
 
+          - id: DocDownPdf-PdfDocumentExtractor-RegistersCjkCMaps
+            title: >-
+              PdfDocumentExtractor shall register the predefined CJK CMaps with the PDF parser before
+              it reads any page.
+            justification: |
+              The parser can decode a CID font that names a predefined CJK CMap and has no ToUnicode
+              map only when the CMaps are registered. Registering them explicitly, rather than relying
+              on the parser discovering the add-on by reflection, keeps that text readable in a
+              trimmed, single-file, or ahead-of-time compiled host.
+            children:
+              - DocDown-OTS-PdfKitCjk-PredefinedCMaps
+            tests:
+              - PdfDocumentExtractor_ExtractAsync_CjkPredefinedCMapFont_ExtractsText
           - id: DocDownPdf-PdfDocumentExtractor-ReportsDocumentInfo
             title: >-
               PdfDocumentExtractor shall report the document's declared title and author and its page

@@ -105,6 +105,7 @@ input-files:
   - docs/verification/ots/openxml.md
   - docs/verification/ots/pdfkitcore.md
   - docs/verification/ots/pdfkitlayout.md
+  - docs/verification/ots/pdfkitcjk.md
   - docs/verification/ots/systemiopackaging.md
   - docs/verification/ots/systemnumericstensors.md
   - docs/verification/ots/testresults.md

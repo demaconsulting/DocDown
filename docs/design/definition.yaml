@@ -108,6 +108,7 @@ input-files:
   - docs/design/ots/openxml.md
   - docs/design/ots/pdfkitcore.md
   - docs/design/ots/pdfkitlayout.md
+  - docs/design/ots/pdfkitcjk.md
   - docs/design/ots/systemiopackaging.md
   - docs/design/ots/systemnumericstensors.md
   - docs/design/ots/testresults.md

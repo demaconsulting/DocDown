@@ -59,7 +59,7 @@
 # cannot read is reported as undecodable rather than written (DocDownPdf-UndecodableImagesUseNotes).
 #
 # PARSER CHANGE: the parser this package is built on is now DEMA Consulting's PdfKit
-# (DemaConsulting.PdfKit.Core and DemaConsulting.PdfKit.Layout), and embedded images are now decoded
+# (DemaConsulting.PdfKit.Core, DemaConsulting.PdfKit.Layout, and DemaConsulting.PdfKit.CJK), and embedded images are now decoded
 # with CanvasNet.Pdf's single-image decoder. The observable behavior is preserved except where a
 # requirement below says otherwise: a JPEG 2000 image is now delivered as a PNG
 # (DocDownPdf-PdfImageExtractor-DecodesJpeg2000ToPng supersedes
@@ -126,6 +126,22 @@ sections:
           - DocDownPdf_Extract_SimpleTextPdf_ProducesContractLayout
           - DocDownPdf_Extract_MultiPagePdf_ReportsPageCountAndAllText
           - DocDownPdf_Extract_TwoColumnPdfDrawnOutOfOrder_WritesColumnsInReadingOrder
+
+      - id: DocDownPdf-CjkText
+        title: >-
+          The system shall extract the text of a Chinese, Japanese, or Korean font that names a
+          predefined CJK CMap and carries no ToUnicode map.
+        tags: [system]
+        justification: |
+          Many CJK PDFs draw their text with a CID-keyed font that relies on a predefined CMap rather
+          than a ToUnicode map. Without the predefined CMaps that text has no Unicode value, so a
+          consumer would receive a document whose main text is silently missing.
+        children:
+          - DocDownPdf-PdfDocumentExtractor-RegistersCjkCMaps
+          - DocDown-OTS-PdfKitCjk
+          - DocDown-OTS-PdfKitCjk-PredefinedCMaps
+        tests:
+          - DocDownPdf_Extract_CjkPredefinedCMapText_ExtractsText
 
       - id: DocDownPdf-TruncatedPageTextUsesNote
         title: >-

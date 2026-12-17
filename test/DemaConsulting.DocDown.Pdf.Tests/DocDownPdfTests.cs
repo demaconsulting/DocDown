@@ -93,6 +93,30 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves Japanese text drawn with a CID font that uses a predefined CJK CMap and has no
+    ///     ToUnicode map reaches content.md.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_CjkPredefinedCMapText_ExtractsText()
+    {
+        // Arrange: a page whose Japanese line can only be read through the predefined CJK CMaps
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "cjk.pdf", PdfFidelityFixtures.WithCjkPredefinedCMapText());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the Japanese text is in content.md and the run needed no note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Empty(result.Notes);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfFidelityFixtures.CjkText, content, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves a page whose two columns are drawn interleaved, right column first, is written
     ///     column by column in reading order.
     /// </summary>

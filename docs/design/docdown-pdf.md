@@ -77,6 +77,8 @@ Additional interface constraints:
   PNG-compatible image's stored data into a PNG file. See *PdfKit.Core* in the OTS integration design.
 - **PdfKit.Layout** (OTS) - word, block, and reading-order analysis and the heading levels of tagged
   structure. See *PdfKit.Layout* in the OTS integration design.
+- **PdfKit.CJK** (OTS) - the predefined CJK CMaps, registered explicitly so the text of a CID font that
+  has no ToUnicode map can be read. See *PdfKit.CJK* in the OTS integration design.
 - **CanvasNet.Pdf** (OTS) - `PdfImageDecoder`, which decodes one embedded image to a PNG or passes a
   faithful JPEG through. See *CanvasNet.Pdf* in the OTS integration design.
 - **CanvasNet** (OTS) - the pixel and codec foundation of the image decoder. See *CanvasNet*.

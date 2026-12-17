@@ -203,6 +203,8 @@ The following runtime OTS items, shipped with the packages, are also covered:
   DemaConsulting.DocDown.Pdf.Rendering shipped to consumers rather than a build-time tool
 - **PdfKit.Layout** — managed PDF layout analysis (words, blocks, reading order, tagged headings), a
   runtime dependency of DemaConsulting.DocDown.Pdf
+- **PdfKit.CJK** — predefined Chinese, Japanese, and Korean CMaps for PdfKit, a runtime dependency of
+  DemaConsulting.DocDown.Pdf that lets it read CID fonts without a ToUnicode map
 - **System.IO.Packaging** — managed Open Packaging Conventions container reader, referenced and
   called directly by DemaConsulting.DocDown.Office to open an Office document's container
 - **System.Numerics.Tensors** — Microsoft vector-math library CanvasNet depends on, shipped transitively

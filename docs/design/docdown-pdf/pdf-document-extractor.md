@@ -40,7 +40,8 @@ The instance is immutable after construction. All run-specific facts live in loc
   `ExtractorAvailability.Available()` unconditionally. Precondition: none. Postcondition: performs
   no I/O, does not open the document, does not throw, and reports no rendered-page support.
 - **`ValueTask<ExtractionOutcome> ExtractAsync(DocumentSource source, IExtractionContext context)`**
-  - reports environment facts, buffers the source, opens the PDF through `OpenDocument`, selects the requested pages,
+  - registers the predefined CJK CMaps (`RegisterCjkCMaps`), reports environment facts, buffers the source, opens the
+  PDF through `OpenDocument`, selects the requested pages,
   reports document information and document metadata, delegates image extraction and then text
   rendering, writes the markdown, reports the content inventory, reports the reviewer comments the
   selected pages carry, records the repair note through `ReportRepairNote` as its last step (PdfKit
@@ -93,6 +94,11 @@ The instance is immutable after construction. All run-specific facts live in loc
 - **`DescribeIssues`** (private) - quotes `PdfDocument.Issues` for the failure message and the repair
   note: each message with its closing full stop dropped, joined with semicolons, bounded to
   `MaxQuotedIssues` (five) with the remainder counted; empty when PdfKit recorded none.
+- **`RegisterCjkCMaps`** (private) - calls `PdfKitCjk.Register()` so a CID font that names a predefined CJK CMap
+  and has no ToUnicode map is decoded. `PdfKit.Core` would otherwise load the add-on by reflection the first time it
+  needs a predefined CMap, which a trimmed, single-file, or ahead-of-time compiled host can defeat; PdfKit documents a
+  repeated registration as harmless, so it is called at the start of every extraction and of the parse self-test,
+  with no once-only guard.
 - **`ReadSourceAsync`** (private) - buffers the source into memory so stream-backed and file-backed
   sources behave the same way to the parser.
 - **`SelectPages`** (private) - filters the document's pages by the requested inclusive page range
@@ -158,6 +164,7 @@ The self-test cases are the exception to the throw-through rule. Each case conve
 
 - **PdfImageExtractor**, **PdfTextExtractor**, and **PdfAnnotationExtractor** - the delegated unit
   work.
+- **PdfKit.CJK** (OTS) - `PdfKitCjk.Register()`, the explicit registration of the predefined CJK CMaps.
 - **PdfKit.Core** (OTS) - document opening and repair, page access, the PDF document-information
   dictionary, the parser exceptions, and the raw-letter text extraction the self-test uses.
 - **DemaConsulting.DocDown.Core** - `IDocumentExtractor`, `ISelfValidating`, `IExtractionContext`,

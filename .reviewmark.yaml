@@ -437,6 +437,7 @@ reviews:
       - "test/DemaConsulting.DocDown.Pdf.Tests/DocDownPdfTests.cs"          # integration tests
       - "test/DemaConsulting.DocDown.Pdf.Tests/PdfGoldenTests.cs"           # golden summary tests
       - "test/DemaConsulting.DocDown.Pdf.Tests/TestData/PdfFixtures.cs"     # generated test fixtures
+      - "test/DemaConsulting.DocDown.Pdf.Tests/TestData/PdfFidelityFixtures.cs"  # generated fidelity fixtures
       - "test/DemaConsulting.DocDown.Pdf.Tests/TestData/PngChunks.cs"       # test PNG chunk reader
       - "src/DemaConsulting.DocDown.Pdf/NamespaceDoc.cs"                    # namespace documentation
 
@@ -1907,6 +1908,14 @@ reviews:
       - "docs/reqstream/ots/pdfkitlayout.yaml"                             # OTS requirements
       - "docs/design/ots/pdfkitlayout.md"                                  # OTS integration design
       - "docs/verification/ots/pdfkitlayout.md"                            # OTS verification
+
+  # OTS-PdfKitCjk Review (one per OTS item)
+  - id: OTS-PdfKitCjk
+    title: Review that PdfKit.CJK Provides Required Functionality
+    paths:
+      - "docs/reqstream/ots/pdfkitcjk.yaml"                                # OTS requirements
+      - "docs/design/ots/pdfkitcjk.md"                                     # OTS integration design
+      - "docs/verification/ots/pdfkitcjk.md"                               # OTS verification
 
   # OTS-CanvasNetPdf Review (one per OTS item)
   - id: OTS-CanvasNetPdf

@@ -1,6 +1,7 @@
 using System.Globalization;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.PdfKit;
+using DemaConsulting.PdfKit.CJK;
 using DemaConsulting.PdfKit.Objects;
 using PdfKitTextExtractor = DemaConsulting.PdfKit.PdfTextExtractor;
 
@@ -115,6 +116,9 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
         var options = context.Options;
         var cancellationToken = context.CancellationToken;
 
+        // Make the predefined CJK CMaps available before any page is read (see RegisterCjkCMaps)
+        RegisterCjkCMaps();
+
         // Record what parsed this document, and state plainly that page rendering is not on offer
         // here, so the environment block explains the absence rather than omitting it
         sink.ReportEnvironmentFact(new EnvironmentFact("DemaConsulting.DocDown.Pdf", "pdf.parser", "PdfKit (managed)", Available: true));
@@ -173,6 +177,21 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
         new SelfTestCase("pdf.pageRendering", Id, static _ => SelfTestResult.Skipped(
             "This extractor does not render pages; page rendering needs the Pdf.Rendering package."))
     ];
+
+    /// <summary>
+    ///     Registers PdfKit.CJK's predefined CJK CMaps with PdfKit.
+    /// </summary>
+    /// <remarks>
+    ///     A CID-keyed font that names a predefined CJK CMap (such as <c>UniJIS-UCS2-H</c>) or
+    ///     belongs to an Adobe CJK character collection, but carries no ToUnicode map, can only be
+    ///     read as text through those CMaps. PdfKit.Core would try to discover the PdfKit.CJK
+    ///     assembly by reflection the first time it needs one, but a trimmed, single-file, or
+    ///     ahead-of-time compiled host can lose an assembly nothing references statically, so the
+    ///     registration is made explicit here. PdfKit documents a repeated registration as
+    ///     harmless, so calling it at the start of every extraction costs nothing and needs no
+    ///     once-only guard. Side effect: registers a process-wide CMap provider with PdfKit.
+    /// </remarks>
+    private static void RegisterCjkCMaps() => PdfKitCjk.Register();
 
     /// <summary>
     ///     Reads the source document fully into memory.
@@ -613,6 +632,7 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
 
         try
         {
+            RegisterCjkCMaps();
             var bytes = SelfTestProbe.Load(typeof(PdfDocumentExtractor).Assembly, ProbeResourceName);
             using var document = PdfDocument.Open(bytes);
             var letters = document.PageCount > 0

@@ -111,6 +111,7 @@ includes:
   - docs/reqstream/ots/tools/xunit.yaml
   - docs/reqstream/ots/pdfkitcore.yaml
   - docs/reqstream/ots/pdfkitlayout.yaml
+  - docs/reqstream/ots/pdfkitcjk.yaml
   - docs/reqstream/ots/canvasnetpdf.yaml
   - docs/reqstream/ots/canvasnetpptx.yaml
   - docs/reqstream/ots/canvasnetcharts.yaml
