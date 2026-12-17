@@ -301,36 +301,91 @@ public static class PdfFidelityFixtures
     public static byte[] WithRuledTable() => Build("DocDown Ruled Table", content =>
     {
         ShowText(content, "The figures below come from the regional offices.", 12, 40, 760);
-        double[] columns = [40, 200, 360, 520];
-        double[] rows = [720, 695, 670, 645];
-        content.SetLineWidth(0.75);
-        foreach (var x in columns)
-        {
-            content.MoveTo(x, rows[0]).LineTo(x, rows[^1]);
-        }
-
-        foreach (var y in rows)
-        {
-            content.MoveTo(columns[0], y).LineTo(columns[^1], y);
-        }
-
-        content.Stroke();
-        string[][] cells =
-        [
-            ["Office", "Staff", "Code"],
-            ["Berlin", "42", "a|b"],
-            ["Madrid", "17", "c"]
-        ];
-        for (var row = 0; row < cells.Length; row++)
-        {
-            for (var column = 0; column < cells[row].Length; column++)
-            {
-                ShowText(content, cells[row][column], 11, columns[column] + 6, rows[row] - 17);
-            }
-        }
-
+        RuledTable(
+            content,
+            [40, 200, 360, 520],
+            720,
+            [
+                ["Office", "Staff", "Code"],
+                ["Berlin", "42", "a|b"],
+                ["Madrid", "17", "c"]
+            ]);
         ShowText(content, "The paragraph after the table closes the page.", 12, 40, 600);
     });
+
+    /// <summary>
+    ///     Builds a one-page untagged PDF with two separate ruled tables, each between paragraphs.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     Nothing declares either table, so both are found by their ruling lines; the second table
+    ///     has a different column count and a paragraph between them, so they are two tables.
+    /// </remarks>
+    public static byte[] WithTwoRuledTables() => Build("DocDown Two Ruled Tables", content =>
+    {
+        ShowText(content, "The first table lists the offices.", 12, 40, 780);
+        RuledTable(
+            content,
+            [40, 200, 360, 520],
+            750,
+            [
+                ["Office", "Staff", "Code"],
+                ["Berlin", "42", "a"],
+                ["Madrid", "17", "c"]
+            ]);
+        ShowText(content, "The second table lists the products.", 12, 40, 620);
+        RuledTable(
+            content,
+            [40, 260, 480],
+            590,
+            [
+                ["Product", "Price"],
+                ["Filter", "12"],
+                ["Cover", "30"]
+            ]);
+        ShowText(content, "The paragraph after the tables closes the page.", 12, 40, 460);
+    });
+
+    /// <summary>
+    ///     Builds a two-page untagged PDF with one ruled table on each page, each between paragraphs.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The table on page one is followed by a paragraph and the table on page two is preceded by
+    ///     one and has a different column count, so neither continues the other: they are two tables.
+    /// </remarks>
+    public static byte[] WithRuledTablesOnTwoPages()
+    {
+        using var document = NewDocument("DocDown Ruled Tables On Two Pages");
+        var first = document.AddPage(PdfPageSize.A4).BeginContent();
+        ShowText(first, "The first table lists the offices.", 12, 40, 780);
+        RuledTable(
+            first,
+            [40, 200, 360, 520],
+            750,
+            [
+                ["Office", "Staff", "Code"],
+                ["Berlin", "42", "a"],
+                ["Madrid", "17", "c"]
+            ]);
+        ShowText(first, "The paragraph after the first table.", 12, 40, 620);
+        first.Finish();
+
+        var second = document.AddPage(PdfPageSize.A4).BeginContent();
+        ShowText(second, "The second table lists the products.", 12, 40, 780);
+        RuledTable(
+            second,
+            [40, 260, 480],
+            750,
+            [
+                ["Product", "Price"],
+                ["Filter", "12"],
+                ["Cover", "30"]
+            ]);
+        ShowText(second, "The paragraph after the second table.", 12, 40, 620);
+        second.Finish();
+        return document.ToArray();
+    }
 
     /// <summary>
     ///     Builds a one-page tagged PDF with a lettered list whose second item holds a nested bulleted
@@ -765,6 +820,38 @@ public static class PdfFidelityFixtures
         ["BaseFont"] = PdfName.Of("Helvetica"),
         ["Encoding"] = PdfName.Of("WinAnsiEncoding")
     });
+
+    /// <summary>
+    ///     Draws a ruled table: a stroked grid of rows 25 points high with one line of text per cell.
+    /// </summary>
+    /// <param name="content">The content stream to draw into.</param>
+    /// <param name="columns">The x coordinates of the vertical rulings, left to right, in points.</param>
+    /// <param name="top">The y coordinate of the top ruling, in points.</param>
+    /// <param name="cells">The cell texts, row by row; each row has one text per column.</param>
+    /// <remarks>Side effect: draws.</remarks>
+    internal static void RuledTable(PdfContentBuilder content, double[] columns, double top, string[][] cells)
+    {
+        var rows = Enumerable.Range(0, cells.Length + 1).Select(index => top - (index * 25.0)).ToArray();
+        content.SetLineWidth(0.75);
+        foreach (var x in columns)
+        {
+            content.MoveTo(x, rows[0]).LineTo(x, rows[^1]);
+        }
+
+        foreach (var y in rows)
+        {
+            content.MoveTo(columns[0], y).LineTo(columns[^1], y);
+        }
+
+        content.Stroke();
+        for (var row = 0; row < cells.Length; row++)
+        {
+            for (var column = 0; column < cells[row].Length; column++)
+            {
+                ShowText(content, cells[row][column], 11, columns[column] + 6, rows[row] - 17);
+            }
+        }
+    }
 
     /// <summary>
     ///     Builds a one-page A4 document with fixed metadata from a content-drawing callback.

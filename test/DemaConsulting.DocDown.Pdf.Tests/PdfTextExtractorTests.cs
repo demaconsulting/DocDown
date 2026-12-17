@@ -1104,6 +1104,103 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
+    ///     Proves two untagged tables on one page are counted as two tables.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_TwoRuledTablesOnOnePage_CountsTwoTables()
+    {
+        // Arrange: one page with two separate ruled tables
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithTwoRuledTables());
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: both tables are written and each is counted
+        Assert.Contains("| Office | Staff | Code |", result.Markdown, StringComparison.Ordinal);
+        Assert.Contains("| Product | Price |", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(2, result.TableCount);
+    }
+
+    /// <summary>
+    ///     Proves untagged tables on two pages are counted as two tables.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_RuledTablesOnTwoPages_CountsTwoTables()
+    {
+        // Arrange: two pages, each with its own ruled table
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithRuledTablesOnTwoPages());
+
+        // Act: render both pages
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: both tables are written and each is counted
+        Assert.Contains("| Office | Staff | Code |", result.Markdown, StringComparison.Ordinal);
+        Assert.Contains("| Product | Price |", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(2, result.TableCount);
+    }
+
+    /// <summary>
+    ///     Proves a tagged table that continues onto the next page is counted once.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_TaggedTableAcrossPages_CountsOneTable()
+    {
+        // Arrange: one tagged table whose rows are split over two pages
+        using var document = PdfFixtures.Open(PdfContainmentFixtures.WithTaggedTableAcrossPages());
+
+        // Act: render both pages
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: the rows of both pages are written, and the table is counted once
+        Assert.Contains("Berlin", result.Markdown, StringComparison.Ordinal);
+        Assert.Contains("Oslo", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(1, result.TableCount);
+    }
+
+    /// <summary>
+    ///     Proves the parts of one tagged table on two pages share one key, while a different tagged
+    ///     table does not.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_TableKey_TaggedTableOnTwoPages_SharesOneKey()
+    {
+        // Arrange: the same structure path on pages one and two, and another table's path
+        const string path = "0/1";
+
+        // Act: key both parts and the other table
+        var firstPart = PdfTextExtractor.TableKey(PdfLayoutSource.Structure, path, 0, 3);
+        var secondPart = PdfTextExtractor.TableKey(PdfLayoutSource.Structure, path, 1, 0);
+        var other = PdfTextExtractor.TableKey(PdfLayoutSource.Structure, "0/2", 1, 5);
+
+        // Assert: the parts share a key, the other table has its own
+        Assert.Equal(firstPart, secondPart);
+        Assert.NotEqual(firstPart, other);
+    }
+
+    /// <summary>
+    ///     Proves untagged tables with no structure path get one key per region, on one page and on
+    ///     different pages, and never collide with a tagged table's key.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_TableKey_UntaggedTablesWithoutPath_GetDistinctKeys()
+    {
+        // Arrange: two pathless geometric tables on page one, one on page two, and a tagged table
+        string[] keys =
+        [
+            PdfTextExtractor.TableKey(PdfLayoutSource.Geometry, string.Empty, 0, 2),
+            PdfTextExtractor.TableKey(PdfLayoutSource.Geometry, string.Empty, 0, 9),
+            PdfTextExtractor.TableKey(PdfLayoutSource.Geometry, null, 1, 2),
+            PdfTextExtractor.TableKey(PdfLayoutSource.Structure, string.Empty, 0, 2)
+        ];
+
+        // Act: count the distinct keys
+        var distinct = keys.Distinct(StringComparer.Ordinal).Count();
+
+        // Assert: every table has its own key
+        Assert.Equal(keys.Length, distinct);
+    }
+
+    /// <summary>
     ///     Proves lists are written as markdown lists in reading order and their items counted.
     /// </summary>
     [Fact]

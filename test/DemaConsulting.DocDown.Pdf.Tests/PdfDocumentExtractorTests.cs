@@ -336,17 +336,24 @@ public class PdfDocumentExtractorTests
     [Fact]
     public async Task PdfDocumentExtractor_ExtractAsync_TablesAndLists_InventoriesTablesAndListItems()
     {
-        // Arrange: a document with one ruled table, and one with two lists of three items each
+        // Arrange: a document with one ruled table, one with two ruled tables on a page, one with a
+        // ruled table on each of two pages, and one with two lists of three items each
         var tableSink = new RecordingSink();
+        var twoTablesSink = new RecordingSink();
+        var twoPagesSink = new RecordingSink();
         var listSink = new RecordingSink();
 
-        // Act: extract both
+        // Act: extract them all
         await ExtractAsync(PdfFidelityFixtures.WithRuledTable(), tableSink);
+        await ExtractAsync(PdfFidelityFixtures.WithTwoRuledTables(), twoTablesSink);
+        await ExtractAsync(PdfFidelityFixtures.WithRuledTablesOnTwoPages(), twoPagesSink);
         await ExtractAsync(PdfFidelityFixtures.WithUntaggedLists(), listSink);
 
-        // Assert: one table, and six list items
+        // Assert: one table, two tables, two tables, and six list items
         Assert.Equal(1, Assert.Single(tableSink.ContentFeatures, feature => feature.Label == "tables").Count);
         Assert.Equal(0, Assert.Single(tableSink.ContentFeatures, feature => feature.Label == "list items").Count);
+        Assert.Equal(2, Assert.Single(twoTablesSink.ContentFeatures, feature => feature.Label == "tables").Count);
+        Assert.Equal(2, Assert.Single(twoPagesSink.ContentFeatures, feature => feature.Label == "tables").Count);
         Assert.Equal(6, Assert.Single(listSink.ContentFeatures, feature => feature.Label == "list items").Count);
         Assert.Equal(0, Assert.Single(listSink.ContentFeatures, feature => feature.Label == "tables").Count);
     }

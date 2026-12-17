@@ -350,6 +350,38 @@ public static class PdfContainmentFixtures
         });
 
     /// <summary>
+    ///     Builds a two-page tagged PDF with one table whose header and first row are on page one and
+    ///     whose last two rows are on page two.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     One <c>/Table</c> structure element holds every row, so the parts on the two pages are one
+    ///     table that continues across the page break.
+    /// </remarks>
+    public static byte[] WithTaggedTableAcrossPages()
+    {
+        using var document = PdfFidelityFixtures.NewDocument("DocDown Tagged Table Across Pages");
+        var firstPage = document.AddPage(PdfPageSize.A4);
+        var secondPage = document.AddPage(PdfPageSize.A4);
+        var root = document.StructureBuilder.BeginElement(PdfStandardStructureType.Document);
+        var table = root.BeginChild(PdfStandardStructureType.Table);
+
+        var first = firstPage.BeginContent();
+        Row(first, table, PdfStandardStructureType.TH, 120, "Office", "Staff");
+        Row(first, table, PdfStandardStructureType.TD, 95, "Berlin", "42");
+        first.Finish();
+
+        var second = secondPage.BeginContent();
+        Row(second, table, PdfStandardStructureType.TD, 780, "Madrid", "17");
+        Row(second, table, PdfStandardStructureType.TD, 755, "Oslo", "9");
+        second.Finish();
+
+        table.End();
+        root.End();
+        return document.ToArray();
+    }
+
+    /// <summary>
     ///     Builds a one-page tagged PDF with a figure that declares an alternate description and has
     ///     no caption.
     /// </summary>

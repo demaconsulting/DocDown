@@ -157,9 +157,10 @@ performs no OCR`, and all-zero counts, `hidden characters omitted` among them, f
 
 **Test**: `PdfDocumentExtractor_ExtractAsync_TablesAndLists_InventoriesTablesAndListItems`
 
-Proves a document with one ruled table reports one table and no list item, and a document with two lists of three
-items reports six list items and no table, under the Word backend's `tables` and `list items` labels. Evidence for
-`DocDownPdf-PdfDocumentExtractor-ReportsContentInventory`.
+Proves a document with one ruled table reports one table and no list item, a document with two ruled tables on one
+page and a document with a ruled table on each of two pages each report two tables, and a document with two lists of
+three items reports six list items and no table, under the Word backend's `tables` and `list items` labels. Evidence
+for `DocDownPdf-PdfDocumentExtractor-ReportsContentInventory`.
 
 #### PdfKit's issues are reported once, as aggregated notes
 

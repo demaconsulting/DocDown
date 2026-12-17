@@ -340,13 +340,20 @@ sections:
           - id: DocDownPdf-PdfTextExtractor-ReportsTableAndListCounts
             title: >-
               PdfTextExtractor shall return the number of tables it wrote, a table spanning pages counted
-              once, and the number of list items it wrote.
+              once and every separate table counted on its own, and the number of list items it wrote.
             justification: |
               The content inventory is reported from the same walk that produced the markdown, never
-              from a scan of the output.
+              from a scan of the output. A tagged table is identified by its structure element, which
+              its parts on every page share; an untagged table has no structure element, so it is
+              identified by its own region, and two untagged tables are never merged into one count.
             tests:
               - PdfTextExtractor_Extract_TaggedTable_RendersTableInReadingOrderWithFlattenedNote
               - PdfTextExtractor_Extract_UntaggedLists_RendersListsAndCountsItems
+              - PdfTextExtractor_Extract_TwoRuledTablesOnOnePage_CountsTwoTables
+              - PdfTextExtractor_Extract_RuledTablesOnTwoPages_CountsTwoTables
+              - PdfTextExtractor_Extract_TaggedTableAcrossPages_CountsOneTable
+              - PdfTextExtractor_TableKey_TaggedTableOnTwoPages_SharesOneKey
+              - PdfTextExtractor_TableKey_UntaggedTablesWithoutPath_GetDistinctKeys
 
           - id: DocDownPdf-PdfTextExtractor-ProvidesFigureText
             title: >-

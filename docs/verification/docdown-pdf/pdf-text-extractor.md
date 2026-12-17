@@ -399,6 +399,20 @@ counted. Evidence for `DocDownPdf-PdfTextExtractor-RendersRegionsInReadingOrder`
 `DocDownPdf-PdfTextExtractor-NotesFlattenedTableCells`, and `DocDownPdf-PdfTextExtractor-ReportsTableAndListCounts`;
 the tagged table is also evidence for `DocDown-OTS-PdfKitLayout-TaggedTables`.
 
+#### Every separate table is counted, and a table spanning pages once
+
+**Tests**: `PdfTextExtractor_Extract_TwoRuledTablesOnOnePage_CountsTwoTables`,
+`PdfTextExtractor_Extract_RuledTablesOnTwoPages_CountsTwoTables`,
+`PdfTextExtractor_Extract_TaggedTableAcrossPages_CountsOneTable`,
+`PdfTextExtractor_TableKey_TaggedTableOnTwoPages_SharesOneKey`,
+`PdfTextExtractor_TableKey_UntaggedTablesWithoutPath_GetDistinctKeys`
+
+Proves two untagged ruled tables on one page, and one on each of two pages, are both written and counted as two
+tables; that one tagged table whose rows are split over two pages is written on both pages and counted once; that
+the parts of a tagged table share one key while another tagged table has its own; and that untagged tables without
+a structure path get one key per region, on one page and across pages, never equal to a tagged table's key.
+Evidence for `DocDownPdf-PdfTextExtractor-ReportsTableAndListCounts`.
+
 #### A figure's caption is keyed by its image, and its link placed at the figure
 
 **Tests**: `PdfTextExtractor_CollectFigureText_CaptionedFigure_KeysCaptionByImageDrawOperation`,

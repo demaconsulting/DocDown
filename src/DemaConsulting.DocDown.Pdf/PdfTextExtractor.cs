@@ -423,7 +423,7 @@ internal static class PdfTextExtractor
         {
             if (regionsByStart.Remove(item.ReadingIndex, out var regions))
             {
-                AppendRegions(markdown, regions, reader, tally);
+                AppendRegions(markdown, page.PageIndex, regions, reader, tally);
             }
 
             if (consumed.Contains(item))
@@ -449,7 +449,7 @@ internal static class PdfTextExtractor
         // A region whose start the walk did not meet is still written rather than lost
         foreach (var regions in regionsByStart.OrderBy(entry => entry.Key).Select(entry => entry.Value))
         {
-            AppendRegions(markdown, regions, reader, tally);
+            AppendRegions(markdown, page.PageIndex, regions, reader, tally);
         }
 
         // An image no figure placed (a scanned page's background, an image inside a table) closes its page
@@ -504,16 +504,18 @@ internal static class PdfTextExtractor
     ///     Appends tables and lists as markdown.
     /// </summary>
     /// <param name="markdown">The builder to append to.</param>
+    /// <param name="pageIndex">The zero-based index of the page the regions are on.</param>
     /// <param name="regions">The regions to append, in reading order.</param>
     /// <param name="reader">The page's visible-text reader.</param>
     /// <param name="tally">The running document counts.</param>
     /// <remarks>
-    ///     A table is counted once however many pages it spans, by its structure path; a region with
-    ///     no visible text writes nothing. Side effect: appends to <paramref name="markdown"/> and
-    ///     updates <paramref name="tally"/>.
+    ///     A table is counted once however many pages it spans, by its <see cref="TableKey"/>; a
+    ///     region with no visible text writes nothing. Side effect: appends to
+    ///     <paramref name="markdown"/> and updates <paramref name="tally"/>.
     /// </remarks>
     private static void AppendRegions(
-        StringBuilder markdown, List<PdfLayoutRegion> regions, PageTextReader reader, DocumentTally tally)
+        StringBuilder markdown, int pageIndex, List<PdfLayoutRegion> regions, PageTextReader reader,
+        DocumentTally tally)
     {
         foreach (var region in regions)
         {
@@ -525,7 +527,8 @@ internal static class PdfTextExtractor
                     if (rendered.Markdown.Length > 0)
                     {
                         markdown.Append(rendered.Markdown).Append('\n');
-                        tally.TablePaths.Add(table.StructurePath);
+                        tally.TableKeys.Add(
+                            TableKey(table.Source, table.StructurePath, pageIndex, table.FirstItemIndex));
                     }
 
                     break;
@@ -545,6 +548,35 @@ internal static class PdfTextExtractor
                     break;
             }
         }
+    }
+
+    /// <summary>
+    ///     Gets the identity a written table is counted by, so the parts of one table count once and
+    ///     separate tables never share a count.
+    /// </summary>
+    /// <param name="source">Where the table comes from: the tagged structure or the page's geometry.</param>
+    /// <param name="structurePath">The table's <see cref="PdfLayoutRegion.StructurePath"/>, which may be empty.</param>
+    /// <param name="pageIndex">The zero-based index of the page the table part is on.</param>
+    /// <param name="firstItemIndex">The reading index of the table part's first item on that page.</param>
+    /// <returns>The key; equal for two parts only when they belong to the same table.</returns>
+    /// <remarks>
+    ///     A tagged table is keyed by its structure path, which its parts share on every page, so a
+    ///     table continuing across pages counts once. A geometric table has no structure element, so
+    ///     it is keyed in its own namespace by the synthetic path PdfKit gives each geometric region
+    ///     (shared only by the parts PdfKit joined into one table across pages) or, when that path
+    ///     is empty, by its own region: its page and the reading index of its first item, which no
+    ///     other region of the flat geometric layout of that page shares. Pure.
+    /// </remarks>
+    internal static string TableKey(PdfLayoutSource source, string? structurePath, int pageIndex, int firstItemIndex)
+    {
+        if (source == PdfLayoutSource.Structure)
+        {
+            return $"structure:{structurePath}";
+        }
+
+        return string.IsNullOrEmpty(structurePath)
+            ? string.Create(CultureInfo.InvariantCulture, $"region:{pageIndex}:{firstItemIndex}")
+            : $"geometric:{structurePath}";
     }
 
     /// <summary>
@@ -1182,8 +1214,8 @@ internal static class PdfTextExtractor
         /// <summary>Gets the zero-based indexes of the pages with a glyph without a Unicode mapping.</summary>
         public SortedSet<int> UnmappedGlyphPageIndexes { get; } = [];
 
-        /// <summary>Gets the structure paths of the tables written, so a table spanning pages counts once.</summary>
-        public HashSet<string> TablePaths { get; } = new(StringComparer.Ordinal);
+        /// <summary>Gets the identities (<see cref="TableKey"/>) of the tables written, so a table spanning pages counts once.</summary>
+        public HashSet<string> TableKeys { get; } = new(StringComparer.Ordinal);
 
         /// <summary>Gets the zero-based indexes of the pages a text limit cut short, in page order.</summary>
         public SortedSet<int> TruncatedPageIndexes { get; } = [];
@@ -1265,7 +1297,7 @@ internal static class PdfTextExtractor
         /// <returns>The result.</returns>
         /// <remarks>Pure.</remarks>
         public PdfTextResult ToResult(string markdown) => new(
-            markdown, HeadingCount, ParagraphCount, TablePaths.Count, ListItemCount, TruncatedPageIndexes.ToHashSet())
+            markdown, HeadingCount, ParagraphCount, TableKeys.Count, ListItemCount, TruncatedPageIndexes.ToHashSet())
         {
             PageFeatures = BuildPageFeatures()
         };

@@ -77,7 +77,7 @@ document tally live only for the duration of one call.
 - **`TextJoiner`** (private nested static class) - joins pieces of text as PdfKit joins a block's lines, and
   collapses whitespace.
 - **`DocumentTally`** (private nested class) - heading, paragraph, list-item, flattened-cell, and decoration counts,
-  the structure paths of the tables written, the truncated pages, and the per-document counts of hidden characters
+  the keys of the tables written (`TableKey`), the truncated pages, and the per-document counts of hidden characters
   (by reason), pages without a text layer, pages with a kept OCR layer and the characters kept, private-use
   characters, and unmapped glyphs, each with the pages it occurred on.
 - **`PdfTextResult`** (`internal sealed record`) - the rendered markdown, the heading, paragraph, table, and
@@ -122,7 +122,13 @@ document tally live only for the duration of one call.
   only their number is added to the tally.
 - **`AppendRegions`** (private) - writes a table through `PdfRegionWriter.WriteTable` and a list through
   `PdfRegionWriter.WriteList`, passing `PageTextReader.VisibleText` as the text function, and adds their counts: a
-  table by its `StructurePath`, so a table spanning pages counts once.
+  table by its `TableKey`, so a table spanning pages counts once and separate tables each count; list items are
+  summed as written, with no key.
+- **`static string TableKey(PdfLayoutSource source, string? structurePath, int pageIndex, int firstItemIndex)`**
+  (internal) - the identity a written table is counted by. A tagged table is keyed by its `StructurePath`, which its
+  parts share on every page. A geometric table has no structure element, so it is keyed in its own namespace by
+  the synthetic path PdfKit gives each geometric region (shared only by the parts PdfKit joined across pages) or,
+  when that path is empty, by its own region: the page and the reading index of its first item. Pure.
 - **`AppendBlock`** (private) - reads the block's visible text and appends every later part PdfKit links to it
   (`NextPart`) that is on the same page and read after it, joined by `TextJoiner.JoinParts`, consuming each part. A
   part on another page is not joined, so text stays under its own page marker. The result is a heading when
