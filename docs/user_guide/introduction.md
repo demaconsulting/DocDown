@@ -478,9 +478,9 @@ for.
   joined, and the text is normalized (Unicode form C), keeping superscripts and similar characters.
   Chinese, Japanese, and Korean text drawn with a font that relies on a predefined character map is
   read too.
-- **Headings** — the headings a tagged PDF declares, at their declared level. An untagged PDF gets
-  no headings: the PDF reader offers no heading signal for it, and DocDown does not guess one from
-  font size.
+- **Headings** — the headings a tagged PDF declares, at their declared level; a level deeper than
+  six is written at level six, the deepest Markdown has. An untagged PDF gets no headings: the PDF
+  reader offers no heading signal for it, and DocDown does not guess one from font size.
 - **Tables** — written as Markdown tables where they are read, whether the PDF tags them or they are
   only drawn as a ruled grid or aligned columns. The first row is the header unless the PDF marks a
   header row; a caption is written on its own line just before the table. Markdown has no merged

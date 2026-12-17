@@ -58,11 +58,13 @@ still laid out, so the extractor writes that text and names the page in a note. 
 #### Tagged headings
 
 **Tests**: `PdfTextExtractor_Extract_TaggedHeadings_RendersMarkdownHeadingsAtDeclaredLevel`,
+`PdfTextExtractor_Extract_TaggedHeadingDeeperThanSix_ClampsToLevelSix`,
 `PdfTextExtractor_Extract_UntaggedDocument_EmitsParagraphsWithoutInventedHeadings`
 
 The first proves the analysis reports level 1 for an `H1` element and structure type `H` for an unnumbered heading
-of a tagged page, and a paragraph for a `P` element. The second proves an untagged page is laid out from geometry
-and yields no heading. Evidence for `DocDown-OTS-PdfKitLayout-TaggedHeadings`.
+of a tagged page, and a paragraph for a `P` element. The second proves it reports a level deeper than six for an
+`H7` element in the PDF 2.0 standard structure namespace. The third proves an untagged page is laid out from
+geometry and yields no heading. Evidence for `DocDown-OTS-PdfKitLayout-TaggedHeadings`.
 
 #### Hidden text is marked per word with its reasons
 

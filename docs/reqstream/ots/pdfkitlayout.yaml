@@ -55,10 +55,12 @@ sections:
             justification: |
               Headings are taken only from what the document declares. The analysis must therefore
               carry the tagged structure through to the blocks, and must not invent structure for an
-              untagged page.
+              untagged page. It exposes no heading level or flag of its own for an untagged page (only
+              raw font statistics), which is why such a page yields no heading.
             tags: [ots]
             tests:
               - PdfTextExtractor_Extract_TaggedHeadings_RendersMarkdownHeadingsAtDeclaredLevel
+              - PdfTextExtractor_Extract_TaggedHeadingDeeperThanSix_ClampsToLevelSix
               - PdfTextExtractor_Extract_UntaggedDocument_EmitsParagraphsWithoutInventedHeadings
 
           - id: DocDown-OTS-PdfKitLayout-HiddenText

@@ -139,6 +139,9 @@ public static class PdfFidelityFixtures
     /// <summary>The word <see cref="WithLineEndHyphensAndHiddenWord"/> paints white inside its paragraph.</summary>
     public const string HiddenWordInHyphenatedParagraph = "secretly";
 
+    /// <summary>The heading <see cref="WithDeepTaggedHeading"/> tags at level seven.</summary>
+    public const string DeepHeading = "Detailed tolerances";
+
     /// <summary>The 8x8 opaque PNG the image fixtures embed.</summary>
     private const string PngBase64 =
         "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAF0lEQVR4nGNkYGhQYGDARCwgAhsYnBIAaG8CXsbfrCgAAAAASUVORK5CYII=";
@@ -551,6 +554,42 @@ public static class PdfFidelityFixtures
             + $"({HiddenWordInHyphenatedParagraph} ) Tj 0 0 0 rg (inter-) Tj ET\n"
             + "BT /F1 12 Tf 40 686 Td (national cafe\\201 meeting with the non-) Tj ET\n"
             + "BT /F1 12 Tf 40 672 Td (English delegates was brief.) Tj ET\n"));
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Builds a one-page tagged PDF whose structure declares a level-one heading, a level-seven
+    ///     heading, and a paragraph.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     PDF 1.7 defines headings <c>H1</c> to <c>H6</c>; the PDF 2.0 standard structure namespace
+    ///     allows any level. The <c>H7</c> element is therefore placed in that namespace (an
+    ///     <c>/NS</c> entry naming <c>http://iso.org/pdf2/ssn</c>), which is what makes PdfKit report
+    ///     its level as seven. Markdown has six heading levels, so <see cref="DeepHeading"/> must be
+    ///     written at level six.
+    /// </remarks>
+    public static byte[] WithDeepTaggedHeading()
+    {
+        using var document = NewDocument("DocDown Deep Tagged Heading");
+        var page = document.AddPage(PdfPageSize.A4);
+        var root = document.StructureBuilder.BeginElement(PdfStandardStructureType.Document);
+        var content = page.BeginContent();
+
+        Tagged(content, root.BeginChild(PdfStandardStructureType.H1), "Specification", 40, 720);
+
+        var deep = root.BeginChild("H7", PdfStandardStructureType.H6);
+        Tagged(content, deep, DeepHeading, 40, 690);
+        var element = (PdfDictionary)document.GetObject(deep.ObjectId);
+        element["NS"] = document.AddObject(new PdfDictionary
+        {
+            ["Type"] = PdfName.Of("Namespace"),
+            ["NS"] = PdfString.FromText("http://iso.org/pdf2/ssn")
+        });
+
+        Tagged(content, root.BeginChild(PdfStandardStructureType.P), "The quick brown fox jumps over the lazy dog.", 40, 660);
+        content.Finish();
+        root.End();
         return document.ToArray();
     }
 

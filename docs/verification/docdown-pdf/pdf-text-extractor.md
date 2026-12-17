@@ -128,6 +128,15 @@ Proves, on a PdfKit-written tagged page, that an `H1` element becomes a level-on
 unnumbered `H` element a level-two heading, and a `P` element a plain paragraph, with two headings and
 one paragraph counted. Evidence for `DocDownPdf-PdfTextExtractor-RendersTaggedHeadings`.
 
+#### A tagged heading deeper than six is clamped to level six
+
+**Test**: `PdfTextExtractor_Extract_TaggedHeadingDeeperThanSix_ClampsToLevelSix`
+
+Proves, on a PdfKit-written tagged page whose `H7` element is in the PDF 2.0 standard structure namespace (so
+PdfKit reports level seven), that the heading is written as a level-six markdown heading (`###### `), that no
+deeper heading marker appears, and that the `H1` heading and the paragraph are unaffected. Evidence for
+`DocDownPdf-PdfTextExtractor-RendersTaggedHeadings` and `DocDown-OTS-PdfKitLayout-TaggedHeadings`.
+
 #### An empty page list produces empty output and zero counts
 
 **Test**: `PdfTextExtractor_Extract_NoPages_ProducesZeroCountsAndNoMarkers`

@@ -279,6 +279,30 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
+    ///     Proves a tagged heading deeper than markdown's six levels is written at level six.
+    /// </summary>
+    /// <remarks>
+    ///     The heading is clamped rather than dropped or turned into a paragraph, so the document's
+    ///     declared heading survives at the deepest level markdown can express.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_TaggedHeadingDeeperThanSix_ClampsToLevelSix()
+    {
+        // Arrange: a tagged page carrying an H1, an H7, and a P element
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithDeepTaggedHeading());
+
+        // Act: render without a document title, so every heading present came from the tags
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: the H7 heading is a level-six markdown heading, and no deeper heading is written
+        Assert.Contains("# Specification\n", result.Markdown, StringComparison.Ordinal);
+        Assert.Contains($"\n###### {PdfFidelityFixtures.DeepHeading}\n", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("#######", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(2, result.HeadingCount);
+        Assert.Equal(1, result.ParagraphCount);
+    }
+
+    /// <summary>
     ///     Proves text the producer marked as an <c>/Artifact</c> is left out of the page content
     ///     and counted as a page decoration.
     /// </summary>
