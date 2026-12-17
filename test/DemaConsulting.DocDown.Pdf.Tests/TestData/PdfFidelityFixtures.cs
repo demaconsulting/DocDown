@@ -607,6 +607,30 @@ public static class PdfFidelityFixtures
     }
 
     /// <summary>
+    ///     Builds a one-page PDF whose content stream carries 500 uses of an operator PDF does not
+    ///     define, after an ordinary line of text.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     PdfKit skips each unknown operator and records one warning for each, all with the same
+    ///     code, which DocDown must report as one note with a count rather than 500 notes.
+    /// </remarks>
+    public static byte[] WithRepeatedContentIssue()
+    {
+        using var document = NewDocument("DocDown Repeated Issue");
+        var page = document.AddPage(PdfPageSize.A4);
+        page.Resources["Font"] = new PdfDictionary { ["F1"] = Helvetica(document) };
+        var builder = new StringBuilder("BT /F1 12 Tf 40 700 Td (The quick brown fox jumps over the lazy dog.) Tj ET\n");
+        for (var index = 0; index < 500; index++)
+        {
+            builder.Append("1 2 foo\n");
+        }
+
+        page.SetContent(Encoding.ASCII.GetBytes(builder.ToString()));
+        return document.ToArray();
+    }
+
+    /// <summary>
     ///     Gets the PNG the image fixtures embed.
     /// </summary>
     /// <returns>A fresh copy of the PNG bytes.</returns>

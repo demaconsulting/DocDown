@@ -29,6 +29,7 @@ input-files:
   - docs/verification/docdown-pdf/pdf-text-extractor.md
   - docs/verification/docdown-pdf/pdf-image-extractor.md
   - docs/verification/docdown-pdf/pdf-region-writer.md
+  - docs/verification/docdown-pdf/pdf-issue-notes.md
   - docs/verification/docdown-pdf/pdf-annotation-extractor.md
   - docs/verification/docdown-pdf/pdf-doc-down-builder-extensions.md
   - docs/verification/docdown-pdf-rendering.md

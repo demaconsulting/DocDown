@@ -719,6 +719,30 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves 500 identical parser warnings on one page become one note with a count.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_PageWithRepeatedContentIssue_ReportsOneAggregatedNote()
+    {
+        // Arrange: a page whose content uses an operator PDF does not define 500 times
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "issues.pdf", PdfFidelityFixtures.WithRepeatedContentIssue());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the page text is written and one note states the count and PdfKit's code
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains("quick brown fox", content, StringComparison.Ordinal);
+        Assert.Equal(
+            "Page 1: the PDF reader reported problems on this page: 500 drawing operations it could not apply (content.unknown-operator).",
+            Assert.Single(result.Notes).Message);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves a tagged table with merged cells is written as a markdown table, caption first, and
     ///     its flattened cells are noted and its table counted.
     /// </summary>

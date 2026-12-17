@@ -517,6 +517,29 @@ sections:
         tests:
           - DocDownPdf_Extract_PrivateUseAndUnmappedGlyphs_ReportPageNotes
 
+      - id: DocDownPdf-ParserIssuesUseNotes
+        title: >-
+          The system shall record the problems of warning severity or higher that the PDF reader
+          reported while reading the document, aggregated into one plain note per page and one for the
+          document, each problem stated with its count and the reader's code, and shall not report a
+          problem another note already states.
+        tags: [system]
+        justification: |
+          A damaged page can render with operations skipped or fonts misread, so its text may be
+          incomplete while looking whole. Stating the reader's problems makes that visible;
+          aggregating them per page and code keeps hundreds of identical problems to one sentence,
+          and skipping what another note covers keeps the record free of duplicates.
+        children:
+          - DocDownPdf-PdfDocumentExtractor-ReportsParserIssues
+          - DocDownPdf-PdfIssueNotes-AggregatesPerPageAndCode
+          - DocDownPdf-PdfIssueNotes-SkipsInformationalIssues
+          - DocDownPdf-PdfIssueNotes-SkipsConditionsReportedElsewhere
+          - DocDownPdf-PdfIssueNotes-NamesCodeInPlainLanguage
+          - DocDown-OTS-PdfKitCore-IssueModel
+          - DocDown-OTS-PdfKitLayout-Issues
+        tests:
+          - DocDownPdf_Extract_PageWithRepeatedContentIssue_ReportsOneAggregatedNote
+
       - id: DocDownPdf-EmptyDocumentReportsZeroCountInventory
         title: >-
           The system shall report zero counts for pages, headings, paragraphs, and inline images when

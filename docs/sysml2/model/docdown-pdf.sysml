@@ -3,6 +3,7 @@ package DocDownPdf {
     public import DocDownPdf_PdfDocDownBuilderExtensions::*;
     public import DocDownPdf_PdfDocumentExtractor::*;
     public import DocDownPdf_PdfImageExtractor::*;
+    public import DocDownPdf_PdfIssueNotes::*;
     public import DocDownPdf_PdfRegionWriter::*;
     public import DocDownPdf_PdfTextExtractor::*;
     private import SoftwareItemMetadata::*;
@@ -31,6 +32,7 @@ package DocDownPdf {
         part pdfTextExtractor : PdfTextExtractor;
         part pdfImageExtractor : PdfImageExtractor;
         part pdfRegionWriter : PdfRegionWriter;
+        part pdfIssueNotes : PdfIssueNotes;
         part pdfAnnotationExtractor : PdfAnnotationExtractor;
         part pdfDocDownBuilderExtensions : PdfDocDownBuilderExtensions;
 

@@ -32,6 +32,7 @@ input-files:
   - docs/design/docdown-pdf/pdf-text-extractor.md
   - docs/design/docdown-pdf/pdf-image-extractor.md
   - docs/design/docdown-pdf/pdf-region-writer.md
+  - docs/design/docdown-pdf/pdf-issue-notes.md
   - docs/design/docdown-pdf/pdf-annotation-extractor.md
   - docs/design/docdown-pdf/pdf-doc-down-builder-extensions.md
   - docs/design/docdown-pdf-rendering.md

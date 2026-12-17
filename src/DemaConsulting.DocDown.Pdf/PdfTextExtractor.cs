@@ -940,7 +940,7 @@ internal static class PdfTextExtractor
         /// <returns>The result.</returns>
         /// <remarks>Pure.</remarks>
         public PdfTextResult ToResult(string markdown) => new(
-            markdown, HeadingCount, ParagraphCount, TablePaths.Count, ListItemCount);
+            markdown, HeadingCount, ParagraphCount, TablePaths.Count, ListItemCount, TruncatedPageIndexes.ToHashSet());
     }
 
     /// <summary>
@@ -1045,10 +1045,13 @@ internal static class PdfTextExtractor
 /// <param name="ParagraphCount">The number of markdown paragraphs emitted from page text blocks.</param>
 /// <param name="TableCount">The number of tables written, a table spanning pages counted once.</param>
 /// <param name="ListItemCount">The number of list items written, nested ones included.</param>
+/// <param name="TruncatedPageIndexes">The zero-based indexes of the pages a text-extraction limit cut short.</param>
 /// <remarks>
-///     Returned from the text-rendering pass so the extractor can report the content inventory from
-///     the same facts that produced <paramref name="Markdown"/>, rather than scanning markdown after
-///     the fact. Immutable and thread-safe.
+///     Returned from the text-rendering pass so the extractor can report the content inventory, and
+///     skip the issues the truncation note already covers, from the same facts that produced
+///     <paramref name="Markdown"/>, rather than scanning markdown after the fact. Immutable and
+///     thread-safe.
 /// </remarks>
 internal sealed record PdfTextResult(
-    string Markdown, int HeadingCount, int ParagraphCount, int TableCount, int ListItemCount);
+    string Markdown, int HeadingCount, int ParagraphCount, int TableCount, int ListItemCount,
+    IReadOnlySet<int> TruncatedPageIndexes);

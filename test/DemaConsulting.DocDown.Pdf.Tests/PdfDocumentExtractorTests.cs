@@ -342,6 +342,43 @@ public class PdfDocumentExtractorTests
     }
 
     /// <summary>
+    ///     Proves the problems PdfKit records while reading a page are reported as one aggregated note.
+    /// </summary>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_RepeatedContentIssue_ReportsOneAggregatedNote()
+    {
+        // Arrange: a page whose content uses an unknown operator 500 times
+        var sink = new RecordingSink();
+
+        // Act: extract it
+        await ExtractAsync(PdfFidelityFixtures.WithRepeatedContentIssue(), sink);
+
+        // Assert: one note counts the 500 issues under their code
+        var note = Assert.Single(sink.Notes).Message;
+        Assert.Equal(
+            "Page 1: the PDF reader reported problems on this page: 500 drawing operations it could not apply (content.unknown-operator).",
+            note);
+    }
+
+    /// <summary>
+    ///     Proves the issues of a repaired document are left to the repair note, which already quotes
+    ///     them, rather than reported a second time.
+    /// </summary>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_RepairedDocument_LeavesItsIssuesToTheRepairNote()
+    {
+        // Arrange: a two-page file truncated after its first page, which PdfKit repairs
+        var sink = new RecordingSink();
+
+        // Act: extract it
+        await ExtractAsync(PdfFixtures.TruncatedAfterFirstPage(), sink);
+
+        // Assert: the repair note is the only note
+        var note = Assert.Single(sink.Notes).Message;
+        Assert.StartsWith("The PDF is damaged and had to be repaired", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Proves the text of a CID font that uses a predefined CJK CMap and has no ToUnicode map is
     ///     extracted through the registered CJK CMaps.
     /// </summary>

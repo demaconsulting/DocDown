@@ -163,3 +163,13 @@ sections:
             tests:
               - PdfTextExtractor_Extract_PrivateUseText_NotesCount
               - PdfTextExtractor_Extract_UnmappedGlyphs_NotesCount
+
+          - id: DocDown-OTS-PdfKitLayout-Issues
+            title: >-
+              PdfKit.Layout shall report the problems found while analyzing each page and the document.
+            justification: |
+              Those problems are aggregated into notes per page and per code.
+            tags: [ots]
+            tests:
+              - PdfDocumentExtractor_ExtractAsync_RepeatedContentIssue_ReportsOneAggregatedNote
+              - DocDownPdf_Extract_PageWithRepeatedContentIssue_ReportsOneAggregatedNote

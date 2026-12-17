@@ -525,6 +525,20 @@ reviews:
       - "docs/verification/docdown-pdf/pdf-region-writer.md"                # unit verification
       - "src/DemaConsulting.DocDown.Pdf/PdfRegionWriter.cs"                 # unit source
       - "test/DemaConsulting.DocDown.Pdf.Tests/PdfRegionWriterTests.cs"     # unit tests
+
+  # DocDownPdf-PdfIssueNotes Unit Review (one per unit)
+  - id: DocDownPdf-PdfIssueNotes
+    title: Review that DemaConsulting.DocDown.Pdf PdfIssueNotes Implementation is Correct
+    context:
+      - "docs/design/docdown-pdf.md"
+      - "docs/reqstream/docdown-pdf.yaml"
+    paths:
+      - "docs/reqstream/docdown-pdf/pdf-issue-notes.yaml"                   # unit requirements
+      - "docs/design/docdown-pdf/pdf-issue-notes.md"                        # unit design
+      - "docs/verification/docdown-pdf/pdf-issue-notes.md"                  # unit verification
+      - "src/DemaConsulting.DocDown.Pdf/PdfIssueNotes.cs"                   # unit source
+      - "test/DemaConsulting.DocDown.Pdf.Tests/PdfIssueNotesTests.cs"       # unit tests
+
   # DocDownPdf-PdfAnnotationExtractor Unit Review (one per unit)
   - id: DocDownPdf-PdfAnnotationExtractor
     title: Review that DemaConsulting.DocDown.Pdf PdfAnnotationExtractor Implementation is Correct

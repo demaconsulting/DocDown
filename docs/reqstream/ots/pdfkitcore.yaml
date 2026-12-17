@@ -200,6 +200,19 @@ sections:
               - PdfDocumentExtractor_ExtractAsync_IntactDocument_RecordsNoRepairNote
               - DocDownPdf_Extract_TruncatedPdf_ExtractsRecoveredPagesWithRepairNote
 
+          - id: DocDown-OTS-PdfKitCore-IssueModel
+            title: >-
+              PdfKit.Core shall describe each problem it records while reading a document with a kind, a
+              severity, a stable code, and the page it concerns.
+            justification: |
+              DemaConsulting.DocDown.Pdf turns those problems into notes aggregated per page and per code,
+              which depends on the code being stable and the severity telling a lost-content defect from
+              an informational one.
+            tags: [ots]
+            tests:
+              - PdfDocumentExtractor_ExtractAsync_RepeatedContentIssue_ReportsOneAggregatedNote
+              - DocDownPdf_Extract_PageWithRepeatedContentIssue_ReportsOneAggregatedNote
+
           - id: DocDown-OTS-PdfKitCore-ImageDrawLocation
             title: >-
               PdfKit.Core shall report, for each image a page draws, the location of the drawing operation

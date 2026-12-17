@@ -160,6 +160,23 @@ sections:
               - PdfDocumentExtractor_ExtractAsync_AnnotatedDocument_InventoriesComments
               - PdfDocumentExtractor_ExtractAsync_TablesAndLists_InventoriesTablesAndListItems
 
+          - id: DocDownPdf-PdfDocumentExtractor-ReportsParserIssues
+            title: >-
+              PdfDocumentExtractor shall pass the issues PdfKit recorded while opening the document and
+              while analyzing the selected pages to PdfIssueNotes, leaving a repaired document's own
+              issues to the repair note and telling PdfIssueNotes which truncation and metadata notes
+              were recorded.
+            justification: |
+              The orchestrator is the one place that knows every note already recorded, so it supplies
+              that context; the repair note already quotes a repaired document's issues, and reporting
+              them again would state the damage twice.
+            children:
+              - DocDown-OTS-PdfKitCore-IssueModel
+              - DocDown-OTS-PdfKitLayout-Issues
+            tests:
+              - PdfDocumentExtractor_ExtractAsync_RepeatedContentIssue_ReportsOneAggregatedNote
+              - PdfDocumentExtractor_ExtractAsync_RepairedDocument_LeavesItsIssuesToTheRepairNote
+
           - id: DocDownPdf-PdfDocumentExtractor-MapsParserFailures
             title: >-
               PdfDocumentExtractor shall surface a parser fault with its explanation, including a

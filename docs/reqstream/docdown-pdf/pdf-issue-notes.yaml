@@ -1,0 +1,59 @@
+---
+# Software Unit Requirements for PdfIssueNotes
+#
+# PdfIssueNotes turns the problems PdfKit records while reading a document into plain extraction
+# notes, aggregated per page and per issue code, skipping what another note already states.
+
+sections:
+  - title: DocDownPdf Requirements
+    sections:
+      - title: PdfIssueNotes Requirements
+        requirements:
+          - id: DocDownPdf-PdfIssueNotes-AggregatesPerPageAndCode
+            title: >-
+              PdfIssueNotes shall report one note for the document and one per page, each stating every
+              issue code with the number of issues that share it, the document first and the pages in
+              ascending order.
+            justification: |
+              A damaged page can record hundreds of identical issues; one sentence per page with counts
+              keeps the record readable and deterministic.
+            children:
+              - DocDown-OTS-PdfKitCore-IssueModel
+            tests:
+              - PdfIssueNotes_Report_RepeatedIssuesOnOnePage_AggregatesIntoOneNoteWithCount
+              - PdfIssueNotes_Report_DocumentAndPageIssues_ReportsDocumentFirstThenPagesWithoutQuoting
+              - PdfIssueNotes_Report_NullSink_ThrowsArgumentNullException
+
+          - id: DocDownPdf-PdfIssueNotes-SkipsInformationalIssues
+            title: PdfIssueNotes shall not report an issue of information severity.
+            justification: |
+              An informational issue lost no content, so it is not an incomplete step.
+            children:
+              - DocDown-OTS-PdfKitCore-IssueModel
+            tests:
+              - PdfIssueNotes_Report_InformationalIssue_IsSkipped
+
+          - id: DocDownPdf-PdfIssueNotes-SkipsConditionsReportedElsewhere
+            title: >-
+              PdfIssueNotes shall not report hidden-text, unmapped-glyph, private-use, image, or
+              annotation issues, a text limit on a page the truncation note names, or a document metadata
+              defect when the unreadable-information note was recorded.
+            justification: |
+              Each of those conditions has its own note; reporting it again would state one fact twice.
+              A region-detection limit is still reported, because the truncation note covers only text.
+            tests:
+              - PdfIssueNotes_Report_ConditionsReportedElsewhere_AreSkipped
+              - PdfIssueNotes_Report_RegionLimitOnTruncatedPage_IsStillReported
+
+          - id: DocDownPdf-PdfIssueNotes-NamesCodeInPlainLanguage
+            title: >-
+              PdfIssueNotes shall state each issue with a fixed plain-language phrase for its kind and
+              PdfKit's code in parentheses, never quoting PdfKit's message.
+            justification: |
+              A message can echo text of the document, including hidden text; a fixed phrase and the
+              stable code are factual and safe, and a kind PdfKit adds later still gets a generic phrase.
+            children:
+              - DocDown-OTS-PdfKitCore-IssueModel
+            tests:
+              - PdfIssueNotes_Report_UnknownKind_UsesGenericPhraseAndCode
+              - PdfIssueNotes_Report_DocumentAndPageIssues_ReportsDocumentFirstThenPagesWithoutQuoting

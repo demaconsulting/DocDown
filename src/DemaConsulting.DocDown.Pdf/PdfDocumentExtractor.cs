@@ -2,6 +2,7 @@ using System.Globalization;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.PdfKit;
 using DemaConsulting.PdfKit.CJK;
+using DemaConsulting.PdfKit.Layout;
 using DemaConsulting.PdfKit.Objects;
 using PdfKitTextExtractor = DemaConsulting.PdfKit.PdfTextExtractor;
 
@@ -159,6 +160,10 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
         ReportContentFeatures(sink, options, pages, textResult, imageResult, annotations);
 
         ReportReviewComments(sink, annotations);
+
+        // The problems PdfKit recorded while reading, aggregated into plain notes; reported after
+        // the content was read, because reading is what records them
+        ReportIssueNotes(sink, document, layout, textResult, metadataNoteRecorded: information is null);
 
         // Checked last: PdfKit can discover a damaged object while the content is being read, so
         // only now does the repair flag describe everything this extraction touched
@@ -422,6 +427,32 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
 
         sink.ReportNote(new ExtractionNote(
             $"The PDF is damaged and had to be repaired to be read; {outcome}{DescribeIssues(document)}."));
+    }
+
+    /// <summary>
+    ///     Reports the problems PdfKit recorded while reading the document and its pages as plain notes.
+    /// </summary>
+    /// <param name="sink">The sink to report through.</param>
+    /// <param name="document">The document after its content was read.</param>
+    /// <param name="layout">The layout analysis of the selected pages, or <see langword="null"/> when none was selected.</param>
+    /// <param name="text">The text-rendering outcome, naming the pages a text limit cut short.</param>
+    /// <param name="metadataNoteRecorded">Whether the unreadable-information note was recorded.</param>
+    /// <remarks>
+    ///     The layout analysis carries the issues of every analyzed page and of the document's
+    ///     structure; the document carries the issues found while opening it. Those are left to the
+    ///     repair note when the document was repaired, because that note already quotes them. An
+    ///     issue both sources report is reported once. <see cref="PdfIssueNotes"/> aggregates the
+    ///     rest per page and per code and skips what another note states. Side effect: records notes
+    ///     on the sink.
+    /// </remarks>
+    private static void ReportIssueNotes(
+        IExtractionSink sink, PdfDocument document, PdfLayoutDocument? layout, PdfTextResult text,
+        bool metadataNoteRecorded)
+    {
+        IReadOnlyList<PdfIssue> layoutIssues = layout?.Issues ?? [];
+        IReadOnlyList<PdfIssue> documentIssues = document.IsRepaired ? [] : document.Issues;
+        var issues = documentIssues.Where(issue => !layoutIssues.Contains(issue)).Concat(layoutIssues);
+        PdfIssueNotes.Report(sink, issues, new PdfIssueNoteContext(text.TruncatedPageIndexes, metadataNoteRecorded));
     }
 
     /// <summary>
