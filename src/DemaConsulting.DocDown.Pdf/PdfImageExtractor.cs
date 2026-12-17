@@ -379,10 +379,12 @@ internal static class PdfImageExtractor
     ///     </para>
     ///     <para>
     ///         Cancellation is observed immediately before and immediately after the export. The
-    ///         export's validation itself cannot be interrupted until PdfKit's export accepts a
-    ///         cancellation token (demaconsulting/PdfKit#53), so a cancellation requested during it
-    ///         is delayed by at most one image within the pixel budget, which bounds the data the
-    ///         validation inflates. Pure apart from reading the document.
+    ///         PdfKit release this package pins exports without a cancellation token, so the
+    ///         export's validation itself cannot be interrupted; a later PdfKit release adds a token
+    ///         to the export, but it changes the method's binary signature and is not adopted. A
+    ///         cancellation requested during the export is therefore delayed by at most one image
+    ///         within the pixel budget, which bounds the data the validation inflates. Pure apart
+    ///         from reading the document.
     ///     </para>
     /// </remarks>
     private static byte[]? TryExportPng(
@@ -395,7 +397,7 @@ internal static class PdfImageExtractor
             return null;
         }
 
-        // The export's validation takes no token (PdfKit#53), so cancellation is observed on both sides of it
+        // The pinned export takes no token, so cancellation is observed on both sides of it
         cancellationToken.ThrowIfCancellationRequested();
         var isExported = image.TryExportFile(out var file, out _);
         cancellationToken.ThrowIfCancellationRequested();
