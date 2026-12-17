@@ -111,8 +111,9 @@ reaches the public surface.
 **Native assets.** None. `PdfKit.Core`'s package contains no `runtimes/` folder and no unmanaged binary. A library's
 own build output does not contain its NuGet dependencies, so the absence is asserted against the shipped tool
 package instead (`DocDownTool_Package_CarriesNoNativeAssets`), which carries `DemaConsulting.PdfKit.Core.dll` in each
-framework folder and is checked to carry nothing under `runtimes/`. The optional `DemaConsulting.PdfKit.CJK` package
-is not referenced.
+framework folder and is checked to carry nothing under `runtimes/`. `DemaConsulting.PdfKit.CJK`, which
+`DemaConsulting.DocDown.Pdf` references for the predefined CJK CMaps, is fully managed as well — its package carries
+only managed assemblies and no `runtimes/` folder (see *PdfKit.CJK*).
 
 ### Licensing
 

@@ -254,11 +254,11 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     ///         declares no pages, by recording an error-severity issue (see <see cref="IsPageLoss"/>)
     ///         whenever no page could be recovered from a document that is not empty on purpose,
     ///         whether the page tree declared or listed pages or could not be read at all, so that
-    ///         signal is used rather than an inference from the repair flag. A valid document that declares no pages carries no such issue
-    ///         and is extracted with zero counts, and so is a repaired one, whose repair note then
-    ///         says it declares no pages. A document that recovered at least one page is
-    ///         extracted as far as it goes, and a repair records a note saying so (see
-    ///         <see cref="ReportRepairNote"/>). Pure apart from parsing.
+    ///         signal is used rather than an inference from the repair flag. A valid document that
+    ///         declares no pages carries no such issue and is extracted with zero counts, and so is a
+    ///         repaired one, whose repair note then says it declares no pages. A document that
+    ///         recovered at least one page is extracted as far as it goes, and a repair records a
+    ///         note saying so (see <see cref="ReportRepairNote"/>). Pure apart from parsing.
     ///     </para>
     /// </remarks>
     internal static PdfDocument OpenDocument(byte[] bytes)
