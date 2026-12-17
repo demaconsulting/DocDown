@@ -117,7 +117,9 @@ machine-enforced by a reflection test over the package's exported types.
 - **PdfKit.Core** (OTS) — the managed PDF parser `PageRenderer` opens each document with before wrapping it
   for CanvasNet.Pdf, and the source of the page count, so a valid zero-page document counts zero rather
   than failing. It is also the parser of the delegated `DemaConsulting.DocDown.Pdf` extraction. Confined to
-  `PageRenderer` and absent from the public API. See *PdfKit.Core* under the OTS integration design.
+  `PageRenderer` and absent from the public API. CanvasNet.Pdf is built against an earlier PdfKit.Core than the one
+  this package pins; the pinned release changes no member CanvasNet.Pdf calls, and the page-rendering tests are the
+  evidence that the two work together. See *PdfKit.Core* under the OTS integration design.
 - **System.Numerics.Tensors** (OTS, transitive) — shipped through CanvasNet. See *System.Numerics.Tensors*.
 
 ## Risk Control Measures

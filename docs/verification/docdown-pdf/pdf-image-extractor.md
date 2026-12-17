@@ -40,7 +40,8 @@ payloads, so the tests exercise the actual parser output the production code con
 
 ### Acceptance Criteria
 
-Per IEC 62304 Section 5.5.2, a `PdfImageExtractor` unit test run passes when a stored JPEG that is
+Per IEC 62304 Section 5.5.2, a `PdfImageExtractor` unit test run passes when an image a figure draws is described by
+the figure's alternate description or caption through Core's image-text policy; when a stored JPEG that is
 faithful to the drawn image is handed to the sink unchanged and labeled as a passthrough; when a JPEG
 the page modifies when drawing it is decoded to PNG instead, with a soft mask carried as the PNG's
 alpha channel; when an image whose Flate data uses a PNG predictor is handed over as a PNG whose image data is
@@ -384,6 +385,19 @@ link. Evidence for `DocDownPdf-PdfImageExtractor-DropsDeclinedImage`.
 
 Proves an image-free document still reports zero found and written counts and emits no note. This is
 supporting evidence for the inventory behavior consumed by `PdfDocumentExtractor`.
+
+#### An image a figure draws is described by the figure's text
+
+**Tests**: `PdfImageExtractor_ExtractAsync_FigureWithCaption_DescribesImageByCaption`,
+`PdfImageExtractor_ExtractAsync_FigureWithAlternateDescription_PrefersDescription`,
+`PdfImageExtractor_ExtractAsync_ImageWithoutFigureText_KeepsReferenceAndNoDescription`
+
+The figure text is keyed by the drawing key of the image PdfKit's image listing returns. Proves a caption becomes the
+link text, the naming hint, and the recorded description with source `caption`, and that the image carries its
+drawing key; that an alternate description is preferred to the caption, escaped for the link text and verbatim in
+the description, with source `description`; and that an image no figure describes keeps `page 1 image 1` as its
+link text with no naming hint and no description. Evidence for
+`DocDownPdf-PdfImageExtractor-DescribesImagesFromFigureText` and `DocDown-OTS-PdfKitCore-ImageDrawLocation`.
 
 #### A null sink is rejected
 

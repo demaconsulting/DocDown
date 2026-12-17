@@ -1,6 +1,8 @@
 using System.Globalization;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.PdfKit;
+using DemaConsulting.PdfKit.CJK;
+using DemaConsulting.PdfKit.Layout;
 using DemaConsulting.PdfKit.Objects;
 using PdfKitTextExtractor = DemaConsulting.PdfKit.PdfTextExtractor;
 
@@ -53,12 +55,12 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     /// <remarks>A real PDF exported from Microsoft Word, carrying headings, a paragraph, a bulleted list and a table.</remarks>
     private const string ProbeResourceName = "DemaConsulting.DocDown.Pdf.Resources.probe.pdf";
 
-    /// <summary>The maximum number of parser issues quoted in a damaged-document message or note.</summary>
+    /// <summary>The maximum number of parser issue codes described in a damaged-document message or note.</summary>
     /// <remarks>
-    ///     PdfKit can record up to a hundred issues for a badly damaged file; quoting every one would
-    ///     bury the message. The count of the remainder is always stated.
+    ///     A badly damaged file can record issues of many kinds; describing every one would bury the
+    ///     message. The number of further codes is always stated.
     /// </remarks>
-    private const int MaxQuotedIssues = 5;
+    private const int MaxDescribedIssueCodes = 5;
 
     /// <summary>The prefix of every PdfKit error code in the encryption family.</summary>
     /// <remarks>
@@ -115,6 +117,9 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
         var options = context.Options;
         var cancellationToken = context.CancellationToken;
 
+        // Make the predefined CJK CMaps available before any page is read (see RegisterCjkCMaps)
+        RegisterCjkCMaps();
+
         // Record what parsed this document, and state plainly that page rendering is not on offer
         // here, so the environment block explains the absence rather than omitting it
         sink.ReportEnvironmentFact(new EnvironmentFact("DemaConsulting.DocDown.Pdf", "pdf.parser", "PdfKit (managed)", Available: true));
@@ -134,12 +139,15 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
         ReportDocumentInfo(sink, information, document.PageCount, pages.Count);
         sink.ReportDocumentMetadata(BuildDocumentMetadata(information));
 
-        // Images first: the text renderer places the links the sink allocates for them
+        // Layout first, so each image can be described by the caption of the figure that draws it;
+        // then images, so the text renderer places the links the sink allocates for them
+        var layout = PdfTextExtractor.Analyze(document, pages, cancellationToken);
+        var figureText = PdfTextExtractor.CollectFigureText(layout);
         var imageResult = await PdfImageExtractor
-            .ExtractAsync(document, pages, sink, options, cancellationToken).ConfigureAwait(false);
+            .ExtractAsync(document, pages, figureText, sink, options, cancellationToken).ConfigureAwait(false);
 
         var textResult = PdfTextExtractor.Extract(
-            document, pages, information?.Title, imageResult.Images, sink, cancellationToken);
+            layout, pages, information?.Title, imageResult.Images, sink, cancellationToken);
         await sink.WriteContentAsync(textResult.Markdown, cancellationToken).ConfigureAwait(false);
 
         // Reviewer commentary travels separately from the content: it describes the document rather
@@ -152,6 +160,10 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
         ReportContentFeatures(sink, options, pages, textResult, imageResult, annotations);
 
         ReportReviewComments(sink, annotations);
+
+        // The problems PdfKit recorded while reading, aggregated into plain notes; reported after
+        // the content was read, because reading is what records them
+        ReportIssueNotes(sink, document, layout, textResult, metadataNoteRecorded: information is null);
 
         // Checked last: PdfKit can discover a damaged object while the content is being read, so
         // only now does the repair flag describe everything this extraction touched
@@ -173,6 +185,21 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
         new SelfTestCase("pdf.pageRendering", Id, static _ => SelfTestResult.Skipped(
             "This extractor does not render pages; page rendering needs the Pdf.Rendering package."))
     ];
+
+    /// <summary>
+    ///     Registers PdfKit.CJK's predefined CJK CMaps with PdfKit.
+    /// </summary>
+    /// <remarks>
+    ///     A CID-keyed font that names a predefined CJK CMap (such as <c>UniJIS-UCS2-H</c>) or
+    ///     belongs to an Adobe CJK character collection, but carries no ToUnicode map, can only be
+    ///     read as text through those CMaps. PdfKit.Core would try to discover the PdfKit.CJK
+    ///     assembly by reflection the first time it needs one, but a trimmed, single-file, or
+    ///     ahead-of-time compiled host can lose an assembly nothing references statically, so the
+    ///     registration is made explicit here. PdfKit documents a repeated registration as
+    ///     harmless, so calling it at the start of every extraction costs nothing and needs no
+    ///     once-only guard. Side effect: registers a process-wide CMap provider with PdfKit.
+    /// </remarks>
+    private static void RegisterCjkCMaps() => PdfKitCjk.Register();
 
     /// <summary>
     ///     Reads the source document fully into memory.
@@ -225,13 +252,13 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     ///         a readable document: reporting it as a produced extraction with nothing in it would
     ///         hide the damage. PdfKit itself tells that case apart from a document that genuinely
     ///         declares no pages, by recording an error-severity issue (see <see cref="IsPageLoss"/>)
-    ///         when the page tree declared or listed pages none of which could be recovered, or when
-    ///         no page tree could be read at all, so that signal is used rather than an inference
-    ///         from the repair flag. A valid document that declares no pages carries no such issue
-    ///         and is extracted with zero counts, and so is a repaired one, whose repair note then
-    ///         says it declares no pages. A document that recovered at least one page is
-    ///         extracted as far as it goes, and a repair records a note saying so (see
-    ///         <see cref="ReportRepairNote"/>). Pure apart from parsing.
+    ///         whenever no page could be recovered from a document that is not empty on purpose,
+    ///         whether the page tree declared or listed pages or could not be read at all, so that
+    ///         signal is used rather than an inference from the repair flag. A valid document that
+    ///         declares no pages carries no such issue and is extracted with zero counts, and so is a
+    ///         repaired one, whose repair note then says it declares no pages. A document that
+    ///         recovered at least one page is extracted as far as it goes, and a repair records a
+    ///         note saying so (see <see cref="ReportRepairNote"/>). Pure apart from parsing.
     ///     </para>
     /// </remarks>
     internal static PdfDocument OpenDocument(byte[] bytes)
@@ -254,8 +281,8 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
             throw UnsupportedFeatureFault(exception);
         }
 
-        // PdfKit reports, as an error of its own, a page tree that declared or listed pages none of
-        // which could be recovered, and a page tree that could not be read at all
+        // PdfKit reports, as an error of its own, a document from which no page could be recovered,
+        // whether its page tree declared or listed pages or could not be read at all
         if (document.PageCount == 0 && document.Issues.Any(IsPageLoss))
         {
             var message = DescribePageLoss(document);
@@ -272,19 +299,19 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     /// <param name="issue">An issue from the opened document.</param>
     /// <returns>
     ///     <see langword="true"/> for an error-severity issue coded
-    ///     <see cref="PdfErrorCodes.PagesNoneRecoverable"/> (the page tree declared or listed pages,
-    ///     but none could be recovered) or <see cref="PdfErrorCodes.PageAccessFailure"/> (no page
-    ///     tree could be read at all).
+    ///     <see cref="PdfErrorCodes.PagesNoneRecoverable"/>.
     /// </returns>
     /// <remarks>
-    ///     Both codes are needed: a file cut off before its page tree object loses the tree itself,
-    ///     which PdfKit reports as a page-access failure without a declared count to compare. The
-    ///     stable code, not the message prose, identifies the issue. Pure.
+    ///     PdfKit records this one code whenever no page could be recovered from a document that is
+    ///     not empty on purpose: when the page tree declared or listed pages none of which could be
+    ///     recovered, and when no page tree could be read at all — a file cut off before its page
+    ///     tree object, for example — in which case it records
+    ///     <see cref="PdfErrorCodes.PageAccessFailure"/> alongside it. A readable empty page tree
+    ///     carries no such issue. The stable code, not the message prose, identifies the issue. Pure.
     /// </remarks>
     private static bool IsPageLoss(PdfIssue issue) =>
         issue.Severity == PdfIssueSeverity.Error
-        && (string.Equals(issue.Code, PdfErrorCodes.PagesNoneRecoverable, StringComparison.Ordinal)
-            || string.Equals(issue.Code, PdfErrorCodes.PageAccessFailure, StringComparison.Ordinal));
+        && string.Equals(issue.Code, PdfErrorCodes.PagesNoneRecoverable, StringComparison.Ordinal);
 
     /// <summary>
     ///     Builds the explanation for a document from which no page could be recovered.
@@ -292,7 +319,8 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     /// <param name="document">The opened document, read before it is disposed.</param>
     /// <returns>
     ///     One sentence saying the PDF is damaged, how many pages its page tree declares when it
-    ///     declares any, whether the file had to be rebuilt, and PdfKit's own issues.
+    ///     declares any, whether the file had to be rebuilt, and the kinds of issue PdfKit recorded,
+    ///     by code.
     /// </returns>
     /// <remarks>
     ///     The declared count is what tells the reader pages existed and were lost, rather than that
@@ -370,8 +398,9 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     /// <remarks>
     ///     A truncated or damaged file that PdfKit repairs yields only the pages and objects the
     ///     repair could find, so the output can be a fraction of the document while looking complete.
-    ///     The note states the repair, the number of pages recovered, and PdfKit's own account of the
-    ///     damage, which is the factual record an <see cref="ExtractionNote"/> exists to carry; the
+    ///     The note states the repair, the number of pages recovered, and the kinds of damage PdfKit
+    ///     recorded, by code and in DocDown's own words (see <see cref="DescribeIssues"/>), which is
+    ///     the factual record an <see cref="ExtractionNote"/> exists to carry; the
     ///     extraction itself stays produced, because the recovered content is real. A repaired
     ///     document that opened with no page and no page-loss issue declares no pages (see
     ///     <see cref="OpenDocument"/>), so nothing was lost from it and nothing was recovered: its
@@ -403,33 +432,49 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
     }
 
     /// <summary>
-    ///     Quotes the issues PdfKit recorded while reading a damaged document, for a message or note.
+    ///     Reports the problems PdfKit recorded while reading the document and its pages as plain notes.
     /// </summary>
-    /// <param name="document">The document whose issues are quoted.</param>
+    /// <param name="sink">The sink to report through.</param>
+    /// <param name="document">The document after its content was read.</param>
+    /// <param name="layout">The layout analysis of the selected pages, or <see langword="null"/> when none was selected.</param>
+    /// <param name="text">The text-rendering outcome, naming the pages a text limit cut short.</param>
+    /// <param name="metadataNoteRecorded">Whether the unreadable-information note was recorded.</param>
+    /// <remarks>
+    ///     The layout analysis carries the issues of every analyzed page and of the document's
+    ///     structure; the document carries the issues found while opening it. Those are left to the
+    ///     repair note when the document was repaired, because that note already describes them. An
+    ///     issue both sources report is reported once. <see cref="PdfIssueNotes"/> aggregates the
+    ///     rest into one note per code for the whole document and skips what another note states.
+    ///     Side effect: records notes on the sink.
+    /// </remarks>
+    private static void ReportIssueNotes(
+        IExtractionSink sink, PdfDocument document, PdfLayoutDocument? layout, PdfTextResult text,
+        bool metadataNoteRecorded)
+    {
+        IReadOnlyList<PdfIssue> layoutIssues = layout?.Issues ?? [];
+        IReadOnlyList<PdfIssue> documentIssues = document.IsRepaired ? [] : document.Issues;
+        var issues = documentIssues.Where(issue => !layoutIssues.Contains(issue)).Concat(layoutIssues);
+        PdfIssueNotes.Report(sink, issues, new PdfIssueNoteContext(text.TruncatedPageIndexes, metadataNoteRecorded));
+    }
+
+    /// <summary>
+    ///     Describes the issues PdfKit recorded while reading a damaged document, for a message or note.
+    /// </summary>
+    /// <param name="document">The document whose issues are described.</param>
     /// <returns>
-    ///     A parenthesized, space-prefixed list such as <c> (issue one; issue two)</c>, bounded to
-    ///     <see cref="MaxQuotedIssues"/> issues with the remainder counted, or an empty string when
-    ///     PdfKit recorded none.
+    ///     A parenthesized, space-prefixed list such as <c> (1 defect in the file's structure
+    ///     (xref.rebuilt))</c>, naming at most <see cref="MaxDescribedIssueCodes"/> codes with the
+    ///     number of further codes stated, or an empty string when PdfKit recorded none.
     /// </returns>
     /// <remarks>
-    ///     Each issue is quoted inside one sentence, so its own closing full stop is dropped. Pure
-    ///     apart from reading the document.
+    ///     Each issue is described by PdfKit's stable code and a phrase DocDown fixes for its kind
+    ///     (see <see cref="PdfIssueNotes.DescribeByCode"/>), never by PdfKit's message, because a
+    ///     message can echo bytes of the damaged document. Pure apart from reading the document.
     /// </remarks>
     private static string DescribeIssues(PdfDocument document)
     {
-        var messages = document.Issues
-            .Select(issue => issue.Message.Trim().TrimEnd('.').Trim())
-            .Where(message => message.Length > 0)
-            .ToList();
-        if (messages.Count == 0)
-        {
-            return string.Empty;
-        }
-
-        var quoted = string.Join("; ", messages.Take(MaxQuotedIssues));
-        return messages.Count > MaxQuotedIssues
-            ? $" ({quoted}; and {(messages.Count - MaxQuotedIssues).ToString(CultureInfo.InvariantCulture)} more)"
-            : $" ({quoted})";
+        var described = PdfIssueNotes.DescribeByCode(document.Issues, MaxDescribedIssueCodes);
+        return described.Length == 0 ? string.Empty : $" ({described})";
     }
 
     /// <summary>
@@ -551,6 +596,18 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
         sink.ReportContentFeature(new ContentFeature("headings", text.HeadingCount, LookedFor: true));
         sink.ReportContentFeature(new ContentFeature("paragraphs", text.ParagraphCount, "paragraph", LookedFor: true));
 
+        // Tables and list items use the Word backend's vocabulary, so the same structure is counted
+        // under the same label whatever the source format
+        sink.ReportContentFeature(new ContentFeature("tables", text.TableCount));
+        sink.ReportContentFeature(new ContentFeature("list items", text.ListItemCount));
+
+        // What the pages left out on purpose and how they were read are counts, not notes: each is
+        // something DocDown did deliberately or a fact about a page, not a step it could not complete
+        foreach (var feature in text.PageFeatures)
+        {
+            sink.ReportContentFeature(feature);
+        }
+
         if (options.IncludeEmbeddedImages && (images.Written > 0 || images.Found == 0))
         {
             sink.ReportContentFeature(new ContentFeature(
@@ -613,6 +670,7 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
 
         try
         {
+            RegisterCjkCMaps();
             var bytes = SelfTestProbe.Load(typeof(PdfDocumentExtractor).Assembly, ProbeResourceName);
             using var document = PdfDocument.Open(bytes);
             var letters = document.PageCount > 0

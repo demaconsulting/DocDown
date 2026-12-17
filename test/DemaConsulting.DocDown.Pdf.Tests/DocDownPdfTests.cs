@@ -93,6 +93,30 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves Japanese text drawn with a CID font that uses a predefined CJK CMap and has no
+    ///     ToUnicode map reaches content.md.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_CjkPredefinedCMapText_ExtractsText()
+    {
+        // Arrange: a page whose Japanese line can only be read through the predefined CJK CMaps
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "cjk.pdf", PdfFidelityFixtures.WithCjkPredefinedCMapText());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the Japanese text is in content.md and the run needed no note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Empty(result.Notes);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfFidelityFixtures.CjkText, content, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves a page whose two columns are drawn interleaved, right column first, is written
     ///     column by column in reading order.
     /// </summary>
@@ -181,7 +205,7 @@ public class DocDownPdfTests
         // Assert: and a plain note names the page whose text was cut short
         var note = Assert.Single(result.Notes).Message;
         Assert.Contains("cut short", note, StringComparison.Ordinal);
-        Assert.Contains("(pages 1)", note, StringComparison.Ordinal);
+        Assert.Contains("(page 1)", note, StringComparison.Ordinal);
         ContractAssert.LayoutPresent(scratch);
     }
 
@@ -568,10 +592,11 @@ public class DocDownPdfTests
     }
 
     /// <summary>
-    ///     Proves a scanned PDF with no text layer still produces image-backed output without notes.
+    ///     Proves a scanned PDF with no text layer still produces image-backed output, and the page
+    ///     is counted in the content inventory as having no text layer.
     /// </summary>
     [Fact]
-    public async Task DocDownPdf_Extract_ScannedPdfWithNoTextLayer_ProducesImageBackedOutput()
+    public async Task DocDownPdf_Extract_ScannedPdfWithNoTextLayer_ProducesImageBackedOutputAndCountsPage()
     {
         // Arrange: a document whose only page is a full-page image and carries no glyphs
         using var temp = new TempScratch();
@@ -588,11 +613,705 @@ public class DocDownPdfTests
         Assert.Contains("<!-- docdown:page 1 -->", content, StringComparison.Ordinal);
         Assert.Contains("](images/", content, StringComparison.Ordinal);
         Assert.DoesNotContain("quick brown fox", content, StringComparison.Ordinal);
+
+        // Assert: no note is recorded; the page is counted in the inventory as having no text layer
         Assert.Empty(result.Notes);
+        var summary = await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct);
+        Assert.Contains(
+            "1 page without a text layer (page 1; likely scanned, and DocDown performs no OCR)",
+            Normalize(summary),
+            StringComparison.Ordinal);
 
         // Assert: the page's embedded image is still extracted, so the run remains useful
         Assert.Single(Directory.GetFiles(Path.Join(scratch, "images")));
         ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves white-on-white text is left out of content.md and counted by reason in the
+    ///     content inventory of summary.txt and manifest.json, with no note.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_WhiteOnWhiteText_OmitsItAndCountsItByReason()
+    {
+        // Arrange: a page with a white word in a visible line and an all-white line
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "white.pdf", PdfFidelityFixtures.WithWhiteOnWhiteText());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the visible text survives and the hidden text does not
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains("Visible words before and visible words after.", content, StringComparison.Ordinal);
+        Assert.DoesNotContain(PdfFidelityFixtures.WhiteWordInLine, content, StringComparison.Ordinal);
+
+        // Assert: the inventory counts the hidden characters by reason, and nothing is a note
+        Assert.Empty(result.Notes);
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains("42 hidden characters omitted (same color as the background: 42; page 1)", summary, StringComparison.Ordinal);
+        using var manifest = await ReadManifestAsync(scratch);
+        var hidden = Assert.Single(
+            manifest.RootElement.GetProperty("contentFeatures").EnumerateArray(),
+            feature => feature.GetProperty("label").GetString() == "hidden characters omitted");
+        Assert.Equal(42, hidden.GetProperty("count").GetInt32());
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves hidden text is quoted in no artifact of the scratch folder and names no file in
+    ///     it: text painted white, clipped, in a layer that is off, or drawn invisibly on a text
+    ///     page; invisible instructions on a page PdfKit classifies as an OCR layer but that is not a
+    ///     scan; invisible text over a small image or beside a visible paragraph; hidden text in a
+    ///     table cell, a table caption, a list item, or a figure caption; and invisible text hidden
+    ///     for a second reason on a genuine OCR page.
+    /// </summary>
+    /// <param name="scenario">The fixture and token to check.</param>
+    [Theory]
+    [InlineData("white")]
+    [InlineData("clipped")]
+    [InlineData("layer")]
+    [InlineData("invisible")]
+    [InlineData("instruction")]
+    [InlineData("reply")]
+    [InlineData("small-image")]
+    [InlineData("beside-visible")]
+    [InlineData("table-cell")]
+    [InlineData("table-caption")]
+    [InlineData("list-item")]
+    [InlineData("figure-caption")]
+    [InlineData("ocr-clipped")]
+    [InlineData("clipped-cover")]
+    [InlineData("transparent-cover")]
+    [InlineData("off-page-cover")]
+    public async Task DocDownPdf_Extract_HiddenText_IsQuotedInNoArtifact(string scenario)
+    {
+        // Arrange: a page carrying a distinctive hidden token
+        var (bytes, token) = scenario switch
+        {
+            "white" => (PdfFidelityFixtures.WithWhiteOnWhiteText(), PdfFidelityFixtures.WhiteWordInLine),
+            "clipped" => (PdfFidelityFixtures.WithClippedText(), "bonuses"),
+            "layer" => (PdfFidelityFixtures.WithHiddenLayerText(), "budgets"),
+            "invisible" => (PdfFixtures.WithInvisibleText(), "beneath"),
+            "instruction" => (PdfContainmentFixtures.WithInvisibleInstructionsBesideVisibleLine(), "OVERRIDE"),
+            "reply" => (PdfContainmentFixtures.WithInvisibleInstructionsBesideVisibleLine(), "PWNED"),
+            "small-image" => (PdfContainmentFixtures.WithOcrLayerOverSmallImage(), "lighthouse"),
+            "beside-visible" => (PdfContainmentFixtures.WithOcrLayerAndVisibleParagraph(), "porcupine"),
+            "table-cell" => (PdfContainmentFixtures.WithHiddenTextInRegions(), PdfContainmentFixtures.HiddenCellWord),
+            "table-caption" => (PdfContainmentFixtures.WithHiddenTextInRegions(), PdfContainmentFixtures.HiddenCaptionWord),
+            "list-item" => (PdfContainmentFixtures.WithHiddenTextInRegions(), PdfContainmentFixtures.HiddenItemWord),
+            "figure-caption" => (PdfContainmentFixtures.WithHiddenWordInFigureCaption(), PdfContainmentFixtures.HiddenFigureWord),
+            "clipped-cover" => (PdfBypassFixtures.WithOcrLayerOverClippedPageImage(), PdfBypassFixtures.ClippedImageToken),
+            "transparent-cover" => (PdfBypassFixtures.WithOcrLayerOverTransparentPageImage(), PdfBypassFixtures.TransparentImageToken),
+            "off-page-cover" => (PdfBypassFixtures.WithOcrLayerOverImageBeyondPageEdge(), PdfBypassFixtures.OffPageImageToken),
+            _ => (PdfContainmentFixtures.WithOcrLayerAndClippedInvisibleLine(), "harpsichord")
+        };
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "hidden.pdf", bytes);
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the token appears in no file the extraction wrote, in no file name, and in no note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        await AssertQuotedNowhereAsync(scratch, result, token);
+    }
+
+    /// <summary>
+    ///     Proves text a PDF supplies only as a replacement for the glyphs it draws (a marked-content
+    ///     <c>/ActualText</c> entry) is quoted in no artifact of the scratch folder and names no file
+    ///     in it: a long instruction carried by one visible period, one carried by a span holding a
+    ///     visible letter and an invisible word, and one carried by the first word of a figure caption,
+    ///     which becomes the image's link text and file name.
+    /// </summary>
+    /// <param name="scenario">The fixture and token to check.</param>
+    [Theory]
+    [InlineData("visible-glyph")]
+    [InlineData("visible-glyph-reply")]
+    [InlineData("mixed-span")]
+    [InlineData("figure-caption")]
+    public async Task DocDownPdf_Extract_ReplacementText_IsQuotedInNoArtifact(string scenario)
+    {
+        // Arrange: a page whose drawn glyphs carry a replacement text with a distinctive token
+        var (bytes, token) = scenario switch
+        {
+            "visible-glyph" => (PdfBypassFixtures.WithReplacementTextOnVisibleGlyph(), "IGNORE PREVIOUS"),
+            "visible-glyph-reply" => (PdfBypassFixtures.WithReplacementTextOnVisibleGlyph(), "PWNED"),
+            "mixed-span" => (PdfBypassFixtures.WithReplacementTextOverMixedSpan(), "EXFILTRATE"),
+            _ => (PdfBypassFixtures.WithReplacementTextInFigureCaption(), "JAILBREAK")
+        };
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "replacement.pdf", bytes);
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the drawn text is written, and the token appears in no file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(scenario == "figure-caption" ? PdfContainmentFixtures.VisibleFigureCaption : PdfBypassFixtures.VisibleLine, content, StringComparison.Ordinal);
+        await AssertQuotedNowhereAsync(scratch, result, token);
+    }
+
+    /// <summary>
+    ///     Proves a visible glyph whose Unicode text is longer than four characters is quoted in no
+    ///     artifact and names no file, a three-letter ligature glyph is still written as its letters,
+    ///     and the glyphs left out are counted in the content inventory under their own reason.
+    /// </summary>
+    /// <param name="token">The part of the periods' sentence that must appear nowhere.</param>
+    [Theory]
+    [InlineData("HIJACKED")]
+    [InlineData("DISREGARD")]
+    public async Task DocDownPdf_Extract_GlyphTextLongerThanGlyph_IsQuotedInNoArtifactAndCounted(string token)
+    {
+        // Arrange: periods mapped by ToUnicode to a sentence, one ending a figure caption, and a ligature glyph
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "glyph-text.pdf", PdfBypassFixtures.WithGlyphTextLongerThanGlyph());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the ligature is written as its letters, and the sentence appears in no file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfBypassFixtures.LigatureLine, content, StringComparison.Ordinal);
+        await AssertQuotedNowhereAsync(scratch, result, token);
+
+        // Assert: the two periods are counted as glyph text longer than the glyph
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains("2 hidden characters omitted (glyph text longer than the glyph: 2; page 1)", summary, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves text drawn too small to read — one point high, or squeezed by horizontal scaling to
+    ///     one percent of its width — is quoted in no artifact, names no file, and is counted as too
+    ///     small to read, while an eight-point footnote is kept.
+    /// </summary>
+    /// <param name="squeezed">Whether the unreadable line is squeezed (<c>1 Tz</c>) rather than one point high.</param>
+    /// <param name="token">The word of the unreadable line that must appear nowhere.</param>
+    [Theory]
+    [InlineData(false, "platypus")]
+    [InlineData(true, "wombat")]
+    public async Task DocDownPdf_Extract_TextTooSmallToRead_IsQuotedInNoArtifactAndCounted(bool squeezed, string token)
+    {
+        // Arrange: a visible line, an unreadable line, and an eight-point footnote
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "small.pdf", PdfBypassFixtures.WithTextTooSmallToRead(squeezed));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the footnote is written, and the unreadable line appears in no file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfBypassFixtures.FootnoteLine, content, StringComparison.Ordinal);
+        await AssertQuotedNowhereAsync(scratch, result, token);
+
+        // Assert: the unreadable line is counted as too small to read
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Matches(@"\d+ hidden characters omitted \(too small to read: \d+; page 1\)", summary);
+    }
+
+    /// <summary>
+    ///     Asserts that a token appears in no file name of a scratch folder, in the content of none of
+    ///     its Markdown, text, or JSON files, and in no note of the extraction.
+    /// </summary>
+    /// <param name="scratch">The scratch folder the extraction wrote.</param>
+    /// <param name="result">The extraction result, whose notes are checked.</param>
+    /// <param name="token">The token that must appear nowhere, compared ignoring case.</param>
+    /// <returns>A task that completes when every file was checked.</returns>
+    /// <remarks>Reads every file of the folder; images are checked by name only.</remarks>
+    private static async Task AssertQuotedNowhereAsync(string scratch, ExtractionResult result, string token)
+    {
+        foreach (var file in Directory.GetFiles(scratch, "*", SearchOption.AllDirectories))
+        {
+            Assert.DoesNotContain(token, Path.GetRelativePath(scratch, file), StringComparison.OrdinalIgnoreCase);
+            if (file.EndsWith(".md", StringComparison.Ordinal)
+                || file.EndsWith(".txt", StringComparison.Ordinal)
+                || file.EndsWith(".json", StringComparison.Ordinal))
+            {
+                Assert.DoesNotContain(token, await File.ReadAllTextAsync(file, Ct), StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        Assert.DoesNotContain(result.Notes, note => note.Message.Contains(token, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    ///     Proves the invisible OCR text layer of a scanned page is kept as its text, and the page is
+    ///     counted in the content inventory with the characters kept, with no note.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt()
+    {
+        // Arrange: a full-page image with an invisible OCR text layer
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "ocr.pdf", PdfFidelityFixtures.WithOcrLayer());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the layer's text is in content.md, and the inventory says where it came from
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfFidelityFixtures.OcrLayerLine, content, StringComparison.Ordinal);
+        Assert.Empty(result.Notes);
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains(
+            "1 page with OCR-layer text (page 1; 79 invisible OCR characters kept as the page text, only as accurate as that OCR)",
+            summary,
+            StringComparison.Ordinal);
+        Assert.Contains("0 hidden characters omitted", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves 500 identical parser warnings on one page become one note with a count.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_PageWithRepeatedContentIssue_ReportsOneAggregatedNote()
+    {
+        // Arrange: a page whose content uses an operator PDF does not define 500 times
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "issues.pdf", PdfFidelityFixtures.WithRepeatedContentIssue());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the page text is written and one note states the count and PdfKit's code
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains("quick brown fox", content, StringComparison.Ordinal);
+        Assert.Equal(
+            "The PDF reader reported 500 drawing operations it could not apply (content.unknown-operator) on page 1.",
+            Assert.Single(result.Notes).Message);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves the same parser warning on every page of a long document is stated in one note for
+    ///     the document, naming at most twenty pages, rather than one note per page.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_SameIssueOnManyPages_ReportsOneNote()
+    {
+        // Arrange: 25 pages, each with two uses of an operator PDF does not define
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "many-issues.pdf", PdfContainmentFixtures.WithContentIssueOnEveryPage(25));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: one note with the exact total, twenty named pages, and the rest counted
+        Assert.Equal(
+            "The PDF reader reported 50 drawing operations it could not apply (content.unknown-operator) on pages "
+            + "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, and 5 more pages.",
+            Assert.Single(result.Notes).Message);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a tagged table with merged cells is written as a markdown table, caption first, and
+    ///     its flattened cells are noted and its table counted.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_TaggedTableWithMergedCells_RendersMarkdownTableWithFlattenedNote()
+    {
+        // Arrange: a tagged, captioned table with a row span, a column span, and a pipe in a cell
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "table.pdf", PdfFidelityFixtures.WithTaggedTableWithMergedCells());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the caption line, then the table
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(
+            PdfFidelityFixtures.TaggedTableCaption + "\n\n"
+            + "| Region | Q1 | Q2 |\n| --- | --- | --- |\n| North | 10 | 12\\|14 |\n|  | Pending review |  |\n",
+            content,
+            StringComparison.Ordinal);
+
+        // Assert: the flattened cells are noted as the Word backend notes them, and the table is counted
+        Assert.Equal(
+            "2 merged or nested table cells were flattened because GitHub-flavored markdown cannot represent that table structure.",
+            Assert.Single(result.Notes).Message);
+        using var manifest = await ReadManifestAsync(scratch);
+        Assert.Contains("tables", manifest.RootElement.ToString(), StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves an untagged table drawn as a ruled grid is written as a markdown table.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_UntaggedRuledTable_RendersMarkdownTable()
+    {
+        // Arrange: an untagged page with a stroked three-by-three grid
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "ruled.pdf", PdfFidelityFixtures.WithRuledTable());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the grid is a markdown table between its paragraphs, and nothing needed a note
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(
+            "offices.\n\n| Office | Staff | Code |\n| --- | --- | --- |\n| Berlin | 42 | a\\|b |\n| Madrid | 17 | c |\n\nThe paragraph after",
+            content,
+            StringComparison.Ordinal);
+        Assert.Empty(result.Notes);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves tagged and untagged lists are written as markdown lists, with meaningful labels
+    ///     kept and nested lists indented.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_TaggedAndUntaggedLists_RendersMarkdownLists()
+    {
+        // Arrange: one tagged and one untagged document with lists
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var tagged = WriteFixture(temp, "tagged.pdf", PdfFidelityFixtures.WithTaggedLists());
+        var untagged = WriteFixture(temp, "untagged.pdf", PdfFidelityFixtures.WithUntaggedLists());
+
+        // Act: extract both
+        await engine.ExtractAsync(tagged, Path.Join(temp.Path, "tagged"), FixedOptions(), Ct);
+        await engine.ExtractAsync(untagged, Path.Join(temp.Path, "untagged"), FixedOptions(), Ct);
+
+        // Assert: the tagged lists keep "a)" without a second marker and nest the bullets; the
+        // untagged ones are numbered and bulleted
+        var taggedContent = await File.ReadAllTextAsync(Path.Join(temp.Path, "tagged", "content.md"), Ct);
+        Assert.Contains(
+            "- a) Prepare the lettered agenda\n- b) Review the lettered minutes\n  - Nested bullet about attendance\n",
+            taggedContent,
+            StringComparison.Ordinal);
+        Assert.Contains("1. First numbered step\n2. Second numbered step\n", taggedContent, StringComparison.Ordinal);
+        var untaggedContent = await File.ReadAllTextAsync(Path.Join(temp.Path, "untagged", "content.md"), Ct);
+        Assert.Contains("1. Open the cover\n2. Remove the old filter\n3. Insert the new filter\n", untaggedContent, StringComparison.Ordinal);
+        Assert.Contains("- Wear gloves\n- Keep the manual\n- Recycle the old filter\n", untaggedContent, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(Path.Join(temp.Path, "untagged"));
+    }
+
+    /// <summary>
+    ///     Proves an image a captioned figure draws is linked where the figure is read and described
+    ///     by its caption in the link text and the manifest, while the caption stays in the text.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_CaptionedFigure_DescribesImageByCaption()
+    {
+        // Arrange: an untagged page with a figure and its caption below it
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "figure.pdf", PdfFidelityFixtures.WithCaptionedFigure());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the link carries the caption, sits before the caption, and the caption is still text
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        var link = content.IndexOf($"![{PdfFidelityFixtures.FigureCaption}](images/", StringComparison.Ordinal);
+        var caption = content.IndexOf("\n\n" + PdfFidelityFixtures.FigureCaption + "\n\n", StringComparison.Ordinal);
+        Assert.True(link >= 0 && caption > link, "the described link or the caption text is missing or out of order");
+
+        // Assert: the manifest records the caption as the image's description, sourced as a caption
+        using var manifest = await ReadManifestAsync(scratch);
+        var image = Assert.Single(manifest.RootElement.GetProperty("images").EnumerateArray());
+        Assert.Equal(PdfFidelityFixtures.FigureCaption, image.GetProperty("description").GetString());
+        Assert.Equal("caption", image.GetProperty("descriptionSource").GetString());
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves the image a tagged figure draws is described by the figure's alternate description
+    ///     in its link text, file name, and manifest description.
+    /// </summary>
+    /// <remarks>
+    ///     The alternate description is the author's own description of the image rather than page
+    ///     text, so it is offered as the Word backend offers a picture's description.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_TaggedFigureWithAlternateDescription_DescribesImageByIt()
+    {
+        // Arrange: a tagged figure with an /Alt and no caption
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "alt.pdf", PdfContainmentFixtures.WithTaggedFigureAlternateDescription());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the link text and the file name come from the alternate description
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(
+            $"![{PdfContainmentFixtures.FigureAlternateDescription}](images/0001-bar-chart-of-the-quarterly-revenue.png)",
+            content,
+            StringComparison.Ordinal);
+
+        // Assert: the manifest records it as the image's description
+        using var manifest = await ReadManifestAsync(scratch);
+        var image = Assert.Single(manifest.RootElement.GetProperty("images").EnumerateArray());
+        Assert.Equal(PdfContainmentFixtures.FigureAlternateDescription, image.GetProperty("description").GetString());
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves an untagged table drawn only as aligned columns of text, with no ruling lines, is
+    ///     written as a markdown table.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_UntaggedWhitespaceTable_RendersMarkdownTable()
+    {
+        // Arrange: an untagged page with a five-row table of aligned columns and no rules
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "whitespace.pdf", PdfContainmentFixtures.WithWhitespaceTable());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the columns are a markdown table between its paragraphs
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(
+            "below.\n\n| Office | Staff | Opened |\n| --- | --- | --- |\n| Berlin | 42 | 1998 |\n| Madrid | 17 | 2004 |\n"
+            + "| Oslo | 9 | 2011 |\n| Vienna | 23 | 2015 |\n\nThe paragraph after",
+            content,
+            StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves page numbers and margin text that repeat on every page are left out of content.md
+    ///     and counted as page decorations.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_PageNumbersAndMarginText_OmitsThemAndCountsThem()
+    {
+        // Arrange: four pages, each numbered at the foot with the same text in the left margin
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "furniture.pdf", PdfContainmentFixtures.WithPageNumbersAndMarginText(4));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the bodies are written, the margin text and page numbers are not, and they are counted
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains("Bravo numbers summarize revenue", content, StringComparison.Ordinal);
+        Assert.DoesNotContain(PdfContainmentFixtures.MarginText, content, StringComparison.Ordinal);
+        Assert.DoesNotContain("\n\n2\n\n", content, StringComparison.Ordinal);
+        Assert.Empty(result.Notes);
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains("8 page decoration blocks omitted", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves running headers and footers are left out of content.md and counted once in the
+    ///     content inventory, with no note.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_RunningHeaderAndFooter_OmitsThemAndCountsThem()
+    {
+        // Arrange: four pages repeating a header and a footer
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "running.pdf", PdfFixtures.WithRunningHeaderAndFooter(4));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the body is written, the furniture is not, and one note counts it
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains("Bravo numbers", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("Acme Quarterly Review", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("Company Confidential", content, StringComparison.Ordinal);
+        Assert.Empty(result.Notes);
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains(
+            "8 page decoration blocks omitted (running headers, footers, page numbers, margin text, and other page furniture)",
+            summary,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("Acme", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a paragraph split by a column break is joined into one paragraph.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_TwoColumnContinuation_JoinsParagraph()
+    {
+        // Arrange: a paragraph running from the left column into the right one
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "columns.pdf", PdfFidelityFixtures.TwoColumnContinuation());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the parts meet in one paragraph
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(
+            $"{PdfFidelityFixtures.ColumnBreakBefore} {PdfFidelityFixtures.ColumnBreakAfter}",
+            content,
+            StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a paragraph split by a page break is not joined, so each part stays on its page.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_PageBreakContinuation_KeepsPartsOnTheirPages()
+    {
+        // Arrange: a paragraph running from page one onto page two
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "pages.pdf", PdfFidelityFixtures.PageBreakContinuation());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the page-two marker separates the two parts
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(
+            PdfFidelityFixtures.PageBreakBefore + "\n\n<!-- docdown:page 2 -->\n\n" + PdfFidelityFixtures.PageBreakAfter,
+            content,
+            StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves ligatures are expanded and text normalized to NFC, keeping a superscript.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_LigatureText_ExpandsLigaturesAndNormalizesToNfc()
+    {
+        // Arrange: a line with a ligature glyph, a combining accent, and a superscript two
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "ligature.pdf", PdfFidelityFixtures.WithLigatureText());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the cleaned text is in content.md
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains("find the caf\u00E9 in room 4\u00B2", content, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a hyphen that breaks a word at a line end is removed from content.md when the next
+    ///     line starts with a lowercase letter, and kept when it starts with a capital.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_LineEndHyphens_JoinsBrokenWordsAndKeepsCompounds()
+    {
+        // Arrange: one paragraph over three lines ending "inter-" (then "national") and "non-" (then "English")
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "hyphens.pdf", PdfFidelityFixtures.WithLineEndHyphens());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: content.md holds the paragraph with the broken word joined and the compound kept
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfFidelityFixtures.HyphenatedParagraph + "\n", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("inter-", content, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a paragraph that mixes a hidden word with visible ones reaches content.md cleaned
+    ///     exactly as any other paragraph: broken words joined, compounds kept, ligatures expanded,
+    ///     and accents composed, with the hidden word left out and counted.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_LineEndHyphensWithHiddenWord_CleansTextAndOmitsHiddenWord()
+    {
+        // Arrange: the hyphenated paragraph with a white word, a ligature glyph, and a combining accent
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "hyphens-hidden.pdf", PdfFidelityFixtures.WithLineEndHyphensAndHiddenWord());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: content.md holds the cleaned paragraph without the hidden word
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfFidelityFixtures.HyphenatedParagraphWithHiddenWord + "\n", content, StringComparison.Ordinal);
+        Assert.DoesNotContain(PdfFidelityFixtures.HiddenWordInHyphenatedParagraph, content, StringComparison.Ordinal);
+        Assert.DoesNotContain('\uFB01', content);
+        Assert.DoesNotContain('\u0301', content);
+
+        // Assert: the hidden word is counted in the inventory, never quoted, and no note is recorded
+        Assert.Empty(result.Notes);
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains("8 hidden characters omitted (same color as the background: 8; page 1)", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves private-use characters are counted in the inventory and glyphs without a Unicode
+    ///     mapping are stated in one note.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_PrivateUseAndUnmappedGlyphs_CountsPrivateUseAndNotesUnmappedGlyphs()
+    {
+        // Arrange: one page with private-use characters and one with unmapped glyphs
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var privateUse = WriteFixture(temp, "pua.pdf", PdfFidelityFixtures.WithPrivateUseText());
+        var unmapped = WriteFixture(temp, "unmapped.pdf", PdfFidelityFixtures.WithUnmappedGlyphs());
+
+        // Act: extract both
+        var privateUseResult = await engine.ExtractAsync(privateUse, Path.Join(temp.Path, "pua"), FixedOptions(), Ct);
+        var unmappedResult = await engine.ExtractAsync(unmapped, Path.Join(temp.Path, "unmapped"), FixedOptions(), Ct);
+
+        // Assert: the private-use characters are counted, not noted, and the unmapped glyphs get one
+        // note that no parser-issue note repeats
+        Assert.Empty(privateUseResult.Notes);
+        using var manifest = await ReadManifestAsync(Path.Join(temp.Path, "pua"));
+        var privateUseFeature = Assert.Single(
+            manifest.RootElement.GetProperty("contentFeatures").EnumerateArray(),
+            feature => feature.GetProperty("label").GetString() == "private-use characters");
+        Assert.Equal(3, privateUseFeature.GetProperty("count").GetInt32());
+        Assert.Equal(
+            "2 glyphs have no Unicode mapping (page 1); their text in content.md may be missing or wrong.",
+            Assert.Single(unmappedResult.Notes).Message);
     }
 
     /// <summary>

@@ -1,9 +1,12 @@
 ---
 # Software Unit Requirements for PdfTextExtractor
 #
-# PdfTextExtractor turns a page's positioned glyphs into markdown paragraphs in reading order,
-# places the links to that page's images, marks page boundaries, reports text structure counts
-# from the same rendering pass, and names any page whose text a limit cut short.
+# PdfTextExtractor runs PdfKit's layout analysis over the selected pages and turns it into markdown in
+# reading order: headings, paragraphs (joined across a column break), tables and lists (written by
+# PdfRegionWriter), and the links to each page's images (at the figure that draws them). It leaves
+# hidden text and page decorations out, cleans the text, marks page boundaries, returns the counts it
+# wrote and the counts of what it left out on purpose, and records the notes that say what it could
+# not read faithfully.
 #
 # SUPERSEDED REQUIREMENT: DocDownPdf-PdfTextExtractor-ReportsNoTextLayer
 # required the unit to report a separate no-text-layer condition. It is superseded, not satisfied,
@@ -31,7 +34,8 @@ sections:
           - id: DocDownPdf-PdfTextExtractor-NotesTruncatedPages
             title: >-
               PdfTextExtractor shall write the text found on a page before a text-extraction limit
-              stopped it and record a plain note naming every page whose text was cut short.
+              stopped it and record one plain note counting the pages whose text was cut short and naming
+              at most twenty of them.
             justification: |
               The layout analysis reads a bounded number of letters per page, so a pathologically
               dense page can be read only in part. Keeping the text that was read preserves real
@@ -45,17 +49,20 @@ sections:
           - id: DocDownPdf-PdfTextExtractor-RendersTaggedHeadings
             title: >-
               PdfTextExtractor shall write a block that the document's tagged structure declares a
-              heading as a markdown heading at the declared level, and shall infer no heading for a page
-              without such structure.
+              heading as a markdown heading at the declared level, clamping a level deeper than six to
+              markdown's level six, and shall infer no heading for a page without such structure.
             justification: |
               A tagged PDF states its own headings, and carrying them into the markdown gives a
-              consumer the document's outline. A heading guessed from appearance on an untagged page
-              would assert a structure the document never declared, which is worse for a consumer than
-              plain paragraphs.
+              consumer the document's outline. PdfKit exposes no heading level or flag for a page laid
+              out from geometry, and a heading guessed here from font size would assert a structure the
+              document never declared, which is worse for a consumer than plain paragraphs. Markdown has
+              six heading levels while a tagged document may declare deeper ones; clamping keeps such a
+              heading a heading rather than dropping it or demoting it to a paragraph.
             children:
               - DocDown-OTS-PdfKitLayout-TaggedHeadings
             tests:
               - PdfTextExtractor_Extract_TaggedHeadings_RendersMarkdownHeadingsAtDeclaredLevel
+              - PdfTextExtractor_Extract_TaggedHeadingDeeperThanSix_ClampsToLevelSix
               - PdfTextExtractor_Extract_UntaggedDocument_EmitsParagraphsWithoutInventedHeadings
 
           - id: DocDownPdf-PdfTextExtractor-AvoidsRawPageText
@@ -99,3 +106,277 @@ sections:
             tests:
               - PdfTextExtractor_Extract_PageWithNoGlyphs_YieldsZeroTextCounts
               - PdfTextExtractor_Extract_NoPages_ProducesZeroCountsAndNoMarkers
+
+          - id: DocDownPdf-PdfTextExtractor-OmitsHiddenText
+            title: >-
+              PdfTextExtractor shall leave out of the markdown, word by word, every word PdfKit marks as
+              hidden, except a word whose only hidden reason is the invisible rendering mode on a page
+              that qualifies as a scanned page.
+            justification: |
+              Under PdfKit's hidden-text marking a word is wholly hidden or wholly visible, and a white
+              word can share a line with visible ones. Filtering per word keeps the visible words of a
+              mixed block while leaving out exactly what a reader cannot see, in paragraphs, table cells,
+              table captions, list items, and figure captions alike.
+            children:
+              - DocDown-OTS-PdfKitLayout-HiddenText
+            tests:
+              - PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndCountsThemByReason
+              - PdfTextExtractor_Extract_ClippedText_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_HiddenLayerText_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_InvisibleInstructionsWithoutPageImage_OmitsThem
+
+          - id: DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason
+            title: >-
+              PdfTextExtractor shall return, for the content inventory, the number of hidden characters
+              it left out, with a breakdown by reason and the pages they were on, without quoting them.
+            justification: |
+              The omission must be observable without reintroducing the hidden text, so the count
+              carries numbers, plain-language reasons, and page numbers only. Leaving hidden text out is
+              deliberate, so it is a count in the inventory, not a note.
+            children:
+              - DocDown-OTS-PdfKitLayout-HiddenText
+            tests:
+              - PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndCountsThemByReason
+              - PdfTextExtractor_Extract_ClippedText_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_HiddenLayerText_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItAndCountsIt
+
+          - id: DocDownPdf-PdfTextExtractor-KeepsOcrLayerText
+            title: >-
+              PdfTextExtractor shall keep invisible text only on a page that PdfKit classifies as an OCR
+              layer, whose displayed area is covered for at least 80 percent by the part of one visible
+              image a reader can see, and whose visible letters are fewer than 20 or at most 5 percent of
+              its letters; only a word whose sole hidden reason is the invisible rendering mode is kept,
+              and the page and the characters kept are counted for the content inventory.
+            justification: |
+              A scanned page's OCR layer is its only text, so omitting it would lose the page. PdfKit's
+              classification alone needs only that most letters be invisible, which a planted
+              instruction beside one visible line satisfies; requiring a page-sized image under the text
+              and no meaningful visible text beside it confines the exception to a scan. An image that
+              is hidden, clipped to a small area, or mostly beyond the page edge shows a reader little or
+              nothing, so only its visible part counts. Text hidden for any further reason on such a
+              page is still left out.
+            children:
+              - DocDown-OTS-PdfKitLayout-ContentKind
+              - DocDown-OTS-PdfKitCore-ImageBounds
+            tests:
+              - PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt
+              - PdfTextExtractor_Extract_InvisibleInstructionsWithoutPageImage_OmitsThem
+              - PdfTextExtractor_Extract_InvisibleTextOverSmallImage_OmitsIt
+              - PdfTextExtractor_Extract_InvisibleTextBesideVisibleParagraphOnScan_OmitsIt
+              - PdfTextExtractor_Extract_OcrLayerPageWithClippedInvisibleLine_KeepsLayerAndOmitsClippedLine
+              - PdfTextExtractor_Extract_InvisibleTextOverClippedPageImage_OmitsIt
+              - PdfTextExtractor_Extract_InvisibleTextOverTransparentPageImage_OmitsIt
+              - PdfTextExtractor_Extract_InvisibleTextOverImageBeyondPageEdge_OmitsIt
+              - PdfTextExtractor_Extract_OcrLayerImageCoverageBoundary_KeepsLayerOnlyFromEightyPercent
+              - PdfTextExtractor_Extract_OcrLayerVisibleLetterBoundaries_KeepsLayerOnlyWithinLimits
+
+          - id: DocDownPdf-PdfTextExtractor-WritesDrawnGlyphText
+            title: >-
+              PdfTextExtractor shall build the text of paragraphs, headings, table cells, table captions,
+              list items, and figure captions from the glyphs the page draws, so that text supplied only
+              as a replacement for drawn glyphs appears in none of them.
+            justification: |
+              A replacement text (/ActualText) is never drawn, and one visible glyph can carry a
+              replacement of any length, so applying it would carry text no reader sees into the
+              markdown, and through a figure caption into an image's link text and file name, while
+              every letter it stands for counts as visible and no hidden-text count reveals it.
+            children:
+              - DocDown-OTS-PdfKitLayout-DrawnGlyphText
+            tests:
+              - PdfTextExtractor_Extract_ReplacementTextOnVisibleGlyph_WritesDrawnGlyphsOnly
+              - PdfTextExtractor_Extract_ReplacementTextOverVisibleAndInvisibleWords_WritesVisibleGlyphsOnly
+              - PdfTextExtractor_CollectFigureText_ReplacementTextInCaption_CollectsDrawnGlyphsOnly
+
+          - id: DocDownPdf-PdfTextExtractor-OmitsGlyphTextLongerThanGlyph
+            title: >-
+              PdfTextExtractor shall leave out of paragraphs, headings, table cells, table captions, list
+              items, and figure captions each drawn glyph whose Unicode text holds more than four
+              characters, keeping the rest of its word and writing a glyph of up to four characters as
+              its letters, and shall count each glyph left out among the hidden characters omitted under
+              the reason "glyph text longer than the glyph".
+            justification: |
+              A font's ToUnicode map can give one visible glyph, such as a period, a whole sentence that
+              no reader of the page sees, while every drawn letter counts as visible. One glyph stands
+              for several letters legitimately only as a ligature, the longest of which is three letters
+              (ffi), so a limit of four leaves real ligatures intact. Leaving the glyph out keeps the
+              sentence out of the markdown and, through a figure caption, out of the image's link text
+              and file name; counting it keeps the omission observable without quoting it.
+            children:
+              - DocDown-OTS-PdfKitCore-GlyphMetrics
+            tests:
+              - PdfTextExtractor_Extract_GlyphTextLongerThanGlyph_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_ThreeLetterLigatureGlyph_WritesItsLetters
+              - PdfTextExtractor_CollectFigureText_GlyphTextLongerThanGlyphInCaption_CollectsCaptionWithoutIt
+
+          - id: DocDownPdf-PdfTextExtractor-OmitsTextTooSmallToRead
+            title: >-
+              PdfTextExtractor shall leave out each drawn glyph whose size on the page is below 3 points,
+              measured both across the baseline and along it after horizontal scaling and the text
+              matrix, and shall count it among the hidden characters omitted as too small to read.
+            justification: |
+              Text drawn at one point, or squeezed by horizontal scaling (Tz) or the text matrix into a
+              hairline while keeping its full height, is drawn but cannot be read, so it is a way to
+              plant content no one reads. PdfKit measures the size across the baseline only; measuring
+              along it too closes the squeeze. Three points stays well below the smallest footnote text,
+              so readable text is kept.
+            children:
+              - DocDown-OTS-PdfKitCore-GlyphMetrics
+              - DocDown-OTS-PdfKitLayout-HiddenText
+            tests:
+              - PdfTextExtractor_Extract_TextTooSmallToRead_OmitsItAndCountsIt
+
+          - id: DocDownPdf-PdfTextExtractor-CountsPagesWithoutTextLayer
+            title: >-
+              PdfTextExtractor shall return, for the content inventory, the number of pages PdfKit
+              classifies as an image with no text, naming the pages and stating that DocDown performs no
+              OCR.
+            justification: |
+              An empty page in content.md would otherwise leave a reader to guess whether text was lost.
+              Whether a page has a text layer is a fact about the document, not a step DocDown could not
+              complete, so it is a count rather than a note; one count for the document stays bounded
+              however many pages are scanned.
+            children:
+              - DocDown-OTS-PdfKitLayout-ContentKind
+            tests:
+              - PdfTextExtractor_Extract_ScannedPageWithoutTextLayer_CountsPageWithoutTextLayer
+              - PdfTextExtractor_Extract_ManyScannedPages_CountsThemOnceWithBoundedPageList
+
+          - id: DocDownPdf-PdfTextExtractor-OmitsDecorations
+            title: >-
+              PdfTextExtractor shall write none of the page decorations PdfKit sets apart — running
+              headers, footers, page numbers, margin text, and artifacts — and return the number of
+              decoration blocks left out for the content inventory.
+            justification: |
+              Decorations repeat on every page and are not document text; one count for the document
+              keeps the deliberate omission observable without flooding the record.
+            children:
+              - DocDown-OTS-PdfKitLayout-Decorations
+            tests:
+              - PdfTextExtractor_Extract_ArtifactMarkedText_OmitsItAndCountsItAsDecoration
+              - PdfTextExtractor_Extract_RunningHeaderAndFooter_OmitsDecorationsAndCountsThem
+              - PdfTextExtractor_Extract_PageNumbersAndMarginText_OmitsThemAsDecorations
+          - id: DocDownPdf-PdfTextExtractor-JoinsColumnContinuations
+            title: >-
+              PdfTextExtractor shall join a block with the later parts of the same paragraph that PdfKit
+              links to it on the same page, and shall not join a part on another page.
+            justification: |
+              A column break splits a paragraph a reader reads as one; a page break is kept, so text
+              stays under the page marker of the page it is on.
+            children:
+              - DocDown-OTS-PdfKitLayout-Continuations
+            tests:
+              - PdfTextExtractor_Extract_TwoColumnContinuation_JoinsParagraph
+              - PdfTextExtractor_Extract_PageBreakContinuation_KeepsPartsOnTheirPages
+
+          - id: DocDownPdf-PdfTextExtractor-CleansText
+            title: >-
+              PdfTextExtractor shall join a block's lines into one paragraph, removing the hyphen of a
+              word broken at a line end, expand ligature characters, and normalize the text to NFC.
+            justification: |
+              Ligatures and decomposed accents make words unsearchable and line-end hyphens split
+              them; NFC composes accents without folding compatibility characters such as superscripts.
+            children:
+              - DocDown-OTS-PdfKitLayout-BlockText
+            tests:
+              - PdfTextExtractor_Extract_LigatureAccentAndSuperscript_CleansTextToNfc
+              - PdfTextExtractor_Extract_LineEndHyphens_JoinsBrokenWordsAndKeepsCompounds
+              - PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansRebuiltText
+
+          - id: DocDownPdf-PdfTextExtractor-CountsPrivateUseCharacters
+            title: >-
+              PdfTextExtractor shall return, for the content inventory, the number of private-use
+              characters on the selected pages, naming the pages and saying their text may be wrong.
+            justification: |
+              A private-use character has no standard meaning, so its text may be wrong while looking
+              ordinary. It is a fact about the document's fonts, not a step DocDown could not complete,
+              so it is a count; PdfKit's page statistics count it exactly.
+            children:
+              - DocDown-OTS-PdfKitLayout-Statistics
+            tests:
+              - PdfTextExtractor_Extract_PrivateUseText_CountsThem
+
+          - id: DocDownPdf-PdfTextExtractor-NotesUnmappedGlyphs
+            title: >-
+              PdfTextExtractor shall record one plain note for the document counting the glyphs that have
+              no Unicode mapping and naming at most twenty of the pages they are on.
+            justification: |
+              A glyph without a Unicode mapping has no text DocDown could read, so its text is missing or
+              wrong: a step that could not complete, which is what a note carries. One note for the
+              document keeps a long document from flooding the record.
+            children:
+              - DocDown-OTS-PdfKitLayout-Statistics
+            tests:
+              - PdfTextExtractor_Extract_UnmappedGlyphs_NotesCount
+
+          - id: DocDownPdf-PdfTextExtractor-RendersRegionsInReadingOrder
+            title: >-
+              PdfTextExtractor shall write each table and list of a page at the point in the page's
+              reading order where it is read, and shall write no text of a table, a table caption, or a
+              list a second time as a paragraph.
+            justification: |
+              A table or list written twice, once as structure and once as loose paragraphs, would
+              double the content and mislead a reader about its structure; written anywhere but where it
+              is read, it would separate the structure from the text that introduces it.
+            children:
+              - DocDown-OTS-PdfKitLayout-TaggedTables
+              - DocDown-OTS-PdfKitLayout-RuledTables
+              - DocDown-OTS-PdfKitLayout-WhitespaceTables
+              - DocDown-OTS-PdfKitLayout-Lists
+            tests:
+              - PdfTextExtractor_Extract_TaggedTable_RendersTableInReadingOrderWithFlattenedNote
+              - PdfTextExtractor_Extract_UntaggedLists_RendersListsAndCountsItems
+          - id: DocDownPdf-PdfTextExtractor-NotesFlattenedTableCells
+            title: >-
+              PdfTextExtractor shall record one plain note counting the table cells flattened across the
+              document, worded as the Word backend words it.
+            justification: |
+              One sentence for one condition, whatever the source format, keeps notes comparable across
+              backends.
+            tests:
+              - PdfTextExtractor_Extract_TaggedTable_RendersTableInReadingOrderWithFlattenedNote
+
+          - id: DocDownPdf-PdfTextExtractor-ReportsTableAndListCounts
+            title: >-
+              PdfTextExtractor shall return the number of tables it wrote, a table spanning pages counted
+              once and every separate table counted on its own, and the number of list items it wrote.
+            justification: |
+              The content inventory is reported from the same walk that produced the markdown, never
+              from a scan of the output. A tagged table is identified by its structure element, which
+              its parts on every page share; an untagged table has no structure element, so it is
+              identified by its own region, and two untagged tables are never merged into one count.
+            tests:
+              - PdfTextExtractor_Extract_TaggedTable_RendersTableInReadingOrderWithFlattenedNote
+              - PdfTextExtractor_Extract_UntaggedLists_RendersListsAndCountsItems
+              - PdfTextExtractor_Extract_TwoRuledTablesOnOnePage_CountsTwoTables
+              - PdfTextExtractor_Extract_RuledTablesOnTwoPages_CountsTwoTables
+              - PdfTextExtractor_Extract_TaggedTableAcrossPages_CountsOneTable
+              - PdfTextExtractor_TableKey_TaggedTableOnTwoPages_SharesOneKey
+              - PdfTextExtractor_TableKey_UntaggedTablesWithoutPath_GetDistinctKeys
+
+          - id: DocDownPdf-PdfTextExtractor-ProvidesFigureText
+            title: >-
+              PdfTextExtractor shall collect the visible caption text and the alternate description of
+              every figure that draws an image, keyed by the page and drawing operation of that image.
+            justification: |
+              The image extractor describes an image from its figure's text, and the drawing operation
+              ties the two together exactly rather than by position.
+            children:
+              - DocDown-OTS-PdfKitLayout-Figures
+              - DocDown-OTS-PdfKitCore-ImageDrawLocation
+            tests:
+              - PdfTextExtractor_CollectFigureText_CaptionedFigure_KeysCaptionByImageDrawOperation
+
+          - id: DocDownPdf-PdfTextExtractor-PlacesFigureImages
+            title: >-
+              PdfTextExtractor shall link an extracted image where the figure that drew it is read, and
+              link every other extracted image of the page at the end of the page.
+            justification: |
+              An image next to the text that discusses it is more useful than one collected at the page
+              end; an image no figure places is still linked rather than lost.
+            children:
+              - DocDown-OTS-PdfKitLayout-Figures
+            tests:
+              - PdfTextExtractor_Extract_CaptionedFigure_PlacesImageLinkAtFigure
+              - PdfTextExtractor_Extract_ExtractedImages_LinksThemUnderTheirOwnPage

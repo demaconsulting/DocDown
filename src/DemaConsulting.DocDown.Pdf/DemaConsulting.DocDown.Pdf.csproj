@@ -68,10 +68,15 @@
          PdfKit is pre-1.0 and its public API may change on any pre-release; a floating reference
          would let a restore silently substitute an incompatible API. Both are 100% managed with no
          native assets and no dependency beyond PdfKit.Core, which is what keeps this package
-         runtime-identifier agnostic. The optional DemaConsulting.PdfKit.CJK add-on is deliberately
-         not referenced. See docs/design/ots/pdfkitcore.md and docs/design/ots/pdfkitlayout.md. -->
-    <PackageReference Include="DemaConsulting.PdfKit.Core" Version="0.1.0-beta.9" />
-    <PackageReference Include="DemaConsulting.PdfKit.Layout" Version="0.1.0-beta.9" />
+         runtime-identifier agnostic. DemaConsulting.PdfKit.CJK adds the predefined Chinese,
+         Japanese, and Korean CMaps, so the text of a CID font that has no ToUnicode map but uses a
+         predefined CJK CMap can be read; it is pinned to the same exact version as PdfKit.Core
+         (its only dependency) and registered explicitly by PdfDocumentExtractor rather than left
+         to discovery by reflection. See docs/design/ots/pdfkitcore.md,
+         docs/design/ots/pdfkitlayout.md, and docs/design/ots/pdfkitcjk.md. -->
+    <PackageReference Include="DemaConsulting.PdfKit.Core" Version="0.1.0-beta.10" />
+    <PackageReference Include="DemaConsulting.PdfKit.Layout" Version="0.1.0-beta.10" />
+    <PackageReference Include="DemaConsulting.PdfKit.CJK" Version="0.1.0-beta.10" />
     <!-- DemaConsulting.CanvasNet.Pdf supplies PdfImageDecoder, which turns one embedded image
          that PdfKit lists into a PNG (or passes a JPEG through unchanged); DemaConsulting.CanvasNet
          is its pixel and codec foundation. Both are fully managed with no native assets. They are
@@ -80,9 +85,10 @@
          incompatible API. The pin is also the same exact version as the rendering packages'
          CanvasNet references, because DemaConsulting.DocDown.Tool references this package together
          with all three rendering packages and two different exact pins for the same package would
-         fail restore with NU1107. The PdfKit.Core version pinned above is the one CanvasNet.Pdf
-         itself depends on, so a restore sees a single version. See docs/design/ots/canvasnetpdf.md and
-         docs/design/ots/canvasnet.md. -->
+         fail restore with NU1107. The PdfKit.Core version pinned above satisfies the minimum
+         PdfKit.Core version CanvasNet.Pdf itself depends on, and none of the PdfKit members
+         CanvasNet.Pdf uses differ between the two, so a restore sees a single version. See
+         docs/design/ots/canvasnetpdf.md and docs/design/ots/canvasnet.md. -->
     <PackageReference Include="DemaConsulting.CanvasNet.Pdf" Version="0.3.0-beta.4" />
     <PackageReference Include="DemaConsulting.CanvasNet" Version="0.3.0-beta.4" />
   </ItemGroup>

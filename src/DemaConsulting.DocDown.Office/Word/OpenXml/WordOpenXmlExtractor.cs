@@ -16,8 +16,9 @@ namespace DemaConsulting.DocDown.Word.OpenXml;
 ///         This backend is 100% managed and carries no native assets, which is both its strength and
 ///         the precise boundary of what it can promise. It reads the structure a Word document
 ///         already contains — styled paragraphs, genuine table grids, embedded image parts, and the
-///         document information — and it does materially better than the PDF backend on tables, which
-///         Open XML preserves where a PDF flattened them. It cannot render a page, because
+///         document information — and its tables are exact, because Open XML keeps every table's
+///         declared grid, where the PDF backend can only rebuild a table from tags or from the
+///         geometry of a page. It cannot render a page, because
 ///         rasterization needs a renderer this subsystem deliberately does not ship, so
 ///         <see cref="ProbeAvailability"/> reports the extractor available without rendered-page
 ///         support.

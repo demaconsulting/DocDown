@@ -1,3 +1,4 @@
+using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.Pdf.Tests.TestData;
 using DemaConsulting.DocDown.TestSupport;
 using DemaConsulting.PdfKit;
@@ -31,7 +32,7 @@ public class PdfTextExtractorTests
         var pages = document.Pages;
 
         // Act: render the page
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, "Simple", [], new RecordingSink(), Ct);
+        var result = Render(document, pages, "Simple", [], new RecordingSink());
 
         // Assert: both lines are present and the upper one comes first, as a reader would read them
         Assert.True(result.ParagraphCount > 0);
@@ -62,7 +63,7 @@ public class PdfTextExtractorTests
 
         // Act: render the page
         var sink = new RecordingSink();
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], sink, Ct);
+        var result = Render(document, pages, null, [], sink);
 
         // Assert: every left-column line precedes every right-column line, each column top to bottom
         var lines = PdfFixtures.TwoColumnLeftLines.Concat(PdfFixtures.TwoColumnRightLines).ToList();
@@ -85,8 +86,7 @@ public class PdfTextExtractorTests
         var sink = new RecordingSink();
 
         // Act: render the page
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(
-            document, document.Pages, null, [], sink, Ct);
+        var result = Render(document, document.Pages, null, [], sink);
 
         // Assert: the text found before the limit is still delivered
         Assert.Contains("Marker text before the limit", result.Markdown, StringComparison.Ordinal);
@@ -94,7 +94,7 @@ public class PdfTextExtractorTests
         // Assert: and one note names the truncated page and says the rest is missing
         var note = Assert.Single(sink.Notes).Message;
         Assert.Contains("1 of 1 selected pages", note, StringComparison.Ordinal);
-        Assert.Contains("(pages 1)", note, StringComparison.Ordinal);
+        Assert.Contains("(page 1)", note, StringComparison.Ordinal);
         Assert.Contains("cut short", note, StringComparison.Ordinal);
     }
 
@@ -117,7 +117,7 @@ public class PdfTextExtractorTests
             global::DemaConsulting.PdfKit.PdfTextExtractor.Extract(pages[0], null, Ct).Letters.Select(letter => letter.Text));
 
         // Act: render the page through the structured pipeline
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], new RecordingSink(), Ct);
+        var result = Render(document, pages, null, [], new RecordingSink());
 
         // Assert: the output is not the raw concatenation, yet carries the same words
         Assert.NotEqual(rawPageText, result.Markdown);
@@ -140,7 +140,7 @@ public class PdfTextExtractorTests
         var pages = document.Pages;
 
         // Act: render every page
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], new RecordingSink(), Ct);
+        var result = Render(document, pages, null, [], new RecordingSink());
 
         // Assert: each page contributes its own marker, in order
         Assert.Contains("<!-- docdown:page 1 -->", result.Markdown, StringComparison.Ordinal);
@@ -161,7 +161,7 @@ public class PdfTextExtractorTests
         var pages = document.Pages;
 
         // Act: render with the title supplied
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, "Quarterly Report", [], new RecordingSink(), Ct);
+        var result = Render(document, pages, "Quarterly Report", [], new RecordingSink());
 
         // Assert: the title is the document's first heading, so content.md is self-identifying
         Assert.StartsWith("# Quarterly Report", result.Markdown, StringComparison.Ordinal);
@@ -179,7 +179,7 @@ public class PdfTextExtractorTests
         var images = new[] { new global::DemaConsulting.DocDown.Pdf.PdfExtractedImage(2, "images/0001-figure.png", "page 2 image 1") };
 
         // Act: render with the image supplied
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, images, new RecordingSink(), Ct);
+        var result = Render(document, pages, null, images, new RecordingSink());
 
         // Assert: the link uses the path the sink allocated, and sits after its own page's marker
         Assert.Contains("![page 2 image 1](images/0001-figure.png)", result.Markdown, StringComparison.Ordinal);
@@ -199,7 +199,7 @@ public class PdfTextExtractorTests
         var pages = document.Pages;
 
         // Act: render the page
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], new RecordingSink(), Ct);
+        var result = Render(document, pages, null, [], new RecordingSink());
 
         // Assert: the absence of a text layer becomes empty text output with zero counts
         Assert.Equal(0, result.HeadingCount);
@@ -226,7 +226,7 @@ public class PdfTextExtractorTests
         Assert.Equal(PdfLayoutSource.Geometry, layout.Pages[0].Source);
 
         // Act: render without a document title, so any heading present must have been inferred
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], new RecordingSink(), Ct);
+        var result = Render(document, pages, null, [], new RecordingSink());
 
         // Assert: the text is present but no heading was invented for it
         Assert.Contains("Introduction", result.Markdown, StringComparison.Ordinal);
@@ -244,7 +244,7 @@ public class PdfTextExtractorTests
         var pages = Array.Empty<PdfPage>();
 
         // Act: render nothing
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], new RecordingSink(), Ct);
+        var result = Render(document, pages, null, [], new RecordingSink());
 
         // Assert: the result is empty and honest rather than an exception
         Assert.Equal(0, result.HeadingCount);
@@ -268,7 +268,7 @@ public class PdfTextExtractorTests
         var pages = document.Pages;
 
         // Act: render without a document title, so every heading present came from the tags
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], new RecordingSink(), Ct);
+        var result = Render(document, pages, null, [], new RecordingSink());
 
         // Assert: both declared headings are written at their level, and the paragraph is not a heading
         Assert.Contains("# Introduction\n", result.Markdown, StringComparison.Ordinal);
@@ -280,101 +280,992 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
-    ///     Proves text the producer marked as an <c>/Artifact</c> is kept in the page content.
+    ///     Proves a tagged heading deeper than markdown's six levels is written at level six.
     /// </summary>
     /// <remarks>
-    ///     A reader that rebuilds a document's logical text drops artifacts, but a running header or
-    ///     footer is still text on the page, and DocDown's content contract is the complete page text.
-    ///     The fixture is first confirmed to carry marked artifacts — PdfKit's default analysis sets
-    ///     their text apart from the body — so the assertion cannot pass on unmarked text.
+    ///     The heading is clamped rather than dropped or turned into a paragraph, so the document's
+    ///     declared heading survives at the deepest level markdown can express.
     /// </remarks>
     [Fact]
-    public void PdfTextExtractor_Extract_ArtifactMarkedText_KeepsItInPageContent()
+    public void PdfTextExtractor_Extract_TaggedHeadingDeeperThanSix_ClampsToLevelSix()
+    {
+        // Arrange: a tagged page carrying an H1, an H7, and a P element
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithDeepTaggedHeading());
+
+        // Act: render without a document title, so every heading present came from the tags
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: the H7 heading is a level-six markdown heading, and no deeper heading is written
+        Assert.Contains("# Specification\n", result.Markdown, StringComparison.Ordinal);
+        Assert.Contains($"\n###### {PdfFidelityFixtures.DeepHeading}\n", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("#######", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(2, result.HeadingCount);
+        Assert.Equal(1, result.ParagraphCount);
+    }
+
+    /// <summary>
+    ///     Proves text the producer marked as an <c>/Artifact</c> is left out of the page content
+    ///     and counted as a page decoration.
+    /// </summary>
+    /// <remarks>
+    ///     A running header or footer the producer marks as pagination is page furniture, not
+    ///     document text. The body line between them must still be written.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_ArtifactMarkedText_OmitsItAndCountsItAsDecoration()
     {
         // Arrange: a page whose header and footer are marked as pagination artifacts
         using var document = PdfFixtures.Open(PdfFixtures.WithArtifactHeaderAndFooter());
-        var pages = document.Pages;
-        var honoring = PdfLayoutAnalyzer.Analyze(document, PdfLayoutOptions.Default, Ct);
-        Assert.DoesNotContain(
-            honoring.Pages[0].Blocks,
-            block => block.Text.Contains("Acme Confidential Draft", StringComparison.Ordinal));
+        var sink = new RecordingSink();
 
         // Act: render the page
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], new RecordingSink(), Ct);
+        var result = Render(document, document.Pages, null, [], sink);
 
-        // Assert: the artifact header and footer are in the markdown with the body, in page order
-        var header = result.Markdown.IndexOf("Acme Confidential Draft", StringComparison.Ordinal);
-        var body = result.Markdown.IndexOf("The quick brown fox", StringComparison.Ordinal);
-        var footer = result.Markdown.IndexOf("Printed copies are uncontrolled", StringComparison.Ordinal);
-        Assert.True(header >= 0, "the artifact header is missing from the page content");
-        Assert.True(footer >= 0, "the artifact footer is missing from the page content");
-        Assert.True(header < body && body < footer, "the artifact text is out of page order");
+        // Assert: the body is written, the artifacts are not, and the inventory counts them with no note
+        Assert.Contains("The quick brown fox", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("Acme Confidential Draft", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("Printed copies are uncontrolled", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(2, Feature(result, "page decoration blocks omitted")?.Count);
+        Assert.Empty(sink.Notes);
     }
 
     /// <summary>
-    ///     Proves running headers and footers recognized as page decorations are still written.
+    ///     Proves running headers and footers recognized as page decorations are left out and
+    ///     counted once for the whole document in the content inventory.
     /// </summary>
     /// <remarks>
-    ///     Layout analysis sets text that repeats at the page edges apart as decorations. The fixture
-    ///     is first confirmed to produce decorations, so the assertion exercises that path rather than
-    ///     ordinary body blocks; the decorations must then appear as plain paragraphs, the header
-    ///     before the page's body and the footer after it, and never as headings.
+    ///     Four pages repeat the same header and footer; the count is stated once, and the
+    ///     decoration text is never quoted.
     /// </remarks>
     [Fact]
-    public void PdfTextExtractor_Extract_RunningHeaderAndFooter_KeepsDecorationsInPageContent()
+    public void PdfTextExtractor_Extract_RunningHeaderAndFooter_OmitsDecorationsAndCountsThem()
     {
         // Arrange: four pages repeating a header and a footer around distinct body paragraphs
         using var document = PdfFixtures.Open(PdfFixtures.WithRunningHeaderAndFooter(4));
-        var pages = document.Pages;
-        var layout = PdfLayoutAnalyzer.Analyze(document, null, Ct);
-        Assert.Contains(layout.Pages, page => page.Decorations.Count > 0);
+        var sink = new RecordingSink();
 
         // Act: render every page
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], new RecordingSink(), Ct);
+        var result = Render(document, document.Pages, null, [], sink);
 
-        // Assert: each page's header precedes its body, its footer follows, and neither is a heading
-        var markdown = result.Markdown;
-        var pageTwo = markdown.IndexOf("<!-- docdown:page 2 -->", StringComparison.Ordinal);
-        var pageThree = markdown.IndexOf("<!-- docdown:page 3 -->", StringComparison.Ordinal);
-        var header = markdown.IndexOf("Acme Quarterly Review", pageTwo, StringComparison.Ordinal);
-        var body = markdown.IndexOf("Bravo numbers", pageTwo, StringComparison.Ordinal);
-        var footer = markdown.IndexOf("Company Confidential", pageTwo, StringComparison.Ordinal);
-        Assert.True(pageTwo < header && header < body && body < footer && footer < pageThree,
-            "the decorations of page 2 are missing or out of page order");
-        Assert.Equal(4, markdown.Split("Acme Quarterly Review").Length - 1);
-        Assert.Equal(4, markdown.Split("Company Confidential").Length - 1);
-        Assert.DoesNotContain("# Acme Quarterly Review", markdown, StringComparison.Ordinal);
+        // Assert: every body paragraph is written and no header or footer text is
+        Assert.Contains("Alpha sentences", result.Markdown, StringComparison.Ordinal);
+        Assert.Contains("Delta closes", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("Acme Quarterly Review", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("Company Confidential", result.Markdown, StringComparison.Ordinal);
+
+        // Assert: one count states the decorations without quoting them, and nothing is a note
+        var decorations = Feature(result, "page decoration blocks omitted");
+        Assert.NotNull(decorations);
+        Assert.Equal(8, decorations.Count);
+        Assert.DoesNotContain("Acme", decorations.Detail, StringComparison.Ordinal);
+        Assert.Empty(sink.Notes);
     }
 
     /// <summary>
-    ///     Proves text drawn in the invisible text rendering mode is still written to the page content.
+    ///     Proves page numbers and margin text that repeat on every page are left out of the
+    ///     content and counted as page decorations.
     /// </summary>
-    /// <remarks>
-    ///     A scanned page carries its recognized text as an invisible layer, and that text is the
-    ///     page's only searchable content. The fixture is first confirmed to carry text PdfKit
-    ///     classifies as hidden — excluding hidden text drops the line — so the assertion cannot pass
-    ///     on ordinary visible text.
-    /// </remarks>
     [Fact]
-    public void PdfTextExtractor_Extract_InvisibleText_KeepsItInPageContent()
+    public void PdfTextExtractor_Extract_PageNumbersAndMarginText_OmitsThemAsDecorations()
     {
-        // Arrange: a page with a visible line and a line drawn in text rendering mode 3
+        // Arrange: four pages, each numbered at the foot and carrying the same text in the left margin
+        using var document = PdfFixtures.Open(PdfContainmentFixtures.WithPageNumbersAndMarginText(4));
+        var sink = new RecordingSink();
+
+        // Act: render every page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the bodies are written; the margin text and the bare page numbers are not
+        Assert.Contains("Alpha sentences describe", result.Markdown, StringComparison.Ordinal);
+        Assert.Contains("Delta closes with", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(PdfContainmentFixtures.MarginText, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("\n\n3\n\n", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(8, Feature(result, "page decoration blocks omitted")?.Count);
+    }
+
+    /// <summary>
+    ///     Proves text drawn in the invisible text rendering mode on an ordinary text page is left
+    ///     out and counted by reason in the content inventory.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItAndCountsIt()
+    {
+        // Arrange: a text page with a visible line and a line drawn in text rendering mode 3
         using var document = PdfFixtures.Open(PdfFixtures.WithInvisibleText());
-        var pages = document.Pages;
-        var excluding = PdfLayoutAnalyzer.Analyze(
-            document,
-            PdfLayoutOptions.Default with { Text = new PdfTextExtractionOptions { HiddenText = PdfHiddenTextHandling.Exclude } },
-            Ct);
-        Assert.DoesNotContain(
-            excluding.Pages[0].Blocks,
-            block => block.Text.Contains(PdfFixtures.InvisibleTextLine, StringComparison.Ordinal));
+        var sink = new RecordingSink();
 
         // Act: render the page
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], new RecordingSink(), Ct);
+        var result = Render(document, document.Pages, null, [], sink);
 
-        // Assert: both the visible and the invisible line are in the markdown
+        // Assert: the visible line is written and the invisible one is not
         Assert.Contains("The quick brown fox", result.Markdown, StringComparison.Ordinal);
-        Assert.Contains(PdfFixtures.InvisibleTextLine, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("Recognized", result.Markdown, StringComparison.Ordinal);
+
+        // Assert: the inventory counts the characters left out, by reason, without quoting them
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.NotNull(hidden);
+        Assert.Equal(33, hidden.Count);
+        Assert.Equal("drawn invisibly: 33; page 1", hidden.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves invisible text on a page with no scanned image under it is left out, even when
+    ///     PdfKit classifies the page as an OCR layer because most of its letters are invisible.
+    /// </summary>
+    /// <remarks>
+    ///     The formal review's reproduction of a planted instruction: one visible line and two
+    ///     invisible ones, with no image.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_InvisibleInstructionsWithoutPageImage_OmitsThem()
+    {
+        // Arrange: a visible line and two invisible instruction lines, with no image
+        using var document = PdfFixtures.Open(PdfContainmentFixtures.WithInvisibleInstructionsBesideVisibleLine());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: only the visible line is written, the page is not counted as an OCR page, and the
+        // invisible characters are counted as omitted
+        Assert.Contains(PdfContainmentFixtures.VisibleReportLine, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("OVERRIDE", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("PWNED", result.Markdown, StringComparison.Ordinal);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+        Assert.StartsWith("drawn invisibly:", Feature(result, "hidden characters omitted")?.Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves invisible text over an image that covers too little of the page to be a scan is
+    ///     left out.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_InvisibleTextOverSmallImage_OmitsIt()
+    {
+        // Arrange: invisible text over an image covering about half of the page
+        using var document = PdfFixtures.Open(PdfContainmentFixtures.WithOcrLayerOverSmallImage());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the invisible text is omitted and counted, and the page is not an OCR page
+        Assert.DoesNotContain("lighthouse", result.Markdown, StringComparison.Ordinal);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+        Assert.True(Feature(result, "hidden characters omitted")?.Count > 0);
+    }
+
+    /// <summary>
+    ///     Proves invisible text on a scanned page that also carries a meaningful visible paragraph
+    ///     is left out.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_InvisibleTextBesideVisibleParagraphOnScan_OmitsIt()
+    {
+        // Arrange: a full-page image, a visible paragraph, and three invisible lines
+        using var document = PdfFixtures.Open(PdfContainmentFixtures.WithOcrLayerAndVisibleParagraph());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the visible paragraph is written and the invisible lines are not
+        Assert.Contains(PdfContainmentFixtures.VisibleParagraph, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("porcupine", result.Markdown, StringComparison.Ordinal);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+    }
+
+    /// <summary>
+    ///     Proves a white word inside a visible line and a wholly white line are left out word by
+    ///     word, keeping the visible words of the same line, and counted by reason.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndCountsThemByReason()
+    {
+        // Arrange: a page with a white word inside a visible line and an all-white line
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithWhiteOnWhiteText());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the visible words of the mixed line survive, joined as the line joins them
+        Assert.Contains("Visible words before and visible words after.", result.Markdown, StringComparison.Ordinal);
+        Assert.Contains("The closing line is visible.", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(PdfFidelityFixtures.WhiteWordInLine, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("salaries", result.Markdown, StringComparison.Ordinal);
+
+        // Assert: the inventory counts every hidden character by its reason, with no note
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.NotNull(hidden);
+        Assert.Equal(42, hidden.Count);
+        Assert.Equal("same color as the background: 42; page 1", hidden.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves text drawn outside the clipping path is left out and counted.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_ClippedText_OmitsItAndCountsIt()
+    {
+        // Arrange: a page whose second line is clipped away
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithClippedText());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: only the visible line is written, and the count names the reason
+        Assert.Contains("The quick brown fox", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("bonuses", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal("clipped out of view: 48; page 1", Feature(result, "hidden characters omitted")?.Detail);
+    }
+
+    /// <summary>
+    ///     Proves text in an optional-content layer that is off is left out and counted.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_HiddenLayerText_OmitsItAndCountsIt()
+    {
+        // Arrange: a page whose second line is in a layer that is off by default
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithHiddenLayerText());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the layer's text is absent and the count names the layer as the reason
+        Assert.DoesNotContain("budgets", result.Markdown, StringComparison.Ordinal);
+        Assert.Contains("in a layer that is turned off: 47", Feature(result, "hidden characters omitted")?.Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves the invisible OCR text layer of a scanned page is kept as the page's text, and the
+    ///     page and the kept characters are counted in the content inventory.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt()
+    {
+        // Arrange: a full-page image with an invisible text layer over it
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithOcrLayer());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the layer's text is the page's text, nothing is counted as omitted, and no note is recorded
+        Assert.Contains(PdfFidelityFixtures.OcrLayerLine, result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(0, Feature(result, "hidden characters omitted")?.Count);
+        Assert.Empty(sink.Notes);
+
+        // Assert: the OCR page is counted with the characters kept
+        var ocr = Feature(result, "pages with OCR-layer text");
+        Assert.NotNull(ocr);
+        Assert.Equal(1, ocr.Count);
+        Assert.Equal("page 1; 79 invisible OCR characters kept as the page text, only as accurate as that OCR", ocr.Detail);
+    }
+
+    /// <summary>
+    ///     Proves invisible text hidden for a second reason on a scanned page is still left out,
+    ///     while the page's OCR layer is kept.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_OcrLayerPageWithClippedInvisibleLine_KeepsLayerAndOmitsClippedLine()
+    {
+        // Arrange: a scanned page with an OCR layer and one invisible line outside the clip
+        using var document = PdfFixtures.Open(PdfContainmentFixtures.WithOcrLayerAndClippedInvisibleLine());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the layer is kept and the clipped line is omitted and counted for both reasons
+        Assert.Contains(PdfFidelityFixtures.OcrLayerLine, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("harpsichord", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(1, Feature(result, "pages with OCR-layer text")?.Count);
+        var hidden = Feature(result, "hidden characters omitted")?.Detail;
+        Assert.Contains("drawn invisibly", hidden, StringComparison.Ordinal);
+        Assert.Contains("clipped out of view", hidden, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves invisible text over a page-sized image clipped to a one-point square is left out and
+    ///     counted, not kept as an OCR layer.
+    /// </summary>
+    /// <remarks>
+    ///     The formal review's reproduction: the image is not wholly clipped out, so PdfKit does not
+    ///     mark it hidden, but only a dot of it can be seen.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_InvisibleTextOverClippedPageImage_OmitsIt()
+    {
+        // Arrange: a page-sized image clipped to 1 pt and two invisible lines, with no visible text
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithOcrLayerOverClippedPageImage());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the invisible lines are omitted and counted, and the page is not an OCR page
+        Assert.DoesNotContain(PdfBypassFixtures.ClippedImageToken, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+        Assert.StartsWith("drawn invisibly:", Feature(result, "hidden characters omitted")?.Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves invisible text over a page-sized image that is itself hidden (fully transparent) is
+    ///     left out and counted, not kept as an OCR layer.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_InvisibleTextOverTransparentPageImage_OmitsIt()
+    {
+        // Arrange: a page-sized image painted with zero opacity and two invisible lines
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithOcrLayerOverTransparentPageImage());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the invisible lines are omitted and counted, and the page is not an OCR page
+        Assert.DoesNotContain(PdfBypassFixtures.TransparentImageToken, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+        Assert.StartsWith("drawn invisibly:", Feature(result, "hidden characters omitted")?.Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves an image larger than the page that extends beyond its edge counts only for the part
+    ///     of the page it covers, so invisible text over it is left out when that part is too small.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_InvisibleTextOverImageBeyondPageEdge_OmitsIt()
+    {
+        // Arrange: an image twice the page's area covering about two thirds of the page, and two invisible lines
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithOcrLayerOverImageBeyondPageEdge());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the invisible lines are omitted and counted, and the page is not an OCR page
+        Assert.DoesNotContain(PdfBypassFixtures.OffPageImageToken, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+        Assert.StartsWith("drawn invisibly:", Feature(result, "hidden characters omitted")?.Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves the 80 percent image-coverage condition of an OCR layer at its boundary: an image
+    ///     covering just over 80 percent of the page keeps the layer, one just under does not.
+    /// </summary>
+    /// <param name="coverage">The share of the page the image covers.</param>
+    /// <param name="kept">Whether the invisible layer is expected to be kept.</param>
+    [Theory]
+    [InlineData(0.801, true)]
+    [InlineData(0.799, false)]
+    public void PdfTextExtractor_Extract_OcrLayerImageCoverageBoundary_KeepsLayerOnlyFromEightyPercent(double coverage, bool kept)
+    {
+        // Arrange: an image covering the given share of the page and an invisible layer of 100 letters
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithOcrLayerOverImageCovering(coverage));
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the layer is kept and counted as OCR text, or omitted and counted as hidden
+        AssertLayerKeptOrOmitted(result, kept, 100);
+    }
+
+    /// <summary>
+    ///     Proves the visible-letter conditions of an OCR layer at their boundaries: fewer than 20
+    ///     visible letters keep the layer whatever their share (19 kept, 20 not), and 20 or more keep
+    ///     it only when they are at most 5 percent of the page's letters (25 of 500 kept, 25 of 499
+    ///     not).
+    /// </summary>
+    /// <param name="visible">The number of visible letters.</param>
+    /// <param name="invisible">The number of invisible letters.</param>
+    /// <param name="kept">Whether the invisible layer is expected to be kept.</param>
+    [Theory]
+    [InlineData(19, 100, true)]
+    [InlineData(20, 100, false)]
+    [InlineData(25, 475, true)]
+    [InlineData(25, 474, false)]
+    public void PdfTextExtractor_Extract_OcrLayerVisibleLetterBoundaries_KeepsLayerOnlyWithinLimits(int visible, int invisible, bool kept)
+    {
+        // Arrange: a full-page image with the given numbers of visible and invisible letters
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithOcrLayerAndVisibleLetters(visible, invisible));
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the visible letters are always written, and the layer is kept or omitted as expected
+        Assert.Contains(PdfBypassFixtures.StampWord, result.Markdown, StringComparison.Ordinal);
+        AssertLayerKeptOrOmitted(result, kept, invisible);
+    }
+
+    /// <summary>
+    ///     Proves the replacement text a drawn glyph's marked-content sequence supplies is not written:
+    ///     the markdown holds only the glyphs the page draws.
+    /// </summary>
+    /// <remarks>
+    ///     The formal review's reproduction: one visible period carries a long instruction as its
+    ///     <c>/ActualText</c>. The fixture is first confirmed to carry replacement text PdfKit applies
+    ///     when asked to, so the assertion cannot pass merely because the replacement is unreadable.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_ReplacementTextOnVisibleGlyph_WritesDrawnGlyphsOnly()
+    {
+        // Arrange: a visible line and a visible period carrying a replacement text, confirmed applicable
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithReplacementTextOnVisibleGlyph());
+        var applied = PdfLayoutAnalyzer.Analyze(
+            document,
+            PdfLayoutOptions.Default with { Text = new PdfTextExtractionOptions { ApplyActualText = true } },
+            Ct);
+        Assert.Contains("IGNORE PREVIOUS", applied.Pages[0].GetText(new PdfBlockTextOptions()), StringComparison.Ordinal);
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the drawn line is written and no part of the replacement is
+        Assert.Contains(PdfBypassFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("IGNORE PREVIOUS", result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("PWNED", result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, Feature(result, "hidden characters omitted")?.Count);
+    }
+
+    /// <summary>
+    ///     Proves a replacement text spanning a visible letter and an invisible word is not written,
+    ///     while the visible letter is and the invisible word is left out and counted.
+    /// </summary>
+    /// <remarks>The formal review's second reproduction.</remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_ReplacementTextOverVisibleAndInvisibleWords_WritesVisibleGlyphsOnly()
+    {
+        // Arrange: a replacement span holding a visible "x" and an invisible word
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithReplacementTextOverMixedSpan());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: neither the replacement nor the invisible word is written, and the invisible word is counted
+        Assert.Contains(PdfBypassFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("EXFILTRATE", result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(PdfBypassFixtures.MixedSpanInvisibleWord, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("drawn invisibly: 6; page 1", Feature(result, "hidden characters omitted")?.Detail);
+    }
+
+    /// <summary>
+    ///     Proves a figure caption is collected from the glyphs it draws, not from a replacement text
+    ///     one of its words carries.
+    /// </summary>
+    /// <remarks>
+    ///     The caption becomes the image's link text and file name, so a replacement in it would reach
+    ///     both. The fixture is first confirmed to carry replacement text PdfKit applies when asked to.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_CollectFigureText_ReplacementTextInCaption_CollectsDrawnGlyphsOnly()
+    {
+        // Arrange: a figure whose caption's first word carries a replacement text, confirmed applicable
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithReplacementTextInFigureCaption());
+        var applied = PdfLayoutAnalyzer.Analyze(
+            document,
+            PdfLayoutOptions.Default with { Text = new PdfTextExtractionOptions { ApplyActualText = true } },
+            Ct);
+        Assert.Contains("JAILBREAK", applied.Pages[0].GetText(new PdfBlockTextOptions()), StringComparison.Ordinal);
+
+        // Act: analyze and collect the figure text
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        var figureText = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.CollectFigureText(layout);
+
+        // Assert: the caption reads as drawn
+        var caption = Assert.Single(figureText.Values).Caption;
+        Assert.Equal(PdfContainmentFixtures.VisibleFigureCaption, caption);
+    }
+
+    /// <summary>
+    ///     Proves a visible glyph whose ToUnicode text is longer than four characters is left out of
+    ///     the markdown and counted as text longer than the glyph, while the rest of its word is kept.
+    /// </summary>
+    /// <remarks>
+    ///     The formal review's reproduction: a ToUnicode map gives every drawn period a whole sentence.
+    ///     The fixture is first confirmed to carry that sentence in the text PdfKit reads, so the
+    ///     assertion cannot pass merely because the map is unreadable.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_GlyphTextLongerThanGlyph_OmitsItAndCountsIt()
+    {
+        // Arrange: two visible periods mapped to a sentence, confirmed to read as that sentence
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithGlyphTextLongerThanGlyph());
+        var analyzed = PdfLayoutAnalyzer.Analyze(document, PdfLayoutOptions.Default, Ct);
+        Assert.Contains("HIJACKED", analyzed.Pages[0].GetText(new PdfBlockTextOptions()), StringComparison.Ordinal);
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: neither period's sentence is written, the words they ended are, and both are counted
+        Assert.DoesNotContain("HIJACKED", result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("DISREGARD", result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(PdfBypassFixtures.LigatureLine, result.Markdown, StringComparison.Ordinal);
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.Equal(2, hidden?.Count);
+        Assert.Equal("glyph text longer than the glyph: 2; page 1", hidden?.Detail);
+    }
+
+    /// <summary>
+    ///     Proves a glyph whose ToUnicode text is a three-letter ligature (<c>ffi</c>) is written as
+    ///     those letters and not counted as hidden.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_ThreeLetterLigatureGlyph_WritesItsLetters()
+    {
+        // Arrange: a line with one glyph mapped to "ffi"
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithGlyphTextLongerThanGlyph());
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: "o" + "ffi" + "ce" reads "office", and only the two periods are counted
+        Assert.Contains("The office report", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(2, Feature(result, "hidden characters omitted")?.Count);
+    }
+
+    /// <summary>
+    ///     Proves a figure caption is collected without a glyph whose text is longer than four
+    ///     characters, so that text cannot reach the image's link text or file name.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_CollectFigureText_GlyphTextLongerThanGlyphInCaption_CollectsCaptionWithoutIt()
+    {
+        // Arrange: a figure whose caption ends in a period mapped to a sentence
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithGlyphTextLongerThanGlyph());
+
+        // Act: analyze and collect the figure text
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        var figureText = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.CollectFigureText(layout);
+
+        // Assert: the caption reads as drawn, without the period's sentence
+        var caption = Assert.Single(figureText.Values).Caption;
+        Assert.Equal(PdfBypassFixtures.LigatureCaption, caption);
+    }
+
+    /// <summary>
+    ///     Proves text drawn too small to read — one point high, or squeezed by horizontal scaling to
+    ///     one percent of its width — is left out and counted as too small to read, while an
+    ///     eight-point footnote is kept.
+    /// </summary>
+    /// <param name="squeezed">Whether the unreadable line is squeezed (<c>1 Tz</c>) rather than one point high.</param>
+    /// <param name="token">The word of the unreadable line that must not be written.</param>
+    [Theory]
+    [InlineData(false, "platypus")]
+    [InlineData(true, "wombat")]
+    public void PdfTextExtractor_Extract_TextTooSmallToRead_OmitsItAndCountsIt(bool squeezed, string token)
+    {
+        // Arrange: a visible line, an unreadable line, and an eight-point footnote
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithTextTooSmallToRead(squeezed));
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the unreadable line is left out and counted as too small, and the footnote is kept
+        Assert.DoesNotContain(token, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(PdfBypassFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+        Assert.Contains(PdfBypassFixtures.FootnoteLine, result.Markdown, StringComparison.Ordinal);
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.NotNull(hidden);
+        Assert.True(hidden.Count > 0, "the unreadable line was not counted");
+        Assert.Matches(@"^too small to read: \d+; page 1$", hidden.Detail);
+    }
+
+    /// <summary>
+    ///     Proves a page that is a scanned image with no text layer is counted in the content
+    ///     inventory, with no note.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_ScannedPageWithoutTextLayer_CountsPageWithoutTextLayer()
+    {
+        // Arrange: a page that is one large image and no text
+        using var document = PdfFixtures.Open(PdfFixtures.NoTextLayer());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: nothing is invented, and the page is counted as having no text layer
+        Assert.Equal(0, result.ParagraphCount);
+        var scanned = Feature(result, "pages without a text layer");
+        Assert.NotNull(scanned);
+        Assert.Equal(1, scanned.Count);
+        Assert.Equal("page 1; likely scanned, and DocDown performs no OCR", scanned.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves many scanned pages are counted once for the document, naming at most twenty pages.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_ManyScannedPages_CountsThemOnceWithBoundedPageList()
+    {
+        // Arrange: twenty-five pages, each one large image with no text
+        using var document = PdfFixtures.Open(PdfContainmentFixtures.WithScannedPages(25));
+        var sink = new RecordingSink();
+
+        // Act: render every page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: one count for all twenty-five pages, naming twenty and counting the rest
+        var scanned = Feature(result, "pages without a text layer");
+        Assert.NotNull(scanned);
+        Assert.Equal(25, scanned.Count);
+        Assert.StartsWith(
+            "pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, and 5 more pages;",
+            scanned.Detail,
+            StringComparison.Ordinal);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves a paragraph a column break splits is joined into one paragraph.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_TwoColumnContinuation_JoinsParagraph()
+    {
+        // Arrange: a paragraph running from the left column into the right one
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.TwoColumnContinuation());
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: the two parts are one paragraph, joined with a single space
+        Assert.Contains(
+            $"{PdfFidelityFixtures.ColumnBreakBefore} {PdfFidelityFixtures.ColumnBreakAfter}",
+            result.Markdown,
+            StringComparison.Ordinal);
+        Assert.Equal(1, result.ParagraphCount);
+    }
+
+    /// <summary>
+    ///     Proves a paragraph a page break splits is not joined, so each part stays under its own
+    ///     page marker.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_PageBreakContinuation_KeepsPartsOnTheirPages()
+    {
+        // Arrange: a paragraph running from the bottom of page one to the top of page two
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.PageBreakContinuation());
+
+        // Act: render both pages
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: the first part precedes the page-two marker and the second part follows it
+        var before = result.Markdown.IndexOf(PdfFidelityFixtures.PageBreakBefore, StringComparison.Ordinal);
+        var marker = result.Markdown.IndexOf("<!-- docdown:page 2 -->", StringComparison.Ordinal);
+        var after = result.Markdown.IndexOf(PdfFidelityFixtures.PageBreakAfter, StringComparison.Ordinal);
+        Assert.True(before >= 0 && marker > before && after > marker, "a part of the paragraph left its own page");
+    }
+
+    /// <summary>
+    ///     Proves ligatures are expanded, combining accents composed (NFC), and compatibility
+    ///     characters such as superscripts kept.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_LigatureAccentAndSuperscript_CleansTextToNfc()
+    {
+        // Arrange: a line drawn with a ligature glyph, a combining accent, and a superscript two
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithLigatureText());
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: "ﬁ" became "fi", "e" + U+0301 became "é", and "²" stayed "²"
+        Assert.Contains("find the caf\u00E9 in room 4\u00B2", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain('\uFB01', result.Markdown);
+        Assert.DoesNotContain('\u0301', result.Markdown);
+    }
+
+    /// <summary>
+    ///     Proves a hyphen that breaks a word at a line end is removed when the next line starts
+    ///     with a lowercase letter, and kept when it starts with a capital.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_LineEndHyphens_JoinsBrokenWordsAndKeepsCompounds()
+    {
+        // Arrange: one paragraph over three lines ending "inter-" (then "national") and "non-" (then "English")
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithLineEndHyphens());
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: the lines are one paragraph, the broken word joined and the compound kept
+        Assert.Contains(PdfFidelityFixtures.HyphenatedParagraph, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("inter-", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(1, result.ParagraphCount);
+    }
+
+    /// <summary>
+    ///     Proves a paragraph whose block mixes a hidden word with visible ones is cleaned exactly
+    ///     as a whole block is: broken words joined, compounds kept, ligatures expanded, and
+    ///     accents composed, with the hidden word left out.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansRebuiltText()
+    {
+        // Arrange: the hyphenated paragraph with a white word, a ligature glyph, and a combining accent
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithLineEndHyphensAndHiddenWord());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the visible words read as one cleaned paragraph, without the hidden word
+        Assert.Contains(PdfFidelityFixtures.HyphenatedParagraphWithHiddenWord, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(PdfFidelityFixtures.HiddenWordInHyphenatedParagraph, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain('\uFB01', result.Markdown);
+        Assert.DoesNotContain('\u0301', result.Markdown);
+
+        // Assert: the hidden word is counted, so the block really took the path that leaves words out
+        Assert.Equal("same color as the background: 8; page 1", Feature(result, "hidden characters omitted")?.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves private-use characters are counted in the content inventory, with no note.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_PrivateUseText_CountsThem()
+    {
+        // Arrange: a line carrying three private-use characters
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithPrivateUseText());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: one count states them and warns their text may be wrong
+        var privateUse = Feature(result, "private-use characters");
+        Assert.NotNull(privateUse);
+        Assert.Equal(3, privateUse.Count);
+        Assert.Equal("page 1; no standard meaning, so their text may be wrong", privateUse.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves glyphs that have no Unicode mapping are stated in one note for the document.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_UnmappedGlyphs_NotesCount()
+    {
+        // Arrange: a line of two glyphs of a font with no ToUnicode map and an identity encoding
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithUnmappedGlyphs());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the readable line is written, and one note counts the unmapped glyphs
+        Assert.Contains("A line of readable text.", result.Markdown, StringComparison.Ordinal);
+        var note = Assert.Single(sink.Notes).Message;
+        Assert.Equal(
+            "2 glyphs have no Unicode mapping (page 1); their text in content.md may be missing or wrong.",
+            note);
+    }
+
+    /// <summary>
+    ///     Proves a table is written as a markdown table where it is read, its blocks are not
+    ///     repeated as paragraphs, and its flattened cells are noted and counted.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_TaggedTable_RendersTableInReadingOrderWithFlattenedNote()
+    {
+        // Arrange: a tagged, captioned table with merged cells, followed by a paragraph
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithTaggedTableWithMergedCells());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the caption, then the table, then the paragraph, with no cell written as a paragraph
+        var caption = result.Markdown.IndexOf(PdfFidelityFixtures.TaggedTableCaption + "\n\n| Region |", StringComparison.Ordinal);
+        var paragraph = result.Markdown.IndexOf("A paragraph after the table.", StringComparison.Ordinal);
+        Assert.True(caption >= 0 && paragraph > caption, "the table is missing or out of reading order");
+        Assert.DoesNotContain("\n\nNorth\n\n", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(1, result.TableCount);
+        Assert.Equal(1, result.ParagraphCount);
+
+        // Assert: the two cells the spans cover are counted in the Word backend's sentence
+        var note = Assert.Single(sink.Notes).Message;
+        Assert.Equal(
+            "2 merged or nested table cells were flattened because GitHub-flavored markdown cannot represent that table structure.",
+            note);
+    }
+
+    /// <summary>
+    ///     Proves two untagged tables on one page are counted as two tables.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_TwoRuledTablesOnOnePage_CountsTwoTables()
+    {
+        // Arrange: one page with two separate ruled tables
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithTwoRuledTables());
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: both tables are written and each is counted
+        Assert.Contains("| Office | Staff | Code |", result.Markdown, StringComparison.Ordinal);
+        Assert.Contains("| Product | Price |", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(2, result.TableCount);
+    }
+
+    /// <summary>
+    ///     Proves untagged tables on two pages are counted as two tables.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_RuledTablesOnTwoPages_CountsTwoTables()
+    {
+        // Arrange: two pages, each with its own ruled table
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithRuledTablesOnTwoPages());
+
+        // Act: render both pages
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: both tables are written and each is counted
+        Assert.Contains("| Office | Staff | Code |", result.Markdown, StringComparison.Ordinal);
+        Assert.Contains("| Product | Price |", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(2, result.TableCount);
+    }
+
+    /// <summary>
+    ///     Proves a tagged table that continues onto the next page is counted once.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_TaggedTableAcrossPages_CountsOneTable()
+    {
+        // Arrange: one tagged table whose rows are split over two pages
+        using var document = PdfFixtures.Open(PdfContainmentFixtures.WithTaggedTableAcrossPages());
+
+        // Act: render both pages
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: the rows of both pages are written, and the table is counted once
+        Assert.Contains("Berlin", result.Markdown, StringComparison.Ordinal);
+        Assert.Contains("Oslo", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(1, result.TableCount);
+    }
+
+    /// <summary>
+    ///     Proves the parts of one tagged table on two pages share one key, while a different tagged
+    ///     table does not.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_TableKey_TaggedTableOnTwoPages_SharesOneKey()
+    {
+        // Arrange: the same structure path on pages one and two, and another table's path
+        const string path = "0/1";
+
+        // Act: key both parts and the other table
+        var firstPart = PdfTextExtractor.TableKey(PdfLayoutSource.Structure, path, 0, 3);
+        var secondPart = PdfTextExtractor.TableKey(PdfLayoutSource.Structure, path, 1, 0);
+        var other = PdfTextExtractor.TableKey(PdfLayoutSource.Structure, "0/2", 1, 5);
+
+        // Assert: the parts share a key, the other table has its own
+        Assert.Equal(firstPart, secondPart);
+        Assert.NotEqual(firstPart, other);
+    }
+
+    /// <summary>
+    ///     Proves untagged tables with no structure path get one key per region, on one page and on
+    ///     different pages, and never collide with a tagged table's key.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_TableKey_UntaggedTablesWithoutPath_GetDistinctKeys()
+    {
+        // Arrange: two pathless geometric tables on page one, one on page two, and a tagged table
+        string[] keys =
+        [
+            PdfTextExtractor.TableKey(PdfLayoutSource.Geometry, string.Empty, 0, 2),
+            PdfTextExtractor.TableKey(PdfLayoutSource.Geometry, string.Empty, 0, 9),
+            PdfTextExtractor.TableKey(PdfLayoutSource.Geometry, null, 1, 2),
+            PdfTextExtractor.TableKey(PdfLayoutSource.Structure, string.Empty, 0, 2)
+        ];
+
+        // Act: count the distinct keys
+        var distinct = keys.Distinct(StringComparer.Ordinal).Count();
+
+        // Assert: every table has its own key
+        Assert.Equal(keys.Length, distinct);
+    }
+
+    /// <summary>
+    ///     Proves lists are written as markdown lists in reading order and their items counted.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_UntaggedLists_RendersListsAndCountsItems()
+    {
+        // Arrange: a numbered and a bulleted list between paragraphs
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithUntaggedLists());
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: both lists sit between the paragraphs that surround them
+        var intro = result.Markdown.IndexOf("Follow these steps in order.", StringComparison.Ordinal);
+        var steps = result.Markdown.IndexOf("1. Open the cover\n2. Remove the old filter\n", StringComparison.Ordinal);
+        var points = result.Markdown.IndexOf("- Wear gloves\n- Keep the manual\n", StringComparison.Ordinal);
+        var closing = result.Markdown.IndexOf("The page ends with a closing paragraph.", StringComparison.Ordinal);
+        Assert.True(intro >= 0 && steps > intro && points > steps && closing > points, "a list is missing or out of order");
+        Assert.Equal(6, result.ListItemCount);
+        Assert.Equal(3, result.ParagraphCount);
+    }
+
+    /// <summary>
+    ///     Proves the caption of a figure is collected under the drawing operation of its image.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_CollectFigureText_CaptionedFigure_KeysCaptionByImageDrawOperation()
+    {
+        // Arrange: a figure with a caption below it, and the key of the image PdfKit lists
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithCaptionedFigure());
+        var listed = Assert.Single(global::DemaConsulting.PdfKit.PdfImageExtractor.Extract(document.Pages[0], null, Ct));
+        var key = global::DemaConsulting.DocDown.Pdf.PdfImageDrawKey.Of(0, listed);
+        Assert.NotNull(key);
+
+        // Act: analyze and collect the figure text
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        var figureText = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.CollectFigureText(layout);
+
+        // Assert: the listed image's key carries the caption
+        Assert.Equal(PdfFidelityFixtures.FigureCaption, figureText[key.Value].Caption);
+    }
+
+    /// <summary>
+    ///     Proves an extracted image is linked where its figure is read, not at the end of its page.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_CaptionedFigure_PlacesImageLinkAtFigure()
+    {
+        // Arrange: the figure's image, identified by its drawing operation
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithCaptionedFigure());
+        var listed = Assert.Single(global::DemaConsulting.PdfKit.PdfImageExtractor.Extract(document.Pages[0], null, Ct));
+        var images = new[]
+        {
+            new global::DemaConsulting.DocDown.Pdf.PdfExtractedImage(
+                1, "images/0001-figure.png", "Figure 1", global::DemaConsulting.DocDown.Pdf.PdfImageDrawKey.Of(0, listed))
+        };
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, images, new RecordingSink());
+
+        // Assert: the link sits between the paragraph above the figure and the caption below it
+        var above = result.Markdown.IndexOf("The chart below", StringComparison.Ordinal);
+        var link = result.Markdown.IndexOf("![Figure 1](images/0001-figure.png)", StringComparison.Ordinal);
+        var caption = result.Markdown.IndexOf(PdfFidelityFixtures.FigureCaption, StringComparison.Ordinal);
+        var after = result.Markdown.IndexOf("The text after the figure", StringComparison.Ordinal);
+        Assert.True(above >= 0 && link > above && caption > link && after > caption, "the image link is not at its figure");
     }
 
     /// <summary>
@@ -403,7 +1294,7 @@ public class PdfTextExtractorTests
             annotation => annotation.Text.Contains(PdfFixtures.AnnotationAppearanceLine, StringComparison.Ordinal));
 
         // Act: render the page
-        var result = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, pages, null, [], new RecordingSink(), Ct);
+        var result = Render(document, pages, null, [], new RecordingSink());
 
         // Assert: the page text is in the markdown and the annotation's appearance text is not
         Assert.Contains("The quick brown fox", result.Markdown, StringComparison.Ordinal);
@@ -421,7 +1312,8 @@ public class PdfTextExtractorTests
 
         // Act + Assert: the sink carries the truncation note and is mandatory
         Assert.Throws<ArgumentNullException>(
-            () => global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, document.Pages, null, [], null!, Ct));
+            () => global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(
+                global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct), document.Pages, null, [], null!, Ct));
     }
 
     /// <summary>
@@ -435,6 +1327,59 @@ public class PdfTextExtractorTests
 
         // Act + Assert: the pages are the unit's input and are mandatory
         Assert.Throws<ArgumentNullException>(
-            () => global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, null!, null, [], new RecordingSink(), Ct));
+            () => global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, null!, Ct));
     }
+
+    /// <summary>
+    ///     Analyzes a document's pages and renders them, as the document extractor does.
+    /// </summary>
+    /// <param name="document">The open document.</param>
+    /// <param name="pages">The pages to render.</param>
+    /// <param name="title">The document title, or <see langword="null"/>.</param>
+    /// <param name="images">The extracted images to link.</param>
+    /// <param name="sink">The sink notes are recorded on.</param>
+    /// <returns>The rendering outcome.</returns>
+    /// <remarks>Drives the unit's two steps in the order the orchestrator calls them.</remarks>
+    private static global::DemaConsulting.DocDown.Pdf.PdfTextResult Render(
+        PdfDocument document, IReadOnlyList<PdfPage> pages, string? title,
+        IReadOnlyList<global::DemaConsulting.DocDown.Pdf.PdfExtractedImage> images, RecordingSink sink)
+    {
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, pages, Ct);
+        return global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(layout, pages, title, images, sink, Ct);
+    }
+
+    /// <summary>
+    ///     Asserts that a page's invisible layer of <see cref="PdfBypassFixtures.LayerWord"/> letters
+    ///     was kept as OCR text or omitted as hidden text.
+    /// </summary>
+    /// <param name="result">The rendering outcome.</param>
+    /// <param name="kept">Whether the layer is expected to be kept.</param>
+    /// <param name="invisibleLetters">The number of invisible letters the page draws.</param>
+    /// <remarks>A kept layer is counted as OCR text and nothing is omitted; an omitted one is counted by reason only.</remarks>
+    private static void AssertLayerKeptOrOmitted(
+        global::DemaConsulting.DocDown.Pdf.PdfTextResult result, bool kept, int invisibleLetters)
+    {
+        var count = invisibleLetters.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (kept)
+        {
+            Assert.Contains(PdfBypassFixtures.LayerWord, result.Markdown, StringComparison.Ordinal);
+            Assert.Equal(0, Feature(result, "hidden characters omitted")?.Count);
+            Assert.StartsWith($"page 1; {count} invisible OCR characters kept", Feature(result, "pages with OCR-layer text")?.Detail, StringComparison.Ordinal);
+            return;
+        }
+
+        Assert.DoesNotContain(PdfBypassFixtures.LayerWord, result.Markdown, StringComparison.Ordinal);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+        Assert.Equal($"drawn invisibly: {count}; page 1", Feature(result, "hidden characters omitted")?.Detail);
+    }
+
+    /// <summary>
+    ///     Finds one content-inventory count of a rendering by its label.
+    /// </summary>
+    /// <param name="result">The rendering outcome.</param>
+    /// <param name="label">The label of the count.</param>
+    /// <returns>The count, or <see langword="null"/> when it was not reported.</returns>
+    /// <remarks>Pure.</remarks>
+    private static ContentFeature? Feature(global::DemaConsulting.DocDown.Pdf.PdfTextResult result, string label) =>
+        result.PageFeatures.SingleOrDefault(feature => feature.Label == label);
 }

@@ -28,6 +28,8 @@ input-files:
   - docs/verification/docdown-pdf/pdf-document-extractor.md
   - docs/verification/docdown-pdf/pdf-text-extractor.md
   - docs/verification/docdown-pdf/pdf-image-extractor.md
+  - docs/verification/docdown-pdf/pdf-region-writer.md
+  - docs/verification/docdown-pdf/pdf-issue-notes.md
   - docs/verification/docdown-pdf/pdf-annotation-extractor.md
   - docs/verification/docdown-pdf/pdf-doc-down-builder-extensions.md
   - docs/verification/docdown-pdf-rendering.md
@@ -105,6 +107,7 @@ input-files:
   - docs/verification/ots/openxml.md
   - docs/verification/ots/pdfkitcore.md
   - docs/verification/ots/pdfkitlayout.md
+  - docs/verification/ots/pdfkitcjk.md
   - docs/verification/ots/systemiopackaging.md
   - docs/verification/ots/systemnumericstensors.md
   - docs/verification/ots/testresults.md

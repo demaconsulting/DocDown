@@ -120,8 +120,13 @@ items, specifically:
   extraction; flat, with no subsystems, because there is one architectural boundary here rather than several
   - **PdfDocumentExtractor (Unit)** — The backend the engine selects: availability, metadata,
     delegation, the content inventory, and notes
-  - **PdfTextExtractor (Unit)** — Renders a page's glyphs into markdown paragraphs in reading
-    order, with image links and page markers
+  - **PdfTextExtractor (Unit)** — Renders the layout analysis of the pages into markdown in reading
+    order — headings, paragraphs, tables, lists, image links at their figures, and page markers —
+    leaving hidden text and page decorations out with notes
+  - **PdfRegionWriter (Unit)** — Writes a table region as a markdown table and a list region as a
+    markdown list
+  - **PdfIssueNotes (Unit)** — Turns the problems the PDF reader recorded into notes aggregated per
+    page and per code
   - **PdfImageExtractor (Unit)** — Writes the embedded images, labeling how each was produced and
     accounting for every one it could not deliver
   - **PdfAnnotationExtractor (Unit)** — Reads the reviewer commentary a PDF carries as annotations
@@ -201,8 +206,12 @@ The following runtime OTS items, shipped with the packages, are also covered:
   shipped to consumers rather than a build-time tool
 - **PdfKit.Core** — managed PDF parser, a runtime dependency of DemaConsulting.DocDown.Pdf and
   DemaConsulting.DocDown.Pdf.Rendering shipped to consumers rather than a build-time tool
-- **PdfKit.Layout** — managed PDF layout analysis (words, blocks, reading order, tagged headings), a
-  runtime dependency of DemaConsulting.DocDown.Pdf
+- **PdfKit.Layout** — managed PDF layout analysis (words, blocks, reading order, tagged headings,
+  hidden-text marks, page content kinds, tables, lists, and nested regions, figures with captions and
+  alternate descriptions, page decorations, paragraph continuations, cleaned block text, page
+  statistics, and analysis issues), a runtime dependency of DemaConsulting.DocDown.Pdf
+- **PdfKit.CJK** — predefined Chinese, Japanese, and Korean CMaps for PdfKit, a runtime dependency of
+  DemaConsulting.DocDown.Pdf that lets it read CID fonts without a ToUnicode map
 - **System.IO.Packaging** — managed Open Packaging Conventions container reader, referenced and
   called directly by DemaConsulting.DocDown.Office to open an Office document's container
 - **System.Numerics.Tensors** — Microsoft vector-math library CanvasNet depends on, shipped transitively
@@ -273,7 +282,7 @@ subsystems; a larger set of supporting value, contract, and enumeration types �
 subsystem's design document rather than as separate units.
 
 DemaConsulting.DocDown.Pdf sits alongside DemaConsulting.DocDown.Core as the first real extraction backend. It
-is flat - five units, no subsystems - because it spans one architectural boundary, the PDF, rather
+is flat - seven units, no subsystems - because it spans one architectural boundary, the PDF, rather
 than several. It depends on DemaConsulting.DocDown.Core for the extraction contract, on the PdfKit OTS parser and
 layout analysis for PDF structure and text, and on CanvasNet.Pdf's image decoder for embedded images, and a host
 joins it to the engine with a single explicit registration call.
@@ -431,7 +440,9 @@ DemaConsulting.DocDown.Pdf/
 ├── PdfDocDownBuilderExtensions.cs   — Unit: the reflection-free AddPdf registration seam
 ├── PdfDocumentExtractor.cs          — Unit: orchestrates PDF extraction, content inventory, and notes
 ├── PdfImageExtractor.cs             — Unit: writes embedded images and records notes when one cannot be delivered
-├── PdfTextExtractor.cs              — Unit: renders a page's glyphs into markdown in reading order
+├── PdfIssueNotes.cs                 — Unit: aggregates the PDF reader's issues into one note per code
+├── PdfRegionWriter.cs               — Unit: writes table and list regions as markdown tables and lists
+├── PdfTextExtractor.cs              — Unit: renders the layout analysis into markdown in reading order
 
 DemaConsulting.DocDown.Pdf.Rendering/
 ├── NamespaceDoc.cs                  — Documentation: the namespace summary ApiMark renders

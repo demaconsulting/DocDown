@@ -31,6 +31,8 @@ input-files:
   - docs/design/docdown-pdf/pdf-document-extractor.md
   - docs/design/docdown-pdf/pdf-text-extractor.md
   - docs/design/docdown-pdf/pdf-image-extractor.md
+  - docs/design/docdown-pdf/pdf-region-writer.md
+  - docs/design/docdown-pdf/pdf-issue-notes.md
   - docs/design/docdown-pdf/pdf-annotation-extractor.md
   - docs/design/docdown-pdf/pdf-doc-down-builder-extensions.md
   - docs/design/docdown-pdf-rendering.md
@@ -108,6 +110,7 @@ input-files:
   - docs/design/ots/openxml.md
   - docs/design/ots/pdfkitcore.md
   - docs/design/ots/pdfkitlayout.md
+  - docs/design/ots/pdfkitcjk.md
   - docs/design/ots/systemiopackaging.md
   - docs/design/ots/systemnumericstensors.md
   - docs/design/ots/testresults.md

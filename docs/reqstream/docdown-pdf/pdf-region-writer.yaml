@@ -1,0 +1,78 @@
+---
+# Software Unit Requirements for PdfRegionWriter
+#
+# PdfRegionWriter renders the tables and lists PdfKit's layout analysis finds on a page as
+# GitHub-flavored markdown tables and markdown lists, through a text function the caller supplies so
+# that cell and item text is the same visible, cleaned text the rest of the page uses.
+
+sections:
+  - title: DocDownPdf Requirements
+    sections:
+      - title: PdfRegionWriter Requirements
+        requirements:
+          - id: DocDownPdf-PdfRegionWriter-WritesGfmTables
+            title: >-
+              PdfRegionWriter shall write a table region as a rectangular GitHub-flavored markdown table
+              whose header row is the region's declared header row wherever it stands, the other rows
+              following in order, or its first row when it declares none, with pipes in cell text
+              escaped, and shall write nothing for a table with no cell text.
+            justification: |
+              A markdown table needs a header row and one line per row; an unescaped pipe would split a
+              cell, and an empty table shell would be noise.
+            children:
+              - DocDown-OTS-PdfKitLayout-TaggedTables
+              - DocDown-OTS-PdfKitLayout-RuledTables
+              - DocDown-OTS-PdfKitLayout-WhitespaceTables
+            tests:
+              - PdfRegionWriter_WriteTable_TaggedTableWithMergedCells_FlattensSpansAndEscapesPipe
+              - PdfRegionWriter_WriteTable_RuledTableWithoutHeaderRow_UsesFirstRowAsHeader
+              - PdfRegionWriter_WriteTable_HeaderRowNotFirst_WritesHeaderRowFirst
+              - PdfRegionWriter_WriteTable_WhitespaceTable_WritesMarkdownTable
+              - PdfRegionWriter_WriteTable_NoVisibleCellText_WritesNothing
+
+          - id: DocDownPdf-PdfRegionWriter-FlattensMergedCells
+            title: >-
+              PdfRegionWriter shall place a spanning cell's text in the first grid cell it covers and
+              leave the other covered cells empty, write the text of a table or list nested in a cell as
+              plain text in that cell and of a table nested in a list item as a plain line under the
+              item, and return the number of cells and regions so flattened.
+            justification: |
+              Markdown has no merged cell, no list in a table cell, and no table in a list item; keeping
+              the text once, as plain text, and counting the loss lets the caller report the
+              approximation the same way for every case.
+            children:
+              - DocDown-OTS-PdfKitLayout-TaggedTables
+              - DocDown-OTS-PdfKitLayout-NestedRegions
+            tests:
+              - PdfRegionWriter_WriteTable_TaggedTableWithMergedCells_FlattensSpansAndEscapesPipe
+              - PdfRegionWriter_WriteTable_ListNestedInCell_FlattensItIntoTheCellAndCountsIt
+              - PdfRegionWriter_WriteList_TableNestedInItem_WritesItAsTextAndCountsIt
+
+          - id: DocDownPdf-PdfRegionWriter-WritesTableCaption
+            title: >-
+              PdfRegionWriter shall write a table's caption on this page as its own paragraph
+              immediately before the table.
+            justification: |
+              The caption says what the table is; a markdown table has no caption, so it is written as
+              the line that introduces the table.
+            tests:
+              - PdfRegionWriter_WriteTable_TaggedTableWithMergedCells_FlattensSpansAndEscapesPipe
+
+          - id: DocDownPdf-PdfRegionWriter-WritesMarkdownLists
+            title: >-
+              PdfRegionWriter shall write a list region with decimal numbering as an ordered markdown
+              list using the document's numbers; a lettered or roman list whose items all carry labels as
+              an unordered list with each label kept and no second marker; any other list as an
+              unordered list, dropping a bare bullet glyph; and shall indent a nested list under its
+              item, under a bare marker when the first item holds only the nested list.
+            justification: |
+              The list kind and a meaningful label such as "a)" carry the document's numbering; a
+              markdown number in front of "a)" would mark the item twice, and a bullet glyph repeats what
+              the markdown marker already says. A nested list written at the outer list's level would
+              lose its nesting.
+            children:
+              - DocDown-OTS-PdfKitLayout-Lists
+            tests:
+              - PdfRegionWriter_WriteList_TaggedLists_KeepsMeaningfulLabelsAndNests
+              - PdfRegionWriter_WriteList_UntaggedLists_WritesOrderedAndUnorderedLists
+              - PdfRegionWriter_WriteList_FirstItemHoldsOnlyNestedList_NestsItUnderBareMarker

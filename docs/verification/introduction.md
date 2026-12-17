@@ -66,8 +66,13 @@ constituent software items, specifically:
   document-metadata extraction; flat, with no subsystems
   - **PdfDocumentExtractor (Unit)** — The backend the engine selects: availability, metadata,
     delegation, the content inventory, and notes
-  - **PdfTextExtractor (Unit)** — Renders a page's glyphs into markdown paragraphs in reading
-    order, with image links and page markers
+  - **PdfTextExtractor (Unit)** — Renders the layout analysis of the pages into markdown in reading
+    order — headings, paragraphs, tables, lists, image links at their figures, and page markers —
+    leaving hidden text and page decorations out with notes
+  - **PdfRegionWriter (Unit)** — Writes a table region as a markdown table and a list region as a
+    markdown list
+  - **PdfIssueNotes (Unit)** — Turns the problems the PDF reader recorded into notes aggregated per
+    page and per code
   - **PdfImageExtractor (Unit)** — Writes the embedded images, labeling how each was produced and
     accounting for every one it could not deliver
   - **PdfAnnotationExtractor (Unit)** — Reads the reviewer commentary a PDF carries as annotations
@@ -212,6 +217,8 @@ The following runtime OTS items, shipped with the packages, are also covered:
   DemaConsulting.DocDown.Pdf.Rendering test suites rather than from a pipeline stage
 - **PdfKit.Layout** — managed PDF layout analysis, verified by transitive evidence from the
   DemaConsulting.DocDown.Pdf text-extraction tests rather than from a pipeline stage
+- **PdfKit.CJK** — predefined CJK CMaps for PdfKit, verified by transitive evidence from the
+  DemaConsulting.DocDown.Pdf CJK text-extraction tests and the inspection of the shipped tool package
 - **System.IO.Packaging** — managed OPC container reader, verified by direct evidence from the
   DemaConsulting.DocDown.Office Visio package-reader and Word extraction tests
 - **System.Numerics.Tensors** — Microsoft vector-math library CanvasNet depends on, verified by

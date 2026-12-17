@@ -116,19 +116,25 @@ words:
   - wrongformat
   # Increment 3 (DemaConsulting.DocDown.Pdf) technical terms: PDF stream-filter names, the JPEG
   # color model the image decoder does not yet support (YCCK), the PdfKit and CanvasNet OTS item
-  # file tokens (the PDF parser and layout analysis, CanvasNet.Svg, and the System.Numerics.Tensors
+  # file tokens (the PDF parser, layout analysis, and CJK CMap add-on, CanvasNet.Svg, and the System.Numerics.Tensors
   # package CanvasNet brings), British 'Neighbour' (quoted in Word design prose), and the
   # solution-file extension.
+  # PDF glyph names the fidelity fixtures map codes to (a combining acute accent and a superscript two), and
+  # PdfKit's Dehyphenate block-text option.
+  - acutecomb
   - canvasnetsvg
   - CCITT
+  - Dehyphenate
   - Flate
   - JBIG
   - Neighbour
+  - pdfkitcjk
   - pdfkitcore
   - pdfkitlayout
   - rasterizing
   - slnx
   - systemnumericstensors
+  - twosuperior
   - YCCK
   # Increment 4 (DemaConsulting.DocDown.Tool): the TestResults OTS item's package/file token
   - testresults
@@ -270,6 +276,19 @@ words:
   # not a misspelling.
   - rels
 
+  # The PostScript operators of a PDF ToUnicode CMap as the PDF specification spells them, written
+  # verbatim where a test fixture builds a font's character map and in the prose describing it.
+  # Specification tokens, not misspellings.
+  - bfchar
+  - beginbfchar
+  - endbfchar
+  - begincmap
+  - endcmap
+  - begincodespacerange
+  - endcodespacerange
+  - findresource
+  - defineresource
+  - currentdict
 # Ignore the raster and PDF payloads the PDF test fixtures build documents from. These are
 # generated binary data expressed as text so the repository stays free of committed binaries:
 # base64 image bytes, and PDF object syntax appended after a '\n' escape (which a spell checker

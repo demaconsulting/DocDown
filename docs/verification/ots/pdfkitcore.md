@@ -16,7 +16,10 @@ and page count and signal a dictionary it cannot load; report, as an error with 
 page tree no page could be recovered; open a document whose user password is empty without one being supplied; and
 signal an encrypted document it cannot open, a feature it
 does not support (with a code that tells the two apart), and a repair it had to make, rather than returning corrupt
-content silently.
+content silently. It must also describe each problem it records with a kind, a severity, a stable code, and a page;
+report the drawing location, displayed bounds, and visibility of each image a page draws; expand ligatures and
+normalize text to NFC on request; and report each glyph's mapped text, size, drawn advance, and font width, marking a
+glyph below a requested minimum size as hidden.
 
 ### Verification Approach
 
@@ -88,6 +91,10 @@ lookup as a `PLTE` chunk, a grayscale image, and an image with a one-color color
 chunk that makes exactly that color transparent, each with the stored stream as its image data. The system test
 proves the lossless PNG reaches `images/` with its stored data intact and the manifest label `rewrappedToPng`.
 Evidence for `DocDown-OTS-PdfKitCore-ImageExport`.
+
+DocDown passes the extraction's cancellation token to the export. Cancellation inside the export's Flate validation
+is PdfKit.Core's own verified behavior and is not re-proven here: DocDown has no seam that cancels a validation in
+progress, and an already-cancelled token is observed by DocDown's own check between pages before any export runs.
 
 #### Damaged-data refusal
 
@@ -167,10 +174,12 @@ wrong-password case; no other is claimed. The third proves an unencrypted docume
 filter the parser does not implement raises a `PdfUnsupportedFeatureException` with the `filter.unsupported` code, not
 an `encryption` code, which the extractor keeps as the inner exception of an explanation naming the filter. The fourth
 and seventh prove a two-page file cut off after its first page is repaired with that page recovered and a page-tree
-issue recorded, which the extractor turns into a produced extraction of the recovered page with a note quoting the
-issue, at the unit and system level; the fifth proves a file that declares no pages and has lost its cross-reference
-table is reported as repaired, which the extractor states in its note; the sixth proves an intact file is not reported
-as repaired. Evidence for `DocDown-OTS-PdfKitCore-ProtectedDocuments`.
+issue recorded, which the extractor turns into a produced extraction of the recovered page with a note describing the
+issue by its code, at the unit and system level; the fifth proves a file that declares no pages and has lost its
+cross-reference table is reported as repaired, which the extractor states in its note; the sixth proves an intact file
+is not reported as repaired. Evidence for `DocDown-OTS-PdfKitCore-ProtectedDocuments`; the fourth is also evidence for
+`DocDown-OTS-PdfKitCore-IssueModel` (see *Issue model*) and the fifth for `DocDown-OTS-PdfKitCore-UnrecoverablePages`
+(see *Unrecoverable page tree*).
 
 #### A document whose user password is empty is opened
 
@@ -196,10 +205,13 @@ stable code, that no page could be recovered, so each rejection is downstream ev
 proves it for a file truncated after its header, which the parser repairs and whose page tree declares a page it cannot
 recover; the second for an intact file, needing no repair, whose page tree declares two pages and lists none, so the
 report does not depend on the repair; and the third for a file cut off before its page tree object, which the parser
-repairs without finding any page tree. Each becomes an unreadable result naming the loss. The fourth and fifth prove
+repairs without finding any page tree and still reports that no page could be recovered, so the one code covers that
+case too. Each becomes an unreadable result naming the loss. The fourth and fifth prove
 the distinction: a valid document that declares no pages, and one the parser had to repair that declares no pages,
 carry no such report and are extracted with zero counts. The system test proves the intact-file case end to end, as
-an unreadable result stating the declared pages. Evidence for `DocDown-OTS-PdfKitCore-UnrecoverablePages`.
+an unreadable result stating the declared pages. Evidence for `DocDown-OTS-PdfKitCore-UnrecoverablePages`; the fifth
+is also evidence for `DocDown-OTS-PdfKitCore-ProtectedDocuments` (see *Protected and damaged documents are
+signaled*).
 
 #### The shipped package carries no native asset
 
@@ -207,3 +219,69 @@ an unreadable result stating the declared pages. Evidence for `DocDown-OTS-PdfKi
 
 Checks the packed tool package carries `DemaConsulting.PdfKit.Core.dll` in each framework folder and nothing under
 `runtimes/`. Evidence for `DocDown-OTS-PdfKitCore`.
+
+#### Issue model
+
+**Tests**: `PdfDocumentExtractor_ExtractAsync_RepeatedContentIssue_ReportsOneAggregatedNote`,
+`PdfDocumentExtractor_ExtractAsync_RepairedDocumentWithPages_ExtractsRecoveredPagesWithRepairNote`,
+`DocDownPdf_Extract_PageWithRepeatedContentIssue_ReportsOneAggregatedNote`,
+`DocDownPdf_Extract_SameIssueOnManyPages_ReportsOneNote`
+
+Each of the 500 issues of a damaged page carries the kind, severity, stable code, and page that let them be
+aggregated into one note, and the two issues on each of 25 pages carry the pages that let one note for the document
+total them and name the first twenty. The repaired document's issues carry the stable code its repair note names in
+place of the issue's message. Evidence for `DocDown-OTS-PdfKitCore-IssueModel`; the repaired document is also
+evidence for `DocDown-OTS-PdfKitCore-ProtectedDocuments` (see *Protected and damaged documents are signaled*).
+
+#### Image drawing location
+
+**Tests**: `PdfTextExtractor_CollectFigureText_CaptionedFigure_KeysCaptionByImageDrawOperation`,
+`PdfImageExtractor_ExtractAsync_FigureWithCaption_DescribesImageByCaption`,
+`DocDownPdf_Extract_CaptionedFigure_DescribesImageByCaption`
+
+The image PdfKit's image listing returns and the image of the layout figure report the same drawing location, so
+the figure's caption is found under the listed image's key and describes it. Evidence for
+`DocDown-OTS-PdfKitCore-ImageDrawLocation`.
+
+#### Image bounds and visibility
+
+**Tests**: `PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt`,
+`PdfTextExtractor_Extract_InvisibleTextOverSmallImage_OmitsIt`,
+`PdfTextExtractor_Extract_InvisibleTextOverClippedPageImage_OmitsIt`,
+`PdfTextExtractor_Extract_InvisibleTextOverTransparentPageImage_OmitsIt`,
+`PdfTextExtractor_Extract_InvisibleTextOverImageBeyondPageEdge_OmitsIt`,
+`DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt`
+
+DocDown keeps a page's invisible text as an OCR layer only when the image listing reports one visible image whose
+visible part covers at least 80 percent of the displayed page. A full-page image under an invisible text layer is
+reported with bounds that cover the page, so its OCR layer is kept and counted, at the unit and system level; an image
+covering about half of the page is reported with bounds short of that, so the invisible text over it is left out. A
+page-sized image clipped to a one-point square is reported with a visible fraction near zero, a page-sized image
+painted with zero opacity is reported hidden, and an image twice the page's area extending beyond its edge is
+reported with bounds that cover only two thirds of the page, so the invisible text over each is left out. Evidence
+for `DocDown-OTS-PdfKitCore-ImageBounds`.
+
+#### Text normalization
+
+**Tests**: `PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansRebuiltText`,
+`DocDownPdf_Extract_LineEndHyphensWithHiddenWord_CleansTextAndOmitsHiddenWord`
+
+A block that mixes a hidden word with visible ones is rebuilt by DocDown from its visible words and cleaned with
+PdfKit.Core's text normalizer. The rebuilt paragraph, drawn with a `fi` ligature glyph and a combining acute accent,
+reads `The first international café meeting with the non-English delegates was brief.` with neither the ligature nor
+the combining character left, at the unit and system level, so the normalizer expanded the ligature and composed the
+accent to NFC. Evidence for `DocDown-OTS-PdfKitCore-TextNormalization`.
+
+#### Glyph text and metrics
+
+**Tests**: `PdfTextExtractor_Extract_GlyphTextLongerThanGlyph_OmitsItAndCountsIt`,
+`PdfTextExtractor_Extract_ThreeLetterLigatureGlyph_WritesItsLetters`,
+`PdfTextExtractor_Extract_TextTooSmallToRead_OmitsItAndCountsIt`,
+`DocDownPdf_Extract_TextTooSmallToRead_IsQuotedInNoArtifactAndCounted`
+
+A font whose ToUnicode map gives the period a sentence and one glyph the letters `ffi` reports each glyph's own text:
+the periods are left out and counted, and the ligature glyph reads `office`, so the mapped text is reported per
+glyph. Text drawn at one point is marked hidden as below the requested minimum size, while an eight-point footnote is
+not. Text squeezed by horizontal scaling to one percent keeps its full size across the baseline; it is left out only
+because its glyph box's advance, divided by the font's width at size 1, gives the squeezed size along the baseline,
+while the footnote's ratio gives its own font size. Evidence for `DocDown-OTS-PdfKitCore-GlyphMetrics`.

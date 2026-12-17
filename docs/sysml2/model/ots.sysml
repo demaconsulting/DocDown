@@ -23,6 +23,16 @@ package OtsDependencies {
         }
     }
 
+    part def PdfKitCjk {
+        doc /* OTS: DemaConsulting.PdfKit.CJK. */
+
+        metadata info : SoftwareInfo {
+            designFiles = ("docs/design/ots/pdfkitcjk.md");
+            verificationFiles = ("docs/verification/ots/pdfkitcjk.md");
+            requirementFiles = ("docs/reqstream/ots/pdfkitcjk.yaml");
+        }
+    }
+
     part def OpenXml {
         doc /* OTS: DocumentFormat.OpenXml. */
 

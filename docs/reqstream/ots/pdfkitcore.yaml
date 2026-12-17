@@ -199,3 +199,83 @@ sections:
               - PdfDocumentExtractor_ExtractAsync_RepairedZeroPageDocument_ReportsZeroCountsWithRepairNote
               - PdfDocumentExtractor_ExtractAsync_IntactDocument_RecordsNoRepairNote
               - DocDownPdf_Extract_TruncatedPdf_ExtractsRecoveredPagesWithRepairNote
+
+          - id: DocDown-OTS-PdfKitCore-IssueModel
+            title: >-
+              PdfKit.Core shall describe each problem it records while reading a document with a kind, a
+              severity, a stable code, and the page it concerns.
+            justification: |
+              DemaConsulting.DocDown.Pdf turns those problems into one note per code for the whole
+              document, and describes a damaged document's damage by code, which depends on the code
+              being stable and the severity telling a lost-content defect from an informational one.
+            tags: [ots]
+            tests:
+              - PdfDocumentExtractor_ExtractAsync_RepeatedContentIssue_ReportsOneAggregatedNote
+              - PdfDocumentExtractor_ExtractAsync_RepairedDocumentWithPages_ExtractsRecoveredPagesWithRepairNote
+              - DocDownPdf_Extract_PageWithRepeatedContentIssue_ReportsOneAggregatedNote
+              - DocDownPdf_Extract_SameIssueOnManyPages_ReportsOneNote
+
+          - id: DocDown-OTS-PdfKitCore-ImageDrawLocation
+            title: >-
+              PdfKit.Core shall report, for each image a page draws, the location of the drawing operation
+              that painted it, the same location for the image it lists and for the image of a layout
+              figure.
+            justification: |
+              DemaConsulting.DocDown.Pdf ties a figure's caption to the extracted image by that location,
+              so a description is never attached to an image chosen by position.
+            tags: [ots]
+            tests:
+              - PdfTextExtractor_CollectFigureText_CaptionedFigure_KeysCaptionByImageDrawOperation
+              - PdfImageExtractor_ExtractAsync_FigureWithCaption_DescribesImageByCaption
+              - DocDownPdf_Extract_CaptionedFigure_DescribesImageByCaption
+
+          - id: DocDown-OTS-PdfKitCore-ImageBounds
+            title: >-
+              PdfKit.Core shall report, for each image a page draws, its bounds on the displayed page,
+              the fraction of those bounds inside the clip and the crop box, and whether a reader can see
+              it.
+            justification: |
+              DemaConsulting.DocDown.Pdf keeps a page's invisible text as an OCR layer only when the
+              visible part of one image covers most of the page; a page-sized image is a page background
+              rather than a layout figure, so its bounds, visible fraction, and visibility come from the
+              page's image listing.
+            tags: [ots]
+            tests:
+              - PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt
+              - PdfTextExtractor_Extract_InvisibleTextOverSmallImage_OmitsIt
+              - PdfTextExtractor_Extract_InvisibleTextOverClippedPageImage_OmitsIt
+              - PdfTextExtractor_Extract_InvisibleTextOverTransparentPageImage_OmitsIt
+              - PdfTextExtractor_Extract_InvisibleTextOverImageBeyondPageEdge_OmitsIt
+              - DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt
+
+          - id: DocDown-OTS-PdfKitCore-TextNormalization
+            title: >-
+              PdfKit.Core shall expand ligature characters and normalize text to Unicode normalization
+              form C on request.
+            justification: |
+              DemaConsulting.DocDown.Pdf rebuilds the text of a block whose hidden words it left out and
+              must clean that text exactly as PdfKit cleans a whole block, so the rebuilt paragraph is
+              normalized with PdfKit's own text normalizer.
+            tags: [ots]
+            tests:
+              - PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansRebuiltText
+              - DocDownPdf_Extract_LineEndHyphensWithHiddenWord_CleansTextAndOmitsHiddenWord
+
+          - id: DocDown-OTS-PdfKitCore-GlyphMetrics
+            title: >-
+              PdfKit.Core shall report, for each glyph a page draws, the Unicode text its font maps it
+              to, its size on the page across the baseline, its glyph box with the advance along the
+              baseline as drawn, and its font's width for it at font size 1, and shall mark a glyph
+              below a requested minimum size as hidden.
+            justification: |
+              DemaConsulting.DocDown.Pdf leaves out a glyph whose mapped text is longer than any
+              ligature, which needs each glyph's own text, and text too small to read, which needs the
+              size across the baseline (PdfKit's minimum-size check) and along it: the drawn advance
+              divided by the font width at size 1 is the font size as horizontal scaling and the text
+              matrix leave it, which PdfKit's check does not measure.
+            tags: [ots]
+            tests:
+              - PdfTextExtractor_Extract_GlyphTextLongerThanGlyph_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_ThreeLetterLigatureGlyph_WritesItsLetters
+              - PdfTextExtractor_Extract_TextTooSmallToRead_OmitsItAndCountsIt
+              - DocDownPdf_Extract_TextTooSmallToRead_IsQuotedInNoArtifactAndCounted

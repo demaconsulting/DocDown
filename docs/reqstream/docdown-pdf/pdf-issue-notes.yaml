@@ -1,0 +1,86 @@
+---
+# Software Unit Requirements for PdfIssueNotes
+#
+# PdfIssueNotes turns the problems PdfKit records while reading a document into plain extraction
+# notes, one per issue code for the whole document, skipping what another note already states, and
+# words the page lists and issue descriptions the other PDF notes share.
+
+sections:
+  - title: DocDownPdf Requirements
+    sections:
+      - title: PdfIssueNotes Requirements
+        requirements:
+          - id: DocDownPdf-PdfIssueNotes-AggregatesPerCode
+            title: >-
+              PdfIssueNotes shall report one note per issue code for the whole document, stating the
+              number of issues that share the code and where they occurred — the document as a whole,
+              the pages, or both — naming at most twenty pages and counting the rest, the notes ordered
+              by code.
+            justification: |
+              A damaged page can record hundreds of identical issues, and a long damaged document can
+              record them on every page; one sentence per code with an exact count and a bounded page
+              list keeps the record readable, bounded, and deterministic.
+            children:
+              - DocDown-OTS-PdfKitCore-IssueModel
+            tests:
+              - PdfIssueNotes_Report_RepeatedIssuesOnOnePage_AggregatesIntoOneNotePerCodeWithCount
+              - PdfIssueNotes_Report_SameCodeOnManyPages_ReportsOneNoteWithBoundedPageList
+              - PdfIssueNotes_Report_DocumentAndPageIssues_PlacesEachWithoutQuoting
+
+          - id: DocDownPdf-PdfIssueNotes-DescribesPages
+            title: >-
+              PdfIssueNotes shall state a set of pages as a plain-language list that names at most twenty
+              pages in ascending order and counts the pages not named.
+            justification: |
+              Every PDF note and inventory count that names pages shares this wording, so no list grows
+              with the document and every list reads the same way.
+            tests:
+              - PdfIssueNotes_DescribePages_PageSets_WordsBoundedLists
+              - PdfIssueNotes_Report_SameCodeOnManyPages_ReportsOneNoteWithBoundedPageList
+
+          - id: DocDownPdf-PdfIssueNotes-SkipsInformationalIssues
+            title: PdfIssueNotes shall not report an issue of information severity.
+            justification: |
+              An informational issue lost no content, so it is not an incomplete step.
+            children:
+              - DocDown-OTS-PdfKitCore-IssueModel
+            tests:
+              - PdfIssueNotes_Report_InformationalIssue_IsSkipped
+
+          - id: DocDownPdf-PdfIssueNotes-SkipsConditionsReportedElsewhere
+            title: >-
+              PdfIssueNotes shall not report hidden-text, unmapped-glyph, private-use, image, or
+              annotation issues, a text limit on a page the truncation note names, or a document metadata
+              defect when the unreadable-information note was recorded.
+            justification: |
+              Each of those conditions has its own note; reporting it again would state one fact twice.
+              A region-detection limit is still reported, because the truncation note covers only text.
+            tests:
+              - PdfIssueNotes_Report_ConditionsReportedElsewhere_AreSkipped
+              - PdfIssueNotes_Report_RegionLimitOnTruncatedPage_IsStillReported
+
+          - id: DocDownPdf-PdfIssueNotes-NamesCodeInPlainLanguage
+            title: >-
+              PdfIssueNotes shall state each issue with a fixed plain-language phrase for its kind and
+              PdfKit's code in parentheses, never quoting PdfKit's message.
+            justification: |
+              A message can echo text of the document, including hidden text; a fixed phrase and the
+              stable code are factual and safe, and a kind PdfKit adds later still gets a generic phrase.
+            children:
+              - DocDown-OTS-PdfKitCore-IssueModel
+            tests:
+              - PdfIssueNotes_Report_UnknownKind_UsesGenericPhraseAndCode
+              - PdfIssueNotes_Report_DocumentAndPageIssues_PlacesEachWithoutQuoting
+
+          - id: DocDownPdf-PdfIssueNotes-DescribesIssuesByCode
+            title: >-
+              PdfIssueNotes shall describe a set of issues as one fixed plain-language phrase per code
+              with its count and the code in parentheses, never quoting PdfKit's message, naming at most
+              a given number of codes and counting the rest.
+            justification: |
+              The repair note and the page-loss failure describe a damaged document's issues; a message
+              PdfKit builds from the document's own bytes must not reach either.
+            children:
+              - DocDown-OTS-PdfKitCore-IssueModel
+            tests:
+              - PdfIssueNotes_DescribeByCode_DamagedDocumentIssues_DescribesByCodeWithoutQuoting

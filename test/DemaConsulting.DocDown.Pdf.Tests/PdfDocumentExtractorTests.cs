@@ -255,10 +255,11 @@ public class PdfDocumentExtractorTests
     }
 
     /// <summary>
-    ///     Proves a text-free scanned document still writes image-backed content and reports zero text counts.
+    ///     Proves a text-free scanned document still writes image-backed content, reports zero text
+    ///     counts, and counts the page as having no text layer in the inventory rather than in a note.
     /// </summary>
     [Fact]
-    public async Task PdfDocumentExtractor_ExtractAsync_NoTextLayer_WritesImageBackedContentWithZeroTextCounts()
+    public async Task PdfDocumentExtractor_ExtractAsync_NoTextLayer_WritesImageBackedContentAndCountsPageWithoutTextLayer()
     {
         // Arrange: a purely graphical page carrying no glyphs at all
         var sink = new RecordingSink();
@@ -292,6 +293,27 @@ public class PdfDocumentExtractorTests
             },
             feature =>
             {
+                Assert.Equal("tables", feature.Label);
+                Assert.Equal(0, feature.Count);
+            },
+            feature =>
+            {
+                Assert.Equal("list items", feature.Label);
+                Assert.Equal(0, feature.Count);
+            },
+            feature =>
+            {
+                Assert.Equal("hidden characters omitted", feature.Label);
+                Assert.Equal(0, feature.Count);
+            },
+            feature =>
+            {
+                Assert.Equal("pages without a text layer", feature.Label);
+                Assert.Equal(1, feature.Count);
+                Assert.Equal("page 1; likely scanned, and DocDown performs no OCR", feature.Detail);
+            },
+            feature =>
+            {
                 Assert.Equal("inline images", feature.Label);
                 Assert.Equal(1, feature.Count);
             },
@@ -305,6 +327,96 @@ public class PdfDocumentExtractorTests
                 Assert.Equal("distinct comment authors", feature.Label);
                 Assert.Equal(0, feature.Count);
             });
+    }
+
+    /// <summary>
+    ///     Proves the tables and list items written to the content are counted in the inventory
+    ///     under the Word backend's labels.
+    /// </summary>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_TablesAndLists_InventoriesTablesAndListItems()
+    {
+        // Arrange: a document with one ruled table, one with two ruled tables on a page, one with a
+        // ruled table on each of two pages, and one with two lists of three items each
+        var tableSink = new RecordingSink();
+        var twoTablesSink = new RecordingSink();
+        var twoPagesSink = new RecordingSink();
+        var listSink = new RecordingSink();
+
+        // Act: extract them all
+        await ExtractAsync(PdfFidelityFixtures.WithRuledTable(), tableSink);
+        await ExtractAsync(PdfFidelityFixtures.WithTwoRuledTables(), twoTablesSink);
+        await ExtractAsync(PdfFidelityFixtures.WithRuledTablesOnTwoPages(), twoPagesSink);
+        await ExtractAsync(PdfFidelityFixtures.WithUntaggedLists(), listSink);
+
+        // Assert: one table, two tables, two tables, and six list items
+        Assert.Equal(1, Assert.Single(tableSink.ContentFeatures, feature => feature.Label == "tables").Count);
+        Assert.Equal(0, Assert.Single(tableSink.ContentFeatures, feature => feature.Label == "list items").Count);
+        Assert.Equal(2, Assert.Single(twoTablesSink.ContentFeatures, feature => feature.Label == "tables").Count);
+        Assert.Equal(2, Assert.Single(twoPagesSink.ContentFeatures, feature => feature.Label == "tables").Count);
+        Assert.Equal(6, Assert.Single(listSink.ContentFeatures, feature => feature.Label == "list items").Count);
+        Assert.Equal(0, Assert.Single(listSink.ContentFeatures, feature => feature.Label == "tables").Count);
+    }
+
+    /// <summary>
+    ///     Proves the problems PdfKit records while reading a page are reported as one aggregated note.
+    /// </summary>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_RepeatedContentIssue_ReportsOneAggregatedNote()
+    {
+        // Arrange: a page whose content uses an unknown operator 500 times
+        var sink = new RecordingSink();
+
+        // Act: extract it
+        await ExtractAsync(PdfFidelityFixtures.WithRepeatedContentIssue(), sink);
+
+        // Assert: one note counts the 500 issues under their code
+        var note = Assert.Single(sink.Notes).Message;
+        Assert.Equal(
+            "The PDF reader reported 500 drawing operations it could not apply (content.unknown-operator) on page 1.",
+            note);
+    }
+
+    /// <summary>
+    ///     Proves the issues of a repaired document are left to the repair note, which already
+    ///     describes them, rather than reported a second time.
+    /// </summary>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_RepairedDocument_LeavesItsIssuesToTheRepairNote()
+    {
+        // Arrange: a two-page file truncated after its first page, which PdfKit repairs
+        var sink = new RecordingSink();
+
+        // Act: extract it
+        await ExtractAsync(PdfFixtures.TruncatedAfterFirstPage(), sink);
+
+        // Assert: the repair note is the only note
+        var note = Assert.Single(sink.Notes).Message;
+        Assert.StartsWith("The PDF is damaged and had to be repaired", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves the text of a CID font that uses a predefined CJK CMap and has no ToUnicode map is
+    ///     extracted through the registered CJK CMaps.
+    /// </summary>
+    /// <remarks>
+    ///     The font names <c>UniJIS-UCS2-H</c> and carries no ToUnicode map, so only the predefined
+    ///     CMap and the Adobe-Japan1 CID to Unicode map can turn its codes into text.
+    /// </remarks>
+    [Fact]
+    public async Task PdfDocumentExtractor_ExtractAsync_CjkPredefinedCMapFont_ExtractsText()
+    {
+        // Arrange: a page whose Japanese line is drawn with a predefined-CMap CID font
+        var sink = new RecordingSink();
+
+        // Act: extract the document
+        await ExtractAsync(PdfFidelityFixtures.WithCjkPredefinedCMapText(), sink);
+
+        // Assert: the Japanese text is in the content, and no glyph was left without text
+        var content = Assert.Single(sink.ContentWrites);
+        Assert.Contains(PdfFidelityFixtures.CjkText, content, StringComparison.Ordinal);
+        Assert.DoesNotContain('\uFFFD', content);
+        Assert.Empty(sink.Notes);
     }
 
     /// <summary>
@@ -342,6 +454,21 @@ public class PdfDocumentExtractorTests
             feature =>
             {
                 Assert.Equal("paragraphs", feature.Label);
+                Assert.Equal(0, feature.Count);
+            },
+            feature =>
+            {
+                Assert.Equal("tables", feature.Label);
+                Assert.Equal(0, feature.Count);
+            },
+            feature =>
+            {
+                Assert.Equal("list items", feature.Label);
+                Assert.Equal(0, feature.Count);
+            },
+            feature =>
+            {
+                Assert.Equal("hidden characters omitted", feature.Label);
                 Assert.Equal(0, feature.Count);
             },
             feature =>
@@ -387,7 +514,7 @@ public class PdfDocumentExtractorTests
         Assert.Contains("damaged", exception.Message, StringComparison.Ordinal);
         Assert.Contains("no page could be recovered", exception.Message, StringComparison.Ordinal);
 
-        // Assert: the parser's issue text is quoted inside one sentence without doubled punctuation
+        // Assert: the parser's issues are described inside one sentence without doubled punctuation
         Assert.EndsWith(").", exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(".)", exception.Message, StringComparison.Ordinal);
     }
@@ -415,7 +542,8 @@ public class PdfDocumentExtractorTests
         Assert.Contains("declares 2 pages", exception.Message, StringComparison.Ordinal);
         Assert.Contains("no page could be recovered", exception.Message, StringComparison.Ordinal);
 
-        // Assert: the parser's issue text is quoted inside one sentence without doubled punctuation
+        // Assert: the parser's issues are described by code inside one sentence, never by their message
+        Assert.Contains("(" + global::DemaConsulting.PdfKit.PdfErrorCodes.PagesNoneRecoverable + ")", exception.Message, StringComparison.Ordinal);
         Assert.EndsWith(").", exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(".)", exception.Message, StringComparison.Ordinal);
     }
@@ -425,9 +553,10 @@ public class PdfDocumentExtractorTests
     ///     convert, not as an empty document.
     /// </summary>
     /// <remarks>
-    ///     The cut takes the page tree object itself, so PdfKit's repair finds no tree and reports
-    ///     that it cannot reach any page (<c>page.access-failure</c>) rather than a declared count it
-    ///     could not recover. The extractor must recognize that error too, and say the file was rebuilt.
+    ///     The cut takes the page tree object itself, so PdfKit's repair finds no tree, reports that it
+    ///     cannot reach any page (<c>page.access-failure</c>), and with it that no page could be
+    ///     recovered (<c>pages.none-recoverable</c>), with no declared count to compare. The extractor
+    ///     must recognize that loss too, and say the file was rebuilt.
     /// </remarks>
     [Fact]
     public async Task PdfDocumentExtractor_ExtractAsync_TruncatedBeforePageTree_PropagatesDamageFaultForCore()
@@ -570,12 +699,18 @@ public class PdfDocumentExtractorTests
         Assert.Contains("Recovered page one.", markdown, StringComparison.Ordinal);
         Assert.DoesNotContain("Lost page two.", markdown, StringComparison.Ordinal);
 
-        // Assert: and one note states the repair, the pages recovered, and the parser's account of the damage
+        // Assert: and one note states the repair, the pages recovered, and the kinds of damage found
         var note = Assert.Single(sink.Notes, candidate => candidate.Message.Contains("repaired", StringComparison.Ordinal));
         Assert.Contains("damaged", note.Message, StringComparison.Ordinal);
         Assert.Contains("1 page was recovered", note.Message, StringComparison.Ordinal);
         Assert.Contains("page tree", note.Message, StringComparison.Ordinal);
         Assert.EndsWith(").", note.Message, StringComparison.Ordinal);
+
+        // Assert: the damage is described by PdfKit's codes, never by its messages
+        using var parsed = global::DemaConsulting.PdfKit.PdfDocument.Open(PdfFixtures.TruncatedAfterFirstPage());
+        Assert.NotEmpty(parsed.Issues);
+        Assert.Contains(parsed.Issues, issue => note.Message.Contains($"({issue.Code})", StringComparison.Ordinal));
+        Assert.All(parsed.Issues, issue => Assert.DoesNotContain(issue.Message.Trim().TrimEnd('.'), note.Message, StringComparison.Ordinal));
     }
 
     /// <summary>

@@ -11,7 +11,8 @@ written as PdfKit's PNG export of its stored data; every other image is decoded 
 
 The unit also returns exact `Found` and `Written` counts so the caller can report image inventory
 from the same walk that produced the files. Every image is counted before any decision is taken
-about it.
+about it. An image a figure draws is described by that figure's alternate description or caption,
+chosen by Core's `ImageTextSelector` exactly as the Word backend chooses a picture's text.
 
 ### Data Model
 
@@ -29,7 +30,17 @@ lives for the duration of one call.
   when no limit is set, which the lossless export path also applies before it exports an image; see
   *Lossless PNG export*.
 - **`PdfExtractedImage`** (`internal sealed record`) - one written image: its source page, relative
-  path, and stable reference.
+  path, link text (already escaped), and `DrawKey`, which the text extractor uses to place the link at
+  the figure that drew it.
+- **`PdfImageDrawKey`** (`internal readonly record struct`) - the zero-based page index and the
+  comma-separated path of the drawing operation that painted an image
+  (`PdfPageImage.Location.GetPath()`). PdfKit's image listing and a layout figure's image report the
+  same location, so the key ties a figure to its image without comparing positions; an image drawn
+  twice is two keys. `Of` returns `null` when PdfKit reports no location.
+- **`PdfFigureText`** (`internal sealed record`) - a figure's visible caption text and alternate
+  description, collected by `PdfTextExtractor.CollectFigureText`.
+- **`ImageDescription`** (private `readonly record struct`) - the stable reference, naming hint, link
+  text, and recorded description and source chosen for one image before it is written.
 - **`PdfImageResult`** (`internal sealed record`) - the written images together with the `Found` and
   `Written` counts. `PdfImageResult.Empty` represents the case where image extraction was disabled
   and this unit attempted nothing.
@@ -37,7 +48,8 @@ lives for the duration of one call.
 ### Key Methods
 
 - **`static ValueTask<PdfImageResult> ExtractAsync(PdfDocument document, IReadOnlyList<PdfPage> pages,
-  IExtractionSink sink, ExtractionOptions options, CancellationToken)`** - returns
+  IReadOnlyDictionary<PdfImageDrawKey, PdfFigureText> figureText, IExtractionSink sink, ExtractionOptions
+  options, CancellationToken)`** - returns
   `PdfImageResult.Empty` immediately when embedded-image extraction is disabled because Core records
   that deliberate suppression. Otherwise, it lists the images each selected page draws (image
   XObjects and inline images, in content order) through PdfKit's `PdfImageExtractor`, counts every
@@ -58,15 +70,25 @@ lives for the duration of one call.
   `image/png` and `RewrappedToPng`; otherwise calls `PdfImageDecoder.Decode` and maps its status
   (see below).
 - **`TryExportPng`** (private) - when the image is within the decode budget (capped at
-  `DecoderMaxPixels`), calls PdfKit's `PdfPageImage.TryExportFile`, observing cancellation
-  immediately before and after it, and accepts the result only when
+  `DecoderMaxPixels`), calls PdfKit's `PdfPageImage.TryExportFile`, passing the cancellation token
+  to it, and accepts the result only when
   PdfKit exported it, which it does only for data it confirmed intact, as an `image/png` file; returns
   a copy of the file bytes, or `null` to send the image to the decoder. See *Lossless PNG export*.
 - **`EncodingOf`** (private) - the last filter of the image's filter chain, or `unknown`.
-- **`DescribeImage`** (private) - builds a stable reference such as `page 2 image 3` from the page
+- **`ReferenceOf`** (private) - builds a stable reference such as `page 2 image 3` from the page
   and the discovery ordinal across the extraction. PdfKit's `ResourceName` and `ObjectId` are not
   used: an inline image has neither, and an image XObject drawn twice has the same name both times,
   so they would neither identify an image uniquely nor keep the existing references stable.
+- **`DescribeImage`** (private) - looks up the image's figure text by its `PdfImageDrawKey` and offers
+  the alternate description as `ImageTextSource.Description` and the caption as
+  `ImageTextSource.Caption` to `ImageTextSelector.Select`. As in the Word backend's image reader, the
+  selected text becomes the `ImageHint.PreferredName` (the file-name hint); a descriptive selection
+  becomes the link text through `ImageLinkText.Alt`; and a selection that is not the bare fallback is
+  recorded as the hint's `Description` and `DescriptionSource`. An image no figure describes keeps
+  its reference as the link text, no naming hint, and no description, as before. The caption is visible text with
+  hidden text already left out; the alternate description is the author's own description of the image, never painted
+  on the page, and is used unfiltered, as Word uses a picture's description — an accepted risk the system design
+  records.
 - **`ReasonOf`** (private) - the decoder's reason text without its trailing period (CanvasNet.Pdf
   always ends a reason with one, and the note quotes the reason mid-sentence), else its reason code,
   else a generic phrase, so the note always says why.
@@ -116,11 +138,11 @@ reported.
 The export is attempted only for an image within the decode budget (the caller's limit squared, else
 `DecoderDefaultMaxPixels`, and never above the hard cap `DecoderMaxPixels`), so a larger image
 reaches the decoder and is refused for its size exactly as it would be without the export path;
-PdfKit's own export limit is larger and would admit it. Cancellation is observed immediately before
-and immediately after each export, as well as between images and inside the decoder. The export's
-validation itself takes no cancellation token and cannot be interrupted until
-demaconsulting/PdfKit#53 adds one, so a cancellation requested during it is delayed by at most one
-image within the pixel budget, which bounds the data the validation inflates. The exported
+PdfKit's own export limit is larger and would admit it. The cancellation token is passed to the
+export, which checks it on entry and at least once for every megabyte of Flate data it inflates while
+validating, and throws `OperationCanceledException` rather than reporting a refusal, so a cancelled
+export is never mistaken for an image that needs the decoder; cancellation is also observed between
+images and inside the decoder. The exported
 PNG is copied out of PdfKit's buffer, so the compressed data is held once beyond the document's own
 copy while it is written.
 
@@ -191,15 +213,17 @@ byte-deterministic.
 Null arguments are rejected with `ArgumentNullException` as caller errors. An image that cannot be decoded or exceeds a
 caller-supplied size limit is recorded in the accounting, reported as a note, and the walk continues. `TryExportFile`
 reports a refusal rather than throwing, including its refusal of damaged data, which only sends that image to the
-decoder. Cancellation is observed per page, between images, immediately before and after each `TryExportFile` call
-(whose validation cannot itself be interrupted; see *Lossless PNG export*), by the image listing and decoder, and
-propagates as `OperationCanceledException`.
+decoder. Cancellation is observed per page, between images, inside each `TryExportFile` call's Flate validation, by
+the image listing and decoder, and propagates as `OperationCanceledException`.
 
 ### Dependencies
 
 - **PdfKit.Core** (OTS) - `PdfImageExtractor.Extract`, and on each `PdfPageImage` its `Width`,
-  `Height`, and `Filters`, and `TryExportFile` with the `PdfExportedImage` it returns (`Data` and
-  `MediaType`).
+  `Height`, `Filters`, and `Location` (`PdfContentLocation.GetPath()`), and `TryExportFile` with the
+  extraction's cancellation token and the
+  `PdfExportedImage` it returns (`Data` and `MediaType`).
+- **PdfTextExtractor** - supplies the figure text through `CollectFigureText`. See *PdfTextExtractor
+  Design*.
 - **CanvasNet.Pdf** (OTS) - `PdfImageDecoder.Decode`, `PdfImageDecodeOptions`, and
   `PdfImageDecodeResult`.
 - **CanvasNet** (OTS) - the pixel and PNG codec foundation the image decoder builds on; this unit
@@ -207,9 +231,10 @@ propagates as `OperationCanceledException`.
 - **System.Numerics.Tensors** (OTS, transitive) - used internally by CanvasNet's pixel processing and
   shipped through CanvasNet; this unit names no type from it.
 - **DemaConsulting.DocDown.Core** - `IExtractionSink`, `ImageHint`, `ImageTransform`, `ExtractionOptions`,
-  and `ExtractionNote`.
+  `ExtractionNote`, `ImageTextSelector` (with `ImageTextCandidate`, `ImageTextSource`, and
+  `ImageTextConfidence`), and `ImageLinkText`.
 
 ### Callers
 
-`PdfDocumentExtractor`, before text rendering places the links for the images written here. See
-*PdfDocumentExtractor Design*.
+`PdfDocumentExtractor`, after the layout analysis supplied the figure text and before text rendering places the links
+for the images written here. See *PdfDocumentExtractor Design*.

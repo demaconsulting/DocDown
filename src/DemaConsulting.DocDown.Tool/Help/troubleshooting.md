@@ -76,15 +76,21 @@ mean to empty.
 ## Exit code 0 with notes
 
 Output was written, but a line such as `1 note(s) recorded` means that
-something was left out. Read the Could not read section of summary.txt:
-each note says what was not extracted and why, such as a chart that is not
-read, an image over a size limit, or a page that could not be rendered.
+something could not be extracted. Read the Could not read section of
+summary.txt: each note says what DocDown tried and could not complete, and
+why, such as a chart that is not read, an image over a size limit, a page
+that could not be rendered, or a problem the PDF reader reported.
 
 ## Text is missing
 
 There is no OCR. Text in a scanned page, a picture, or a drawing is only
 visible in a page image; render it with --pages and view the PNG (more in
 [[page-images]]).
+
+Some text is left out on purpose, with no note: in a PDF, hidden text and
+page decorations such as running headers, footers, and page numbers. The
+"Contains" line of summary.txt counts them (for example `42 hidden
+characters omitted`), but never shows the text.
 
 ## Too much output
 

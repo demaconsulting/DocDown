@@ -4,83 +4,220 @@
 
 ### Purpose
 
-`PdfTextExtractor` turns a PDF page's positioned glyphs into markdown. Its single responsibility is
-to render page text in human reading order, write the headings a tagged document declares, preserve
-page boundaries, place image links under the page they came from, count the headings and
-paragraphs it emitted, and say which pages a layout limit cut short.
+`PdfTextExtractor` turns PdfKit's layout analysis of the selected pages into markdown. Its responsibility is to
+render, in human reading order, the text a reader of each page sees, taken from the glyphs the page draws and never
+from a replacement text the PDF supplies for them: the headings a tagged document declares,
+paragraphs (joined across a column break), tables and lists (through `PdfRegionWriter`), and the image links of the
+page, placed where the figure that drew them is read. It preserves page boundaries; counts what it wrote and, for the
+content inventory, what it left out on purpose or how a page was read (hidden characters by reason, page decorations,
+pages without a text layer, pages with OCR-layer text, and private-use characters); and records the notes that say
+what it could not read faithfully: glyphs without a Unicode mapping, flattened table cells, and pages a layout limit
+cut short. It also collects the text of each figure so the image extractor can describe the figure's image.
 
 ### Data Model
 
-`PdfTextExtractor` is an `internal static class`. It holds no mutable shared state; the markdown
-builder and counters live only for the duration of one call.
+`PdfTextExtractor` is an `internal static class`. It holds no mutable shared state; the per-page reader and the
+document tally live only for the duration of one call.
 
-- **`LayoutOptions`** (`PdfLayoutOptions`) - the PdfKit layout options every analysis starts from,
-  stated in full so the content contract is visible here: `RegionDetection = Tagged` (no geometric
-  table or list detection), `HonorArtifacts = false` (`/Artifact` content stays in the body),
-  `IncludeImages = false` (image links are placed from the image extractor's results), and
-  `Text` = a `PdfTextExtractionOptions` with `HiddenText = Include` (hidden text is laid out like
-  visible text) and `AnnotationAppearances = None`, every other text option left at PdfKit's default
-  (no Unicode normalization or ligature expansion). The page selection is applied per
-  call through `PageIndexes`.
-- **`PageTextCounts`** (`internal readonly record struct`) - the heading and paragraph counts emitted
-  for one page.
-- **`PdfTextResult`** (`internal sealed record`) - the rendered markdown together with the total
-  heading and paragraph counts for the selected pages.
-- **`MaxNamedPages`** (private `const int`, 20) - bounds how many page numbers the truncated-pages
-  note names; the count it states is exact even when the list is cut short.
+- **`LayoutOptions`** (`PdfLayoutOptions`) - the layout options every analysis starts from, stated in full so the
+  content contract is visible here: `Mode = Automatic` with `Reading = null` (tagged structure is used where it
+  covers enough of the page, at PdfKit's default threshold); `RegionDetection = TaggedThenGeometric` with
+  `StructuredRegions = true` and `GeometricRegions` detecting ruled tables, whitespace tables, and lists;
+  `HonorArtifacts = true` (`/Artifact` content becomes decorations); `IncludeImages = true` (images become figures);
+  `MaxLettersPerPage = 250 000`; every grouping, reading-order, and header-and-footer option at its stated default;
+  and `Text` = a `PdfTextExtractionOptions` with `HiddenText = Mark`, `IncludeInvisibleText = true`,
+  `AnnotationAppearances = None`, `ApplyActualText = false`, `ExpandLigatures = true`, `UnicodeNormalization = NFC`,
+  `MinimumVisibleFontSize = MinimumLegibleSize` (3 points), `UnmappedCharacter = UnmappedCharacter` (U+FFFD), the
+  default optional-content context, `MaxIssues = 1000`, and `MaxTextLength = 16 000 000`. The page selection is
+  applied per call through `PageIndexes`.
+  `ApplyActualText = false` is a containment decision. A marked-content `/ActualText` entry is replacement text the
+  PDF supplies for the glyphs of a span; it is never drawn. With replacement applied, PdfKit writes it once into the
+  word that holds the span's first letter, so a single visible glyph (a period) can carry a replacement of any length
+  into the paragraph, a table cell, a list item, or a figure caption, and from the caption into the image's link text
+  and file name, while every letter of the span counts as visible and no hidden-text count reveals it. With it off,
+  every word, line, and block holds the decoded text of its own glyphs, so DocDown writes the glyphs the page actually
+  draws. The cost is that a producer's legitimate replacement (a glyph without Unicode text, a decorative ligature, a
+  right-to-left run in visual order) is not used: such a glyph is written as it decodes, and one with no Unicode text
+  is written as U+FFFD and stated in the unmapped-glyph note.
+- **`BlockTextOptions`** (`PdfBlockTextOptions`) - how a block's text is read: lines joined into one paragraph
+  (`LineBreaks = false`), line-end hyphenation removed (`Dehyphenate = true`), ligatures expanded, and NFC
+  normalization. The ligature and normalization options of `LayoutOptions.Text` only shape PdfKit's page text, so
+  these options are what actually clean the markdown.
+- **`OcrLayerReason`** (private `const`) - `InvisibleRenderMode`, the only hidden reason a kept OCR-layer word may
+  have; a word hidden for any further reason (clipped, occluded, white, in a layer that is off) is omitted even on a
+  scanned page.
+- **`OcrPageMinImageCoverage`** (`internal const double`, 0.8) - the smallest share of the displayed page (its crop
+  box after rotation) that the visible part of one drawn image must cover for the page's invisible text to be kept. A
+  scanner writes the whole page as one image; 80 percent leaves room for trimmed margins while a page carrying a
+  picture or a logo stays far below it.
+- **`OcrPageMaxVisibleLetterShare`** (`internal const double`, 0.05) and **`OcrPageVisibleLetterAllowance`**
+  (`internal const int`, 20) - a page keeps its invisible text only when its visible letters (whitespace excluded,
+  body, figures, and decorations alike) are fewer than 20 or at most 5 percent of all its letters. A stamp or a page
+  number added after scanning is allowed; a meaningful visible paragraph beside invisible text is the shape of a
+  planted instruction, so the page's invisible text is omitted.
+- **`MaxGlyphTextLength`** (`internal const int`, 4) - the most Unicode scalar values the text of one drawn glyph may
+  hold. A font's ToUnicode map gives each glyph its text, and a crafted map can give one visible period a whole
+  sentence that no reader sees while every letter counts as visible. A glyph legitimately stands for several letters
+  only as a ligature, the longest of which is three letters (`ffi`, `ffl`); four leaves room for a decomposed accent.
+  Scalar values rather than grapheme clusters are counted, because a single cluster can carry an unbounded run of
+  invisible tag characters.
+- **`MinimumLegibleSize`** (`internal const double`, 3) - the smallest size, in points, at which drawn text is
+  treated as readable, both across the baseline (PdfKit's `MinimumVisibleFontSize`, which compares
+  `PdfLetter.PointSize`) and along it (DocDown's own check, because horizontal scaling and the text matrix can squeeze
+  a glyph to a hairline without changing its point size). Body text is 8 points or more and footnotes rarely go
+  below 6.
+- **`GlyphOmissions`** (private `[Flags]` enum) - the two glyph checks DocDown makes itself: `TextLongerThanGlyph`
+  and `TooNarrow`.
+- **`UnmappedCharacter`** (private `const`, U+FFFD) - the text of a glyph without Unicode text, stated once so the
+  layout options and a word rebuilt glyph by glyph write the same character.
+- **`PageTextReader`** (private nested class) - reads one page's visible text, decides once per page whether it keeps
+  an OCR layer (all three conditions above plus PdfKit's `ContentKind == OcrLayer`), tallies the hidden characters it
+  leaves out, in total, by single `PdfHiddenReasons` flag, and as glyphs whose text is longer than the glyph, and
+  counts the invisible characters it keeps.
+- **`TextJoiner`** (private nested static class) - joins pieces of text as PdfKit joins a block's lines, and
+  collapses whitespace.
+- **`DocumentTally`** (private nested class) - heading, paragraph, list-item, flattened-cell, and decoration counts,
+  the keys of the tables written (`TableKey`), the truncated pages, and the per-document counts of hidden characters
+  (by reason), pages without a text layer, pages with a kept OCR layer and the characters kept, private-use
+  characters, and unmapped glyphs, each with the pages it occurred on.
+- **`PdfTextResult`** (`internal sealed record`) - the rendered markdown, the heading, paragraph, table, and
+  list-item counts, the zero-based indexes of the truncated pages (which the issue notes skip), and `PageFeatures`,
+  the content-inventory counts of what the pages left out on purpose and how they were read.
 
 ### Key Methods
 
-- **`static PdfTextResult Extract(PdfDocument document, IReadOnlyList<PdfPage> pages,
-  string? documentTitle, IReadOnlyList<PdfExtractedImage> images, IExtractionSink sink,
-  CancellationToken)`** - writes the document title when present, analyzes the selected pages in one
-  `PdfLayoutAnalyzer.Analyze` call (passing the cancellation token), emits a `<!-- docdown:page N -->`
-  marker for each page, renders page text, places that page's image links, and returns the total
-  heading and paragraph counts. Every analyzed page PdfKit flags as truncated (`IsTruncated`: more
-  letters than the analysis reads, 250 000 by default, or a limit of PdfKit.Core's text extraction)
-  still contributes the text found before the limit, and is named through `ReportTruncatedPagesNote`.
-  An empty page selection is not analyzed at all, because a null `PageIndexes` would mean every page.
-  Preconditions: `document`, `pages`, `images`, and `sink` non-null.
-- **`ReportTruncatedPagesNote`** (private) - records one plain note stating how many of the selected
-  pages were cut short, naming them, and saying only the text before the limit is included. Nothing
-  is recorded when no page was truncated.
-- **`AppendPageText`** (private) - renders one analyzed page: its header decorations first, then its
-  body blocks in reading order, then every other decoration (footer, page number, margin). PdfKit
-  takes a block repeating at the page edges for a decoration only when at least three pages are
-  analyzed together (two for a page number); content marked as an `/Artifact` stays in the body
-  because `HonorArtifacts` is off. Writing decorations as ordinary paragraphs keeps the page text
-  complete, as it was before decorations were recognized. A page with no blocks and no decorations
-  contributes zero counts.
-- **`HeadingLevelOf`** (private) - the heading rule. A block's `HeadingLevel` (set by PdfKit for a
-  numbered heading tag on a page laid out from structure) is used as the markdown level, clamped to
-  six; otherwise a block whose `StructureType` is `H` is level two and one whose type is `Title` is
-  level one. Pages laid out from geometry carry neither, so an untagged page never yields a heading:
-  font-statistics headings are deliberately not used.
-- **`AppendDecorations`** (private) - writes decoration text as plain paragraphs, never as headings.
-- **`AppendPageImages`** (private) - writes markdown image links using the relative paths returned by
-  the sink.
-- **`Normalize`** (private) - collapses whitespace runs, including the line breaks between a block's
-  lines, into single spaces.
+- **`static PdfLayoutDocument? Analyze(PdfDocument document, IReadOnlyList<PdfPage> pages, CancellationToken)`** -
+  analyzes the selected pages in one `PdfLayoutAnalyzer.Analyze` call, so headers and footers repeating across them
+  are recognized and a table continuing onto the next page is joined. An empty selection is not analyzed and yields
+  `null`, because a null `PageIndexes` would mean every page.
+- **`static IReadOnlyDictionary<PdfImageDrawKey, PdfFigureText> CollectFigureText(PdfLayoutDocument? layout)`** - for
+  every figure that draws an image, its visible caption text and its alternate description, keyed by
+  `PdfImageDrawKey.Of(page, figure.Image)`: the page and the path of the drawing operation that painted the image,
+  which is the same for the image PdfKit's image listing returns. No position is compared. A caption is read with
+  every kind of hidden text left out, an OCR layer included. The alternate description (`/Alt`) is the author's own
+  description of the image rather than page text, so it is passed on unfiltered, as the Word backend passes a
+  picture's description; the system design records this as an accepted risk.
+- **`static PdfTextResult Extract(PdfLayoutDocument? layout, IReadOnlyList<PdfPage> pages, string? documentTitle,
+  IReadOnlyList<PdfExtractedImage> images, IExtractionSink sink, CancellationToken)`** - writes the document title
+  when present and, per page, a `<!-- docdown:page N -->` marker and the page body (`AppendPage`), and adds the page's
+  counts to the tally; then the document notes: unmapped glyphs, truncated pages, and flattened table cells. The
+  title is the document's declared title metadata (`/Title`), not drawn text, and is written as the level-one heading
+  unfiltered, as declared metadata is written to `metadata.json`; the system design records this as an accepted risk.
+  A page PdfKit classifies as an OCR layer is first measured with `LargestImageCoverage` on its `PdfPage` from `pages`;
+  no other page is measured, so the extra image listing costs nothing on an ordinary page.
+- **`LargestImageCoverage`** (private) - lists the page's drawn images with PdfKit.Core's image listing (PdfKit.Layout
+  sets a page-sized image apart as a page background, not a figure) and returns the largest share of the page area
+  that the visible part of one image covers. An image PdfKit marks hidden for any reason (`IsHidden`: clipped out
+  entirely, outside the crop box, transparent, in a layer that is off, occluded) is skipped. For each other image two
+  areas are computed: its display bounds clipped to the displayed page, and its whole bounds' area weighted by
+  `PdfPageImage.VisibleFraction`, the share of its bounds inside both the clip and the crop box. The smaller of the two
+  is the covered area: the visible fraction already excludes the part beyond the crop box, and the clipped bounds
+  alone ignore the clip. PdfKit marks an image hidden only when nothing of it is inside the clip, so without the
+  weighting a page-sized image clipped to a one-point square would count as covering the whole page.
+- **`AppendPage`** (private) - walks `PdfLayoutPage.Items` in reading order. Every item a region holds, and every
+  caption block of a table, is consumed first, and each region is written where its first item, or its caption
+  when the caption comes first, is read (`AppendRegions`). A figure links the extracted images whose `DrawKey`
+  matches its image (`AppendFigureImages`); a block is written by `AppendBlock`. Images no figure placed (a scanned
+  page's background, an image inside a table) are linked at the end of the page. Decorations are never written;
+  only their number is added to the tally.
+- **`AppendRegions`** (private) - writes a table through `PdfRegionWriter.WriteTable` and a list through
+  `PdfRegionWriter.WriteList`, passing `PageTextReader.VisibleText` as the text function, and adds their counts: a
+  table by its `TableKey`, so a table spanning pages counts once and separate tables each count; list items are
+  summed as written, with no key.
+- **`static string TableKey(PdfLayoutSource source, string? structurePath, int pageIndex, int firstItemIndex)`**
+  (internal) - the identity a written table is counted by. A tagged table is keyed by its `StructurePath`, which its
+  parts share on every page. A geometric table has no structure element, so it is keyed in its own namespace by
+  the synthetic path PdfKit gives each geometric region (shared only by the parts PdfKit joined across pages) or,
+  when that path is empty, by its own region: the page and the reading index of its first item. Pure.
+- **`AppendBlock`** (private) - reads the block's visible text and appends every later part PdfKit links to it
+  (`NextPart`) that is on the same page and read after it, joined by `TextJoiner.JoinParts`, consuming each part. A
+  part on another page is not joined, so text stays under its own page marker. The result is a heading when
+  `HeadingLevelOf` says so, and a paragraph otherwise.
+- **`HeadingLevelOf`** (private) - a block's `HeadingLevel` (set by PdfKit for a numbered heading tag) clamped to six;
+  otherwise `H` is level two and `Title` level one. A page laid out from geometry carries neither, and PdfKit exposes
+  no heading level or flag of its own for such a page (its font statistics are raw sizes, not a heading signal), so
+  an untagged page never yields a heading.
+- **`PageTextReader.VisibleText`** - the visible, cleaned text of a sequence of blocks, joined with spaces and
+  collapsed. A block with nothing to leave out is read with `BlockTextOptions`. A block with a hidden word or a glyph
+  that fails a glyph check is rebuilt line by line from its visible words, each separated as the line's own text
+  separates it (one space, or none for touching words), the lines joined by `TextJoiner.JoinLines`, and the result
+  normalized with `PdfTextNormalizer.Normalize(text, true, NFC)`. Under PdfKit's marking a word is wholly hidden or
+  wholly visible, which is why filtering is per word: a white word can share a line with visible ones. A word is left
+  out when it is hidden, unless the page keeps its OCR layer and the word's only hidden reason is `OcrLayerReason`.
+  Within a word that is kept, a glyph is left out on its own when it fails one of DocDown's glyph checks
+  (`OmissionOf`), and the word is rebuilt from the text of the glyphs it keeps (a glyph without Unicode text as
+  `UnmappedCharacter`), because a crafted period sits inside the visible word it ends. The same reader
+  supplies the text of table cells, table captions, list items, and figure captions, so hidden text is left out of
+  each of them exactly as from a paragraph. Each hidden letter left out (explicit spaces excluded) is counted once in
+  the total and once per reason; each kept invisible letter is counted as OCR text kept.
+- **`PageTextReader.OmissionOf`** (private) - the glyph checks PdfKit does not make. `TextLongerThanGlyph`: the
+  letter's `Text` holds more than `MaxGlyphTextLength` Unicode scalar values. `TooNarrow`: the letter's size along
+  the baseline is below `MinimumLegibleSize`, where that size is the length of the glyph box's baseline edge
+  (`Quad.BottomLeft` to `Quad.BottomRight`, the advance as drawn) divided by `Font.GetWidth(CharacterCode)` (the
+  glyph's width at font size 1). The quotient is the font size as horizontal scaling (`Tz`), the text matrix, and the
+  page transformation leave it along the baseline, the counterpart of PdfKit's `PointSize` across it, so a narrow
+  glyph such as `i` or a period is measured by its font size rather than its own width. It is not measured for a
+  glyph PdfKit already marked `BelowMinimumSize` or `ZeroSize`, for vertical text, or when the font states no
+  width. A narrow glyph is counted under `BelowMinimumSize` ("too small to read"); a glyph with text too long under
+  its own reason, "glyph text longer than the glyph". Character spacing (`Tc`) is not part of the glyph box, so it
+  does not affect the measure.
+- **`TextJoiner.JoinParts`** - a soft hyphen at the end of the earlier piece is removed and the pieces touch; a
+  hyphen after a letter is removed before a lowercase letter and kept, touching, before any other letter; anything
+  else is joined with one space.
+- **`DocumentTally.BuildPageFeatures`** (private) - the content-inventory counts, which follow the Word backend's
+  convention for a skipped table of contents: a lower-case plural label, a singular label, and a `Detail` qualifier.
+  `hidden characters omitted` is always stated, zero included (`LookedFor`), because "none was left out" is itself
+  the reassurance a reader needs; its detail lists PdfKit's reasons in plain words, then the glyphs whose text is
+  longer than the glyph, and the pages (`same color as the background: 42; page 1`,
+  `glyph text longer than the glyph: 2; page 1`). `page decoration blocks omitted`, `pages without a text layer`,
+  `pages with OCR-layer text` (with the number of invisible characters kept), and `private-use characters` are stated
+  only when not zero. None quotes the page's text.
+- **`ReportUnmappedGlyphsNote`**, **`ReportTruncatedPagesNote`**, **`ReportFlattenedTableCellsNote`** (private) -
+  one note each for the document: the glyphs without a Unicode mapping, from `PdfLayoutPage.Statistics`; the pages a
+  text limit cut short; and the number of table cells and nested regions flattened, in the Word backend's exact
+  sentence. Every page list is worded by `PdfIssueNotes.DescribePages`, naming at most twenty pages and counting the
+  rest. Nothing is recorded for a zero count.
+
+**Hidden-text detection limits.** Hidden-text detection is a best-effort defense, not a guarantee, and the system
+design records these limits as residual risk. Whether a glyph is hidden is decided from the content alone, nothing is
+rasterized, and most of the decision is PdfKit's (`PdfLetter.HiddenReasons`), so its limits are inherited here. Text
+that a reader cannot see in the following cases is still written, and is not counted:
+
+- Text whose color is near but not within PdfKit's tolerance of its background (low contrast).
+- White text inside a shape that is only stroked, such as an outlined box or the borders of a ruled table, because the
+  stroke is taken as the newest paint over the text and the background is then unknown; and text in a Lab,
+  Separation, or DeviceN color space, whose color is not reduced and so never matches the background.
+- Fonts whose glyphs draw nothing or something other than their mapped text: a Type 3 font whose glyph procedures
+  paint nothing, or a ToUnicode map that gives a glyph different text within `MaxGlyphTextLength`. Neither can be
+  detected without rendering the glyph.
+- A cover image of a scanned page that later content partly covers: image coverage does not subtract later paints
+  that partly cover the image, so the page's invisible OCR layer is still kept.
+
+A tagged figure's `/Alt` and the document's `/Title` are not page text and are written unfiltered, as accepted risks
+(see *Key Methods* above and the system design). Closing the inherited gaps is tracked with the PDF library.
 
 ### Error Handling
 
-Null `document`, `pages`, `images`, or `sink` are rejected with `ArgumentNullException` as caller
-errors. A page with no text contributes no text and zero counts rather than throwing. A page cut
-short by a layout limit is handled locally: its text so far is written and the page is named in a
-note. A `PdfFormatException`
-from the layout analysis (an unreadable catalog or page tree) propagates to Core. Cancellation is
-observed by the layout analysis and per page, and propagates.
+Null `document`, `pages`, `images`, or `sink` are rejected with `ArgumentNullException` as caller errors. A page with
+no text contributes zero counts rather than throwing. A layout page with no matching `PdfPage` is never measured, so
+its invisible text is omitted. A page cut short by a layout limit is handled locally: its text
+so far is written and the page is named in a note. A `PdfFormatException` from the layout analysis (an unreadable
+catalog or page tree) propagates to Core. Cancellation is observed by the layout analysis and per page, and
+propagates.
 
 ### Dependencies
 
-- **PdfKit.Core** (OTS) - the open document and its pages.
-- **PdfKit.Layout** (OTS) - `PdfLayoutAnalyzer`, `PdfLayoutOptions`, and the analyzed pages' blocks,
-  heading levels, structure types, and decorations.
-- **PdfExtractedImage** - the image links supplied by `PdfImageExtractor`. See
-  *PdfImageExtractor Design*.
-- **DemaConsulting.DocDown.Core** - `IExtractionSink` and `ExtractionNote`, for the truncated-pages note.
+- **PdfKit.Core** (OTS) - the open document and its pages, the image listing with each image's display bounds and
+  visibility, `PdfHiddenReasons`, `PdfTextExtractionOptions`, `PdfTextNormalizer`, and `PdfTextStatistics`.
+- **PdfKit.Layout** (OTS) - `PdfLayoutAnalyzer`, `PdfLayoutOptions`, `PdfBlockTextOptions`, and the analyzed pages'
+  items, blocks, lines, words, regions, figures, decorations, continuations, content kind, and statistics.
+- **PdfRegionWriter** - writes tables and lists. See *PdfRegionWriter Design*.
+- **PdfIssueNotes** - words the bounded page lists of the notes and counts. See *PdfIssueNotes Design*.
+- **PdfExtractedImage**, **PdfImageDrawKey**, and **PdfFigureText** - the image links supplied by, and the figure
+  text supplied to, `PdfImageExtractor`. See *PdfImageExtractor Design*.
+- **DemaConsulting.DocDown.Core** - `IExtractionSink`, `ExtractionNote`, and `ContentFeature`.
 
 ### Callers
 
-`PdfDocumentExtractor`, after image extraction has produced the links this unit places. See
+`PdfDocumentExtractor` calls `Analyze` and `CollectFigureText` before image extraction, and `Extract` after it. See
 *PdfDocumentExtractor Design*.

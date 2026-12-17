@@ -6,7 +6,8 @@
 
 `ImageLinkText` produces the alt text of an inline markdown image link. A backend links each embedded
 image where it occurs in `content.md`, so the alt text must read honestly and must not break the link
-syntax. Centralizing the rule keeps every Open XML backend linking images the same way.
+syntax. Centralizing the rule keeps every backend that calls it, the Open XML backends and the PDF backend, linking
+images the same way.
 
 #### Data Model
 
@@ -31,4 +32,6 @@ No input throws. A null or blank description selects the placeholder.
 #### Callers
 
 The PowerPoint, Excel, and Visio content emitters call `Alt` with the alt text of an `EmbeddedImage`, which is
-set only for a `Descriptive` selection. See *EmbeddedImageWriter Design*.
+set only for a `Descriptive` selection. In `DemaConsulting.DocDown.Pdf`, `PdfImageExtractor` calls `Alt` with the
+text `ImageTextSelector` chose for a figure's image when that selection is `Descriptive`. See *EmbeddedImageWriter
+Design* and *PdfImageExtractor Design*.

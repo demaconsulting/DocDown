@@ -32,6 +32,8 @@ includes:
   - docs/reqstream/docdown-pdf/platform-requirements.yaml
   - docs/reqstream/docdown-pdf/pdf-document-extractor.yaml
   - docs/reqstream/docdown-pdf/pdf-text-extractor.yaml
+  - docs/reqstream/docdown-pdf/pdf-region-writer.yaml
+  - docs/reqstream/docdown-pdf/pdf-issue-notes.yaml
   - docs/reqstream/docdown-pdf/pdf-image-extractor.yaml
   - docs/reqstream/docdown-pdf/pdf-annotation-extractor.yaml
   - docs/reqstream/docdown-pdf/pdf-doc-down-builder-extensions.yaml
@@ -111,6 +113,7 @@ includes:
   - docs/reqstream/ots/tools/xunit.yaml
   - docs/reqstream/ots/pdfkitcore.yaml
   - docs/reqstream/ots/pdfkitlayout.yaml
+  - docs/reqstream/ots/pdfkitcjk.yaml
   - docs/reqstream/ots/canvasnetpdf.yaml
   - docs/reqstream/ots/canvasnetpptx.yaml
   - docs/reqstream/ots/canvasnetcharts.yaml

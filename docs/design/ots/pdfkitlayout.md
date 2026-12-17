@@ -5,26 +5,48 @@
 `DemaConsulting.PdfKit.Layout` is the managed layout analysis `DemaConsulting.DocDown.Pdf`'s text extractor renders
 page text from. It groups a page's positioned letters into words, lines, and blocks and orders the blocks as a reader
 would read them — from the document's tagged structure when that structure is usable, and from the page geometry
-otherwise — and it carries the heading levels a tagged document declares through to the blocks. It was chosen because
+otherwise — and it carries the heading levels a tagged document declares through to the blocks. It also marks hidden
+text, classifies each page's content, finds tables, lists, figures, and page decorations, links the parts of a
+broken paragraph, and reports the problems it found. It was chosen because
 it is the layout companion of `PdfKit.Core`, is fully managed with no dependency beyond `PdfKit.Core`, ships real
 `net10.0` and `net11.0` assets, and is MIT licensed.
 
 ### Features Used
 
 - `PdfLayoutAnalyzer.Analyze(PdfDocument, PdfLayoutOptions?, CancellationToken)`
-- `PdfLayoutOptions` with `PageIndexes`, `RegionDetection` (`Tagged`), `HonorArtifacts` (`false`),
-  `IncludeImages` (`false`), and `Text`: a `PdfTextExtractionOptions` (from `PdfKit.Core`) with `HiddenText`
-  (`Include`) and `AnnotationAppearances` (`None`), every other text option at its default, so no Unicode
-  normalization or ligature expansion
-- `PdfLayoutDocument.Pages`; `PdfLayoutPage.PageIndex`, `Blocks`, `Decorations`, and `IsTruncated` (a page whose
-  letters the analysis cut short at its 250 000-letter bound or a limit of `PdfKit.Core`'s text extraction, which
-  `PdfTextExtractor` names in a plain note)
-- `PdfLayoutBlock.Text`, `HeadingLevel`, and `StructureType`; `PdfLayoutDecoration.Kind` and `Text`
+- `PdfLayoutOptions`, every member stated explicitly: `Mode` (`Automatic`), `Reading` (null, PdfKit's default
+  structure-coverage threshold), `RegionDetection` (`TaggedThenGeometric`), `StructuredRegions` (`true`),
+  `GeometricRegions` (`PdfGeometricRegionOptions.Default` with ruled tables, whitespace tables, and lists detected),
+  `HonorArtifacts` (`true`), `IncludeImages` (`true`), `MaxLettersPerPage` (250 000), `Words`, `Lines`, `Blocks`,
+  `Figures`, `ReadingOrder`, and `HeadersFooters` (each at its `Default`), `PageIndexes`, and `Text`: a
+  `PdfTextExtractionOptions` (from `PdfKit.Core`) with `HiddenText = Mark`, `ApplyActualText = false`, and every
+  other text option stated
+- `PdfBlockTextOptions` (`LineBreaks = false`, `Dehyphenate = true`, `ExpandLigatures = true`,
+  `UnicodeNormalization = NFC`) through `PdfLayoutBlock.GetText`
+- `PdfLayoutDocument.Pages` and `Issues`; `PdfLayoutPage.PageIndex`, `Items`, `Blocks`, `Regions`, `Figures`,
+  `Decorations` (with `PdfLayoutDecoration.Block` and its `Letters`), `ContentKind`, `Statistics`, and `IsTruncated`
+  (a page whose letters the analysis cut short, which `PdfTextExtractor` names in a plain note)
+- `PdfLayoutItem.ReadingIndex`, `PageIndex`, `HeadingLevel`, and `StructureType`; `PdfLayoutBlock.Lines`,
+  `IsHidden`, `HiddenReasons`, `NextPart`, and `Letters`; `PdfLayoutLine.Text` and `Words`; `PdfLayoutWord.Text`,
+  `IsHidden`, `HiddenReasons`, and `Letters`
+- `PdfLayoutRegion.FirstItemIndex`, `ContentItems`, and `StructurePath`; `PdfLayoutTable.Rows`, `ColumnCount`, and
+  `CaptionBlocks`; `PdfLayoutTableRow.Index`, `IsHeader`, and `Cells`; `PdfLayoutTableCell.Column`, `RowSpan`,
+  `ColSpan`, `IsHeader`, `Blocks`, and `Regions`; `PdfLayoutList.ListNumbering` and `ListItems`;
+  `PdfLayoutListItem.Index`, `LabelBlocks`, `BodyBlocks`, and `Regions`
+- `PdfLayoutFigure.Image`, `CaptionBlocks`, `AlternateDescription`, and `Letters`
 
 The options are pinned explicitly so that DocDown's content contract is stated in DocDown's code rather than inherited
-from a library default: hidden text and `/Artifact` content stay in the body and header, footer, and page-number
-decorations are still written to the page, as before. Font-statistics headings are not used, so an untagged page
-never gains a heading.
+from a library default: hidden text is marked (so it can be left out word by word, counted, and kept on a page shaped
+like a scan), replacement text (`/ActualText`) is not applied (so every word holds the text of the glyphs the page
+draws, and a replacement that is never drawn reaches no output), `/Artifact` content and repeating headers, footers,
+page numbers, and margin text become decorations
+that are left out, images become figures whose captions and alternate descriptions describe them, and tables and
+lists come from tags and from ruling lines, aligned columns, and list labels. `ContentKind == OcrLayer` is one of the
+conditions for keeping invisible text, never the only one: it needs only that half of a page's letters be invisible,
+and a page-sized image is set apart as a page background rather than a figure, so the image under an OCR layer is
+measured through `PdfKit.Core`'s image listing instead. Font-statistics
+headings are not used, and the layout analysis exposes no heading level or flag of its own for an untagged page, so
+an untagged page never gains a heading.
 
 ### Integration Pattern
 
@@ -34,12 +56,13 @@ once per extraction, over the selected pages of the already-open `PdfKit.Core` d
 
 **Version pinning.** Pinned to the same exact version as `PdfKit.Core` (see the project file), for the same reason.
 
-**Containment as a risk control.** `PdfKit.Layout` types appear only in `PdfTextExtractor.cs` and in no public
+**Containment as a risk control.** `PdfKit.Layout` types appear only in `PdfTextExtractor.cs`, `PdfRegionWriter.cs`, and
+`PdfDocumentExtractor.cs` (which passes the analysis between units) and in no public
 signature; the same reflection test that guards `PdfKit.Core` covers it.
 
 **Native assets.** None. `PdfKit.Layout` is fully managed, and its only dependency is `PdfKit.Core`. The inspection of
 the shipped tool package (`DocDownTool_Package_CarriesNoNativeAssets`), which carries it, checks nothing is under
-`runtimes/`.
+`runtimes/` and that the assembly is present.
 
 ### Licensing
 

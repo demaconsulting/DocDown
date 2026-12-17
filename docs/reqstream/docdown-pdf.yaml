@@ -21,8 +21,26 @@
 # required a degradation state and explicit no-text-layer gap. It is superseded, not satisfied,
 # because DocDown now reports what it extracted and where and makes no acceptability judgment.
 # Text-free PDFs are replaced by produced output plus factual counts, covered by
-# DocDownPdf-ScannedPdfProducesImageBackedOutput and
+# DocDownPdf-ScannedPagesCounted and
 # DocDownPdf-PdfDocumentExtractor-ReportsContentInventory.
+#
+# SUPERSEDED REQUIREMENT: DocDownPdf-ScannedPdfProducesImageBackedOutput
+# required a scanned PDF to produce page markers and extracted images without any note. It is
+# superseded, not satisfied, because DocDown now also counts, in the content inventory, the pages
+# that appear to be scanned images with no text layer, naming them and stating that DocDown performs
+# no OCR, so the empty page is explained rather than left for the reader to infer. The page markers,
+# the extracted images, and the absence of a note are unchanged. The replacement is
+# DocDownPdf-ScannedPagesCounted.
+#
+# FIDELITY CHANGE: content.md now holds the text a reader of the page sees. Hidden text (white on
+# white, clipped away, in a layer that is off, drawn invisibly on an ordinary page, and the like),
+# which earlier releases wrote like any other text, is left out and counted in the content inventory
+# (DocDownPdf-HiddenTextOmittedAndCounted), except the invisible OCR layer of a page shaped like a
+# scan, which is kept and counted (DocDownPdf-OcrLayerTextKeptAndCounted). Running headers, footers,
+# page numbers, margin text, and /Artifact content, which earlier releases also wrote, are left out
+# and counted once for the document (DocDownPdf-DecorationsOmittedAndCounted). Tables and lists are
+# written as markdown tables and lists rather than as paragraphs (DocDownPdf-Tables,
+# DocDownPdf-Lists).
 #
 # SUPERSEDED REQUIREMENT: DocDownPdf-EmptyDocument
 # required an explicit empty-document gap. It is superseded, not satisfied, because DocDown now
@@ -59,7 +77,7 @@
 # cannot read is reported as undecodable rather than written (DocDownPdf-UndecodableImagesUseNotes).
 #
 # PARSER CHANGE: the parser this package is built on is now DEMA Consulting's PdfKit
-# (DemaConsulting.PdfKit.Core and DemaConsulting.PdfKit.Layout), and embedded images are now decoded
+# (DemaConsulting.PdfKit.Core, DemaConsulting.PdfKit.Layout, and DemaConsulting.PdfKit.CJK), and embedded images are now decoded
 # with CanvasNet.Pdf's single-image decoder. The observable behavior is preserved except where a
 # requirement below says otherwise: a JPEG 2000 image is now delivered as a PNG
 # (DocDownPdf-PdfImageExtractor-DecodesJpeg2000ToPng supersedes
@@ -126,6 +144,22 @@ sections:
           - DocDownPdf_Extract_SimpleTextPdf_ProducesContractLayout
           - DocDownPdf_Extract_MultiPagePdf_ReportsPageCountAndAllText
           - DocDownPdf_Extract_TwoColumnPdfDrawnOutOfOrder_WritesColumnsInReadingOrder
+
+      - id: DocDownPdf-CjkText
+        title: >-
+          The system shall extract the text of a Chinese, Japanese, or Korean font that names a
+          predefined CJK CMap and carries no ToUnicode map.
+        tags: [system]
+        justification: |
+          Many CJK PDFs draw their text with a CID-keyed font that relies on a predefined CMap rather
+          than a ToUnicode map. Without the predefined CMaps that text has no Unicode value, so a
+          consumer would receive a document whose main text is silently missing.
+        children:
+          - DocDownPdf-PdfDocumentExtractor-ReadsPredefinedCMapText
+          - DocDown-OTS-PdfKitCjk
+          - DocDown-OTS-PdfKitCjk-PredefinedCMaps
+        tests:
+          - DocDownPdf_Extract_CjkPredefinedCMapText_ExtractsText
 
       - id: DocDownPdf-TruncatedPageTextUsesNote
         title: >-
@@ -287,22 +321,327 @@ sections:
         tests:
           - DocDownPdf_Extract_PagesRequested_ProducesPlainNoteAndNoRenderedPages
 
-      - id: DocDownPdf-ScannedPdfProducesImageBackedOutput
+      - id: DocDownPdf-ScannedPagesCounted
         title: >-
-          The system shall produce page markers and extracted images for a scanned PDF without adding
-          an extraction note merely because the page carried no glyphs.
+          The system shall count in the content inventory the pages that appear to be scanned images
+          with no text layer, naming them and stating that DocDown performs no OCR, and shall still
+          write each such page's marker and extract its images.
         tags: [system]
         justification: |
-          A scanned page may have no text layer and still contain useful content in its embedded
-          image. Reporting that outcome through the extracted content and inventory, rather than as a
-          defect judgment, keeps the record factual.
+          A scanned page without a text layer yields no text, and a page marker followed by nothing
+          but an image link leaves a reader guessing whether text was lost. Whether a page has a
+          text layer is a fact about the document, not a step DocDown could not complete, so it is a
+          count rather than a note; one count for the document stays bounded however many pages are
+          scanned, while the page image keeps the content available.
         children:
-          - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
+          - DocDownPdf-PdfTextExtractor-CountsPagesWithoutTextLayer
           - DocDownPdf-PdfTextExtractor-ReportsZeroTextCounts
           - DocDownPdf-PdfTextExtractor-LinksImages
+          - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
+          - DocDown-OTS-PdfKitLayout-ContentKind
         tests:
-          - DocDownPdf_Extract_ScannedPdfWithNoTextLayer_ProducesImageBackedOutput
+          - DocDownPdf_Extract_ScannedPdfWithNoTextLayer_ProducesImageBackedOutputAndCountsPage
 
+      - id: DocDownPdf-HiddenTextOmittedAndCounted
+        title: >-
+          The system shall leave text a reader of the page cannot see out of every artifact — the
+          content document, summary.txt, manifest.json, image link text, image file names, and the
+          notes — wherever it occurs, including table cells, table captions, list items, and figure
+          captions, and shall count the characters left out by reason in the content inventory.
+        tags: [system]
+        justification: |
+          Text painted white on white, clipped away, placed in a layer that is off, or drawn
+          invisibly is not what the page says to a reader, and it is a known way to plant
+          instructions for a language model that a human never sees. Leaving it out keeps the output
+          faithful to the visible page; counting it by reason keeps the deliberate omission
+          observable; never quoting it keeps the hidden text out of every artifact. A tagged
+          figure's alternate description is the author's description of the image rather than page
+          text, and is used as Word uses a picture's description.
+        children:
+          - DocDownPdf-PdfTextExtractor-OmitsHiddenText
+          - DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason
+          - DocDownPdf-PdfTextExtractor-ProvidesFigureText
+          - DocDownPdf-PdfRegionWriter-WritesGfmTables
+          - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
+          - DocDown-OTS-PdfKitLayout-HiddenText
+        tests:
+          - DocDownPdf_Extract_WhiteOnWhiteText_OmitsItAndCountsItByReason
+          - DocDownPdf_Extract_HiddenText_IsQuotedInNoArtifact
+
+      - id: DocDownPdf-OcrLayerTextKeptAndCounted
+        title: >-
+          The system shall keep the invisible text of a page as that page's text only when the page
+          is shaped like a scan with an OCR layer — most of its letters are invisible, the part of one
+          image a reader can see covers at least 80 percent of its visible area, and its visible
+          letters are fewer than 20 or at most 5 percent of its letters — keeping only text whose sole
+          hidden reason is the invisible rendering mode, and shall count such pages and the characters
+          kept in the content inventory.
+        tags: [system]
+        justification: |
+          A scanned page whose producer ran OCR carries its recognized text as an invisible layer,
+          and that layer is the page's only text: omitting it would lose the page. Invisible text on
+          any other page — beside meaningful visible text, or with no scanned image under it — is the
+          shape of a planted instruction and is omitted like any other hidden text. An image a reader
+          cannot see, or can see only a sliver of (clipped to a small area, transparent, or mostly
+          beyond the page edge), is not a scan, so only the part of the image a reader can see
+          counts. Counting the kept pages and characters tells a reader the text is only as accurate
+          as the OCR.
+        children:
+          - DocDownPdf-PdfTextExtractor-KeepsOcrLayerText
+          - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
+          - DocDown-OTS-PdfKitLayout-ContentKind
+          - DocDown-OTS-PdfKitLayout-HiddenText
+          - DocDown-OTS-PdfKitCore-ImageBounds
+        tests:
+          - DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt
+          - DocDownPdf_Extract_HiddenText_IsQuotedInNoArtifact
+
+      - id: DocDownPdf-ReplacementTextNotWritten
+        title: >-
+          The system shall write the text of the glyphs a page draws, and text that a PDF supplies only
+          as a replacement for drawn glyphs shall not appear in any output — the content document,
+          summary.txt, manifest.json, metadata.json, image link text, image file names, or the notes.
+        tags: [system]
+        justification: |
+          A PDF can attach a replacement text (a marked-content /ActualText entry) to the glyphs it
+          draws. The replacement is never drawn, and one visible glyph can carry a replacement of any
+          length, so writing it would put text no reader of the page sees into the output while every
+          drawn letter counts as visible: the same way to plant instructions for a language model as
+          hidden text, and one no hidden-text count would reveal. Writing the drawn glyphs keeps the
+          output what a reader of the page sees; a glyph whose own text is missing is stated in the
+          unmapped-glyph note.
+        children:
+          - DocDownPdf-PdfTextExtractor-WritesDrawnGlyphText
+          - DocDown-OTS-PdfKitLayout-DrawnGlyphText
+        tests:
+          - DocDownPdf_Extract_ReplacementText_IsQuotedInNoArtifact
+
+      - id: DocDownPdf-GlyphTextLongerThanGlyphOmittedAndCounted
+        title: >-
+          The system shall leave the text of a drawn glyph whose Unicode text holds more than four
+          characters out of every output — the content document, summary.txt, manifest.json,
+          metadata.json, image link text, image file names, and the notes — while writing a ligature
+          glyph of up to four characters as its letters, and shall count the glyphs left out in the
+          content inventory as glyph text longer than the glyph.
+        tags: [system]
+        justification: |
+          A font's ToUnicode map can make one visible glyph, such as a period, read as a whole
+          sentence that no reader of the page sees, while every drawn letter counts as visible: the
+          same way to plant instructions for a language model as replacement text, through the font
+          instead. One glyph legitimately stands for several letters only as a ligature, the longest
+          of which is three letters (ffi), so four characters keeps every real ligature. Counting the
+          glyphs left out keeps the omission observable without quoting it.
+        children:
+          - DocDownPdf-PdfTextExtractor-OmitsGlyphTextLongerThanGlyph
+          - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
+          - DocDown-OTS-PdfKitCore-GlyphMetrics
+        tests:
+          - DocDownPdf_Extract_GlyphTextLongerThanGlyph_IsQuotedInNoArtifactAndCounted
+
+      - id: DocDownPdf-TextTooSmallToReadOmittedAndCounted
+        title: >-
+          The system shall leave text drawn smaller than 3 points, in height or in width along its
+          baseline after horizontal scaling and the text matrix, out of every output, keep text of a
+          readable size such as an 8-point footnote, and count the characters left out in the content
+          inventory as too small to read.
+        tags: [system]
+        justification: |
+          Text drawn at one point, or squeezed into a hairline by horizontal scaling while keeping its
+          full height, is on the page but cannot be read, so it is a way to plant content no one
+          reads. Three points is well below the smallest text a document sets for a reader, so
+          footnotes and fine print are kept.
+        children:
+          - DocDownPdf-PdfTextExtractor-OmitsTextTooSmallToRead
+          - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
+          - DocDown-OTS-PdfKitCore-GlyphMetrics
+        tests:
+          - DocDownPdf_Extract_TextTooSmallToRead_IsQuotedInNoArtifactAndCounted
+
+      - id: DocDownPdf-DecorationsOmittedAndCounted
+        title: >-
+          The system shall leave running headers, running footers, page numbers, margin text, and
+          content the PDF marks as an artifact out of the content document, and count the decoration
+          blocks left out once for the document in the content inventory.
+        tags: [system]
+        justification: |
+          Page furniture repeats on page after page and is not document text; written into the body
+          it interrupts every page's prose. Leaving it out is deliberate, so one count for the whole
+          document states the omission without flooding the record or quoting the furniture.
+        children:
+          - DocDownPdf-PdfTextExtractor-OmitsDecorations
+          - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
+          - DocDown-OTS-PdfKitLayout-Decorations
+        tests:
+          - DocDownPdf_Extract_RunningHeaderAndFooter_OmitsThemAndCountsThem
+          - DocDownPdf_Extract_PageNumbersAndMarginText_OmitsThemAndCountsThem
+      - id: DocDownPdf-Tables
+        title: >-
+          The system shall write each table found in a PDF, tagged or detected from ruling lines or
+          aligned columns, as a GitHub-flavored markdown table where it is read, with its declared
+          header row first and its caption on its own line immediately before it, and shall count the
+          tables in the content inventory.
+        tags: [system]
+        justification: |
+          A table written as a run of paragraphs loses the row and column relationships a reader
+          relies on. A markdown table keeps them in a form a language model reads reliably, and the
+          caption before it says what the table is.
+        children:
+          - DocDownPdf-PdfTextExtractor-RendersRegionsInReadingOrder
+          - DocDownPdf-PdfTextExtractor-ReportsTableAndListCounts
+          - DocDownPdf-PdfRegionWriter-WritesGfmTables
+          - DocDownPdf-PdfRegionWriter-WritesTableCaption
+          - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
+          - DocDown-OTS-PdfKitLayout-TaggedTables
+          - DocDown-OTS-PdfKitLayout-RuledTables
+          - DocDown-OTS-PdfKitLayout-WhitespaceTables
+        tests:
+          - DocDownPdf_Extract_TaggedTableWithMergedCells_RendersMarkdownTableWithFlattenedNote
+          - DocDownPdf_Extract_UntaggedRuledTable_RendersMarkdownTable
+          - DocDownPdf_Extract_UntaggedWhitespaceTable_RendersMarkdownTable
+
+      - id: DocDownPdf-MergedTableCellsUseNote
+        title: >-
+          The system shall keep the text of a merged table cell in the first cell it covers, leave the
+          other covered cells empty, write a table or list nested in a table cell, or a table nested
+          in a list item, as plain text, and record one plain note counting the cells and regions
+          flattened.
+        tags: [system]
+        justification: |
+          GitHub-flavored markdown has no merged cell and cannot nest a list in a table cell or a
+          table in a list item, so such structure can only be approximated. Keeping the text once and
+          stating the count, in the same sentence the Word backend uses, makes the approximation
+          observable instead of silent.
+        children:
+          - DocDownPdf-PdfRegionWriter-FlattensMergedCells
+          - DocDown-OTS-PdfKitLayout-NestedRegions
+          - DocDownPdf-PdfTextExtractor-NotesFlattenedTableCells
+        tests:
+          - DocDownPdf_Extract_TaggedTableWithMergedCells_RendersMarkdownTableWithFlattenedNote
+
+      - id: DocDownPdf-Lists
+        title: >-
+          The system shall write each list found in a PDF, tagged or detected from its labels, as a
+          markdown list where it is read: numbered with the document's numbers when its numbering is
+          decimal, keeping each item's letter or roman label without a second marker when it is
+          lettered or roman, and unordered otherwise; nesting a list the structure nests; and counting
+          the list items in the content inventory.
+        tags: [system]
+        justification: |
+          A list written as paragraphs loses its items' boundaries and order. A markdown list keeps
+          them; a label such as "a)" carries meaning a markdown number does not, and a markdown number
+          in front of it would mark the item twice, while a bullet glyph says nothing the markdown
+          marker does not.
+        children:
+          - DocDownPdf-PdfTextExtractor-RendersRegionsInReadingOrder
+          - DocDownPdf-PdfTextExtractor-ReportsTableAndListCounts
+          - DocDownPdf-PdfRegionWriter-WritesMarkdownLists
+          - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
+          - DocDown-OTS-PdfKitLayout-Lists
+        tests:
+          - DocDownPdf_Extract_TaggedAndUntaggedLists_RendersMarkdownLists
+
+      - id: DocDownPdf-FigureCaptions
+        title: >-
+          The system shall link an image a figure draws where the figure is read, and describe it by
+          the figure's alternate description or caption following Core's image-text policy, while the
+          caption also stays in the text.
+        tags: [system]
+        justification: |
+          A figure's caption is the document's own description of the picture; using it as the link
+          text and the manifest description tells a consumer what the image shows, and placing the
+          link at the figure keeps the picture next to the text that discusses it. The figure is tied
+          to its image by the drawing operation that painted it, never by a position guess.
+        children:
+          - DocDownPdf-PdfTextExtractor-ProvidesFigureText
+          - DocDownPdf-PdfTextExtractor-PlacesFigureImages
+          - DocDownPdf-PdfImageExtractor-DescribesImagesFromFigureText
+          - DocDown-OTS-PdfKitLayout-Figures
+          - DocDown-OTS-PdfKitCore-ImageDrawLocation
+        tests:
+          - DocDownPdf_Extract_CaptionedFigure_DescribesImageByCaption
+          - DocDownPdf_Extract_TaggedFigureWithAlternateDescription_DescribesImageByIt
+
+      - id: DocDownPdf-ParagraphContinuation
+        title: >-
+          The system shall join the parts of a paragraph a column break splits on one page, and shall
+          not join parts a page break splits, so every passage stays under its own page marker.
+        tags: [system]
+        justification: |
+          A paragraph that runs from one column into the next is one paragraph to a reader; written as
+          two it is broken mid-sentence. Joining across a page break would move text away from the
+          page marker a consumer cites it by, so that case is left split.
+        children:
+          - DocDownPdf-PdfTextExtractor-JoinsColumnContinuations
+          - DocDown-OTS-PdfKitLayout-Continuations
+        tests:
+          - DocDownPdf_Extract_TwoColumnContinuation_JoinsParagraph
+          - DocDownPdf_Extract_PageBreakContinuation_KeepsPartsOnTheirPages
+
+      - id: DocDownPdf-TextCleanup
+        title: >-
+          The system shall expand ligature characters, remove the hyphen of a word broken at a line
+          end, and normalize the text to Unicode normalization form C, keeping compatibility characters
+          such as superscripts.
+        tags: [system]
+        justification: |
+          A ligature glyph ("ﬁ") or a decomposed accent makes words unsearchable and confuses a
+          language model, and a line-end hyphen splits a word in two. Form C composes accents without
+          the compatibility folding of form KC, which would turn "x²" into "x2" and change meaning.
+        children:
+          - DocDownPdf-PdfTextExtractor-CleansText
+          - DocDown-OTS-PdfKitLayout-BlockText
+          - DocDown-OTS-PdfKitCore-TextNormalization
+        tests:
+          - DocDownPdf_Extract_LigatureText_ExpandsLigaturesAndNormalizesToNfc
+          - DocDownPdf_Extract_LineEndHyphens_JoinsBrokenWordsAndKeepsCompounds
+          - DocDownPdf_Extract_LineEndHyphensWithHiddenWord_CleansTextAndOmitsHiddenWord
+
+      - id: DocDownPdf-UnreadableGlyphsCountedAndNoted
+        title: >-
+          The system shall count in the content inventory the private-use characters, which have no
+          standard meaning, and record one plain note for the document counting the glyphs that have
+          no Unicode mapping and naming at most twenty of their pages, each saying the text written for
+          them may be missing or wrong.
+        tags: [system]
+        justification: |
+          A private-use character has no standard meaning and an unmapped glyph has no text at all,
+          so the content written for them may be wrong while looking like ordinary text. A
+          private-use character is a fact about the document's fonts, so it is counted; an unmapped
+          glyph is text DocDown could not read, a step it could not complete, so it is a note. Both
+          are stated once for the document so a long document cannot flood the record.
+        children:
+          - DocDownPdf-PdfTextExtractor-CountsPrivateUseCharacters
+          - DocDownPdf-PdfTextExtractor-NotesUnmappedGlyphs
+          - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
+          - DocDown-OTS-PdfKitLayout-Statistics
+        tests:
+          - DocDownPdf_Extract_PrivateUseAndUnmappedGlyphs_CountsPrivateUseAndNotesUnmappedGlyphs
+
+      - id: DocDownPdf-ParserIssuesUseNotes
+        title: >-
+          The system shall record the problems of warning severity or higher that the PDF reader
+          reported while reading the document as one plain note per problem code for the whole
+          document, each stating the count, the reader's code, and where the problem occurred, naming
+          at most twenty pages, and shall not report a problem another note already states.
+        tags: [system]
+        justification: |
+          A damaged page can render with operations skipped or fonts misread, so its text may be
+          incomplete while looking whole. Stating the reader's problems makes that visible;
+          aggregating them per code for the whole document keeps hundreds of identical problems, on
+          one page or on every page of a long document, to one bounded sentence, and skipping what
+          another note covers keeps the record free of duplicates.
+        children:
+          - DocDownPdf-PdfDocumentExtractor-ReportsParserIssues
+          - DocDownPdf-PdfIssueNotes-AggregatesPerCode
+          - DocDownPdf-PdfIssueNotes-DescribesPages
+          - DocDownPdf-PdfIssueNotes-SkipsInformationalIssues
+          - DocDownPdf-PdfIssueNotes-SkipsConditionsReportedElsewhere
+          - DocDownPdf-PdfIssueNotes-NamesCodeInPlainLanguage
+          - DocDown-OTS-PdfKitCore-IssueModel
+          - DocDown-OTS-PdfKitLayout-Issues
+        tests:
+          - DocDownPdf_Extract_PageWithRepeatedContentIssue_ReportsOneAggregatedNote
+          - DocDownPdf_Extract_SameIssueOnManyPages_ReportsOneNote
       - id: DocDownPdf-EmptyDocumentReportsZeroCountInventory
         title: >-
           The system shall report zero counts for pages, headings, paragraphs, and inline images when
@@ -399,12 +738,13 @@ sections:
           DemaConsulting.DocDown.Pdf.Rendering, the package that adds page rasterization, is also
           fully managed, but a consumer who only needs text, images, and metadata must be able to
           rely on this package alone being runtime-identifier agnostic. Every runtime dependency of
-          this package - PdfKit.Core, PdfKit.Layout, CanvasNet.Pdf, CanvasNet, and the
+          this package - PdfKit.Core, PdfKit.Layout, PdfKit.CJK, CanvasNet.Pdf, CanvasNet, and the
           System.Numerics.Tensors package CanvasNet brings - is fully managed, so the guarantee holds
           for the whole dependency graph and not merely for this assembly.
         children:
           - DocDown-OTS-PdfKitCore
           - DocDown-OTS-PdfKitLayout
+          - DocDown-OTS-PdfKitCjk
           - DocDown-OTS-CanvasNetPdf-ImageDecoding
           - DocDown-OTS-CanvasNet
           - DocDown-OTS-SystemNumericsTensors
@@ -501,15 +841,19 @@ sections:
       - id: DocDownPdf-RepairedDocumentUsesNote
         title: >-
           The system shall extract the pages it can recover from a damaged PDF and record a plain note
-          stating that the document was repaired, how many pages were recovered, and the damage found.
+          stating that the document was repaired, how many pages were recovered, and the kinds of
+          damage found, described by the PDF reader's codes and never by its messages.
         tags: [system]
         justification: |
           A truncated download or partly overwritten file often still holds readable pages, and
           discarding them would withhold real content. But output recovered from a damaged file can
           be a fraction of the document while looking complete, so the note is what keeps a consumer
-          from mistaking a partial extraction for the whole document.
+          from mistaking a partial extraction for the whole document. The reader's messages can echo
+          bytes of the damaged document, so the damage is described by code.
         children:
           - DocDownPdf-PdfDocumentExtractor-NotesRepairedDocument
+          - DocDownPdf-PdfDocumentExtractor-DescribesDamageByCode
+          - DocDownPdf-PdfIssueNotes-DescribesIssuesByCode
           - DocDown-OTS-PdfKitCore-ProtectedDocuments
         tests:
           - DocDownPdf_Extract_TruncatedPdf_ExtractsRecoveredPagesWithRepairNote

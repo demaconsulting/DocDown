@@ -437,6 +437,9 @@ reviews:
       - "test/DemaConsulting.DocDown.Pdf.Tests/DocDownPdfTests.cs"          # integration tests
       - "test/DemaConsulting.DocDown.Pdf.Tests/PdfGoldenTests.cs"           # golden summary tests
       - "test/DemaConsulting.DocDown.Pdf.Tests/TestData/PdfFixtures.cs"     # generated test fixtures
+      - "test/DemaConsulting.DocDown.Pdf.Tests/TestData/PdfFidelityFixtures.cs"  # generated fidelity fixtures
+      - "test/DemaConsulting.DocDown.Pdf.Tests/TestData/PdfContainmentFixtures.cs"  # generated containment fixtures
+      - "test/DemaConsulting.DocDown.Pdf.Tests/TestData/PdfBypassFixtures.cs"  # generated containment-bypass fixtures
       - "test/DemaConsulting.DocDown.Pdf.Tests/TestData/PngChunks.cs"       # test PNG chunk reader
       - "src/DemaConsulting.DocDown.Pdf/NamespaceDoc.cs"                    # namespace documentation
 
@@ -511,6 +514,32 @@ reviews:
       - "docs/verification/docdown-pdf/pdf-image-extractor.md"              # unit verification
       - "src/DemaConsulting.DocDown.Pdf/PdfImageExtractor.cs"               # unit source
       - "test/DemaConsulting.DocDown.Pdf.Tests/PdfImageExtractorTests.cs"   # unit tests
+
+  # DocDownPdf-PdfRegionWriter Unit Review (one per unit)
+  - id: DocDownPdf-PdfRegionWriter
+    title: Review that DemaConsulting.DocDown.Pdf PdfRegionWriter Implementation is Correct
+    context:
+      - "docs/design/docdown-pdf.md"
+      - "docs/reqstream/docdown-pdf.yaml"
+    paths:
+      - "docs/reqstream/docdown-pdf/pdf-region-writer.yaml"                 # unit requirements
+      - "docs/design/docdown-pdf/pdf-region-writer.md"                      # unit design
+      - "docs/verification/docdown-pdf/pdf-region-writer.md"                # unit verification
+      - "src/DemaConsulting.DocDown.Pdf/PdfRegionWriter.cs"                 # unit source
+      - "test/DemaConsulting.DocDown.Pdf.Tests/PdfRegionWriterTests.cs"     # unit tests
+
+  # DocDownPdf-PdfIssueNotes Unit Review (one per unit)
+  - id: DocDownPdf-PdfIssueNotes
+    title: Review that DemaConsulting.DocDown.Pdf PdfIssueNotes Implementation is Correct
+    context:
+      - "docs/design/docdown-pdf.md"
+      - "docs/reqstream/docdown-pdf.yaml"
+    paths:
+      - "docs/reqstream/docdown-pdf/pdf-issue-notes.yaml"                   # unit requirements
+      - "docs/design/docdown-pdf/pdf-issue-notes.md"                        # unit design
+      - "docs/verification/docdown-pdf/pdf-issue-notes.md"                  # unit verification
+      - "src/DemaConsulting.DocDown.Pdf/PdfIssueNotes.cs"                   # unit source
+      - "test/DemaConsulting.DocDown.Pdf.Tests/PdfIssueNotesTests.cs"       # unit tests
 
   # DocDownPdf-PdfAnnotationExtractor Unit Review (one per unit)
   - id: DocDownPdf-PdfAnnotationExtractor
@@ -1907,6 +1936,14 @@ reviews:
       - "docs/reqstream/ots/pdfkitlayout.yaml"                             # OTS requirements
       - "docs/design/ots/pdfkitlayout.md"                                  # OTS integration design
       - "docs/verification/ots/pdfkitlayout.md"                            # OTS verification
+
+  # OTS-PdfKitCjk Review (one per OTS item)
+  - id: OTS-PdfKitCjk
+    title: Review that PdfKit.CJK Provides Required Functionality
+    paths:
+      - "docs/reqstream/ots/pdfkitcjk.yaml"                                # OTS requirements
+      - "docs/design/ots/pdfkitcjk.md"                                     # OTS integration design
+      - "docs/verification/ots/pdfkitcjk.md"                               # OTS verification
 
   # OTS-CanvasNetPdf Review (one per OTS item)
   - id: OTS-CanvasNetPdf

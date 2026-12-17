@@ -717,17 +717,23 @@ tests:
         zip:
           files:
             # Every backend reachable from the tool, including the PDF parser and image decoder
-            # (PdfKit.Core, PdfKit.Layout, and CanvasNet.Pdf) and the PDF, PowerPoint, and Visio
+            # (PdfKit.Core, PdfKit.Layout, PdfKit.CJK, and CanvasNet.Pdf) and the PDF, PowerPoint, and Visio
             # page-rendering backends (CanvasNet.Pdf, CanvasNet.Pptx with CanvasNet.Charts and
             # CanvasNet.Svg, and CanvasNet.Vsdx), is fully managed and runtime-identifier
             # agnostic, so the published package must carry nothing under runtimes/.
             - pattern: "**/runtimes/**"
               max: 0
             # The managed dependencies are shipped as plain assemblies in each framework folder:
-            # the PDF parser, the SVG and chart renderers CanvasNet.Pptx draws slide graphics
-            # with, and the vectorized-arithmetic library CanvasNet depends on are named here so
+            # the PDF parser, its layout analysis, and its CJK CMap add-on, the SVG and chart renderers CanvasNet.Pptx
+            # draws slide graphics with, and the vectorized-arithmetic library CanvasNet depends on are named here so
             # the check above is proven against a package that really carries them.
             - pattern: "tools/*/any/DemaConsulting.PdfKit.Core.dll"
+              min: 2
+              max: 2
+            - pattern: "tools/*/any/DemaConsulting.PdfKit.Layout.dll"
+              min: 2
+              max: 2
+            - pattern: "tools/*/any/DemaConsulting.PdfKit.CJK.dll"
               min: 2
               max: 2
             - pattern: "tools/*/any/DemaConsulting.CanvasNet.Svg.dll"
@@ -745,7 +751,7 @@ tests:
     tags: [packages]
     files:
       # Matches both DemaConsulting.DocDown.Pdf and DemaConsulting.DocDown.Pdf.Rendering. Neither ships a native asset:
-      # the base package depends on PdfKit.Core, PdfKit.Layout, CanvasNet.Pdf, and CanvasNet, and
+      # the base package depends on PdfKit.Core, PdfKit.Layout, PdfKit.CJK, CanvasNet.Pdf, and CanvasNet, and
       # the rendering package on CanvasNet.Pdf, CanvasNet, and PdfKit.Core, all fully managed
       # libraries with no native binaries. Asserting across both is therefore stronger
       # than naming the parser alone, and catches a native ever being vendored directly.

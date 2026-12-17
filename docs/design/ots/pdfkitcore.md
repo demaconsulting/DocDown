@@ -16,18 +16,33 @@ typed annotations, a raw-letter text extractor, and a document writer used to ge
 
 - `PdfDocument.Open(ReadOnlyMemory<byte>, string?, PdfOpenOptions?)` (called with the buffered byte array),
   `PdfDocument.Dispose`, `IsRepaired`, `Issues`, `PageCount`, `DeclaredPageCount`, and `Pages`; on each
-  `PdfIssue` its `Severity`, `Code`, and `Message`, with `PdfErrorCodes.PagesNoneRecoverable` and
-  `PdfErrorCodes.PageAccessFailure` identifying a document from which no page could be recovered
+  `PdfIssue` its `Severity`, `Kind`, and `Code`, with `PdfErrorCodes.PagesNoneRecoverable` identifying a document
+  from which no page could be recovered
 - `PdfDocument.Info` (`Title`, `Author`, `Subject`, `Keywords`, `Creator`, `Producer`, and `Dictionary` for the raw
   `CreationDate` and `ModDate` strings, read with `PdfDictionary.Get<PdfString>` and `PdfString.ToText`)
 - `PdfPage.Index`, `PdfPage.Dictionary`, and `PdfPage.ReadAnnotations()` (a `PdfReadResult` deconstructed into the
   annotations and their `PdfIssue` defects); `PdfAnnotation.Subtype`, `Contents`, `Title`, and `Index`;
   `PdfIssue.Context["annotationIndex"]` (the damaged entry's position, absent for the `/Annots` value itself); and
   `PdfArray`, `PdfDictionary`, and `PdfName` to read a damaged annotation entry's `/Subtype`
+- The issue model of `PdfIssue`: `Kind` (`PdfIssueKind`), `Severity` (`PdfIssueSeverity`), `Code`,
+  `PageIndex`, and `LimitName`, from `PdfDocument.Issues` and from the layout analysis; `PdfIssueNotes`
+  aggregates them into one note per code and describes a damaged document's issues by code, and no DocDown note or
+  failure explanation quotes `Message`
+- `PdfHiddenReasons`, `PdfLetter` (`IsHidden`, `HiddenReasons`, `Text`, `CharacterCode`, `IsVertical`, `Quad`,
+  and `Font`), `PdfDocumentFont.GetWidth`, `PdfQuadrilateral` (`BottomLeft` and `BottomRight`, whose distance is
+  the glyph's advance as drawn), `PdfTextExtractionOptions`
+  (every member, stated explicitly for the layout analysis, with `HiddenText = PdfHiddenTextHandling.Mark` and
+  `MinimumVisibleFontSize` at DocDown's legible minimum), `PdfTextNormalizer.Normalize` with
+  `PdfUnicodeNormalization.NFC`, and `PdfTextStatistics` (`PrivateUseCount` and `UnmappedGlyphCount`)
 - `PdfImageExtractor.Extract(PdfPage, PdfImageExtractionOptions?, CancellationToken)`, and on each
-  `PdfPageImage`: `Width`, `Height`, and `Filters`; the listed image and its document are handed to
+  `PdfPageImage`: `Width`, `Height`, `Filters`, and `Location` (`PdfContentLocation.GetPath()`, the drawing
+  operation that painted the image, which keys the image to the layout figure that reports the same location);
+  `DisplayBounds`, `IsHidden`, and `VisibleFraction`, which `PdfTextExtractor` reads, with `PdfPage.DisplayWidth`
+  and `DisplayHeight`, to measure the visible part of the image under a possible OCR layer;
+  the listed image and its document are handed to
   `CanvasNet.Pdf`'s image decoder, which reads the image's dictionary and stored data through them
-- `PdfPageImage.TryExportFile(out PdfExportedImage?, out string?)` and the `PdfExportedImage` it returns
+- `PdfPageImage.TryExportFile(out PdfExportedImage?, out string?, CancellationToken)` and the `PdfExportedImage` it
+  returns
   (`Data` and `MediaType`): only an `image/png` result is used — the PNG container PdfKit writes around Flate
   data with a PNG predictor, the data itself unchanged as the `IDAT` — and a JPEG, JPEG 2000, or TIFF result, or a
   refusal with an `export.*` code (soft mask, stencil or color-key mask a PNG cannot express, non-default decode
@@ -38,7 +53,8 @@ typed annotations, a raw-letter text extractor, and a document writer used to ge
 - The exceptions `PdfException` (with its stable `Code`), `PdfFormatException`, `PdfPasswordException`, and
   `PdfUnsupportedFeatureException` (with its `Feature`), and the `PdfErrorCodes` encryption family
 - `PdfDocument.Create`, `AddPage`, `PdfPage.MediaBox`/`CropBox`, `PdfContentBuilder`, `PdfImage.FromJpeg`/`FromPng`,
-  `StructureBuilder`, and `ToArray`, including `PdfSaveOptions.Encryption` with `PdfEncryptionOptions.Aes256`; the
+  `StructureBuilder` (with `SetCellSpan` and `ListNumbering`), `AddObject`, `Catalog`, `PdfPage.Resources`,
+  `PdfPage.SetContent`, and `ToArray`, including `PdfSaveOptions.Encryption` with `PdfEncryptionOptions.Aes256`; the
   typed annotation builders `PdfPage.AddTextAnnotation`, `AddFreeTextAnnotation`, `AddHighlightAnnotation`, and
   `AddLinkAnnotation` with `PdfMarkupAnnotationOptions`, `PdfTextAnnotationOptions`, and
   `PdfFreeTextAnnotationOptions`; and `PdfDocument.Resolve`, `PdfAnnotation.Dictionary`, and
@@ -54,8 +70,9 @@ sequence per extraction: a document is opened from a buffered byte array, read, 
 retained between calls, and no process-level state.
 
 **Version pinning.** The package reference is pinned to an exact version (see the project file) rather than a floating
-minimum, because PdfKit is pre-1.0 and its public API may change on any pre-release. The pinned version is also the
-version `CanvasNet.Pdf` itself depends on, so a restore sees one version.
+minimum, because PdfKit is pre-1.0 and its public API may change on any pre-release. The pinned version satisfies the
+minimum version `CanvasNet.Pdf` itself depends on, and the PdfKit members `CanvasNet.Pdf` references are identical in
+the pinned release (checked whenever the pin moves), so a restore sees one version.
 
 **Lossless image export.** `TryExportFile` never throws for malformed data; it either returns a file whose
 compressed data is byte-identical to the stream, or refuses with a stable reason. For a PNG export it validates the
@@ -65,8 +82,10 @@ invalid, lacks or fails its Adler-32 checksum, has bytes after its end, or carri
 (`export.length-mismatch`). `PdfImageExtractor` relies on that refusal and does not inspect the exported data: like
 every other refusal, it sends the image to the decoder, which recovers or reports it, so a PNG viewers would show
 damaged, or strict PNG readers would reject, is never written. PdfKit's own export limit admits images beyond the
-decoder's pixel budget, so `PdfImageExtractor` still applies that budget before it exports. The validation takes no
-cancellation token, which the budget makes acceptable by bounding the data it inflates. JPEG, JPEG 2000, and CCITT
+decoder's pixel budget, so `PdfImageExtractor` still applies that budget before it exports. The validation observes
+the extraction's cancellation token, on entry and at least once for every megabyte it inflates, and reports
+cancellation by throwing `OperationCanceledException`, never as a refusal; the budget still bounds the data it
+inflates. JPEG, JPEG 2000, and CCITT
 exports are not validated, which does not matter here because `PdfImageExtractor` discards them.
 
 **Failure mapping.** `PdfDocumentExtractor` maps the outcomes that mean "this PDF cannot be read" onto exceptions Core
@@ -77,8 +96,9 @@ not support raises an exception. A password exception, or an unsupported-feature
 `encryption.unsupported-method`), is wrapped in an `InvalidDataException` whose message names encryption; any other
 unsupported-feature exception (for example `filter.unsupported`) is wrapped in one whose message names the feature and
 the code instead, never encryption; and a document that opened with no page and carries PdfKit's own `Error`-severity
-report that no page could be recovered — `pages.none-recoverable` for a page tree that declared or listed pages none of
-which could be recovered, `page.access-failure` for a page tree that could not be read at all — is rejected as damaged,
+report that no page could be recovered — `pages.none-recoverable`, which PdfKit records whenever no page could be
+recovered from a document that is not empty on purpose, whether the page tree declared or listed pages or could not be
+read at all — is rejected as damaged,
 with `DeclaredPageCount` stated when the tree declared pages. That report, not the repair flag, is what tells a lost
 page tree from a document that declares no pages: an intact file can declare pages it cannot deliver, and a valid
 document that declares none carries no such issue and is extracted with zero counts. A repaired document that yielded
@@ -89,15 +109,16 @@ cannot be loaded) costs only the metadata and becomes a plain note. Annotation r
 the skipped entries are reported as issues and become a plain note.
 
 **Containment as a risk control.** PdfKit types appear only in `PdfDocumentExtractor.cs`, `PdfTextExtractor.cs`,
-`PdfImageExtractor.cs`, `PdfAnnotationExtractor.cs`, and `PageRenderer.cs`, and in no public signature of either
-package. Reflection tests over the packages' exported types fail the build if any PdfKit type reaches the public
-surface.
+`PdfImageExtractor.cs`, `PdfAnnotationExtractor.cs`, `PdfIssueNotes.cs`, and `PageRenderer.cs`, and in no public
+signature of either package. Reflection tests over the packages' exported types fail the build if any PdfKit type
+reaches the public surface.
 
 **Native assets.** None. `PdfKit.Core`'s package contains no `runtimes/` folder and no unmanaged binary. A library's
 own build output does not contain its NuGet dependencies, so the absence is asserted against the shipped tool
 package instead (`DocDownTool_Package_CarriesNoNativeAssets`), which carries `DemaConsulting.PdfKit.Core.dll` in each
-framework folder and is checked to carry nothing under `runtimes/`. The optional `DemaConsulting.PdfKit.CJK` package
-is not referenced.
+framework folder and is checked to carry nothing under `runtimes/`. `DemaConsulting.PdfKit.CJK`, which
+`DemaConsulting.DocDown.Pdf` references for the predefined CJK CMaps, is fully managed as well — its package carries
+only managed assemblies and no `runtimes/` folder (see *PdfKit.CJK*).
 
 ### Licensing
 

@@ -28,8 +28,8 @@ concurrent extractions.
 - **`PdfInfoFields`** (`internal sealed record`) - the title, author, subject, keywords, creator,
   producer, and raw creation and modification date strings, as read from the document; `null` in
   place of the record when the information dictionary cannot be read.
-- **`MaxQuotedIssues`** (private `const int`, 5) - bounds how many PdfKit issues a damaged-document
-  message or repair note quotes; the number of the rest is stated.
+- **`MaxDescribedIssueCodes`** (private `const int`, 5) - bounds how many PdfKit issue codes a
+  damaged-document message or repair note describes; the number of further codes is stated.
 
 The instance is immutable after construction. All run-specific facts live in local variables inside
 `ExtractAsync`.
@@ -40,11 +40,15 @@ The instance is immutable after construction. All run-specific facts live in loc
   `ExtractorAvailability.Available()` unconditionally. Precondition: none. Postcondition: performs
   no I/O, does not open the document, does not throw, and reports no rendered-page support.
 - **`ValueTask<ExtractionOutcome> ExtractAsync(DocumentSource source, IExtractionContext context)`**
-  - reports environment facts, buffers the source, opens the PDF through `OpenDocument`, selects the requested pages,
-  reports document information and document metadata, delegates image extraction and then text
-  rendering, writes the markdown, reports the content inventory, reports the reviewer comments the
-  selected pages carry, records the repair note through `ReportRepairNote` as its last step (PdfKit
-  can discover damage while content is read), and returns `ExtractionOutcome.Produced`. Preconditions: both arguments
+  - registers the predefined CJK CMaps (`RegisterCjkCMaps`), reports environment facts, buffers the source, opens the
+  PDF through `OpenDocument`, selects the requested pages,
+  reports document information and document metadata, runs the layout analysis
+  (`PdfTextExtractor.Analyze`) and collects the figure text (`PdfTextExtractor.CollectFigureText`)
+  before image extraction, so each image can be described by its figure's caption, then extracts images
+  and renders the text, writes the markdown, reports the content inventory, reports the reviewer
+  comments the selected pages carry, reports PdfKit's issues through `ReportIssueNotes`, records the
+  repair note through `ReportRepairNote` as its last step (PdfKit can discover damage while content is
+  read), and returns `ExtractionOutcome.Produced`. Preconditions: both arguments
   non-null. Postcondition: every output artifact is routed through the sink.
 - **`IEnumerable<SelfTestCase> GetSelfTestCases()`** - returns two cheap-to-enumerate cases: a
   parse round trip that opens the embedded probe document with PdfKit and passes when its first page
@@ -62,9 +66,9 @@ The instance is immutable after construction. All run-specific facts live in loc
   `Code`, again with the parser's exception as the inner exception, so such a document is never
   reported as encrypted. A
   document that opens with no page and carries PdfKit's own report that no page could be recovered
-  (`IsPageLoss`: an `Error`-severity issue coded `pages.none-recoverable`, for a page tree that
-  declared or listed pages none of which could be recovered, or `page.access-failure`, for a page
-  tree that could not be read at all) is disposed and rejected with an `InvalidDataException` built
+  (`IsPageLoss`: an `Error`-severity issue coded `pages.none-recoverable`, which PdfKit records whether
+  the page tree declared or listed pages none of which could be recovered or could not be read at
+  all) is disposed and rejected with an `InvalidDataException` built
   by `DescribePageLoss`, so a truncated or broken file is unreadable rather than an empty extraction,
   whether or not PdfKit had to repair it. A valid document that declares no pages carries no such
   issue and is extracted with zero counts, and so is a file PdfKit had to repair that declares no
@@ -73,26 +77,34 @@ The instance is immutable after construction. All run-specific facts live in loc
   extracted as far as it was recovered, with the note `ReportRepairNote` records when it was
   repaired. A `PdfFormatException` propagates unchanged.
 - **`IsPageLoss`** (private) - true for an `Error`-severity `PdfIssue` whose `Code` is
-  `PdfErrorCodes.PagesNoneRecoverable` or `PdfErrorCodes.PageAccessFailure`. Both are needed: a file
-  cut off before its page tree object loses the tree itself, which PdfKit reports as a page-access
-  failure with no declared count, not as an unrecoverable declared count. The stable code, never the
-  message prose, identifies the issue.
+  `PdfErrorCodes.PagesNoneRecoverable`. PdfKit records this one code whenever no page could be
+  recovered from a document that is not empty on purpose, including a file cut off before its page
+  tree object, which loses the tree itself and has no declared count; PdfKit then records
+  `page.access-failure` alongside it. The stable code, never the message prose, identifies the issue.
 - **`DescribePageLoss`** (private) - the explanation for such a document, built before it is
   disposed: `The PDF is damaged: {its page tree declares N page(s), but }no page could be recovered
-  from it{, even after its cross-reference data was rebuilt}{ (PdfKit's issues)}.` The declared-count
+  from it{, even after its cross-reference data was rebuilt}{ (PdfKit's issues, by code)}.` The declared-count
   clause appears only when `DeclaredPageCount` is greater than zero, so the reader can tell pages were
   lost rather than that the document was empty; the rebuilt clause appears only when `IsRepaired`.
 - **`ReportRepairNote`** (private) - when PdfKit reports `IsRepaired`, records one plain note: the PDF
   is damaged and had to be repaired to be read; then, for a document with pages, the number of pages
   recovered ("1 page was recovered" or "N pages were recovered") and that content the repair could not
   recover is not included, or, for a document with no page, that it declares no pages, so there was no
-  page content to recover; and PdfKit's issues quoted in parentheses. A repaired document reaching
+  page content to recover; and PdfKit's issues described by code in parentheses. A repaired document reaching
   this method with no page declares none, because `OpenDocument` has already rejected one that lost
   every page, so its note never counts zero recovered pages. The extraction stays `Produced`, because
   the recovered content is real. Nothing is recorded for an intact document.
-- **`DescribeIssues`** (private) - quotes `PdfDocument.Issues` for the failure message and the repair
-  note: each message with its closing full stop dropped, joined with semicolons, bounded to
-  `MaxQuotedIssues` (five) with the remainder counted; empty when PdfKit recorded none.
+- **`DescribeIssues`** (private) - describes `PdfDocument.Issues` for the failure message and the repair
+  note through `PdfIssueNotes.DescribeByCode`: one fixed phrase per PdfKit code with its count and the code
+  in parentheses (`1 defect in the document's page tree (pages.none-recoverable)`), bounded to
+  `MaxDescribedIssueCodes` (five) codes with the number of further codes stated; empty when PdfKit recorded
+  none. PdfKit's messages are never quoted, because a message can echo bytes of the damaged document,
+  including text a reader never sees.
+- **`RegisterCjkCMaps`** (private) - calls `PdfKitCjk.Register()` so a CID font that names a predefined CJK CMap
+  and has no ToUnicode map is decoded. `PdfKit.Core` would otherwise load the add-on by reflection the first time it
+  needs a predefined CMap, which a trimmed, single-file, or ahead-of-time compiled host can defeat; PdfKit documents a
+  repeated registration as harmless, so it is called at the start of every extraction and of the parse self-test,
+  with no once-only guard.
 - **`ReadSourceAsync`** (private) - buffers the source into memory so stream-backed and file-backed
   sources behave the same way to the parser.
 - **`SelectPages`** (private) - filters the document's pages by the requested inclusive page range
@@ -118,13 +130,25 @@ The instance is immutable after construction. All run-specific facts live in loc
   is applied to convert to UTC. A present but non-numeric or half field, an unexpected offset
   character, an out-of-range offset, or an impossible date fails the parse so the date field is
   omitted rather than guessed. Pure.
-- **`ReportContentFeatures`** (private) - records the `pages`, `headings`, `paragraphs`, and, when
-  honestly known, `inline images` content features from the same extraction pass that produced the
-  markdown and images, together with `comments` and `distinct comment authors` counted from the
-  annotations already read. Reviewer commentary leaves `content.md` entirely for
-  `review-comments.md`, so the inventory is the only place the summary says a PDF carries any at
-  all; both counts are declared looked for, so a zero still states that the extraction inspected
-  them. The vocabulary matches what the Word, Excel, and PowerPoint backends report.
+- **`ReportIssueNotes`** (private) - passes PdfKit's issues to `PdfIssueNotes.Report`: the layout
+  analysis's issues (every analyzed page and the document's structure), and the issues
+  `PdfDocument.Issues` recorded while opening the document unless the document was repaired, because
+  the repair note already describes those; an issue both sources hold is passed once. The context it
+  supplies names the pages the truncation note covers and whether the unreadable-information note was
+  recorded, so `PdfIssueNotes` reports neither again.
+- **`ReportContentFeatures`** (private) - records the `pages`, `headings`, `paragraphs`, `tables`, `list items`, and,
+  when honestly known, `inline images` content features from the same extraction pass that produced the markdown and
+  images, together with `comments` and `distinct comment authors` counted from the annotations already read. Reviewer
+  commentary leaves `content.md` entirely for `review-comments.md`, so the inventory is the only place the summary says
+  a PDF carries any at all; both counts are declared looked for, so a zero still states that the extraction inspected
+  them. The vocabulary matches what the Word, Excel, and PowerPoint backends report; `tables` and `list items` use the
+  Word backend's labels and, like Word's, are not declared looked for, so a zero stays out of the summary. After the
+  list items come the text extractor's `PageFeatures`: `hidden characters omitted` (always, zero included), and, when
+  not zero, `page decoration blocks omitted`, `pages without a text layer`, `pages with OCR-layer text`, and
+  `private-use characters`, each with a short detail naming the pages, as the Word backend reports a skipped table of
+  contents. They are counts rather than notes because each records something DocDown did on purpose or a fact about a
+  page, not a step it could not complete. No change to the serialized shape is involved: the inventory is an open
+  list of label, count, and detail.
 - **`ReportReviewComments`** (private) - reports each remark `PdfAnnotationExtractor` read through
   `IExtractionSink.ReportReviewComment`, formatting its
   location as `Page {n}`. The location wording lives here rather than in the annotation extractor
@@ -156,8 +180,10 @@ The self-test cases are the exception to the throw-through rule. Each case conve
 
 ### Dependencies
 
-- **PdfImageExtractor**, **PdfTextExtractor**, and **PdfAnnotationExtractor** - the delegated unit
-  work.
+- **PdfImageExtractor**, **PdfTextExtractor**, **PdfAnnotationExtractor**, and **PdfIssueNotes** - the
+  delegated unit work.
+- **PdfKit.Layout** (OTS) - `PdfLayoutDocument`, the analysis whose issues are reported.
+- **PdfKit.CJK** (OTS) - `PdfKitCjk.Register()`, the explicit registration of the predefined CJK CMaps.
 - **PdfKit.Core** (OTS) - document opening and repair, page access, the PDF document-information
   dictionary, the parser exceptions, and the raw-letter text extraction the self-test uses.
 - **DemaConsulting.DocDown.Core** - `IDocumentExtractor`, `ISelfValidating`, `IExtractionContext`,

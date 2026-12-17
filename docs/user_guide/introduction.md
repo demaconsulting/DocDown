@@ -217,7 +217,9 @@ DocDown reports extraction details in only two ways:
 
 1. **Inventory counts** — what is present, including an explicit `0` for any feature the backend
    genuinely looked for. For example, a deck with no speaker notes still reports `0 sets of speaker
-   notes`.
+   notes`. What a backend leaves out on purpose, and facts about how a part of the document was read,
+   are counts too: Word counts a table of contents it skipped, and PDF counts the hidden characters
+   and page decorations it left out and the pages it found to be scanned.
 2. **Plain-language notes** — short factual messages about a step DocDown attempted but could not
    complete. A note carries only a message and no extra classification or follow-up fields, and it
    never characterizes the document.
@@ -257,7 +259,8 @@ to images; and `DemaConsulting.DocDown.Tool`, the
 `docdown` command-line tool.
 
 `DemaConsulting.DocDown.Pdf` is fully managed and ships no native assets: it reads PDFs through the
-`DemaConsulting.PdfKit.Core`/`DemaConsulting.PdfKit.Layout` packages and decodes embedded images through
+`DemaConsulting.PdfKit.Core`/`DemaConsulting.PdfKit.Layout` packages (with `DemaConsulting.PdfKit.CJK` for the
+predefined Chinese, Japanese, and Korean character maps) and decodes embedded images through
 `DemaConsulting.CanvasNet.Pdf`/`DemaConsulting.CanvasNet`, all of them fully managed.
 `DemaConsulting.DocDown.Pdf.Rendering` is also fully
 managed, depending on the `DemaConsulting.PdfKit.Core` package to open documents and the
@@ -471,9 +474,95 @@ for.
 `DemaConsulting.DocDown.Pdf` extracts:
 
 - **Text** — in reading order, so a multi-column page reads the way a person would read it rather
-  than the way it was painted.
-- **Embedded images** — written to `images/` and linked from `content.md`.
-- **Document metadata** — the title, author, and page count the document declares.
+  than the way it was painted. A paragraph that runs from one column into the next is joined into
+  one paragraph; one that runs onto the next page is left split, so every passage stays under the
+  marker of the page it is on. Ligatures such as "ﬁ" are expanded, a word hyphenated at a line end is
+  joined, and the text is normalized (Unicode form C), keeping superscripts and similar characters.
+  Chinese, Japanese, and Korean text drawn with a font that relies on a predefined character map is
+  read too. The text is always the text of the glyphs the page draws: replacement text a PDF attaches
+  to drawn glyphs (`/ActualText`) is never drawn, so DocDown never writes it.
+- **Headings** — the headings a tagged PDF declares, at their declared level; a level deeper than
+  six is written at level six, the deepest Markdown has. An untagged PDF gets no headings: the PDF
+  reader offers no heading signal for it, and DocDown does not guess one from font size.
+- **Tables** — written as Markdown tables where they are read, whether the PDF tags them or they are
+  only drawn as a ruled grid or aligned columns. The first row is the header unless the PDF marks a
+  header row; a caption is written on its own line just before the table. Markdown has no merged
+  cell, so a merged cell's text is kept in its first cell, the others are left empty, and a note
+  counts them. Tables are counted in the content inventory.
+- **Lists** — written as Markdown lists: numbered lists as ordered lists with the document's own
+  numbers, and bulleted ones as unordered lists. A lettered or roman list keeps each item's label,
+  such as "a)", after a `-` marker rather than a second number (`- a) Prepare the agenda`); a list a
+  tagged PDF nests is indented under its item. A table nested in a list item, or a table or list nested
+  in a table cell, is written as plain text and counted in the flattened-cells note. List items are
+  counted in the content inventory.
+- **Embedded images** — written to `images/` and linked from `content.md` where the figure that
+  draws them is read. When the figure has a caption or an alternate description, it becomes the
+  link text, helps name the file, and is recorded as the image's description in `manifest.json`;
+  the caption also stays in the text. A caption is read like any other visible text, so hidden text in
+  it is left out. An alternate description (a tagged figure's `/Alt`) is never drawn on the page: it
+  is the author's own description of the image, used as the Word backend uses a picture's
+  description. DocDown does not filter it, so a document can put text there that no reader of the
+  page sees; treat an image description from an untrusted PDF with the same care as its text.
+- **Document metadata** — the title, author, and page count the document declares. The declared title
+  also heads `content.md` as its first heading. Like an alternate description, it is never drawn on a
+  page and DocDown does not filter it, so treat the title of an untrusted PDF with the same care as its
+  text.
+
+`content.md` holds the text a reader of the page sees, so some page content is deliberately left
+out. Leaving it out is a choice, not a failure, so it is counted in the content inventory of
+`summary.txt` and `manifest.json` rather than noted, and the text itself is never quoted:
+
+- **Hidden text** — text painted white on white, clipped out of view, in a layer that is turned off, drawn invisibly,
+  smaller than 3 points (in height, or in width when it is squeezed by horizontal scaling), and the like, wherever it
+  is: in a paragraph, a table cell or caption, a list item, or a figure caption. Hidden text is a known way to plant
+  content a person never sees. It is counted as `hidden characters omitted`, by reason and page; the count is always
+  stated, so `0 hidden characters omitted` tells you none was found. A drawn glyph whose font says it stands for more
+  than four characters, such as a period that reads as a whole sentence, is left out the same way and counted as
+  `glyph text longer than the glyph`; a real ligature such as "ffi" is kept. The one exception is the invisible OCR text
+  of a scanned page, which is that page's only text. It is kept only when the page is one image whose visible part
+  covers at least 80 percent of the page (an image that is hidden, clipped to a small area, or mostly off the page does
+  not count) with almost no visible text (fewer than 20 visible letters, or at most 5 percent of the page's letters),
+  and only where being drawn invisibly is its only hidden reason; such pages are counted as `pages with OCR-layer text`,
+  with the number of characters kept. Invisible text on any other page, such as invisible instructions beside a visible
+  paragraph, is left out and counted like any other hidden text.
+- **Page decorations** — running headers and footers, page numbers, margin text, and other page
+  furniture the PDF marks or repeats on page after page, counted as `page decoration blocks omitted`.
+- **Annotation appearances and form-field values** — not extracted yet. Text that exists only in how
+  an annotation is drawn, including the values a reader sees in filled form fields, is not in
+  `content.md` and is not counted; reviewer comments are reported in `review-comments.md` instead.
+
+For example, a page with a short paragraph, a captioned table, and a white-on-white word produces:
+
+```markdown
+<!-- docdown:page 1 -->
+
+The figures below come from the regional offices.
+
+Table 1: Quarterly figures
+
+| Region | Q1 | Q2 |
+| --- | --- | --- |
+| North | 10 | 12\|14 |
+```
+
+with `16 hidden characters omitted (same color as the background: 16; page 1)` on the Contains line of
+`summary.txt`, and no note.
+
+Hidden-text detection is a best-effort defense, not a guarantee: treat `content.md` from an untrusted
+PDF as untrusted input. DocDown decides what is hidden from the page content, without rendering it,
+so some text a reader cannot see is still written and not counted. The known limits are:
+
+- text whose color is nearly but not exactly that of its background (low contrast);
+- white text inside a shape that is only outlined, such as a box or the borders of a ruled table, and
+  text in a Lab, Separation, or DeviceN color space;
+- fonts whose glyphs draw nothing, or draw something other than the text they map to (a Type 3 font
+  whose glyphs paint nothing, or a crafted character map within the four-character limit);
+- a scanned page whose page image is partly covered by later content, whose invisible OCR text is
+  still kept;
+- a figure's alternate description (`/Alt`) and the document's declared title (`/Title`), which are
+  written as declared, as described above.
+
+These limits are tracked with the PDF library.
 
 It does **not** render pages to images on its own. The package is fully managed and ships no native
 assets, which is what lets it run anywhere .NET runs. If you request rendered pages without the
@@ -523,11 +612,34 @@ A few things are worth knowing:
 
 ## Notes you may see while reading PDFs
 
-The PDF backends still tell you what happened plainly:
+The PDF backends tell you plainly what they could not complete. Each condition is one note for the
+whole document, naming at most twenty pages and counting the rest (`pages 1, 2, …, 20, and 5 more
+pages`), so a long document cannot flood the record:
 
-- **The PDF has no text layer.** A scan can still produce page images and embedded images; the
-  content inventory reports zero headings and paragraphs, so the absence of text is visible without
-  a note.
+- **Table cells were flattened.** A merged cell, or a table or list nested in a cell or a list item,
+  cannot be represented in Markdown; one note counts the cells flattened, in the same words the Word
+  backend uses.
+- **Glyphs have no Unicode mapping.** A glyph whose font gives no text for it is written as the
+  replacement character; one note counts these glyphs and names their pages, saying their text may be
+  missing or wrong.
+- **The PDF reader reported problems.** When the PDF reader had to skip or work around something —
+  an operation it could not apply, a font it could not read fully, a stream it could not decode — one
+  note per kind of problem states its count, the reader's code, and where it occurred, such as `The
+  PDF reader reported 500 drawing operations it could not apply (content.unknown-operator) on page 1.`
+  Problems another note already describes are not repeated, and the reader's own messages are never
+  quoted, because they can echo text of the document.
+
+Other facts about how the pages were read are counts on the Contains line rather than notes:
+
+- **`pages without a text layer`** — pages that appear to be scanned images with no text. DocDown
+  performs no OCR, so such a page has no text in `content.md`; its images are still extracted (and its
+  page image rendered, with the rendering package).
+- **`pages with OCR-layer text`** — scanned pages whose invisible OCR text was kept (see above); the
+  text is only as accurate as the OCR.
+- **`hidden characters omitted`** and **`page decoration blocks omitted`** — what was left out on
+  purpose (see above).
+- **`private-use characters`** — characters with no standard meaning, which symbol fonts often use
+  for bullets and icons; the text written for them may be wrong.
 - **An image could not be decoded.** The remaining images are still extracted, and a note records
   the image-decoding failure.
 - **An image is too large to decode.** An embedded image of any width or height is decoded as long as
@@ -549,12 +661,13 @@ The PDF backends still tell you what happened plainly:
   without asking for one, is extracted like any other.
 - **The PDF is damaged but repairable.** A truncated or partly corrupted file is repaired while it is
   read. The pages that could be recovered are extracted as usual, and a note says the document was
-  repaired, how many pages were recovered, and what damage was found, so a partial extraction is never
+  repaired, how many pages were recovered, and what kinds of damage were found (by the reader's code),
+  so a partial extraction is never
   mistaken for the whole document. A repaired document that declares no pages is reported with zero
   counts, like a valid empty PDF, and its note says it was repaired and declares no pages.
 - **A page's text was cut short.** Text extraction reads at most a bounded number of letters per page
   (250 000) so a pathological page cannot exhaust the host. On a denser page the text read before the
-  limit is still written, and a note names the page.
+  limit is still written, and one note counts and names the pages cut short.
 - **The document information could not be read.** When the PDF's own title, author, and other
   properties cannot be parsed, they are reported as absent, a note says why, and the content is still
   extracted.
