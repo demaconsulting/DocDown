@@ -7,8 +7,9 @@ using DemaConsulting.PdfKit.Layout;
 namespace DemaConsulting.DocDown.Pdf;
 
 /// <summary>
-///     Turns the glyphs of a PDF page into markdown paragraphs in reading order, taking headings
-///     from tagged structure and placing the links to the images extracted from the same page.
+///     Turns PdfKit's layout analysis of the selected pages into markdown in reading order —
+///     headings, paragraphs, and the links to the images extracted from each page — and records
+///     plain notes for the hidden text it left out and the pages it could not read as text.
 /// </summary>
 /// <remarks>
 ///     <para>
@@ -22,19 +23,24 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         reads as two sequential columns rather than as interleaved lines.
 ///     </para>
 ///     <para>
+///         The markdown is the text a reader of the page sees. Text PdfKit marks as hidden (white
+///         on white, clipped away, in a layer that is off, and so on) is left out word by word and
+///         counted, by reason, in one note per page, without ever quoting it; the one exception is
+///         the invisible OCR text layer of a scanned page, which is that page's only text and is
+///         kept with a note saying where it came from. A page that is a scanned image with no text
+///         layer gets a note saying so. Headers, footers, and page numbers PdfKit recognizes as
+///         decorations are still written to the page.
+///     </para>
+///     <para>
 ///         Heading inference is deliberately conservative. A tagged PDF marks its headings, and the
 ///         levels PdfKit derives from those tags are honored; an untagged PDF — the overwhelmingly
 ///         common case — yields plain paragraphs rather than headings guessed from font size,
 ///         because a wrong heading is worse for a downstream consumer than no heading at all.
 ///     </para>
 ///     <para>
-///         The layout options are pinned explicitly (<see cref="LayoutOptions"/>) so the content
-///         contract is visible here rather than inherited from a library default: hidden text is
-///         included, annotation appearances are not, regions come from tagged structure only, text is
-///         not normalized, and content marked as an artifact stays in the body. Headers, footers,
-///         and page numbers PdfKit recognizes as decorations are still written to the page, so the
-///         page text is complete. Stateless and thread-safe; the markdown builder lives for the
-///         duration of a single call.
+///         The layout options are stated in full (<see cref="LayoutOptions"/>) so the content
+///         contract is visible here rather than inherited from a library default. Stateless and
+///         thread-safe; the per-page state lives for the duration of a single call.
 ///     </para>
 /// </remarks>
 internal static class PdfTextExtractor
@@ -57,63 +63,131 @@ internal static class PdfTextExtractor
     /// </remarks>
     private const int MaxNamedPages = 20;
 
+    /// <summary>The hidden reasons of the text layer OCR puts over or under a scanned image.</summary>
+    /// <remarks>
+    ///     Such a layer is drawn invisibly, and the scanned image is often painted over it; text
+    ///     hidden only for these reasons on a page PdfKit classifies as an OCR layer is that page's
+    ///     text and is kept. Text hidden for any other reason is omitted on that page as on any other.
+    /// </remarks>
+    private const PdfHiddenReasons OcrLayerReasons = PdfHiddenReasons.InvisibleRenderMode | PdfHiddenReasons.Occluded;
+
     /// <summary>
     ///     The layout options every analysis starts from; the page selection is applied per call.
     /// </summary>
     /// <remarks>
-    ///     Stated in full, even where a value equals PdfKit's default, because these values are the
-    ///     content contract of this backend: hidden text is laid out like visible text, annotation
-    ///     appearance text is not mixed into the body, tables and lists are not detected from
-    ///     geometry, text is not normalized, and <c>/Artifact</c> content stays in the body. Images
-    ///     are not turned into figures, because the image links are placed per page from the image
-    ///     extractor's results. The hidden-text and annotation-appearance choices belong to PdfKit's
-    ///     text-extraction options, which the layout analysis applies while it reads each page; every
-    ///     other text-extraction option keeps PdfKit's default.
+    ///     <para>
+    ///         Stated in full, even where a value equals PdfKit's default, because these values are
+    ///         the content contract of this backend. Tagged structure is used where it is usable
+    ///         (<see cref="PdfLayoutMode.Automatic"/>, with PdfKit's default structure-coverage
+    ///         threshold, which is what a null <see cref="PdfLayoutOptions.Reading"/> selects).
+    ///         Tables and lists are not detected from geometry, and <c>/Artifact</c> content stays in
+    ///         the body. Images are analyzed as figures, which is what lets PdfKit tell a page that is
+    ///         only a scanned image from an empty one; the image links themselves are still placed per
+    ///         page from the image extractor's results. Every grouping, reading order, and
+    ///         header-and-footer option keeps PdfKit's stated default.
+    ///     </para>
+    ///     <para>
+    ///         The text-extraction options mark hidden text rather than drop it, so this unit can
+    ///         leave it out word by word, count it, and keep the OCR layer of a scanned page;
+    ///         invisible text is therefore extracted. Annotation appearance text is not mixed into
+    ///         the body, and the text is neither ligature-expanded nor normalized; the remaining
+    ///         limits and replacements are PdfKit's defaults, stated here.
+    ///     </para>
     /// </remarks>
     private static readonly PdfLayoutOptions LayoutOptions = PdfLayoutOptions.Default with
     {
+        Mode = PdfLayoutMode.Automatic,
+        Reading = null,
         RegionDetection = PdfLayoutRegionDetection.Tagged,
+        StructuredRegions = true,
+        GeometricRegions = PdfGeometricRegionOptions.Default,
         HonorArtifacts = false,
-        IncludeImages = false,
+        IncludeImages = true,
+        MaxLettersPerPage = 250_000,
+        Words = PdfWordOptions.Default,
+        Lines = PdfLineOptions.Default,
+        Blocks = PdfBlockOptions.Default,
+        Figures = PdfFigureOptions.Default,
+        ReadingOrder = PdfReadingOrderOptions.Default,
+        HeadersFooters = PdfHeaderFooterOptions.Default,
         Text = new PdfTextExtractionOptions
         {
-            HiddenText = PdfHiddenTextHandling.Include,
-            AnnotationAppearances = PdfAnnotationAppearanceKinds.None
+            HiddenText = PdfHiddenTextHandling.Mark,
+            IncludeInvisibleText = true,
+            AnnotationAppearances = PdfAnnotationAppearanceKinds.None,
+            ApplyActualText = true,
+            ExpandLigatures = false,
+            UnicodeNormalization = PdfUnicodeNormalization.None,
+            MinimumVisibleFontSize = 1,
+            UnmappedCharacter = "\uFFFD",
+            OptionalContent = null,
+            MaxIssues = 1000,
+            MaxTextLength = 16_000_000
         }
     };
 
     /// <summary>
-    ///     Builds the markdown for a document's selected pages.
+    ///     Runs PdfKit's layout analysis over the selected pages.
     /// </summary>
     /// <param name="document">The open document the pages belong to. Must not be null.</param>
-    /// <param name="pages">The pages to render, already restricted to any requested range. Must not be null.</param>
-    /// <param name="documentTitle">The document title to head the output with, or <see langword="null"/> when unknown.</param>
-    /// <param name="images">The images extracted from the same pages, linked under the page they came from. Must not be null.</param>
-    /// <param name="sink">The sink a note about pages whose text was cut short is recorded on. Must not be null.</param>
-    /// <param name="cancellationToken">A token to observe for cancellation; it is passed into the layout analysis.</param>
-    /// <returns>The rendered markdown together with the heading and paragraph counts it emitted.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="document"/>, <paramref name="pages"/>, <paramref name="images"/>, or <paramref name="sink"/> is <see langword="null"/>.</exception>
+    /// <param name="pages">The pages to analyze, already restricted to any requested range. Must not be null.</param>
+    /// <param name="cancellationToken">A token to observe for cancellation; it is passed into the analysis.</param>
+    /// <returns>The analyzed pages in document order, or <see langword="null"/> when no page is selected.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="document"/> or <paramref name="pages"/> is <see langword="null"/>.</exception>
     /// <remarks>
-    ///     Emits a <c>&lt;!-- docdown:page N --&gt;</c> marker before each page's content, matching the
-    ///     marker convention Core passes through untouched, so a consumer can map any passage back to
-    ///     its source page. The selected pages are analyzed in one call, which lets PdfKit recognize
-    ///     the headers and footers that repeat across them. PdfKit analyzes at most a bounded number
-    ///     of letters per page and flags a page it cut short as truncated; the text found before the
-    ///     limit is still written, and the truncated pages are named in a plain note so the missing
-    ///     remainder is never silent. Side effect: records that note on the sink; otherwise reads only.
+    ///     The selected pages are analyzed in one call, which lets PdfKit recognize the headers and
+    ///     footers that repeat across them. An empty selection is not analyzed, because a null page
+    ///     list would mean every page to PdfKit. Pure apart from reading the document.
     /// </remarks>
-    internal static PdfTextResult Extract(
-        PdfDocument document, IReadOnlyList<PdfPage> pages, string? documentTitle,
-        IReadOnlyList<PdfExtractedImage> images, IExtractionSink sink, CancellationToken cancellationToken)
+    internal static PdfLayoutDocument? Analyze(
+        PdfDocument document, IReadOnlyList<PdfPage> pages, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(pages);
+
+        if (pages.Count == 0)
+        {
+            return null;
+        }
+
+        return PdfLayoutAnalyzer.Analyze(
+            document,
+            LayoutOptions with { PageIndexes = pages.Select(page => page.Index).ToArray() },
+            cancellationToken);
+    }
+
+    /// <summary>
+    ///     Builds the markdown for the analyzed pages and records the notes about what it left out.
+    /// </summary>
+    /// <param name="layout">The analyzed pages, or <see langword="null"/> when no page was selected.</param>
+    /// <param name="documentTitle">The document title to head the output with, or <see langword="null"/> when unknown.</param>
+    /// <param name="images">The images extracted from the same pages, linked under the page they came from. Must not be null.</param>
+    /// <param name="sink">The sink the notes are recorded on. Must not be null.</param>
+    /// <param name="cancellationToken">A token to observe for cancellation; it is checked between pages.</param>
+    /// <returns>The rendered markdown together with the counts it emitted.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="images"/> or <paramref name="sink"/> is <see langword="null"/>.</exception>
+    /// <remarks>
+    ///     <para>
+    ///         Emits a <c>&lt;!-- docdown:page N --&gt;</c> marker before each page's content, so a
+    ///         consumer can map any passage back to its source page, then the page's header
+    ///         decorations, its body blocks in reading order as headings or paragraphs, its other
+    ///         decorations, and the links to its images.
+    ///     </para>
+    ///     <para>
+    ///         Records, per page, a note counting the hidden characters left out by reason, a note
+    ///         when the page's text is an OCR layer, and a note when the page is a scanned image with
+    ///         no text; and, for the document, a note naming the pages a text limit cut short. Side
+    ///         effect: records those notes on the sink; otherwise reads only.
+    ///     </para>
+    /// </remarks>
+    internal static PdfTextResult Extract(
+        PdfLayoutDocument? layout, string? documentTitle, IReadOnlyList<PdfExtractedImage> images,
+        IExtractionSink sink, CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(images);
         ArgumentNullException.ThrowIfNull(sink);
 
         var markdown = new StringBuilder();
-        var headingCount = 0;
-        var paragraphCount = 0;
 
         // Head the document with its own title when the PDF declares one, so content.md is self-identifying
         if (!string.IsNullOrWhiteSpace(documentTitle))
@@ -121,25 +195,19 @@ internal static class PdfTextExtractor
             markdown.Append("# ").Append(documentTitle.Trim()).Append("\n\n");
         }
 
-        // No selected page means nothing to analyze; a null page list would mean every page to PdfKit
-        if (pages.Count == 0)
+        var tally = new DocumentTally();
+        if (layout is null)
         {
-            return new PdfTextResult(markdown.ToString(), headingCount, paragraphCount);
+            return tally.ToResult(markdown.ToString());
         }
 
-        var layout = PdfLayoutAnalyzer.Analyze(
-            document,
-            LayoutOptions with { PageIndexes = pages.Select(page => page.Index).ToArray() },
-            cancellationToken);
-
-        var truncatedPages = new List<int>();
         foreach (var page in layout.Pages)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var pageNumber = page.PageIndex + 1;
             if (page.IsTruncated)
             {
-                truncatedPages.Add(pageNumber);
+                tally.TruncatedPageIndexes.Add(page.PageIndex);
             }
 
             // Mark the page boundary before its content so passages remain traceable to a source page
@@ -147,121 +215,121 @@ internal static class PdfTextExtractor
                 .Append(pageNumber.ToString(CultureInfo.InvariantCulture))
                 .Append(" -->\n\n");
 
-            var pageCounts = AppendPageText(markdown, page);
-            headingCount += pageCounts.HeadingCount;
-            paragraphCount += pageCounts.ParagraphCount;
-            AppendPageImages(markdown, pageNumber, images);
+            var reader = new PageTextReader(page);
+            AppendPage(markdown, page, reader, images, tally);
+            ReportPageNotes(sink, page, reader);
         }
 
-        ReportTruncatedPagesNote(sink, truncatedPages, pages.Count);
-        return new PdfTextResult(markdown.ToString(), headingCount, paragraphCount);
+        ReportTruncatedPagesNote(sink, tally.TruncatedPageIndexes, layout.Pages.Count);
+        return tally.ToResult(markdown.ToString());
     }
 
     /// <summary>
-    ///     Reports a plain note naming the pages whose text a limit cut short.
-    /// </summary>
-    /// <param name="sink">The sink to report through.</param>
-    /// <param name="truncatedPages">The 1-based numbers of the pages PdfKit flagged as truncated, in page order.</param>
-    /// <param name="selectedPages">The number of pages the extraction walked.</param>
-    /// <remarks>
-    ///     A page the layout analysis could not read to the end still contributes the text found
-    ///     before the limit, so the output looks complete while missing the rest of the page. An
-    ///     attempted step that could not complete is exactly what an <see cref="ExtractionNote"/>
-    ///     exists to carry. Nothing is reported when no page was truncated. Side effect: records a
-    ///     note on the sink.
-    /// </remarks>
-    private static void ReportTruncatedPagesNote(IExtractionSink sink, List<int> truncatedPages, int selectedPages)
-    {
-        if (truncatedPages.Count == 0)
-        {
-            return;
-        }
-
-        var named = string.Join(
-            ", ",
-            truncatedPages.Take(MaxNamedPages).Select(number => number.ToString(CultureInfo.InvariantCulture)));
-        var pageList = truncatedPages.Count > MaxNamedPages ? $"{named}, and others" : named;
-
-        sink.ReportNote(new ExtractionNote(
-            $"The text of {truncatedPages.Count.ToString(CultureInfo.InvariantCulture)} of "
-            + $"{selectedPages.ToString(CultureInfo.InvariantCulture)} selected pages was cut short by a "
-            + $"text-extraction limit (pages {pageList}); only the text found before the limit is included."));
-    }
-
-    /// <summary>
-    ///     Appends one page's text as markdown paragraphs and headings.
+    ///     Appends one page's text and image links.
     /// </summary>
     /// <param name="markdown">The builder to append to.</param>
     /// <param name="page">The analyzed page to render.</param>
-    /// <returns>The number of headings and paragraphs appended for this page.</returns>
+    /// <param name="reader">The page's visible-text reader, which tallies the hidden text it leaves out.</param>
+    /// <param name="images">All extracted images, filtered here by page.</param>
+    /// <param name="tally">The running document counts.</param>
     /// <remarks>
     ///     Writes the page's header decorations first, then its body blocks in reading order, then
     ///     every other decoration (footers, page numbers, margin text), so text PdfKit sets apart as
-    ///     page furniture still reaches the output in the place a reader meets it. A page with no
-    ///     text yields no block and contributes zero counts. Side effect: appends to
-    ///     <paramref name="markdown"/>.
+    ///     page furniture still reaches the output in the place a reader meets it; the page's image
+    ///     links close it. Side effect: appends to <paramref name="markdown"/> and updates
+    ///     <paramref name="tally"/>.
     /// </remarks>
-    private static PageTextCounts AppendPageText(StringBuilder markdown, PdfLayoutPage page)
+    private static void AppendPage(
+        StringBuilder markdown, PdfLayoutPage page, PageTextReader reader, IReadOnlyList<PdfExtractedImage> images,
+        DocumentTally tally)
     {
-        // A page with no text has nothing to render; the caller reports the absence
-        if (page.Blocks.Count == 0 && page.Decorations.Count == 0)
-        {
-            return PageTextCounts.Empty;
-        }
-
-        var headingCount = 0;
-        var paragraphCount = 0;
-
-        paragraphCount += AppendDecorations(
-            markdown, page.Decorations.Where(decoration => decoration.Kind == PdfLayoutDecorationKind.Header));
+        AppendDecorations(
+            markdown, page.Decorations.Where(decoration => decoration.Kind == PdfLayoutDecorationKind.Header), reader, tally);
 
         foreach (var block in page.Blocks)
         {
-            var text = Normalize(block.Text);
+            AppendBlock(markdown, block, reader, tally);
+        }
+
+        AppendDecorations(
+            markdown, page.Decorations.Where(decoration => decoration.Kind != PdfLayoutDecorationKind.Header), reader, tally);
+
+        foreach (var image in images.Where(image => image.PageNumber == page.PageIndex + 1))
+        {
+            AppendImageLink(markdown, image);
+        }
+    }
+
+    /// <summary>
+    ///     Appends the visible text of page decorations as plain paragraphs.
+    /// </summary>
+    /// <param name="markdown">The builder to append to.</param>
+    /// <param name="decorations">The decorations to append, in the order they are to appear.</param>
+    /// <param name="reader">The page's visible-text reader.</param>
+    /// <param name="tally">The running document counts.</param>
+    /// <remarks>
+    ///     Decorations are written as ordinary paragraphs, never as headings, because a running header
+    ///     repeats on every page and is not a section of the document. Side effect: appends to
+    ///     <paramref name="markdown"/> and updates <paramref name="tally"/>.
+    /// </remarks>
+    private static void AppendDecorations(
+        StringBuilder markdown, IEnumerable<PdfLayoutDecoration> decorations, PageTextReader reader, DocumentTally tally)
+    {
+        foreach (var decoration in decorations)
+        {
+            var text = reader.VisibleText([decoration.Block]);
             if (text.Length == 0)
             {
                 continue;
             }
 
-            // Honor a heading the document itself declared; never guess one from appearance
-            if (HeadingLevelOf(block) is { } level)
-            {
-                markdown.Append('#', level).Append(' ').Append(text).Append("\n\n");
-                headingCount++;
-                continue;
-            }
-
             markdown.Append(text).Append("\n\n");
-            paragraphCount++;
+            tally.ParagraphCount++;
         }
-
-        paragraphCount += AppendDecorations(
-            markdown, page.Decorations.Where(decoration => decoration.Kind != PdfLayoutDecorationKind.Header));
-
-        return new PageTextCounts(headingCount, paragraphCount);
     }
 
     /// <summary>
-    ///     Appends the text of page decorations as plain paragraphs.
+    ///     Appends one block as a heading or paragraph.
     /// </summary>
     /// <param name="markdown">The builder to append to.</param>
-    /// <param name="decorations">The decorations to append, in the order they are to appear.</param>
-    /// <returns>The number of paragraphs appended.</returns>
+    /// <param name="block">The block to append.</param>
+    /// <param name="reader">The page's visible-text reader.</param>
+    /// <param name="tally">The running document counts.</param>
     /// <remarks>
-    ///     Decorations are written as ordinary paragraphs, never as headings, because a running header
-    ///     repeats on every page and is not a section of the document. Side effect: appends to
-    ///     <paramref name="markdown"/>.
+    ///     A block with no visible text writes nothing. Side effect: appends to
+    ///     <paramref name="markdown"/> and updates <paramref name="tally"/>.
     /// </remarks>
-    private static int AppendDecorations(StringBuilder markdown, IEnumerable<PdfLayoutDecoration> decorations)
+    private static void AppendBlock(StringBuilder markdown, PdfLayoutBlock block, PageTextReader reader, DocumentTally tally)
     {
-        var count = 0;
-        foreach (var text in decorations.Select(decoration => decoration.Text))
+        var text = reader.VisibleText([block]);
+        if (text.Length == 0)
         {
-            count += AppendParagraph(markdown, text) ? 1 : 0;
+            return;
         }
 
-        return count;
+        // Honor a heading the document itself declared; never guess one from appearance
+        if (HeadingLevelOf(block) is { } level)
+        {
+            markdown.Append('#', level).Append(' ').Append(text).Append("\n\n");
+            tally.HeadingCount++;
+            return;
+        }
+
+        markdown.Append(text).Append("\n\n");
+        tally.ParagraphCount++;
     }
+
+    /// <summary>
+    ///     Appends one image link.
+    /// </summary>
+    /// <param name="markdown">The builder to append to.</param>
+    /// <param name="image">The extracted image.</param>
+    /// <remarks>
+    ///     Uses the relative path the sink returned rather than constructing any path, which is what
+    ///     keeps every link resolvable and every artifact contained. Side effect: appends.
+    /// </remarks>
+    private static void AppendImageLink(StringBuilder markdown, PdfExtractedImage image) =>
+        markdown.Append("![").Append(image.Description).Append("](").Append(image.RelativePath).Append(")\n\n");
 
     /// <summary>
     ///     Reads the markdown heading level a block's tagged structure declares.
@@ -291,105 +359,312 @@ internal static class PdfTextExtractor
     }
 
     /// <summary>
-    ///     Appends the markdown image links for one page.
+    ///     Reports the notes about one page: hidden text left out, an OCR layer, and a scanned image
+    ///     with no text.
     /// </summary>
-    /// <param name="markdown">The builder to append to.</param>
-    /// <param name="pageNumber">The 1-based page whose images are linked.</param>
-    /// <param name="images">All extracted images, filtered here by page.</param>
+    /// <param name="sink">The sink to report through.</param>
+    /// <param name="page">The analyzed page.</param>
+    /// <param name="reader">The page's visible-text reader, holding the hidden text it left out.</param>
     /// <remarks>
-    ///     Uses the relative paths the sink returned rather than constructing any path, which is what
-    ///     keeps every link resolvable and every artifact contained. Side effect: appends to
-    ///     <paramref name="markdown"/>.
+    ///     Each note is one sentence naming the page; none quotes the page's text. Nothing is
+    ///     reported for an ordinary page. Side effect: records notes on the sink.
     /// </remarks>
-    private static void AppendPageImages(StringBuilder markdown, int pageNumber, IReadOnlyList<PdfExtractedImage> images)
+    private static void ReportPageNotes(IExtractionSink sink, PdfLayoutPage page, PageTextReader reader)
     {
-        foreach (var image in images)
-        {
-            if (image.PageNumber != pageNumber)
-            {
-                continue;
-            }
+        var pageNumber = (page.PageIndex + 1).ToString(CultureInfo.InvariantCulture);
 
-            markdown.Append("![").Append(image.Description).Append("](").Append(image.RelativePath).Append(")\n\n");
+        if (reader.HiddenCharacterCount > 0)
+        {
+            var reasons = string.Join(
+                "; ",
+                reader.HiddenCharactersByReason.Select(entry => string.Format(
+                    CultureInfo.InvariantCulture, "{0}: {1}", DescribeHiddenReason(entry.Key), entry.Value)));
+            var counted = reader.HiddenCharacterCount == 1
+                ? "1 hidden character was"
+                : string.Format(CultureInfo.InvariantCulture, "{0} hidden characters were", reader.HiddenCharacterCount);
+            sink.ReportNote(new ExtractionNote($"Page {pageNumber}: {counted} left out of content.md ({reasons})."));
+        }
+
+        switch (page.ContentKind)
+        {
+            case PdfLayoutContentKind.OcrLayer:
+                sink.ReportNote(new ExtractionNote(
+                    $"Page {pageNumber}: the text in content.md comes from an invisible OCR text layer over a "
+                    + "scanned image; its accuracy depends on that OCR."));
+                break;
+
+            case PdfLayoutContentKind.ImageOnly:
+                sink.ReportNote(new ExtractionNote(
+                    $"Page {pageNumber} appears to be a scanned image with no text layer; DocDown performs no OCR, "
+                    + "so content.md has no text for this page."));
+                break;
+
+            default:
+                break;
         }
     }
 
     /// <summary>
-    ///     Appends one paragraph of text, if it has any content.
+    ///     States a hidden-text reason in plain words.
     /// </summary>
-    /// <param name="markdown">The builder to append to.</param>
-    /// <param name="text">The paragraph text.</param>
-    /// <returns>
-    ///     <see langword="true"/> when a non-empty paragraph was appended; otherwise
-    ///     <see langword="false"/>.
-    /// </returns>
-    /// <remarks>Centralizes the blank-line separation markdown paragraphs require. Side effect: appends.</remarks>
-    private static bool AppendParagraph(StringBuilder markdown, string text)
+    /// <param name="reason">A single hidden-text reason.</param>
+    /// <returns>A short phrase such as <c>clipped out of view</c>.</returns>
+    /// <remarks>A reason PdfKit adds later gets a generic phrase. Pure.</remarks>
+    private static string DescribeHiddenReason(PdfHiddenReasons reason) => reason switch
     {
-        var normalized = Normalize(text);
-        if (normalized.Length == 0)
+        PdfHiddenReasons.InvisibleRenderMode => "drawn invisibly",
+        PdfHiddenReasons.ClippedOut => "clipped out of view",
+        PdfHiddenReasons.OutsideCropBox => "outside the visible page area",
+        PdfHiddenReasons.OptionalContentHidden => "in a layer that is turned off",
+        PdfHiddenReasons.Transparent => "fully transparent",
+        PdfHiddenReasons.ZeroSize => "of zero size",
+        PdfHiddenReasons.BelowMinimumSize => "too small to read",
+        PdfHiddenReasons.SameColorAsBackground => "same color as the background",
+        PdfHiddenReasons.Occluded => "covered by something drawn over it",
+        PdfHiddenReasons.SoftMasked => "possibly hidden by a soft mask",
+        _ => "hidden for another reason"
+    };
+
+    /// <summary>
+    ///     Reports a plain note naming the pages whose text a limit cut short.
+    /// </summary>
+    /// <param name="sink">The sink to report through.</param>
+    /// <param name="truncatedPageIndexes">The zero-based indexes of the pages PdfKit flagged as truncated.</param>
+    /// <param name="selectedPages">The number of pages the extraction walked.</param>
+    /// <remarks>
+    ///     A page the layout analysis could not read to the end still contributes the text found
+    ///     before the limit, so the output looks complete while missing the rest of the page.
+    ///     Nothing is reported when no page was truncated. Side effect: records a note on the sink.
+    /// </remarks>
+    private static void ReportTruncatedPagesNote(IExtractionSink sink, SortedSet<int> truncatedPageIndexes, int selectedPages)
+    {
+        if (truncatedPageIndexes.Count == 0)
         {
-            return false;
+            return;
         }
 
-        markdown.Append(normalized).Append("\n\n");
-        return true;
+        var named = string.Join(
+            ", ",
+            truncatedPageIndexes.Take(MaxNamedPages).Select(index => (index + 1).ToString(CultureInfo.InvariantCulture)));
+        var pageList = truncatedPageIndexes.Count > MaxNamedPages ? $"{named}, and others" : named;
+
+        sink.ReportNote(new ExtractionNote(
+            $"The text of {truncatedPageIndexes.Count.ToString(CultureInfo.InvariantCulture)} of "
+            + $"{selectedPages.ToString(CultureInfo.InvariantCulture)} selected pages was cut short by a "
+            + $"text-extraction limit (pages {pageList}); only the text found before the limit is included."));
     }
 
     /// <summary>
-    ///     Collapses a block's internal whitespace into single spaces and trims it.
+    ///     Reads the visible text of a page's blocks and tallies the hidden text it leaves out.
     /// </summary>
-    /// <param name="text">The text to normalize, which may be <see langword="null"/>.</param>
-    /// <returns>The normalized text, which may be empty.</returns>
     /// <remarks>
-    ///     A block's line breaks come from the page's physical layout, not from the author's
-    ///     paragraphing, so preserving them would encode page geometry into the markdown. Pure.
+    ///     One instance per page, because whether invisible text is kept depends on the page (an OCR
+    ///     layer) and the tally feeds that page's note. Under PdfKit's hidden-text marking a word is
+    ///     either wholly hidden or wholly visible, so hidden text is left out word by word, which
+    ///     also keeps the visible words of a block that mixes both. Not thread-safe.
     /// </remarks>
-    private static string Normalize(string? text)
+    private sealed class PageTextReader
     {
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return string.Empty;
-        }
+        /// <summary>Whether the page's text is an OCR layer whose invisible text is kept.</summary>
+        private readonly bool _isOcrLayer;
 
-        var builder = new StringBuilder(text.Length);
-        var pendingSpace = false;
-        foreach (var character in text)
+        /// <summary>The hidden characters left out, by single reason, in reason order.</summary>
+        private readonly SortedDictionary<PdfHiddenReasons, int> _hiddenByReason = [];
+
+        /// <summary>
+        ///     Initializes a new instance of the <see cref="PageTextReader"/> class.
+        /// </summary>
+        /// <param name="page">The page whose blocks are read.</param>
+        /// <remarks>Reads only the page's content kind.</remarks>
+        public PageTextReader(PdfLayoutPage page) =>
+            _isOcrLayer = page.ContentKind == PdfLayoutContentKind.OcrLayer;
+
+        /// <summary>Gets the number of hidden characters left out so far.</summary>
+        /// <remarks>A character hidden for several reasons is counted once here and once per reason in the breakdown.</remarks>
+        public int HiddenCharacterCount { get; private set; }
+
+        /// <summary>Gets the hidden characters left out so far, by single reason, in reason order.</summary>
+        public IReadOnlyDictionary<PdfHiddenReasons, int> HiddenCharactersByReason => _hiddenByReason;
+
+        /// <summary>
+        ///     Reads blocks as one line of visible text.
+        /// </summary>
+        /// <param name="blocks">The blocks to read, in reading order.</param>
+        /// <returns>Their visible text joined with spaces, whitespace collapsed; empty when none is visible.</returns>
+        /// <remarks>Side effect: tallies the hidden characters left out.</remarks>
+        public string VisibleText(IReadOnlyList<PdfLayoutBlock> blocks) =>
+            Collapse(string.Join(" ", blocks.Select(BlockText)));
+
+        /// <summary>
+        ///     Reads one block's visible text.
+        /// </summary>
+        /// <param name="block">The block to read.</param>
+        /// <returns>The block's visible text, its lines separated by whitespace.</returns>
+        /// <remarks>
+        ///     A block with nothing left out is read whole; a block with a hidden word is rebuilt
+        ///     from its visible words. Side effect: tallies.
+        /// </remarks>
+        private string BlockText(PdfLayoutBlock block)
         {
-            if (char.IsWhiteSpace(character))
+            if (!block.IsHidden || IsKept(block.HiddenReasons))
             {
-                pendingSpace = builder.Length > 0;
-                continue;
+                return block.Text;
             }
 
-            if (pendingSpace)
-            {
-                builder.Append(' ');
-                pendingSpace = false;
-            }
-
-            builder.Append(character);
+            return string.Join(" ", block.Lines.Select(LineText).Where(text => text.Length > 0));
         }
 
-        return builder.ToString();
+        /// <summary>
+        ///     Rebuilds one line from its visible words.
+        /// </summary>
+        /// <param name="line">The line to read.</param>
+        /// <returns>The visible words, separated as the line separates them.</returns>
+        /// <remarks>
+        ///     The separator before each word is taken from the line's own text — one space, or none
+        ///     for words that touch — so a line without hidden words reads exactly as PdfKit joins it.
+        ///     Side effect: tallies the words left out.
+        /// </remarks>
+        private string LineText(PdfLayoutLine line)
+        {
+            var source = line.Text;
+            var builder = new StringBuilder(source.Length);
+            var position = 0;
+            foreach (var word in line.Words)
+            {
+                var start = word.Text.Length > 0 ? source.IndexOf(word.Text, position, StringComparison.Ordinal) : -1;
+                var separator = start >= position ? source[position..start] : " ";
+                if (start >= 0)
+                {
+                    position = start + word.Text.Length;
+                }
+
+                if (word.IsHidden && !IsKept(word.HiddenReasons))
+                {
+                    Tally(word);
+                    continue;
+                }
+
+                if (builder.Length > 0)
+                {
+                    builder.Append(separator.Length == 0 ? string.Empty : " ");
+                }
+
+                builder.Append(word.Text);
+            }
+
+            return builder.ToString();
+        }
+
+        /// <summary>
+        ///     Decides whether text hidden for the given reasons is kept.
+        /// </summary>
+        /// <param name="reasons">The reasons the text is hidden.</param>
+        /// <returns><see langword="true"/> only on an OCR-layer page for text hidden for the OCR layer's own reasons.</returns>
+        /// <remarks>Pure.</remarks>
+        private bool IsKept(PdfHiddenReasons reasons) =>
+            _isOcrLayer && reasons != PdfHiddenReasons.None && (reasons & ~OcrLayerReasons) == PdfHiddenReasons.None;
+
+        /// <summary>
+        ///     Counts the hidden characters of a word left out.
+        /// </summary>
+        /// <param name="word">The word left out.</param>
+        /// <remarks>Explicit spaces are not counted. Side effect: updates the tally.</remarks>
+        private void Tally(PdfLayoutWord word)
+        {
+            foreach (var letter in word.Letters)
+            {
+                if (!letter.IsHidden || (letter.Text is { } text && string.IsNullOrWhiteSpace(text)))
+                {
+                    continue;
+                }
+
+                HiddenCharacterCount++;
+                foreach (var reason in SingleReasons(letter.HiddenReasons))
+                {
+                    _hiddenByReason[reason] = _hiddenByReason.GetValueOrDefault(reason) + 1;
+                }
+            }
+        }
+
+        /// <summary>
+        ///     Collapses whitespace into single spaces and trims the text.
+        /// </summary>
+        /// <param name="text">The text to collapse, which may be <see langword="null"/>.</param>
+        /// <returns>The collapsed text, which may be empty.</returns>
+        /// <remarks>
+        ///     A block's line breaks come from the page's physical layout, not from the author's
+        ///     paragraphing, so preserving them would encode page geometry into the markdown. Pure.
+        /// </remarks>
+        private static string Collapse(string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return string.Empty;
+            }
+
+            var builder = new StringBuilder(text.Length);
+            var pendingSpace = false;
+            foreach (var character in text)
+            {
+                if (char.IsWhiteSpace(character))
+                {
+                    pendingSpace = builder.Length > 0;
+                    continue;
+                }
+
+                if (pendingSpace)
+                {
+                    builder.Append(' ');
+                    pendingSpace = false;
+                }
+
+                builder.Append(character);
+            }
+
+            return builder.ToString();
+        }
+
+        /// <summary>
+        ///     Splits a combination of hidden reasons into its single flags.
+        /// </summary>
+        /// <param name="reasons">The combination.</param>
+        /// <returns>Each single flag set in <paramref name="reasons"/>, lowest first.</returns>
+        /// <remarks>Pure.</remarks>
+        private static IEnumerable<PdfHiddenReasons> SingleReasons(PdfHiddenReasons reasons)
+        {
+            var remaining = (long)reasons;
+            while (remaining != 0)
+            {
+                var lowest = remaining & -remaining;
+                yield return (PdfHiddenReasons)lowest;
+                remaining &= ~lowest;
+            }
+        }
     }
-}
 
-/// <summary>
-///     The text structures appended for one page.
-/// </summary>
-/// <param name="HeadingCount">The number of markdown headings appended for the page.</param>
-/// <param name="ParagraphCount">The number of markdown paragraphs appended for the page.</param>
-/// <remarks>
-///     Returned from <see cref="PdfTextExtractor.AppendPageText"/> so the caller can report the
-///     document inventory from the same walk that rendered the markdown, rather than re-parsing the
-///     output. Immutable and thread-safe.
-/// </remarks>
-internal readonly record struct PageTextCounts(int HeadingCount, int ParagraphCount)
-{
-    /// <summary>The zero-count instance used for a page that contributed no text.</summary>
-    /// <remarks>Named once so a "no text" result states its intent rather than constructing zeros inline.</remarks>
-    public static PageTextCounts Empty { get; } = new(0, 0);
+    /// <summary>
+    ///     The counts gathered while the document's pages are rendered.
+    /// </summary>
+    /// <remarks>Not thread-safe; lives for one call of <see cref="Extract"/>.</remarks>
+    private sealed class DocumentTally
+    {
+        /// <summary>Gets or sets the number of headings written.</summary>
+        public int HeadingCount { get; set; }
+
+        /// <summary>Gets or sets the number of paragraphs written.</summary>
+        public int ParagraphCount { get; set; }
+
+        /// <summary>Gets the zero-based indexes of the pages a text limit cut short, in page order.</summary>
+        public SortedSet<int> TruncatedPageIndexes { get; } = [];
+
+        /// <summary>
+        ///     Builds the result of the rendering.
+        /// </summary>
+        /// <param name="markdown">The rendered markdown.</param>
+        /// <returns>The result.</returns>
+        /// <remarks>Pure.</remarks>
+        public PdfTextResult ToResult(string markdown) => new(markdown, HeadingCount, ParagraphCount);
+    }
 }
 
 /// <summary>

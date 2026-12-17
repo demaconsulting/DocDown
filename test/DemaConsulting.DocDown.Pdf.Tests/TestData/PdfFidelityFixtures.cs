@@ -95,6 +95,167 @@ public static class PdfFidelityFixtures
         return document.ToArray();
     }
 
+    /// <summary>The word <see cref="WithWhiteOnWhiteText"/> paints white inside a visible line.</summary>
+    public const string WhiteWordInLine = "Whitewashed";
+
+    /// <summary>The line <see cref="WithWhiteOnWhiteText"/> paints entirely white.</summary>
+    public const string WhiteLine = "Concealed paragraph about salaries";
+
+    /// <summary>The line <see cref="WithClippedText"/> draws outside the clipping path.</summary>
+    public const string ClippedLine = "Clipped sentence about bonuses outside the visible area";
+
+    /// <summary>The line <see cref="WithHiddenLayerText"/> draws in an optional-content layer that is off.</summary>
+    public const string HiddenLayerLine = "Draft remark about budgets lives in a switched off layer";
+
+    /// <summary>The first line of the OCR layer <see cref="WithOcrLayer"/> draws invisibly over its scan.</summary>
+    public const string OcrLayerLine = "Recognized invoice number 4711 for Acme";
+
+    /// <summary>The 8x8 opaque PNG the image fixtures embed.</summary>
+    private const string PngBase64 =
+        "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAF0lEQVR4nGNkYGhQYGDARCwgAhsYnBIAaG8CXsbfrCgAAAAASUVORK5CYII=";
+
+    /// <summary>
+    ///     Builds a one-page PDF with a white word inside a visible line, a line painted entirely
+    ///     white, and a closing visible line.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The white-on-white case: nothing is painted behind the text, so white text is the color
+    ///     of the page and PdfKit marks it hidden for that reason. The white word shares its line
+    ///     (and so its block) with visible words, which is why hidden text must be left out word by
+    ///     word rather than block by block.
+    /// </remarks>
+    public static byte[] WithWhiteOnWhiteText() => Build("DocDown White Text", content =>
+    {
+        content.BeginText().SetFont(PdfStandardFont.Helvetica, 12).MoveText(40, 700)
+            .ShowText("Visible words before ")
+            .SetFillColor(PdfColor.White).ShowText(WhiteWordInLine)
+            .SetFillColor(PdfColor.Black).ShowText(" and visible words after.")
+            .EndText();
+        content.BeginText().SetFont(PdfStandardFont.Helvetica, 12).MoveText(40, 640)
+            .SetFillColor(PdfColor.White).ShowText(WhiteLine).SetFillColor(PdfColor.Black)
+            .EndText();
+        ShowText(content, "The closing line is visible.", 12, 40, 580);
+    });
+
+    /// <summary>
+    ///     Builds a one-page PDF with a visible line and a line drawn outside the clipping path.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>The clipped-text case: the clip is a 10-point square at the page corner, so the line shows nowhere.</remarks>
+    public static byte[] WithClippedText() => Build("DocDown Clipped Text", content =>
+    {
+        ShowText(content, "The quick brown fox jumps over the lazy dog.", 12, 40, 700);
+        content.SaveState().Rectangle(0, 0, 10, 10).Clip().EndPath();
+        ShowText(content, ClippedLine, 12, 40, 500);
+        content.RestoreState();
+    });
+
+    /// <summary>
+    ///     Builds a one-page PDF shaped like a scanned page with an OCR text layer: a full-page image
+    ///     with lines of text drawn invisibly over it.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     Every letter is drawn in text rendering mode 3, so PdfKit classifies the page as an OCR
+    ///     layer; that invisible text is the page's only text and must be kept.
+    /// </remarks>
+    public static byte[] WithOcrLayer() => Build("DocDown Ocr Layer", content =>
+    {
+        content.DrawImage(PdfImage.FromPng(PngBytes()), 20, 20, 555, 800);
+        string[] lines = [OcrLayerLine, "Total amount due 120 euros", "Payable within thirty days"];
+        for (var index = 0; index < lines.Length; index++)
+        {
+            content.BeginText().SetFont(PdfStandardFont.Helvetica, 12)
+                .SetTextRenderingMode(PdfTextRenderingMode.Invisible)
+                .MoveText(60, 700 - (index * 20)).ShowText(lines[index]).EndText();
+        }
+    });
+
+    /// <summary>
+    ///     Builds a one-page PDF with a visible line and a line inside an optional-content layer
+    ///     that is off.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The hidden-layer case: the catalog declares one optional-content group whose default
+    ///     state is off, and the second line is drawn inside <c>/OC /OC1 BDC … EMC</c>.
+    /// </remarks>
+    public static byte[] WithHiddenLayerText()
+    {
+        using var document = NewDocument("DocDown Hidden Layer");
+        var page = document.AddPage(PdfPageSize.A4);
+        var group = document.AddObject(new PdfDictionary
+        {
+            ["Type"] = PdfName.Of("OCG"),
+            ["Name"] = PdfString.FromText("Draft notes")
+        });
+        document.Catalog["OCProperties"] = new PdfDictionary
+        {
+            ["OCGs"] = new PdfArray([group]),
+            ["D"] = new PdfDictionary
+            {
+                ["ON"] = new PdfArray([]),
+                ["OFF"] = new PdfArray([group])
+            }
+        };
+        page.Resources["Font"] = new PdfDictionary { ["F1"] = Helvetica(document) };
+        page.Resources["Properties"] = new PdfDictionary { ["OC1"] = group };
+        page.SetContent(Encoding.ASCII.GetBytes(
+            "BT /F1 12 Tf 40 700 Td (The quick brown fox jumps over the lazy dog.) Tj ET\n"
+            + $"/OC /OC1 BDC BT /F1 12 Tf 40 640 Td ({HiddenLayerLine}) Tj ET EMC\n"));
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Gets the PNG the image fixtures embed.
+    /// </summary>
+    /// <returns>A fresh copy of the PNG bytes.</returns>
+    /// <remarks>Pure apart from the allocation.</remarks>
+    public static byte[] PngBytes() => Convert.FromBase64String(PngBase64);
+
+    /// <summary>
+    ///     Adds a plain Helvetica font.
+    /// </summary>
+    /// <param name="document">The document to add the font to.</param>
+    /// <returns>The reference of the font dictionary.</returns>
+    /// <remarks>Side effect: adds the font object.</remarks>
+    private static PdfReference Helvetica(PdfDocument document) => document.AddObject(new PdfDictionary
+    {
+        ["Type"] = PdfName.Of("Font"),
+        ["Subtype"] = PdfName.Of("Type1"),
+        ["BaseFont"] = PdfName.Of("Helvetica"),
+        ["Encoding"] = PdfName.Of("WinAnsiEncoding")
+    });
+
+    /// <summary>
+    ///     Builds a one-page A4 document with fixed metadata from a content-drawing callback.
+    /// </summary>
+    /// <param name="title">The document title to record.</param>
+    /// <param name="draw">Draws the page content; the content stream is finished after it returns.</param>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>Shared by the single-page fixtures so each one states only what it draws.</remarks>
+    private static byte[] Build(string title, Action<PdfContentBuilder> draw)
+    {
+        using var document = NewDocument(title);
+        var content = document.AddPage(PdfPageSize.A4).BeginContent();
+        draw(content);
+        content.Finish();
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Draws one line of Helvetica text.
+    /// </summary>
+    /// <param name="content">The content stream to draw into.</param>
+    /// <param name="text">The text to draw.</param>
+    /// <param name="size">The font size in points.</param>
+    /// <param name="x">The x coordinate of the baseline start, in points.</param>
+    /// <param name="y">The y coordinate of the baseline, in points.</param>
+    /// <remarks>Uses a standard-14 font so no font program is embedded. Side effect: draws.</remarks>
+    private static void ShowText(PdfContentBuilder content, string text, double size, double x, double y) =>
+        content.BeginText().SetFont(PdfStandardFont.Helvetica, size).MoveText(x, y).ShowText(text).EndText();
+
     /// <summary>
     ///     Creates a new document with fixed metadata.
     /// </summary>

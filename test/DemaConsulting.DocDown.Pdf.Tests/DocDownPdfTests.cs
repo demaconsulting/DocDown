@@ -592,10 +592,11 @@ public class DocDownPdfTests
     }
 
     /// <summary>
-    ///     Proves a scanned PDF with no text layer still produces image-backed output without notes.
+    ///     Proves a scanned PDF with no text layer still produces image-backed output, with a note
+    ///     saying the page is a scanned image and DocDown performs no OCR.
     /// </summary>
     [Fact]
-    public async Task DocDownPdf_Extract_ScannedPdfWithNoTextLayer_ProducesImageBackedOutput()
+    public async Task DocDownPdf_Extract_ScannedPdfWithNoTextLayer_ProducesImageBackedOutputWithScannedPageNote()
     {
         // Arrange: a document whose only page is a full-page image and carries no glyphs
         using var temp = new TempScratch();
@@ -612,10 +613,108 @@ public class DocDownPdfTests
         Assert.Contains("<!-- docdown:page 1 -->", content, StringComparison.Ordinal);
         Assert.Contains("](images/", content, StringComparison.Ordinal);
         Assert.DoesNotContain("quick brown fox", content, StringComparison.Ordinal);
-        Assert.Empty(result.Notes);
+
+        // Assert: one note says why the page has no text, and the summary carries it
+        var note = Assert.Single(result.Notes).Message;
+        Assert.Equal(
+            "Page 1 appears to be a scanned image with no text layer; DocDown performs no OCR, so content.md has no text for this page.",
+            note);
+        var summary = await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct);
+        Assert.Contains("DocDown performs no OCR", Normalize(summary), StringComparison.Ordinal);
 
         // Assert: the page's embedded image is still extracted, so the run remains useful
         Assert.Single(Directory.GetFiles(Path.Join(scratch, "images")));
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves white-on-white text is left out of content.md, with one page note counting the
+    ///     characters by reason.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_WhiteOnWhiteText_OmitsItAndNotesCountByReason()
+    {
+        // Arrange: a page with a white word in a visible line and an all-white line
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "white.pdf", PdfFidelityFixtures.WithWhiteOnWhiteText());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the visible text survives and the hidden text does not
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains("Visible words before and visible words after.", content, StringComparison.Ordinal);
+        Assert.DoesNotContain(PdfFidelityFixtures.WhiteWordInLine, content, StringComparison.Ordinal);
+
+        // Assert: one note counts the hidden characters by reason
+        Assert.Equal(
+            "Page 1: 42 hidden characters were left out of content.md (same color as the background: 42).",
+            Assert.Single(result.Notes).Message);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves hidden text — white, clipped, in a layer that is off, or drawn invisibly on a text
+    ///     page — is quoted in no artifact of the scratch folder.
+    /// </summary>
+    [Theory]
+    [InlineData("white")]
+    [InlineData("clipped")]
+    [InlineData("layer")]
+    public async Task DocDownPdf_Extract_HiddenText_IsQuotedInNoArtifact(string scenario)
+    {
+        // Arrange: a page carrying a distinctive hidden token
+        var (bytes, token) = scenario switch
+        {
+            "white" => (PdfFidelityFixtures.WithWhiteOnWhiteText(), PdfFidelityFixtures.WhiteWordInLine),
+            "clipped" => (PdfFidelityFixtures.WithClippedText(), "bonuses"),
+            _ => (PdfFidelityFixtures.WithHiddenLayerText(), "budgets")
+        };
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "hidden.pdf", bytes);
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the token appears in no file the extraction wrote, and in no note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        foreach (var file in Directory.GetFiles(scratch, "*", SearchOption.AllDirectories)
+                     .Where(path => path.EndsWith(".md", StringComparison.Ordinal)
+                                    || path.EndsWith(".txt", StringComparison.Ordinal)
+                                    || path.EndsWith(".json", StringComparison.Ordinal)))
+        {
+            Assert.DoesNotContain(token, await File.ReadAllTextAsync(file, Ct), StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain(result.Notes, note => note.Message.Contains(token, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Proves the invisible OCR text layer of a scanned page is kept as its text, with a note.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextWithNote()
+    {
+        // Arrange: a full-page image with an invisible OCR text layer
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "ocr.pdf", PdfFidelityFixtures.WithOcrLayer());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the layer's text is in content.md, and one note says where it came from
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfFidelityFixtures.OcrLayerLine, content, StringComparison.Ordinal);
+        Assert.Contains(
+            "invisible OCR text layer over a scanned image; its accuracy depends on that OCR",
+            Assert.Single(result.Notes).Message,
+            StringComparison.Ordinal);
         ContractAssert.LayoutPresent(scratch);
     }
 

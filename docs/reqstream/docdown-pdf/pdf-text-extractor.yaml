@@ -99,3 +99,59 @@ sections:
             tests:
               - PdfTextExtractor_Extract_PageWithNoGlyphs_YieldsZeroTextCounts
               - PdfTextExtractor_Extract_NoPages_ProducesZeroCountsAndNoMarkers
+
+          - id: DocDownPdf-PdfTextExtractor-OmitsHiddenText
+            title: >-
+              PdfTextExtractor shall leave out of the markdown, word by word, every word PdfKit marks as
+              hidden, except on a page whose text is an OCR layer.
+            justification: |
+              Under PdfKit's hidden-text marking a word is wholly hidden or wholly visible, and a white
+              word can share a line with visible ones. Filtering per word keeps the visible words of a
+              mixed block while leaving out exactly what a reader cannot see.
+            children:
+              - DocDown-OTS-PdfKitLayout-HiddenText
+            tests:
+              - PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndNotesCountByReason
+              - PdfTextExtractor_Extract_ClippedText_OmitsItWithPageNote
+              - PdfTextExtractor_Extract_HiddenLayerText_OmitsItWithPageNote
+              - PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItWithPageNote
+
+          - id: DocDownPdf-PdfTextExtractor-NotesHiddenTextByReason
+            title: >-
+              PdfTextExtractor shall record, for each page with hidden text left out, one plain note
+              counting the characters left out, in total and by reason, without quoting them.
+            justification: |
+              The omission must be observable without reintroducing the hidden text, so the note
+              carries counts and plain-language reasons only.
+            children:
+              - DocDown-OTS-PdfKitLayout-HiddenText
+            tests:
+              - PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndNotesCountByReason
+              - PdfTextExtractor_Extract_ClippedText_OmitsItWithPageNote
+              - PdfTextExtractor_Extract_HiddenLayerText_OmitsItWithPageNote
+              - PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItWithPageNote
+
+          - id: DocDownPdf-PdfTextExtractor-KeepsOcrLayerText
+            title: >-
+              PdfTextExtractor shall keep, on a page PdfKit classifies as an OCR layer, the text hidden
+              only because it is drawn invisibly or covered by the scan, and record a plain note that the
+              page's text comes from an invisible OCR layer.
+            justification: |
+              That layer is the scanned page's only text. Any other hidden text on the page is still
+              left out, so the exception covers exactly the OCR layer.
+            children:
+              - DocDown-OTS-PdfKitLayout-ContentKind
+            tests:
+              - PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextWithNote
+
+          - id: DocDownPdf-PdfTextExtractor-NotesScannedPages
+            title: >-
+              PdfTextExtractor shall record, for each page PdfKit classifies as an image with no text,
+              a plain note that the page appears to be a scanned image with no text layer and that DocDown
+              performs no OCR.
+            justification: |
+              An empty page in content.md would otherwise leave a reader to guess whether text was lost.
+            children:
+              - DocDown-OTS-PdfKitLayout-ContentKind
+            tests:
+              - PdfTextExtractor_Extract_ScannedPageWithoutTextLayer_NotesNoOcr

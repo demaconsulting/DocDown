@@ -60,3 +60,31 @@ sections:
             tests:
               - PdfTextExtractor_Extract_TaggedHeadings_RendersMarkdownHeadingsAtDeclaredLevel
               - PdfTextExtractor_Extract_UntaggedDocument_EmitsParagraphsWithoutInventedHeadings
+
+          - id: DocDown-OTS-PdfKitLayout-HiddenText
+            title: >-
+              PdfKit.Layout shall, when hidden text is marked, keep hidden letters with their reasons and
+              mark each word and block that holds them, never mixing hidden and visible letters in a word.
+            justification: |
+              Hidden text is left out word by word and counted by reason, which needs the marking to be
+              per word and the reasons per letter.
+            tags: [ots]
+            tests:
+              - PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndNotesCountByReason
+              - PdfTextExtractor_Extract_ClippedText_OmitsItWithPageNote
+              - PdfTextExtractor_Extract_HiddenLayerText_OmitsItWithPageNote
+              - PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItWithPageNote
+              - DocDownPdf_Extract_WhiteOnWhiteText_OmitsItAndNotesCountByReason
+
+          - id: DocDown-OTS-PdfKitLayout-ContentKind
+            title: >-
+              PdfKit.Layout shall classify each page as text, an OCR layer over a scan, an image with no
+              text, or empty.
+            justification: |
+              The OCR-layer exception to hidden text and the scanned-page note both rest on this
+              classification.
+            tags: [ots]
+            tests:
+              - PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextWithNote
+              - PdfTextExtractor_Extract_ScannedPageWithoutTextLayer_NotesNoOcr
+              - DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextWithNote

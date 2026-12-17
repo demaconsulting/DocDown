@@ -255,10 +255,11 @@ public class PdfDocumentExtractorTests
     }
 
     /// <summary>
-    ///     Proves a text-free scanned document still writes image-backed content and reports zero text counts.
+    ///     Proves a text-free scanned document still writes image-backed content, reports zero text
+    ///     counts, and notes that the page is a scanned image with no text layer.
     /// </summary>
     [Fact]
-    public async Task PdfDocumentExtractor_ExtractAsync_NoTextLayer_WritesImageBackedContentWithZeroTextCounts()
+    public async Task PdfDocumentExtractor_ExtractAsync_NoTextLayer_WritesImageBackedContentWithZeroTextCountsAndScannedPageNote()
     {
         // Arrange: a purely graphical page carrying no glyphs at all
         var sink = new RecordingSink();
@@ -272,7 +273,8 @@ public class PdfDocumentExtractorTests
         Assert.Contains("<!-- docdown:page 1 -->", content, StringComparison.Ordinal);
         Assert.Contains("](images/0001-image.png)", content, StringComparison.Ordinal);
         Assert.DoesNotContain("quick brown fox", content, StringComparison.Ordinal);
-        Assert.Empty(sink.Notes);
+        var note = Assert.Single(sink.Notes).Message;
+        Assert.StartsWith("Page 1 appears to be a scanned image with no text layer", note, StringComparison.Ordinal);
         Assert.Collection(
             sink.ContentFeatures,
             feature =>

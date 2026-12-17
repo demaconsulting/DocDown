@@ -21,8 +21,21 @@
 # required a degradation state and explicit no-text-layer gap. It is superseded, not satisfied,
 # because DocDown now reports what it extracted and where and makes no acceptability judgment.
 # Text-free PDFs are replaced by produced output plus factual counts, covered by
-# DocDownPdf-ScannedPdfProducesImageBackedOutput and
+# DocDownPdf-ScannedPagesUseNote and
 # DocDownPdf-PdfDocumentExtractor-ReportsContentInventory.
+#
+# SUPERSEDED REQUIREMENT: DocDownPdf-ScannedPdfProducesImageBackedOutput
+# required a scanned PDF to produce page markers and extracted images without any note. It is
+# superseded, not satisfied, because DocDown now states plainly, in one note per page, that a page
+# appears to be a scanned image with no text layer and that DocDown performs no OCR, so the empty
+# page is explained rather than left for the reader to infer. The page markers and the extracted
+# images are unchanged. The replacement is DocDownPdf-ScannedPagesUseNote.
+#
+# FIDELITY CHANGE: content.md now holds the text a reader of the page sees. Hidden text (white on
+# white, clipped away, in a layer that is off, drawn invisibly on an ordinary page, and the like),
+# which earlier releases wrote like any other text, is left out and counted in a note
+# (DocDownPdf-HiddenTextOmittedWithNote), except the invisible OCR layer of a scanned page, which
+# is kept with a note (DocDownPdf-OcrLayerTextKeptWithNote).
 #
 # SUPERSEDED REQUIREMENT: DocDownPdf-EmptyDocument
 # required an explicit empty-document gap. It is superseded, not satisfied, because DocDown now
@@ -303,21 +316,62 @@ sections:
         tests:
           - DocDownPdf_Extract_PagesRequested_ProducesPlainNoteAndNoRenderedPages
 
-      - id: DocDownPdf-ScannedPdfProducesImageBackedOutput
+      - id: DocDownPdf-ScannedPagesUseNote
         title: >-
-          The system shall produce page markers and extracted images for a scanned PDF without adding
-          an extraction note merely because the page carried no glyphs.
+          The system shall record, for each page that appears to be a scanned image with no text
+          layer, a plain note saying so and that DocDown performs no OCR, and shall still write the
+          page's marker and extract its images.
         tags: [system]
         justification: |
-          A scanned page may have no text layer and still contain useful content in its embedded
-          image. Reporting that outcome through the extracted content and inventory, rather than as a
-          defect judgment, keeps the record factual.
+          A scanned page without a text layer yields no text, and a page marker followed by nothing
+          but an image link leaves a reader guessing whether text was lost. Naming the condition,
+          and that no OCR is attempted, explains the empty page factually while the page image keeps
+          the content available.
         children:
-          - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
+          - DocDownPdf-PdfTextExtractor-NotesScannedPages
           - DocDownPdf-PdfTextExtractor-ReportsZeroTextCounts
           - DocDownPdf-PdfTextExtractor-LinksImages
+          - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
+          - DocDown-OTS-PdfKitLayout-ContentKind
         tests:
-          - DocDownPdf_Extract_ScannedPdfWithNoTextLayer_ProducesImageBackedOutput
+          - DocDownPdf_Extract_ScannedPdfWithNoTextLayer_ProducesImageBackedOutputWithScannedPageNote
+
+      - id: DocDownPdf-HiddenTextOmittedWithNote
+        title: >-
+          The system shall leave text a reader of the page cannot see out of the content document, and
+          record for each page with such text one plain note counting the characters left out by
+          reason, without quoting them anywhere.
+        tags: [system]
+        justification: |
+          Text painted white on white, clipped away, placed in a layer that is off, or drawn
+          invisibly on an ordinary page is not what the page says to a reader, and it is a known way
+          to plant instructions for a language model that a human never sees. Leaving it out keeps
+          content.md faithful to the visible page; counting it by reason keeps the omission
+          observable; never quoting it keeps the hidden text out of every artifact.
+        children:
+          - DocDownPdf-PdfTextExtractor-OmitsHiddenText
+          - DocDownPdf-PdfTextExtractor-NotesHiddenTextByReason
+          - DocDown-OTS-PdfKitLayout-HiddenText
+        tests:
+          - DocDownPdf_Extract_WhiteOnWhiteText_OmitsItAndNotesCountByReason
+          - DocDownPdf_Extract_HiddenText_IsQuotedInNoArtifact
+
+      - id: DocDownPdf-OcrLayerTextKeptWithNote
+        title: >-
+          The system shall keep the invisible OCR text layer of a scanned page as that page's text,
+          and record a plain note that the page's text comes from that layer and is only as accurate
+          as its OCR.
+        tags: [system]
+        justification: |
+          A scanned page whose producer ran OCR carries its recognized text as an invisible layer, and
+          that layer is the page's only text. Omitting it as hidden text would lose the page; keeping
+          it without comment would present recognition output as if it were the document's own text.
+        children:
+          - DocDownPdf-PdfTextExtractor-KeepsOcrLayerText
+          - DocDown-OTS-PdfKitLayout-ContentKind
+          - DocDown-OTS-PdfKitLayout-HiddenText
+        tests:
+          - DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextWithNote
 
       - id: DocDownPdf-EmptyDocumentReportsZeroCountInventory
         title: >-
