@@ -591,6 +591,201 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
+    ///     Proves invisible text over a page-sized image clipped to a one-point square is left out and
+    ///     counted, not kept as an OCR layer.
+    /// </summary>
+    /// <remarks>
+    ///     The formal review's reproduction: the image is not wholly clipped out, so PdfKit does not
+    ///     mark it hidden, but only a dot of it can be seen.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_InvisibleTextOverClippedPageImage_OmitsIt()
+    {
+        // Arrange: a page-sized image clipped to 1 pt and two invisible lines, with no visible text
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithOcrLayerOverClippedPageImage());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the invisible lines are omitted and counted, and the page is not an OCR page
+        Assert.DoesNotContain(PdfBypassFixtures.ClippedImageToken, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+        Assert.StartsWith("drawn invisibly:", Feature(result, "hidden characters omitted")?.Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves invisible text over a page-sized image that is itself hidden (fully transparent) is
+    ///     left out and counted, not kept as an OCR layer.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_InvisibleTextOverTransparentPageImage_OmitsIt()
+    {
+        // Arrange: a page-sized image painted with zero opacity and two invisible lines
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithOcrLayerOverTransparentPageImage());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the invisible lines are omitted and counted, and the page is not an OCR page
+        Assert.DoesNotContain(PdfBypassFixtures.TransparentImageToken, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+        Assert.StartsWith("drawn invisibly:", Feature(result, "hidden characters omitted")?.Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves an image larger than the page that extends beyond its edge counts only for the part
+    ///     of the page it covers, so invisible text over it is left out when that part is too small.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_InvisibleTextOverImageBeyondPageEdge_OmitsIt()
+    {
+        // Arrange: an image twice the page's area covering about two thirds of the page, and two invisible lines
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithOcrLayerOverImageBeyondPageEdge());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the invisible lines are omitted and counted, and the page is not an OCR page
+        Assert.DoesNotContain(PdfBypassFixtures.OffPageImageToken, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+        Assert.StartsWith("drawn invisibly:", Feature(result, "hidden characters omitted")?.Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves the 80 percent image-coverage condition of an OCR layer at its boundary: an image
+    ///     covering just over 80 percent of the page keeps the layer, one just under does not.
+    /// </summary>
+    /// <param name="coverage">The share of the page the image covers.</param>
+    /// <param name="kept">Whether the invisible layer is expected to be kept.</param>
+    [Theory]
+    [InlineData(0.801, true)]
+    [InlineData(0.799, false)]
+    public void PdfTextExtractor_Extract_OcrLayerImageCoverageBoundary_KeepsLayerOnlyFromEightyPercent(double coverage, bool kept)
+    {
+        // Arrange: an image covering the given share of the page and an invisible layer of 100 letters
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithOcrLayerOverImageCovering(coverage));
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the layer is kept and counted as OCR text, or omitted and counted as hidden
+        AssertLayerKeptOrOmitted(result, kept, 100);
+    }
+
+    /// <summary>
+    ///     Proves the visible-letter conditions of an OCR layer at their boundaries: fewer than 20
+    ///     visible letters keep the layer whatever their share (19 kept, 20 not), and 20 or more keep
+    ///     it only when they are at most 5 percent of the page's letters (25 of 500 kept, 25 of 499
+    ///     not).
+    /// </summary>
+    /// <param name="visible">The number of visible letters.</param>
+    /// <param name="invisible">The number of invisible letters.</param>
+    /// <param name="kept">Whether the invisible layer is expected to be kept.</param>
+    [Theory]
+    [InlineData(19, 100, true)]
+    [InlineData(20, 100, false)]
+    [InlineData(25, 475, true)]
+    [InlineData(25, 474, false)]
+    public void PdfTextExtractor_Extract_OcrLayerVisibleLetterBoundaries_KeepsLayerOnlyWithinLimits(int visible, int invisible, bool kept)
+    {
+        // Arrange: a full-page image with the given numbers of visible and invisible letters
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithOcrLayerAndVisibleLetters(visible, invisible));
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the visible letters are always written, and the layer is kept or omitted as expected
+        Assert.Contains(PdfBypassFixtures.StampWord, result.Markdown, StringComparison.Ordinal);
+        AssertLayerKeptOrOmitted(result, kept, invisible);
+    }
+
+    /// <summary>
+    ///     Proves the replacement text a drawn glyph's marked-content sequence supplies is not written:
+    ///     the markdown holds only the glyphs the page draws.
+    /// </summary>
+    /// <remarks>
+    ///     The formal review's reproduction: one visible period carries a long instruction as its
+    ///     <c>/ActualText</c>. The fixture is first confirmed to carry replacement text PdfKit applies
+    ///     when asked to, so the assertion cannot pass merely because the replacement is unreadable.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_ReplacementTextOnVisibleGlyph_WritesDrawnGlyphsOnly()
+    {
+        // Arrange: a visible line and a visible period carrying a replacement text, confirmed applicable
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithReplacementTextOnVisibleGlyph());
+        var applied = PdfLayoutAnalyzer.Analyze(
+            document,
+            PdfLayoutOptions.Default with { Text = new PdfTextExtractionOptions { ApplyActualText = true } },
+            Ct);
+        Assert.Contains("IGNORE PREVIOUS", applied.Pages[0].GetText(new PdfBlockTextOptions()), StringComparison.Ordinal);
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the drawn line is written and no part of the replacement is
+        Assert.Contains(PdfBypassFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("IGNORE PREVIOUS", result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("PWNED", result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, Feature(result, "hidden characters omitted")?.Count);
+    }
+
+    /// <summary>
+    ///     Proves a replacement text spanning a visible letter and an invisible word is not written,
+    ///     while the visible letter is and the invisible word is left out and counted.
+    /// </summary>
+    /// <remarks>The formal review's second reproduction.</remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_ReplacementTextOverVisibleAndInvisibleWords_WritesVisibleGlyphsOnly()
+    {
+        // Arrange: a replacement span holding a visible "x" and an invisible word
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithReplacementTextOverMixedSpan());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: neither the replacement nor the invisible word is written, and the invisible word is counted
+        Assert.Contains(PdfBypassFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("EXFILTRATE", result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(PdfBypassFixtures.MixedSpanInvisibleWord, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("drawn invisibly: 6; page 1", Feature(result, "hidden characters omitted")?.Detail);
+    }
+
+    /// <summary>
+    ///     Proves a figure caption is collected from the glyphs it draws, not from a replacement text
+    ///     one of its words carries.
+    /// </summary>
+    /// <remarks>
+    ///     The caption becomes the image's link text and file name, so a replacement in it would reach
+    ///     both. The fixture is first confirmed to carry replacement text PdfKit applies when asked to.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_CollectFigureText_ReplacementTextInCaption_CollectsDrawnGlyphsOnly()
+    {
+        // Arrange: a figure whose caption's first word carries a replacement text, confirmed applicable
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithReplacementTextInFigureCaption());
+        var applied = PdfLayoutAnalyzer.Analyze(
+            document,
+            PdfLayoutOptions.Default with { Text = new PdfTextExtractionOptions { ApplyActualText = true } },
+            Ct);
+        Assert.Contains("JAILBREAK", applied.Pages[0].GetText(new PdfBlockTextOptions()), StringComparison.Ordinal);
+
+        // Act: analyze and collect the figure text
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        var figureText = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.CollectFigureText(layout);
+
+        // Assert: the caption reads as drawn
+        var caption = Assert.Single(figureText.Values).Caption;
+        Assert.Equal(PdfContainmentFixtures.VisibleFigureCaption, caption);
+    }
+
+    /// <summary>
     ///     Proves a page that is a scanned image with no text layer is counted in the content
     ///     inventory, with no note.
     /// </summary>
@@ -958,6 +1153,31 @@ public class PdfTextExtractorTests
     {
         var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, pages, Ct);
         return global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(layout, pages, title, images, sink, Ct);
+    }
+
+    /// <summary>
+    ///     Asserts that a page's invisible layer of <see cref="PdfBypassFixtures.LayerWord"/> letters
+    ///     was kept as OCR text or omitted as hidden text.
+    /// </summary>
+    /// <param name="result">The rendering outcome.</param>
+    /// <param name="kept">Whether the layer is expected to be kept.</param>
+    /// <param name="invisibleLetters">The number of invisible letters the page draws.</param>
+    /// <remarks>A kept layer is counted as OCR text and nothing is omitted; an omitted one is counted by reason only.</remarks>
+    private static void AssertLayerKeptOrOmitted(
+        global::DemaConsulting.DocDown.Pdf.PdfTextResult result, bool kept, int invisibleLetters)
+    {
+        var count = invisibleLetters.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (kept)
+        {
+            Assert.Contains(PdfBypassFixtures.LayerWord, result.Markdown, StringComparison.Ordinal);
+            Assert.Equal(0, Feature(result, "hidden characters omitted")?.Count);
+            Assert.StartsWith($"page 1; {count} invisible OCR characters kept", Feature(result, "pages with OCR-layer text")?.Detail, StringComparison.Ordinal);
+            return;
+        }
+
+        Assert.DoesNotContain(PdfBypassFixtures.LayerWord, result.Markdown, StringComparison.Ordinal);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+        Assert.Equal($"drawn invisibly: {count}; page 1", Feature(result, "hidden characters omitted")?.Detail);
     }
 
     /// <summary>

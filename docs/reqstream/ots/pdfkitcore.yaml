@@ -231,16 +231,21 @@ sections:
 
           - id: DocDown-OTS-PdfKitCore-ImageBounds
             title: >-
-              PdfKit.Core shall report, for each image a page draws, its bounds on the displayed page and
-              whether a reader can see it.
+              PdfKit.Core shall report, for each image a page draws, its bounds on the displayed page,
+              the fraction of those bounds inside the clip and the crop box, and whether a reader can see
+              it.
             justification: |
-              DemaConsulting.DocDown.Pdf keeps a page's invisible text as an OCR layer only when one
-              visible image covers most of the page; a page-sized image is a page background rather than
-              a layout figure, so its bounds and visibility come from the page's image listing.
+              DemaConsulting.DocDown.Pdf keeps a page's invisible text as an OCR layer only when the
+              visible part of one image covers most of the page; a page-sized image is a page background
+              rather than a layout figure, so its bounds, visible fraction, and visibility come from the
+              page's image listing.
             tags: [ots]
             tests:
               - PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt
               - PdfTextExtractor_Extract_InvisibleTextOverSmallImage_OmitsIt
+              - PdfTextExtractor_Extract_InvisibleTextOverClippedPageImage_OmitsIt
+              - PdfTextExtractor_Extract_InvisibleTextOverTransparentPageImage_OmitsIt
+              - PdfTextExtractor_Extract_InvisibleTextOverImageBeyondPageEdge_OmitsIt
               - DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt
 
           - id: DocDown-OTS-PdfKitCore-TextNormalization

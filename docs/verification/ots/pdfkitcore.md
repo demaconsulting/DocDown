@@ -246,13 +246,19 @@ the figure's caption is found under the listed image's key and describes it. Evi
 
 **Tests**: `PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt`,
 `PdfTextExtractor_Extract_InvisibleTextOverSmallImage_OmitsIt`,
+`PdfTextExtractor_Extract_InvisibleTextOverClippedPageImage_OmitsIt`,
+`PdfTextExtractor_Extract_InvisibleTextOverTransparentPageImage_OmitsIt`,
+`PdfTextExtractor_Extract_InvisibleTextOverImageBeyondPageEdge_OmitsIt`,
 `DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt`
 
-DocDown keeps a page's invisible text as an OCR layer only when the image listing reports one visible image covering
-at least 80 percent of the displayed page. A full-page image under an invisible text layer is reported with bounds
-that cover the page, so its OCR layer is kept and counted, at the unit and system level; an image covering about half
-of the page is reported with bounds short of that, so the invisible text over it is left out. Evidence for
-`DocDown-OTS-PdfKitCore-ImageBounds`.
+DocDown keeps a page's invisible text as an OCR layer only when the image listing reports one visible image whose
+visible part covers at least 80 percent of the displayed page. A full-page image under an invisible text layer is
+reported with bounds that cover the page, so its OCR layer is kept and counted, at the unit and system level; an image
+covering about half of the page is reported with bounds short of that, so the invisible text over it is left out. A
+page-sized image clipped to a one-point square is reported with a visible fraction near zero, a page-sized image
+painted with zero opacity is reported hidden, and an image twice the page's area extending beyond its edge is
+reported with bounds that cover only two thirds of the page, so the invisible text over each is left out. Evidence
+for `DocDown-OTS-PdfKitCore-ImageBounds`.
 
 #### Text normalization
 

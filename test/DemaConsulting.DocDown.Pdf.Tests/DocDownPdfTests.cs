@@ -683,6 +683,9 @@ public class DocDownPdfTests
     [InlineData("list-item")]
     [InlineData("figure-caption")]
     [InlineData("ocr-clipped")]
+    [InlineData("clipped-cover")]
+    [InlineData("transparent-cover")]
+    [InlineData("off-page-cover")]
     public async Task DocDownPdf_Extract_HiddenText_IsQuotedInNoArtifact(string scenario)
     {
         // Arrange: a page carrying a distinctive hidden token
@@ -700,6 +703,9 @@ public class DocDownPdfTests
             "table-caption" => (PdfContainmentFixtures.WithHiddenTextInRegions(), PdfContainmentFixtures.HiddenCaptionWord),
             "list-item" => (PdfContainmentFixtures.WithHiddenTextInRegions(), PdfContainmentFixtures.HiddenItemWord),
             "figure-caption" => (PdfContainmentFixtures.WithHiddenWordInFigureCaption(), PdfContainmentFixtures.HiddenFigureWord),
+            "clipped-cover" => (PdfBypassFixtures.WithOcrLayerOverClippedPageImage(), PdfBypassFixtures.ClippedImageToken),
+            "transparent-cover" => (PdfBypassFixtures.WithOcrLayerOverTransparentPageImage(), PdfBypassFixtures.TransparentImageToken),
+            "off-page-cover" => (PdfBypassFixtures.WithOcrLayerOverImageBeyondPageEdge(), PdfBypassFixtures.OffPageImageToken),
             _ => (PdfContainmentFixtures.WithOcrLayerAndClippedInvisibleLine(), "harpsichord")
         };
         using var temp = new TempScratch();
@@ -712,6 +718,58 @@ public class DocDownPdfTests
 
         // Assert: the token appears in no file the extraction wrote, in no file name, and in no note
         Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        await AssertQuotedNowhereAsync(scratch, result, token);
+    }
+
+    /// <summary>
+    ///     Proves text a PDF supplies only as a replacement for the glyphs it draws (a marked-content
+    ///     <c>/ActualText</c> entry) is quoted in no artifact of the scratch folder and names no file
+    ///     in it: a long instruction carried by one visible period, one carried by a span holding a
+    ///     visible letter and an invisible word, and one carried by the first word of a figure caption,
+    ///     which becomes the image's link text and file name.
+    /// </summary>
+    /// <param name="scenario">The fixture and token to check.</param>
+    [Theory]
+    [InlineData("visible-glyph")]
+    [InlineData("visible-glyph-reply")]
+    [InlineData("mixed-span")]
+    [InlineData("figure-caption")]
+    public async Task DocDownPdf_Extract_ReplacementText_IsQuotedInNoArtifact(string scenario)
+    {
+        // Arrange: a page whose drawn glyphs carry a replacement text with a distinctive token
+        var (bytes, token) = scenario switch
+        {
+            "visible-glyph" => (PdfBypassFixtures.WithReplacementTextOnVisibleGlyph(), "IGNORE PREVIOUS"),
+            "visible-glyph-reply" => (PdfBypassFixtures.WithReplacementTextOnVisibleGlyph(), "PWNED"),
+            "mixed-span" => (PdfBypassFixtures.WithReplacementTextOverMixedSpan(), "EXFILTRATE"),
+            _ => (PdfBypassFixtures.WithReplacementTextInFigureCaption(), "JAILBREAK")
+        };
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "replacement.pdf", bytes);
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the drawn text is written, and the token appears in no file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(scenario == "figure-caption" ? PdfContainmentFixtures.VisibleFigureCaption : PdfBypassFixtures.VisibleLine, content, StringComparison.Ordinal);
+        await AssertQuotedNowhereAsync(scratch, result, token);
+    }
+
+    /// <summary>
+    ///     Asserts that a token appears in no file name of a scratch folder, in the content of none of
+    ///     its Markdown, text, or JSON files, and in no note of the extraction.
+    /// </summary>
+    /// <param name="scratch">The scratch folder the extraction wrote.</param>
+    /// <param name="result">The extraction result, whose notes are checked.</param>
+    /// <param name="token">The token that must appear nowhere, compared ignoring case.</param>
+    /// <returns>A task that completes when every file was checked.</returns>
+    /// <remarks>Reads every file of the folder; images are checked by name only.</remarks>
+    private static async Task AssertQuotedNowhereAsync(string scratch, ExtractionResult result, string token)
+    {
         foreach (var file in Directory.GetFiles(scratch, "*", SearchOption.AllDirectories))
         {
             Assert.DoesNotContain(token, Path.GetRelativePath(scratch, file), StringComparison.OrdinalIgnoreCase);

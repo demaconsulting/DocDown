@@ -83,6 +83,18 @@ outside the clip on a scanned OCR page is counted under both `drawn invisibly` a
 while the OCR layer is kept, so PdfKit reports every reason a letter is hidden, not only the first. Evidence for
 `DocDown-OTS-PdfKitLayout-HiddenText`.
 
+#### Word text is the drawn glyphs' text when replacement text is off
+
+**Tests**: `PdfTextExtractor_Extract_ReplacementTextOnVisibleGlyph_WritesDrawnGlyphsOnly`,
+`PdfTextExtractor_Extract_ReplacementTextOverVisibleAndInvisibleWords_WritesVisibleGlyphsOnly`,
+`PdfTextExtractor_CollectFigureText_ReplacementTextInCaption_CollectsDrawnGlyphsOnly`,
+`DocDownPdf_Extract_ReplacementText_IsQuotedInNoArtifact`
+
+The replacement texts of the visible-glyph and figure-caption fixtures are first confirmed to appear in the analysis's
+page text when replacement is applied; with it off, as DocDown analyzes, no word, block, or figure caption of any
+fixture holds any part of a replacement, and the drawn text is written. Evidence for
+`DocDown-OTS-PdfKitLayout-DrawnGlyphText`.
+
 #### Page content kinds
 
 **Tests**: `PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt`,

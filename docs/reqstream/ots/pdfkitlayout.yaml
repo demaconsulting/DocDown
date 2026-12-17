@@ -79,6 +79,21 @@ sections:
               - PdfTextExtractor_Extract_OcrLayerPageWithClippedInvisibleLine_KeepsLayerAndOmitsClippedLine
               - DocDownPdf_Extract_WhiteOnWhiteText_OmitsItAndCountsItByReason
 
+          - id: DocDown-OTS-PdfKitLayout-DrawnGlyphText
+            title: >-
+              PdfKit.Layout shall, when replacement text is not applied, give each word, line, and block
+              the text of the glyphs the page draws rather than a marked-content replacement text.
+            justification: |
+              DemaConsulting.DocDown.Pdf writes only text a page draws, and a replacement text is never
+              drawn; turning its application off must leave the replacement out of every text the
+              analysis builds, figure captions included.
+            tags: [ots]
+            tests:
+              - PdfTextExtractor_Extract_ReplacementTextOnVisibleGlyph_WritesDrawnGlyphsOnly
+              - PdfTextExtractor_Extract_ReplacementTextOverVisibleAndInvisibleWords_WritesVisibleGlyphsOnly
+              - PdfTextExtractor_CollectFigureText_ReplacementTextInCaption_CollectsDrawnGlyphsOnly
+              - DocDownPdf_Extract_ReplacementText_IsQuotedInNoArtifact
+
           - id: DocDown-OTS-PdfKitLayout-ContentKind
             title: >-
               PdfKit.Layout shall classify each page as text, an OCR layer (at least half of its letters

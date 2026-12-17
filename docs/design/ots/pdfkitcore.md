@@ -35,8 +35,8 @@ typed annotations, a raw-letter text extractor, and a document writer used to ge
 - `PdfImageExtractor.Extract(PdfPage, PdfImageExtractionOptions?, CancellationToken)`, and on each
   `PdfPageImage`: `Width`, `Height`, `Filters`, and `Location` (`PdfContentLocation.GetPath()`, the drawing
   operation that painted the image, which keys the image to the layout figure that reports the same location);
-  `DisplayBounds` and `IsHidden`, which `PdfTextExtractor` reads, with `PdfPage.DisplayWidth` and `DisplayHeight`, to
-  measure the visible image under a possible OCR layer;
+  `DisplayBounds`, `IsHidden`, and `VisibleFraction`, which `PdfTextExtractor` reads, with `PdfPage.DisplayWidth`
+  and `DisplayHeight`, to measure the visible part of the image under a possible OCR layer;
   the listed image and its document are handed to
   `CanvasNet.Pdf`'s image decoder, which reads the image's dictionary and stored data through them
 - `PdfPageImage.TryExportFile(out PdfExportedImage?, out string?, CancellationToken)` and the `PdfExportedImage` it

@@ -25,8 +25,10 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         from the page geometry otherwise.
 ///     </para>
 ///     <para>
-///         The markdown is the text a reader of the page sees. Text PdfKit marks as hidden (white
-///         on white, clipped away, in a layer that is off, drawn invisibly, and so on) is left out
+///         The markdown is the text a reader of the page sees: the text of the glyphs the page
+///         draws, never a replacement text the PDF supplies for them (<c>/ActualText</c>), which
+///         is not drawn. Text PdfKit marks as hidden (white on white, clipped away, in a layer
+///         that is off, drawn invisibly, and so on) is left out
 ///         word by word and counted, by reason, in the content inventory, without ever quoting it.
 ///         The one exception is the invisible OCR text layer of a scanned page, which is that page's
 ///         only text: it is kept only on a page that one image nearly covers and that carries almost
@@ -76,8 +78,9 @@ internal static class PdfTextExtractor
     private const PdfHiddenReasons OcrLayerReason = PdfHiddenReasons.InvisibleRenderMode;
 
     /// <summary>
-    ///     The smallest share of the page's visible area (its crop box, as displayed) that one image
-    ///     must cover for the page to count as a scanned page whose invisible text can be kept.
+    ///     The smallest share of the page's visible area (its crop box, as displayed) that the visible
+    ///     part of one image must cover for the page to count as a scanned page whose invisible text
+    ///     can be kept.
     /// </summary>
     /// <remarks>
     ///     A scanner writes the whole page as one image, so a genuine scan covers nearly all of it;
@@ -127,7 +130,14 @@ internal static class PdfTextExtractor
     ///         The text-extraction options mark hidden text rather than drop it, so this unit can
     ///         leave it out word by word, count it, and keep the OCR layer of a scanned page;
     ///         invisible text is therefore extracted. Annotation appearance text is not mixed into
-    ///         the body. The ligature and normalization options are set to the same choices
+    ///         the body. Replacement text (a marked-content <c>/ActualText</c> entry) is not applied,
+    ///         so every word, line, and block holds the text of the glyphs the page actually draws:
+    ///         a replacement is supplied text that is never drawn, and one visible glyph can carry a
+    ///         replacement of any length, which would put text no reader of the page sees into the
+    ///         paragraphs, captions, cells, image link text, and file names while every letter it
+    ///         stands for counts as visible. A glyph whose own text a replacement would have repaired
+    ///         is then written as it decodes, and one with no Unicode text is stated in the
+    ///         unmapped-glyph note. The ligature and normalization options are set to the same choices
     ///         <see cref="BlockTextOptions"/> applies, though only the page text PdfKit builds
     ///         directly honors them; the remaining limits and replacements are PdfKit's defaults,
     ///         stated here.
@@ -159,7 +169,7 @@ internal static class PdfTextExtractor
             HiddenText = PdfHiddenTextHandling.Mark,
             IncludeInvisibleText = true,
             AnnotationAppearances = PdfAnnotationAppearanceKinds.None,
-            ApplyActualText = true,
+            ApplyActualText = false,
             ExpandLigatures = true,
             UnicodeNormalization = PdfUnicodeNormalization.NFC,
             MinimumVisibleFontSize = 1,
@@ -614,17 +624,33 @@ internal static class PdfTextExtractor
     }
 
     /// <summary>
-    ///     Measures the largest share of a page's visible area that one visible drawn image covers.
+    ///     Measures the largest share of a page's visible area that the visible part of one drawn
+    ///     image covers.
     /// </summary>
     /// <param name="page">The page to measure.</param>
     /// <param name="cancellationToken">A token to observe for cancellation; it is passed into the image listing.</param>
-    /// <returns>The share, from 0 to 1, of the displayed page (its crop box) the largest visible image covers.</returns>
+    /// <returns>
+    ///     The share, from 0 to 1, of the displayed page (its crop box) the visible part of the largest
+    ///     visible image covers.
+    /// </returns>
     /// <remarks>
-    ///     PdfKit's layout analysis sets a page-sized image apart as a page background rather than a
-    ///     figure, so the page's drawn images are listed here directly. A hidden image (clipped out,
-    ///     transparent, in a layer that is off) does not count, and each image is clipped to the
-    ///     displayed page first, so an image drawn beyond the page edges counts only for the part of
-    ///     the page it covers. Pure apart from reading the page.
+    ///     <para>
+    ///         PdfKit's layout analysis sets a page-sized image apart as a page background rather than
+    ///         a figure, so the page's drawn images are listed here directly. An image PdfKit marks as
+    ///         hidden for any reason (clipped out entirely, outside the crop box, transparent, in a
+    ///         layer that is off, covered by later content) does not count.
+    ///     </para>
+    ///     <para>
+    ///         A visible image counts only for the part a reader can see. Its display bounds are first
+    ///         clipped to the displayed page, so an image drawn beyond the page edges counts only for
+    ///         the part of the page it covers. Its whole area is then weighted by
+    ///         <see cref="PdfPageImage.VisibleFraction"/>, the share of its bounds inside both the clip
+    ///         and the crop box, so a page-sized image clipped to a small square counts only for that
+    ///         square; PdfKit marks such an image hidden only when nothing of it is inside the clip.
+    ///         The smaller of the two areas is used, because the visible fraction already leaves out
+    ///         the part beyond the crop box and the clipped bounds alone ignore the clip. Pure apart
+    ///         from reading the page.
+    ///     </para>
     /// </remarks>
     private static double LargestImageCoverage(PdfPage page, CancellationToken cancellationToken)
     {
@@ -638,17 +664,24 @@ internal static class PdfTextExtractor
         var largest = 0.0;
         foreach (var image in PdfKitImageExtractor.Extract(page, null, cancellationToken))
         {
+            // A hidden image shows a reader nothing, so it is not a scan whatever its size
             if (image.IsHidden || image.DisplayBounds is not { } bounds)
             {
                 continue;
             }
 
+            // The part of the image's bounds on the displayed page
             var width = Math.Min(bounds.Right, pageWidth) - Math.Max(bounds.X, 0);
             var height = Math.Min(bounds.Bottom, pageHeight) - Math.Max(bounds.Y, 0);
-            if (width > 0 && height > 0)
+            if (width <= 0 || height <= 0)
             {
-                largest = Math.Max(largest, width * height / (pageWidth * pageHeight));
+                continue;
             }
+
+            // The part a reader can see: no more than the share of the image inside the clip and crop box
+            var onPage = width * height;
+            var visible = Math.Clamp(image.VisibleFraction, 0, 1) * bounds.Width * bounds.Height;
+            largest = Math.Max(largest, Math.Min(onPage, visible) / (pageWidth * pageHeight));
         }
 
         return largest;
@@ -742,7 +775,7 @@ internal static class PdfTextExtractor
     ///         Invisible text is kept only on a page that is shaped like a scan with an OCR layer, and
     ///         every condition must hold, because invisible text on any other page is the shape of a
     ///         planted instruction: PdfKit classifies the page as an OCR layer (at least half of its
-    ///         letters are invisible); one drawn image covers at least
+    ///         letters are invisible); the visible part of one drawn image covers at least
     ///         <see cref="OcrPageMinImageCoverage"/> of the page; and the page's visible letters are
     ///         fewer than <see cref="OcrPageVisibleLetterAllowance"/> or at most
     ///         <see cref="OcrPageMaxVisibleLetterShare"/> of its letters. Even then, only a word

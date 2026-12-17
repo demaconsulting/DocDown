@@ -19,7 +19,8 @@ it is the layout companion of `PdfKit.Core`, is fully managed with no dependency
   `GeometricRegions` (`PdfGeometricRegionOptions.Default` with ruled tables, whitespace tables, and lists detected),
   `HonorArtifacts` (`true`), `IncludeImages` (`true`), `MaxLettersPerPage` (250 000), `Words`, `Lines`, `Blocks`,
   `Figures`, `ReadingOrder`, and `HeadersFooters` (each at its `Default`), `PageIndexes`, and `Text`: a
-  `PdfTextExtractionOptions` (from `PdfKit.Core`) with `HiddenText = Mark` and every other text option stated
+  `PdfTextExtractionOptions` (from `PdfKit.Core`) with `HiddenText = Mark`, `ApplyActualText = false`, and every
+  other text option stated
 - `PdfBlockTextOptions` (`LineBreaks = false`, `Dehyphenate = true`, `ExpandLigatures = true`,
   `UnicodeNormalization = NFC`) through `PdfLayoutBlock.GetText`
 - `PdfLayoutDocument.Pages` and `Issues`; `PdfLayoutPage.PageIndex`, `Items`, `Blocks`, `Regions`, `Figures`,
@@ -36,7 +37,9 @@ it is the layout companion of `PdfKit.Core`, is fully managed with no dependency
 
 The options are pinned explicitly so that DocDown's content contract is stated in DocDown's code rather than inherited
 from a library default: hidden text is marked (so it can be left out word by word, counted, and kept on a page shaped
-like a scan), `/Artifact` content and repeating headers, footers, page numbers, and margin text become decorations
+like a scan), replacement text (`/ActualText`) is not applied (so every word holds the text of the glyphs the page
+draws, and a replacement that is never drawn reaches no output), `/Artifact` content and repeating headers, footers,
+page numbers, and margin text become decorations
 that are left out, images become figures whose captions and alternate descriptions describe them, and tables and
 lists come from tags and from ruling lines, aligned columns, and list labels. `ContentKind == OcrLayer` is one of the
 conditions for keeping invisible text, never the only one: it needs only that half of a page's letters be invisible,

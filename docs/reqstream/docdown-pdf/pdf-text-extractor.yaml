@@ -145,16 +145,18 @@ sections:
           - id: DocDownPdf-PdfTextExtractor-KeepsOcrLayerText
             title: >-
               PdfTextExtractor shall keep invisible text only on a page that PdfKit classifies as an OCR
-              layer, that one visible image covers for at least 80 percent of its displayed area, and
-              whose visible letters are fewer than 20 or at most 5 percent of its letters; only a word
-              whose sole hidden reason is the invisible rendering mode is kept, and the page and the
-              characters kept are counted for the content inventory.
+              layer, whose displayed area is covered for at least 80 percent by the part of one visible
+              image a reader can see, and whose visible letters are fewer than 20 or at most 5 percent of
+              its letters; only a word whose sole hidden reason is the invisible rendering mode is kept,
+              and the page and the characters kept are counted for the content inventory.
             justification: |
               A scanned page's OCR layer is its only text, so omitting it would lose the page. PdfKit's
               classification alone needs only that most letters be invisible, which a planted
               instruction beside one visible line satisfies; requiring a page-sized image under the text
-              and no meaningful visible text beside it confines the exception to a scan. Text hidden for
-              any further reason on such a page is still left out.
+              and no meaningful visible text beside it confines the exception to a scan. An image that
+              is hidden, clipped to a small area, or mostly beyond the page edge shows a reader little or
+              nothing, so only its visible part counts. Text hidden for any further reason on such a
+              page is still left out.
             children:
               - DocDown-OTS-PdfKitLayout-ContentKind
               - DocDown-OTS-PdfKitCore-ImageBounds
@@ -164,6 +166,28 @@ sections:
               - PdfTextExtractor_Extract_InvisibleTextOverSmallImage_OmitsIt
               - PdfTextExtractor_Extract_InvisibleTextBesideVisibleParagraphOnScan_OmitsIt
               - PdfTextExtractor_Extract_OcrLayerPageWithClippedInvisibleLine_KeepsLayerAndOmitsClippedLine
+              - PdfTextExtractor_Extract_InvisibleTextOverClippedPageImage_OmitsIt
+              - PdfTextExtractor_Extract_InvisibleTextOverTransparentPageImage_OmitsIt
+              - PdfTextExtractor_Extract_InvisibleTextOverImageBeyondPageEdge_OmitsIt
+              - PdfTextExtractor_Extract_OcrLayerImageCoverageBoundary_KeepsLayerOnlyFromEightyPercent
+              - PdfTextExtractor_Extract_OcrLayerVisibleLetterBoundaries_KeepsLayerOnlyWithinLimits
+
+          - id: DocDownPdf-PdfTextExtractor-WritesDrawnGlyphText
+            title: >-
+              PdfTextExtractor shall build the text of paragraphs, headings, table cells, table captions,
+              list items, and figure captions from the glyphs the page draws, so that text supplied only
+              as a replacement for drawn glyphs appears in none of them.
+            justification: |
+              A replacement text (/ActualText) is never drawn, and one visible glyph can carry a
+              replacement of any length, so applying it would carry text no reader sees into the
+              markdown, and through a figure caption into an image's link text and file name, while
+              every letter it stands for counts as visible and no hidden-text count reveals it.
+            children:
+              - DocDown-OTS-PdfKitLayout-DrawnGlyphText
+            tests:
+              - PdfTextExtractor_Extract_ReplacementTextOnVisibleGlyph_WritesDrawnGlyphsOnly
+              - PdfTextExtractor_Extract_ReplacementTextOverVisibleAndInvisibleWords_WritesVisibleGlyphsOnly
+              - PdfTextExtractor_CollectFigureText_ReplacementTextInCaption_CollectsDrawnGlyphsOnly
 
           - id: DocDownPdf-PdfTextExtractor-CountsPagesWithoutTextLayer
             title: >-

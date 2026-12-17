@@ -147,12 +147,21 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   `content.md`, not in an image's link text, file name, or manifest description, not in a note
   (PdfKit's messages are never quoted, in issue notes, the repair note, or the page-loss explanation,
   because they can echo document text), and not in the summary or manifest.
+- **Drawn glyphs only, never replacement text.** A PDF can attach replacement text to the glyphs of a marked-content
+  span (`/ActualText`); the replacement is never drawn, and one visible glyph can carry a replacement of any length.
+  PdfKit's replacement is therefore turned off for the layout analysis (`ApplyActualText = false`), so the text of
+  every paragraph, heading, table cell, table caption, list item, and figure caption, and so of every image link text,
+  file name, and manifest description taken from a caption, is the text of the glyphs the page draws. A glyph whose
+  own text a replacement would have repaired is written as it decodes, and one with no Unicode text is stated in the
+  unmapped-glyph note.
 - **OCR-layer exception, narrowed.** PdfKit classifies a page as an OCR layer when at least half of its
   letters are invisible, which needs no image: a planted instruction beside one visible line satisfies
   it. Invisible text is therefore kept only when every condition holds: PdfKit classifies the page as
-  an OCR layer; one visible image the page draws covers at least 80 percent of the displayed page
+  an OCR layer; the visible part of one image the page draws covers at least 80 percent of the displayed page
   (`OcrPageMinImageCoverage`), measured from PdfKit.Core's image listing because PdfKit.Layout sets a
-  page-sized image apart as a background rather than a figure; and the page's visible letters are fewer
+  page-sized image apart as a background rather than a figure (an image PdfKit marks hidden does not count, and a
+  visible one counts only for its bounds on the page weighted by the share of it inside the clip, so a page-sized
+  image clipped to a dot covers almost nothing); and the page's visible letters are fewer
   than 20 (`OcrPageVisibleLetterAllowance`) or at most 5 percent of its letters
   (`OcrPageMaxVisibleLetterShare`). Even then only a word whose sole hidden reason is the invisible
   rendering mode is kept; text hidden for any further reason is omitted and counted. The kept pages and
@@ -166,6 +175,11 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   can become the image's link text, part of its file name, and its manifest description. It is not
   hidden page content, so it is not filtered; a hostile document could place instructions in it, and
   this exposure is accepted and stated in the user guide.
+- **The document title is declared metadata (accepted risk).** The title the document information dictionary
+  declares (`/Title`) is never drawn on a page either. It is the document's own name for itself, reported in
+  `metadata.json` like every declared field, and it heads `content.md` as its level-one heading so the content
+  document is self-identifying. It is not page content, so it is not filtered; a hostile document could place
+  instructions in it, and, like an alternate description, this exposure is accepted and stated in the user guide.
 - **Honest omission and degradation.** Every deliberately left-out or degraded piece of content is
   stated: page decorations, hidden characters, pages without a text layer, pages with OCR-layer text,
   and private-use characters as content-inventory counts for the document; flattened table cells (the

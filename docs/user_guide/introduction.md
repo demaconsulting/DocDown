@@ -479,7 +479,8 @@ for.
   marker of the page it is on. Ligatures such as "ﬁ" are expanded, a word hyphenated at a line end is
   joined, and the text is normalized (Unicode form C), keeping superscripts and similar characters.
   Chinese, Japanese, and Korean text drawn with a font that relies on a predefined character map is
-  read too.
+  read too. The text is always the text of the glyphs the page draws: replacement text a PDF attaches
+  to drawn glyphs (`/ActualText`) is never drawn, so DocDown never writes it.
 - **Headings** — the headings a tagged PDF declares, at their declared level; a level deeper than
   six is written at level six, the deepest Markdown has. An untagged PDF gets no headings: the PDF
   reader offers no heading signal for it, and DocDown does not guess one from font size.
@@ -502,7 +503,10 @@ for.
   is the author's own description of the image, used as the Word backend uses a picture's
   description. DocDown does not filter it, so a document can put text there that no reader of the
   page sees; treat an image description from an untrusted PDF with the same care as its text.
-- **Document metadata** — the title, author, and page count the document declares.
+- **Document metadata** — the title, author, and page count the document declares. The declared title
+  also heads `content.md` as its first heading. Like an alternate description, it is never drawn on a
+  page and DocDown does not filter it, so treat the title of an untrusted PDF with the same care as its
+  text.
 
 `content.md` holds the text a reader of the page sees, so some page content is deliberately left
 out. Leaving it out is a choice, not a failure, so it is counted in the content inventory of
@@ -513,8 +517,10 @@ out. Leaving it out is a choice, not a failure, so it is counted in the content 
   item, or a figure caption. Hidden text is a known way to plant content a person never sees. It is
   counted as `hidden characters omitted`, by reason and page; the count is always stated, so `0 hidden
   characters omitted` tells you none was found. The one exception is the invisible OCR text of a
-  scanned page, which is that page's only text. It is kept only when the page is one image covering
-  at least 80 percent of the page with almost no visible text (fewer than 20 visible letters, or at
+  scanned page, which is that page's only text. It is kept only when the page is one image whose
+  visible part covers at least 80 percent of the page (an image that is hidden, clipped to a small
+  area, or mostly off the page does not count) with almost no visible text (fewer than 20 visible
+  letters, or at
   most 5 percent of the page's letters), and only where being drawn invisibly is its only hidden
   reason; such pages are counted as `pages with OCR-layer text`, with the number of characters kept.
   Invisible text on any other page, such as invisible instructions beside a visible paragraph, is

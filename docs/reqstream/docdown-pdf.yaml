@@ -371,18 +371,21 @@ sections:
       - id: DocDownPdf-OcrLayerTextKeptAndCounted
         title: >-
           The system shall keep the invisible text of a page as that page's text only when the page
-          is shaped like a scan with an OCR layer — most of its letters are invisible, one image
-          covers at least 80 percent of its visible area, and its visible letters are fewer than 20 or
-          at most 5 percent of its letters — keeping only text whose sole hidden reason is the
-          invisible rendering mode, and shall count such pages and the characters kept in the content
-          inventory.
+          is shaped like a scan with an OCR layer — most of its letters are invisible, the part of one
+          image a reader can see covers at least 80 percent of its visible area, and its visible
+          letters are fewer than 20 or at most 5 percent of its letters — keeping only text whose sole
+          hidden reason is the invisible rendering mode, and shall count such pages and the characters
+          kept in the content inventory.
         tags: [system]
         justification: |
           A scanned page whose producer ran OCR carries its recognized text as an invisible layer,
           and that layer is the page's only text: omitting it would lose the page. Invisible text on
           any other page — beside meaningful visible text, or with no scanned image under it — is the
-          shape of a planted instruction and is omitted like any other hidden text. Counting the
-          kept pages and characters tells a reader the text is only as accurate as the OCR.
+          shape of a planted instruction and is omitted like any other hidden text. An image a reader
+          cannot see, or can see only a sliver of (clipped to a small area, transparent, or mostly
+          beyond the page edge), is not a scan, so only the part of the image a reader can see
+          counts. Counting the kept pages and characters tells a reader the text is only as accurate
+          as the OCR.
         children:
           - DocDownPdf-PdfTextExtractor-KeepsOcrLayerText
           - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
@@ -392,6 +395,26 @@ sections:
         tests:
           - DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt
           - DocDownPdf_Extract_HiddenText_IsQuotedInNoArtifact
+
+      - id: DocDownPdf-ReplacementTextNotWritten
+        title: >-
+          The system shall write the text of the glyphs a page draws, and text that a PDF supplies only
+          as a replacement for drawn glyphs shall not appear in any output — the content document,
+          summary.txt, manifest.json, metadata.json, image link text, image file names, or the notes.
+        tags: [system]
+        justification: |
+          A PDF can attach a replacement text (a marked-content /ActualText entry) to the glyphs it
+          draws. The replacement is never drawn, and one visible glyph can carry a replacement of any
+          length, so writing it would put text no reader of the page sees into the output while every
+          drawn letter counts as visible: the same way to plant instructions for a language model as
+          hidden text, and one no hidden-text count would reveal. Writing the drawn glyphs keeps the
+          output what a reader of the page sees; a glyph whose own text is missing is stated in the
+          unmapped-glyph note.
+        children:
+          - DocDownPdf-PdfTextExtractor-WritesDrawnGlyphText
+          - DocDown-OTS-PdfKitLayout-DrawnGlyphText
+        tests:
+          - DocDownPdf_Extract_ReplacementText_IsQuotedInNoArtifact
 
       - id: DocDownPdf-DecorationsOmittedAndCounted
         title: >-
