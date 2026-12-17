@@ -724,10 +724,13 @@ tests:
             - pattern: "**/runtimes/**"
               max: 0
             # The managed dependencies are shipped as plain assemblies in each framework folder:
-            # the PDF parser and its CJK CMap add-on, the SVG and chart renderers CanvasNet.Pptx draws slide graphics
-            # with, and the vectorized-arithmetic library CanvasNet depends on are named here so
+            # the PDF parser, its layout analysis, and its CJK CMap add-on, the SVG and chart renderers CanvasNet.Pptx
+            # draws slide graphics with, and the vectorized-arithmetic library CanvasNet depends on are named here so
             # the check above is proven against a package that really carries them.
             - pattern: "tools/*/any/DemaConsulting.PdfKit.Core.dll"
+              min: 2
+              max: 2
+            - pattern: "tools/*/any/DemaConsulting.PdfKit.Layout.dll"
               min: 2
               max: 2
             - pattern: "tools/*/any/DemaConsulting.PdfKit.CJK.dll"

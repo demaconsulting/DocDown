@@ -69,7 +69,7 @@ OTS items fall into two categories:
 | Open XML SDK | Office | Reads Word, Excel, and PowerPoint documents |
 | PdfKit.CJK | Pdf | Predefined CJK CMaps for CID fonts without a ToUnicode map |
 | PdfKit.Core | Pdf; Pdf rendering | Parses PDFs: pages, metadata, annotations, images |
-| PdfKit.Layout | Pdf | Words, blocks, reading order, and tagged headings |
+| PdfKit.Layout | Pdf | Reading order, headings, hidden text, tables, lists, figures, and decorations |
 | System.IO.Packaging | Office | Opens an Office document's OPC container |
 | System.Numerics.Tensors | Pdf; all rendering | Vector math CanvasNet uses; transitive, never called |
 | TestResults | Tool | Serializes docdown self-validation results to TRX and JUnit |

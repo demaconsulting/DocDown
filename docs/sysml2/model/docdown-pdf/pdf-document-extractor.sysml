@@ -18,4 +18,6 @@ package DocDownPdf_PdfDocumentExtractor {
     dependency PdfDocumentExtractor to PdfKitCore;
     // Registers the predefined CJK CMaps with PdfKit before any page is read
     dependency PdfDocumentExtractor to PdfKitCjk;
+    // Reads the layout analysis's issues to report them as notes
+    dependency PdfDocumentExtractor to PdfKitLayout;
 }

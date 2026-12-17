@@ -36,8 +36,9 @@ signature; the reflection test that guards `PdfKit.Core` covers it.
 noticeably larger. The inspection of the shipped tool package (`DocDownTool_Package_CarriesNoNativeAssets`), which
 carries it, checks nothing is under `runtimes/` and that the assembly is present.
 
-**Rendering.** `DemaConsulting.DocDown.Pdf.Rendering` does not register the CMaps itself; drawing a predefined-CMap
-font there relies on `PdfKit.Core`'s own discovery of the add-on when both packages are deployed together.
+**Rendering is out of scope.** `DemaConsulting.DocDown.Pdf.Rendering` neither references nor registers `PdfKit.CJK`.
+How a predefined-CMap font renders in a page image is outside this item's scope: no DocDown requirement covers it,
+no DocDown test verifies it, and DocDown does not rely on it.
 
 ### Licensing
 

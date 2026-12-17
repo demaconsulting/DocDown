@@ -206,8 +206,10 @@ The following runtime OTS items, shipped with the packages, are also covered:
   shipped to consumers rather than a build-time tool
 - **PdfKit.Core** — managed PDF parser, a runtime dependency of DemaConsulting.DocDown.Pdf and
   DemaConsulting.DocDown.Pdf.Rendering shipped to consumers rather than a build-time tool
-- **PdfKit.Layout** — managed PDF layout analysis (words, blocks, reading order, tagged headings), a
-  runtime dependency of DemaConsulting.DocDown.Pdf
+- **PdfKit.Layout** — managed PDF layout analysis (words, blocks, reading order, tagged headings,
+  hidden-text marks, page content kinds, tables, lists, and nested regions, figures with captions and
+  alternate descriptions, page decorations, paragraph continuations, cleaned block text, page
+  statistics, and analysis issues), a runtime dependency of DemaConsulting.DocDown.Pdf
 - **PdfKit.CJK** — predefined Chinese, Japanese, and Korean CMaps for PdfKit, a runtime dependency of
   DemaConsulting.DocDown.Pdf that lets it read CID fonts without a ToUnicode map
 - **System.IO.Packaging** — managed Open Packaging Conventions container reader, referenced and
@@ -280,7 +282,7 @@ subsystems; a larger set of supporting value, contract, and enumeration types �
 subsystem's design document rather than as separate units.
 
 DemaConsulting.DocDown.Pdf sits alongside DemaConsulting.DocDown.Core as the first real extraction backend. It
-is flat - five units, no subsystems - because it spans one architectural boundary, the PDF, rather
+is flat - seven units, no subsystems - because it spans one architectural boundary, the PDF, rather
 than several. It depends on DemaConsulting.DocDown.Core for the extraction contract, on the PdfKit OTS parser and
 layout analysis for PDF structure and text, and on CanvasNet.Pdf's image decoder for embedded images, and a host
 joins it to the engine with a single explicit registration call.
@@ -438,7 +440,7 @@ DemaConsulting.DocDown.Pdf/
 ├── PdfDocDownBuilderExtensions.cs   — Unit: the reflection-free AddPdf registration seam
 ├── PdfDocumentExtractor.cs          — Unit: orchestrates PDF extraction, content inventory, and notes
 ├── PdfImageExtractor.cs             — Unit: writes embedded images and records notes when one cannot be delivered
-├── PdfIssueNotes.cs                 — Unit: aggregates the PDF reader's issues into notes per page and code
+├── PdfIssueNotes.cs                 — Unit: aggregates the PDF reader's issues into one note per code
 ├── PdfRegionWriter.cs               — Unit: writes table and list regions as markdown tables and lists
 ├── PdfTextExtractor.cs              — Unit: renders the layout analysis into markdown in reading order
 

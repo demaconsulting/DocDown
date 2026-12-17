@@ -9,7 +9,7 @@ A backend gathers whatever a document offers about a picture — an authored alt
 drawing title, an adjacent caption, an embedded object name, the nearest heading, the media part name
 — and hands the set here; the selector ranks the candidates, discards empty and auto-generated names,
 and reports how confidently the chosen text describes the picture. Its single responsibility is the
-ranking-and-honesty decision, so every backend (Word, PowerPoint, Excel, and Visio) names images and
+ranking-and-honesty decision, so every backend (Word, PowerPoint, Excel, Visio, and PDF) names images and
 writes alt text the same way, and the decision that a heading may name a
 file but must never be asserted as a description lives in exactly one place.
 
@@ -71,6 +71,9 @@ candidates and `WordOpenXmlImageReader` appends the media-name fallback candidat
 and turns the result into an image reference's naming hint, alt text, and manifest description. The
 PowerPoint, Excel, and Visio image readers reach the same policy through `EmbeddedImage.Create`, which
 appends the media-name fallback, calls `Select`, and applies the same naming, alt-text, and description
-rules. The confidence tier is what makes the markdown writers assert alt text only for a `Descriptive`
-selection while still allowing a `Contextual` heading to seed the file name. See *WordOpenXmlReader
-Design* and *WordMarkdownWriter Design*.
+rules. In `DemaConsulting.DocDown.Pdf`, `PdfImageExtractor` offers the figure that draws an image: its
+alternate description (`/Alt`) as an authored description and its visible caption as a caption, calls `Select`,
+and uses `SourceName` for the manifest's description source. The confidence tier is what
+makes the markdown writers assert alt text only for a `Descriptive` selection while still allowing a `Contextual`
+heading to seed the file name. See *WordOpenXmlReader Design*, *WordMarkdownWriter Design*, and *PdfImageExtractor
+Design*.
