@@ -161,7 +161,9 @@ internal static class PdfTextExtractor
     ///         Tables and lists come from the tags of a tagged page and from ruling lines, aligned
     ///         whitespace, and list labels on an untagged one. <c>/Artifact</c> content is set apart
     ///         as decorations, and images become figures, so an image's link can be placed where the
-    ///         figure is read and its caption offered as its description. Every grouping, reading
+    ///         figure is read and its caption offered as its description. No heading level is
+    ///         inferred for an untagged page (<see cref="PdfLayoutOptions.InferHeadings"/> is off), so
+    ///         only the headings a tagged structure declares are written. Every grouping, reading
     ///         order, and header-and-footer option keeps PdfKit's stated default.
     ///     </para>
     ///     <para>
@@ -177,6 +179,9 @@ internal static class PdfTextExtractor
     ///         is then written as it decodes, and one with no Unicode text is stated in the
     ///         unmapped-glyph note. Glyphs smaller than <see cref="MinimumLegibleSize"/> on the page
     ///         are marked hidden, so text a reader sees only as a smudge is left out and counted.
+    ///         Text is not judged by its contrast with the background
+    ///         (<see cref="PdfTextExtractionOptions.MinimumContrast"/> is 1, which turns the check
+    ///         off); only text the same color as its background is marked hidden for its color.
     ///         The ligature and normalization options are set to the same choices
     ///         <see cref="BlockTextOptions"/> applies, though only the page text PdfKit builds
     ///         directly honors them; the remaining limits and replacements are PdfKit's defaults,
@@ -197,6 +202,7 @@ internal static class PdfTextExtractor
         },
         HonorArtifacts = true,
         IncludeImages = true,
+        InferHeadings = false,
         MaxLettersPerPage = 250_000,
         Words = PdfWordOptions.Default,
         Lines = PdfLineOptions.Default,
@@ -213,6 +219,7 @@ internal static class PdfTextExtractor
             ExpandLigatures = true,
             UnicodeNormalization = PdfUnicodeNormalization.NFC,
             MinimumVisibleFontSize = MinimumLegibleSize,
+            MinimumContrast = 1,
             UnmappedCharacter = UnmappedCharacter,
             OptionalContent = null,
             MaxIssues = 1000,

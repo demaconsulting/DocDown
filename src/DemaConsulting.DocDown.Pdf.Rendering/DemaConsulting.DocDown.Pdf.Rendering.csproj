@@ -81,15 +81,15 @@
          rendering packages share the DemaConsulting.CanvasNet dependency, and two different exact
          pins for the same package would make DemaConsulting.DocDown.Tool (which references both
          rendering packages) unrestorable with an NU1107 version conflict. -->
-    <PackageReference Include="DemaConsulting.CanvasNet.Pdf" Version="0.3.0-beta.4" />
-    <PackageReference Include="DemaConsulting.CanvasNet" Version="0.3.0-beta.4" />
+    <PackageReference Include="DemaConsulting.CanvasNet.Pdf" Version="0.3.0-beta.5" />
+    <PackageReference Include="DemaConsulting.CanvasNet" Version="0.3.0-beta.5" />
     <!-- DemaConsulting.PdfKit.Core is the managed PDF parser the page renderer opens a document
          with before handing it to CanvasNet.Pdf, and that supplies the page count. It is pinned to
          the same exact version as DemaConsulting.DocDown.Pdf's PdfKit.Core reference, which
          satisfies the minimum PdfKit.Core version CanvasNet.Pdf itself depends on, so the Tool's
          restore sees a single version. Fully managed with no native assets — see
          docs/design/ots/pdfkitcore.md. -->
-    <PackageReference Include="DemaConsulting.PdfKit.Core" Version="0.1.0-beta.10" />
+    <PackageReference Include="DemaConsulting.PdfKit.Core" Version="0.1.0-beta.11" />
   </ItemGroup>
 
   <!-- Build Tool Dependencies -->
@@ -97,9 +97,9 @@
     <!-- ApiMark runs as an MSBuild task after Build; it contributes no runtime assets, so
          PrivateAssets="All" keeps it out of this package's dependency graph. The version is
          pinned exactly, as PdfKit and DocumentFormat.OpenXml are, for restore determinism. -->
-    <PackageReference Include="DemaConsulting.ApiMark.MSBuild" Version="0.6.0-beta.3" PrivateAssets="All" />
+    <PackageReference Include="DemaConsulting.ApiMark.MSBuild" Version="0.6.2" PrivateAssets="All" />
     <PackageReference Include="Microsoft.Sbom.Targets" Version="4.1.13" PrivateAssets="All" />
-    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="11.0.100" PrivateAssets="All" />
+    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="11.0.101" PrivateAssets="All" />
   </ItemGroup>
 
   <!-- Code Analysis Dependencies -->
@@ -109,11 +109,11 @@
            in packages that consume this library.
          - IncludeAssets lists all asset types (including 'analyzers' and 'buildtransitive') to ensure
            Roslyn analyzers and MSBuild targets are fully activated during the build. -->
-    <PackageReference Include="Microsoft.CodeAnalysis.NetAnalyzers" Version="11.0.100">
+    <PackageReference Include="Microsoft.CodeAnalysis.NetAnalyzers" Version="11.0.101">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
-    <PackageReference Include="SonarAnalyzer.CSharp" Version="10.37.0.15768">
+    <PackageReference Include="SonarAnalyzer.CSharp" Version="10.38.0.16364">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
