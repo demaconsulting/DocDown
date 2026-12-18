@@ -49,5 +49,5 @@ What WAS extracted
 
 Could not read
 --------------
-  - 1 of 2 embedded images could not be decoded (JBIG2Decode (JBIG2Decode is not supported): 1); those images
-    were not written; affected items: page 1 image 2.
+  - 1 of 2 embedded images could not be decoded (JBIG2Decode (Invalid JBIG2 data: segment 1 has 294 data bytes;
+    the limit is 16): 1); those images were not written; affected items: page 1 image 2.
