@@ -130,16 +130,17 @@ sections:
 
           - id: DocDownPdf-PdfTextExtractor-OmitsHiddenText
             title: >-
-              PdfTextExtractor shall leave out of the markdown, word by word, every word PdfKit marks as
-              hidden, except a word whose only hidden reason is the invisible rendering mode on a page
-              that qualifies as a scanned page.
+              PdfTextExtractor shall leave out of the markdown every letter PdfKit marks as hidden, keeping
+              the visible words of a block that mixes hidden and visible words, except a word whose only
+              hidden reason is the invisible rendering mode on a page that qualifies as a scanned page.
             justification: |
-              Under PdfKit's hidden-text marking a word is wholly hidden or wholly visible, and a white
-              word can share a line with visible ones. Filtering per word keeps the visible words of a
-              mixed block while leaving out exactly what a reader cannot see, in paragraphs, table cells,
-              table captions, list items, and figure captions alike.
+              A white word can share a line with visible ones. Leaving out exactly the letters a reader
+              cannot see, and keeping the visible words of the same block, keeps the output faithful to
+              the visible page in paragraphs, table cells, table captions, list items, and figure
+              captions alike.
             children:
               - DocDown-OTS-PdfKitLayout-HiddenText
+              - DocDown-OTS-PdfKitLayout-VisibleBlockText
             tests:
               - PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndCountsThemByReason
               - PdfTextExtractor_Extract_ClippedText_OmitsItAndCountsIt
@@ -294,16 +295,20 @@ sections:
           - id: DocDownPdf-PdfTextExtractor-CleansText
             title: >-
               PdfTextExtractor shall join a block's lines into one paragraph, removing the hyphen of a
-              word broken at a line end, expand ligature characters, and normalize the text to NFC.
+              word broken at a line end, expand ligature characters, and normalize the text to NFC,
+              whether or not text of the block was left out.
             justification: |
               Ligatures and decomposed accents make words unsearchable and line-end hyphens split
               them; NFC composes accents without folding compatibility characters such as superscripts.
             children:
               - DocDown-OTS-PdfKitLayout-BlockText
+              - DocDown-OTS-PdfKitLayout-VisibleBlockText
+              - DocDown-OTS-PdfKitCore-TextNormalization
             tests:
               - PdfTextExtractor_Extract_LigatureAccentAndSuperscript_CleansTextToNfc
               - PdfTextExtractor_Extract_LineEndHyphens_JoinsBrokenWordsAndKeepsCompounds
               - PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansRebuiltText
+              - PdfTextExtractor_Extract_OverlongGlyphWithLigatureAndHyphen_CleansRebuiltText
 
           - id: DocDownPdf-PdfTextExtractor-CountsPrivateUseCharacters
             title: >-

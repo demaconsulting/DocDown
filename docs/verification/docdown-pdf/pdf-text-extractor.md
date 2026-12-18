@@ -231,7 +231,9 @@ visible words of the mixed line survive, joined as the line joins them, while bo
 recorded. The others prove the same for text clipped out of view (`clipped out of view: 48; page 1`), text in an
 optional-content layer that is off (`in a layer that is turned off: 47`), and text drawn in text rendering mode 3 on
 an ordinary text page (`drawn invisibly: 33; page 1`). Evidence for `DocDownPdf-PdfTextExtractor-OmitsHiddenText`,
-`DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason`, and `DocDown-OTS-PdfKitLayout-HiddenText`.
+`DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason`, and `DocDown-OTS-PdfKitLayout-HiddenText`; the white-on-white
+test is also evidence for `DocDown-OTS-PdfKitLayout-VisibleBlockText`, because its mixed line is read by PdfKit with
+the hidden letters left out.
 
 #### Invisible instructions beside a visible line with no image are left out
 
@@ -389,16 +391,21 @@ Proves a line drawn with the `fi` ligature glyph, a combining acute accent, and 
 #### Line-end hyphens are removed from broken words and kept in compounds
 
 **Tests**: `PdfTextExtractor_Extract_LineEndHyphens_JoinsBrokenWordsAndKeepsCompounds`,
-`PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansRebuiltText`
+`PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansRebuiltText`,
+`PdfTextExtractor_Extract_OverlongGlyphWithLigatureAndHyphen_CleansRebuiltText`
 
 The first proves a paragraph drawn over three lines, ending `inter-` before the lowercase `national` and `non-`
 before the capital `English`, is one paragraph reading `international` and `non-English`. The second draws the
 same kind of paragraph with one white word, a `fi` ligature glyph, and a combining acute accent, so the block mixes
-hidden and visible words and is rebuilt from its visible words; it proves the rebuilt paragraph reads
+hidden and visible words and is read by PdfKit with its hidden letters left out; it proves the paragraph reads
 `The first international café meeting with the non-English delegates was brief.`, contains neither the hidden word
 nor the ligature or combining characters, that the `hidden characters omitted` detail is `same color as the
-background: 8; page 1`, and that no note is recorded. Evidence for `DocDownPdf-PdfTextExtractor-CleansText`; the
-first is also evidence for `DocDown-OTS-PdfKitLayout-BlockText` and the second for
+background: 8; page 1`, and that no note is recorded. The third draws the same paragraph with a tilde whose
+ToUnicode text is a sentence instead of the white word, so the block holds a glyph DocDown leaves out itself and is
+rebuilt from its words; it proves the rebuilt paragraph reads the same, holds no part of the sentence and neither
+the ligature nor the combining character, that the detail is `glyph text longer than the glyph: 1; page 1`, and that
+no note is recorded. Evidence for `DocDownPdf-PdfTextExtractor-CleansText`; the first is also evidence for
+`DocDown-OTS-PdfKitLayout-BlockText`, the second for `DocDown-OTS-PdfKitLayout-VisibleBlockText`, and the third for
 `DocDown-OTS-PdfKitCore-TextNormalization`.
 
 #### Private-use characters are counted

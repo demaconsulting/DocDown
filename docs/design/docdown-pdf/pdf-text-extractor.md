@@ -44,8 +44,13 @@ document tally live only for the duration of one call.
   is written as U+FFFD and stated in the unmapped-glyph note.
 - **`BlockTextOptions`** (`PdfBlockTextOptions`) - how a block's text is read: lines joined into one paragraph
   (`LineBreaks = false`), line-end hyphenation removed (`Dehyphenate = true`), ligatures expanded, and NFC
-  normalization. The ligature and normalization options of `LayoutOptions.Text` only shape PdfKit's page text, so
-  these options are what actually clean the markdown.
+  normalization. The ligature and normalization choices match `LayoutOptions.Text`, so the page, block, and word text
+  PdfKit builds is cleaned alike; stating them here keeps the block's cleaning visible where it is read.
+- **`VisibleBlockTextOptions`** (`PdfBlockTextOptions`) - `BlockTextOptions` with `ExcludeHiddenText = true`: PdfKit
+  drops the text of every hidden letter before it joins and cleans the lines, so the visible words of a block that
+  mixes hidden and visible words read exactly as a block with nothing hidden. It drops every hidden letter, an OCR
+  layer's included, and does not know DocDown's own glyph checks, so it is used only for a block that keeps no OCR
+  word and holds no glyph DocDown leaves out itself.
 - **`OcrLayerReason`** (private `const`) - `InvisibleRenderMode`, the only hidden reason a kept OCR-layer word may
   have; a word hidden for any further reason (clipped, occluded, white, in a layer that is off) is omitted even on a
   scanned page.
@@ -77,8 +82,8 @@ document tally live only for the duration of one call.
   an OCR layer (all three conditions above plus PdfKit's `ContentKind == OcrLayer`), tallies the hidden characters it
   leaves out, in total, by single `PdfHiddenReasons` flag, and as glyphs whose text is longer than the glyph, and
   counts the invisible characters it keeps.
-- **`TextJoiner`** (private nested static class) - joins pieces of text as PdfKit joins a block's lines, and
-  collapses whitespace.
+- **`TextJoiner`** (private nested static class) - joins pieces of text by the core of PdfKit's line-joining rule
+  (for the blocks DocDown rebuilds and for column continuations), and collapses whitespace.
 - **`DocumentTally`** (private nested class) - heading, paragraph, list-item, flattened-cell, and decoration counts,
   the keys of the tables written (`TableKey`), the truncated pages, and the per-document counts of hidden characters
   (by reason), pages without a text layer, pages with a kept OCR layer and the characters kept, private-use
@@ -146,15 +151,19 @@ document tally live only for the duration of one call.
   regular text; the levels are ranked by size and weight across the analyzed pages. A bold run-in label at the start
   of a paragraph is part of that paragraph, and body text is never promoted.
 - **`PageTextReader.VisibleText`** - the visible, cleaned text of a sequence of blocks, joined with spaces and
-  collapsed. A block with nothing to leave out is read with `BlockTextOptions`. A block with a hidden word or a glyph
-  that fails a glyph check is rebuilt line by line from its visible words, each separated as the line's own text
-  separates it (one space, or none for touching words), the lines joined by `TextJoiner.JoinLines`, and the result
-  normalized with `PdfTextNormalizer.Normalize(text, true, NFC)`. Under PdfKit's marking a word is wholly hidden or
-  wholly visible, which is why filtering is per word: a white word can share a line with visible ones. A word is left
-  out when it is hidden, unless the page keeps its OCR layer and the word's only hidden reason is `OcrLayerReason`.
-  Within a word that is kept, a glyph is left out on its own when it fails one of DocDown's glyph checks
-  (`OmissionOf`), and the word is rebuilt from the text of the glyphs it keeps (a glyph without Unicode text as
-  `UnmappedCharacter`), because a crafted period sits inside the visible word it ends. The same reader
+  collapsed. Each block is read one of three ways (`BlockText`). A block with nothing hidden, or whose hidden text is
+  all a kept OCR layer, and with no glyph that fails one of DocDown's glyph checks (`OmissionOf`) is read by PdfKit
+  with `BlockTextOptions`. A block whose hidden letters are all left out, with no such glyph and no kept OCR word, is
+  read by PdfKit with `VisibleBlockTextOptions`, which drops the hidden letters before joining and cleaning; its
+  hidden letters are counted. Only two kinds of block are rebuilt here, because PdfKit has no equivalent for them: a
+  block holding a glyph that fails a DocDown glyph check, and a block of a scanned page that mixes kept OCR words with
+  hidden words that are left out. Such a block is rebuilt line by line from its visible words, each separated as the
+  line's own text separates it (one space, or none for touching words), the lines joined by `TextJoiner.JoinLines`,
+  and the result normalized with `PdfTextNormalizer.Normalize(text, true, NFC)`. Under PdfKit's marking a word is
+  wholly hidden or wholly visible, so a rebuilt line leaves a hidden word out whole, unless the page keeps its OCR
+  layer and the word's only hidden reason is `OcrLayerReason`. Within a word that is kept, a glyph that fails a glyph
+  check is left out on its own and the word is rebuilt from the text of the glyphs it keeps (a glyph without Unicode
+  text as `UnmappedCharacter`), because a crafted period sits inside the visible word it ends. The same reader
   supplies the text of table cells, table captions, list items, and figure captions, so hidden text is left out of
   each of them exactly as from a paragraph. Each hidden letter left out (explicit spaces excluded) is counted once in
   the total and once per reason; each kept invisible letter is counted as OCR text kept.
@@ -171,7 +180,10 @@ document tally live only for the duration of one call.
   does not affect the measure.
 - **`TextJoiner.JoinParts`** - a soft hyphen at the end of the earlier piece is removed and the pieces touch; a
   hyphen after a letter is removed before a lowercase letter and kept, touching, before any other letter; anything
-  else is joined with one space.
+  else is joined with one space. This is the core of PdfKit's rule, not all of it: PdfKit also weighs the document's
+  own words and a list of compound prefixes before it removes a line-end hyphen, and joins a hyphen or dash between
+  digits without a space, so a rebuilt block or a joined column continuation can differ from PdfKit's joining at
+  such a line end.
 - **`DocumentTally.BuildPageFeatures`** (private) - the content-inventory counts, which follow the Word backend's
   convention for a skipped table of contents: a lower-case plural label, a singular label, and a `Detail` qualifier.
   `hidden characters omitted` is always stated, zero included (`LookedFor`), because "none was left out" is itself

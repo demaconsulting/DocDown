@@ -618,11 +618,13 @@ sections:
         children:
           - DocDownPdf-PdfTextExtractor-CleansText
           - DocDown-OTS-PdfKitLayout-BlockText
+          - DocDown-OTS-PdfKitLayout-VisibleBlockText
           - DocDown-OTS-PdfKitCore-TextNormalization
         tests:
           - DocDownPdf_Extract_LigatureText_ExpandsLigaturesAndNormalizesToNfc
           - DocDownPdf_Extract_LineEndHyphens_JoinsBrokenWordsAndKeepsCompounds
           - DocDownPdf_Extract_LineEndHyphensWithHiddenWord_CleansTextAndOmitsHiddenWord
+          - DocDownPdf_Extract_LineEndHyphensWithOverlongGlyph_CleansTextAndOmitsGlyph
 
       - id: DocDownPdf-UnreadableGlyphsCountedAndNoted
         title: >-

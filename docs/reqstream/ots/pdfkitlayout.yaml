@@ -85,8 +85,9 @@ sections:
               PdfKit.Layout shall, when hidden text is marked, keep hidden letters with their reasons and
               mark each word and block that holds them, never mixing hidden and visible letters in a word.
             justification: |
-              Hidden text is left out word by word and counted by reason, which needs the marking to be
-              per word and the reasons per letter.
+              Hidden text is left out and counted by reason, which needs the reasons per letter and a
+              marking that never mixes hidden and visible letters in a word, so a word is either written
+              or left out whole.
             tags: [ots]
             tests:
               - PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndCountsThemByReason
@@ -241,6 +242,21 @@ sections:
             tests:
               - PdfTextExtractor_Extract_LigatureAccentAndSuperscript_CleansTextToNfc
               - PdfTextExtractor_Extract_LineEndHyphens_JoinsBrokenWordsAndKeepsCompounds
+
+          - id: DocDown-OTS-PdfKitLayout-VisibleBlockText
+            title: >-
+              PdfKit.Layout shall, when asked to exclude hidden text, return a block's text without the
+              text of its hidden letters, keeping its visible words, joined and cleaned by the same
+              options as any other block.
+            justification: |
+              DemaConsulting.DocDown.Pdf reads a block that mixes hidden and visible words this way, so
+              the hidden words are left out and the visible ones are joined, de-hyphenated, and cleaned
+              exactly as a block with nothing hidden.
+            tags: [ots]
+            tests:
+              - PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndCountsThemByReason
+              - PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansRebuiltText
+              - DocDownPdf_Extract_LineEndHyphensWithHiddenWord_CleansTextAndOmitsHiddenWord
 
           - id: DocDown-OTS-PdfKitLayout-Statistics
             title: >-

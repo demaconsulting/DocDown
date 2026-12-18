@@ -253,13 +253,14 @@ sections:
               PdfKit.Core shall expand ligature characters and normalize text to Unicode normalization
               form C on request.
             justification: |
-              DemaConsulting.DocDown.Pdf rebuilds the text of a block whose hidden words it left out and
-              must clean that text exactly as PdfKit cleans a whole block, so the rebuilt paragraph is
-              normalized with PdfKit's own text normalizer.
+              DemaConsulting.DocDown.Pdf rebuilds the text of a block PdfKit cannot read with the right
+              letters left out (one holding a glyph DocDown leaves out itself, such as a glyph whose
+              mapped text is longer than any ligature) and must clean that text exactly as PdfKit cleans
+              a whole block, so the rebuilt paragraph is normalized with PdfKit's own text normalizer.
             tags: [ots]
             tests:
-              - PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansRebuiltText
-              - DocDownPdf_Extract_LineEndHyphensWithHiddenWord_CleansTextAndOmitsHiddenWord
+              - PdfTextExtractor_Extract_OverlongGlyphWithLigatureAndHyphen_CleansRebuiltText
+              - DocDownPdf_Extract_LineEndHyphensWithOverlongGlyph_CleansTextAndOmitsGlyph
 
           - id: DocDown-OTS-PdfKitCore-GlyphMetrics
             title: >-

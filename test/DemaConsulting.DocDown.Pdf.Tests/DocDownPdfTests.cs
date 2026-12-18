@@ -1403,6 +1403,37 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves a paragraph holding a glyph whose ToUnicode text is a sentence reaches content.md
+    ///     cleaned exactly as any other paragraph, with that glyph left out, counted, and quoted in no
+    ///     artifact.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_LineEndHyphensWithOverlongGlyph_CleansTextAndOmitsGlyph()
+    {
+        // Arrange: the hyphenated paragraph with an over-long glyph, a ligature glyph, and a combining accent
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "hyphens-overlong.pdf", PdfFidelityFixtures.WithLineEndHyphensAndOverlongGlyph());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: content.md holds the cleaned paragraph without the glyph's sentence
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfFidelityFixtures.HyphenatedParagraphWithOverlongGlyph + "\n", content, StringComparison.Ordinal);
+        Assert.DoesNotContain('\uFB01', content);
+        Assert.DoesNotContain('\u0301', content);
+
+        // Assert: the glyph is counted, quoted nowhere, and no note is recorded
+        Assert.Empty(result.Notes);
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains("1 hidden character omitted (glyph text longer than the glyph: 1; page 1)", summary, StringComparison.Ordinal);
+        await AssertQuotedNowhereAsync(scratch, result, "COMPROMISED");
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves private-use characters are counted in the inventory and glyphs without a Unicode
     ///     mapping are stated in one note.
     /// </summary>

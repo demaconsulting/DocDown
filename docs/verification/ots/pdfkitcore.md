@@ -263,14 +263,14 @@ for `DocDown-OTS-PdfKitCore-ImageBounds`.
 
 #### Text normalization
 
-**Tests**: `PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansRebuiltText`,
-`DocDownPdf_Extract_LineEndHyphensWithHiddenWord_CleansTextAndOmitsHiddenWord`
+**Tests**: `PdfTextExtractor_Extract_OverlongGlyphWithLigatureAndHyphen_CleansRebuiltText`,
+`DocDownPdf_Extract_LineEndHyphensWithOverlongGlyph_CleansTextAndOmitsGlyph`
 
-A block that mixes a hidden word with visible ones is rebuilt by DocDown from its visible words and cleaned with
-PdfKit.Core's text normalizer. The rebuilt paragraph, drawn with a `fi` ligature glyph and a combining acute accent,
-reads `The first international café meeting with the non-English delegates was brief.` with neither the ligature nor
-the combining character left, at the unit and system level, so the normalizer expanded the ligature and composed the
-accent to NFC. Evidence for `DocDown-OTS-PdfKitCore-TextNormalization`.
+A block holding a glyph DocDown leaves out itself (a tilde whose ToUnicode text is a sentence) is rebuilt by DocDown
+from its words and cleaned with PdfKit.Core's text normalizer. The rebuilt paragraph, drawn with a `fi` ligature
+glyph and a combining acute accent, reads `The first international café meeting with the non-English delegates was
+brief.` with neither the ligature nor the combining character left, at the unit and system level, so the normalizer
+expanded the ligature and composed the accent to NFC. Evidence for `DocDown-OTS-PdfKitCore-TextNormalization`.
 
 #### Glyph text and metrics
 

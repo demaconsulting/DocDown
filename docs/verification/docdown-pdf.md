@@ -455,13 +455,17 @@ Evidence for `DocDownPdf-TextCleanup`.
 ### Line-end hyphens are removed from broken words and kept in compounds
 
 **Tests**: `DocDownPdf_Extract_LineEndHyphens_JoinsBrokenWordsAndKeepsCompounds`,
-`DocDownPdf_Extract_LineEndHyphensWithHiddenWord_CleansTextAndOmitsHiddenWord`
+`DocDownPdf_Extract_LineEndHyphensWithHiddenWord_CleansTextAndOmitsHiddenWord`,
+`DocDownPdf_Extract_LineEndHyphensWithOverlongGlyph_CleansTextAndOmitsGlyph`
 
 Proves a paragraph whose lines end `inter-` before `national` and `non-` before `English` reaches `content.md`
 as one paragraph reading `international` and `non-English`, and that the same kind of paragraph with one white
 word, a ligature glyph, and a combining accent reaches `content.md` equally cleaned, without the hidden word, with no
-note, and with `summary.txt` carrying `8 hidden characters omitted (same color as the background: 8; page 1)`.
-Evidence for `DocDownPdf-TextCleanup`.
+note, and with `summary.txt` carrying `8 hidden characters omitted (same color as the background: 8; page 1)`. The
+same paragraph with a glyph whose ToUnicode text is a sentence instead of the white word, which DocDown rebuilds
+rather than PdfKit reads, reaches `content.md` equally cleaned, with no note, `summary.txt` carrying
+`1 hidden character omitted (glyph text longer than the glyph: 1; page 1)`, and the sentence in no artifact, file
+name, or note. Evidence for `DocDownPdf-TextCleanup`.
 
 ### Private-use characters are counted and unmapped glyphs noted
 

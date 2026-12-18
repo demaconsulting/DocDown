@@ -12,7 +12,7 @@ statistics of a page laid out from geometry without promoting body text. It must
 reasons, classify each page's content, report tagged tables and detect ruled and whitespace tables, report lists and the
 tables and lists nested in cells and items, report figures with their captions and alternate descriptions, set
 decorations such as page numbers and margin text apart, link the parts of a broken paragraph, return cleaned block text,
-count unreadable glyphs, and report the problems it found.
+with hidden letters left out when asked, count unreadable glyphs, and report the problems it found.
 
 ### Verification Approach
 
@@ -207,6 +207,18 @@ Evidence for `DocDown-OTS-PdfKitLayout-Continuations`.
 A block read with ligature expansion and NFC normalization reads `find the café in room 4²`, and a block whose lines
 end `inter-` before `national` and `non-` before `English`, read as one paragraph with de-hyphenation, reads
 `international` and `non-English`. Evidence for `DocDown-OTS-PdfKitLayout-BlockText`.
+
+#### Visible block text
+
+**Tests**: `PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndCountsThemByReason`,
+`PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansRebuiltText`,
+`DocDownPdf_Extract_LineEndHyphensWithHiddenWord_CleansTextAndOmitsHiddenWord`
+
+A block that mixes white words with visible ones, read with hidden text excluded, keeps its visible words joined as
+the line joins them and holds no hidden word; a three-line hyphenated paragraph with one white word, a `fi` ligature
+glyph, and a combining accent, read the same way, reads `The first international café meeting with the non-English
+delegates was brief.` at the unit and system level, so the hidden word is dropped before the lines are joined,
+de-hyphenated, and cleaned. Evidence for `DocDown-OTS-PdfKitLayout-VisibleBlockText`.
 
 #### Page statistics
 

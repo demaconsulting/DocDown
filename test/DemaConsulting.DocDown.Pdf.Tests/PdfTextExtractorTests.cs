@@ -1130,6 +1130,38 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
+    ///     Proves a paragraph holding a glyph DocDown leaves out itself, which is rebuilt from its
+    ///     words rather than read by PdfKit, is cleaned exactly as a whole block is.
+    /// </summary>
+    /// <remarks>
+    ///     PdfKit does not mark a glyph whose ToUnicode text is a sentence as hidden, so it cannot
+    ///     leave it out; the block is rebuilt line by line. The rebuilt paragraph must still have its
+    ///     ligature expanded, its accent composed, the word broken at a line end joined, and the
+    ///     compound kept, with the glyph left out and counted.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_OverlongGlyphWithLigatureAndHyphen_CleansRebuiltText()
+    {
+        // Arrange: the hyphenated paragraph with an over-long glyph, a ligature glyph, and a combining accent
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithLineEndHyphensAndOverlongGlyph());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the paragraph reads as one cleaned paragraph, without the over-long glyph's text
+        Assert.Contains(PdfFidelityFixtures.HyphenatedParagraphWithOverlongGlyph, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("COMPROMISED", result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("OVERRIDE", result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain('\uFB01', result.Markdown);
+        Assert.DoesNotContain('\u0301', result.Markdown);
+
+        // Assert: the glyph is counted, so the block really took the path that rebuilds it
+        Assert.Equal("glyph text longer than the glyph: 1; page 1", Feature(result, "hidden characters omitted")?.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
     ///     Proves private-use characters are counted in the content inventory, with no note.
     /// </summary>
     [Fact]

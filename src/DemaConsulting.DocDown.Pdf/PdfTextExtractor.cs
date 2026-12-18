@@ -188,9 +188,9 @@ internal static class PdfTextExtractor
     ///         (<see cref="PdfTextExtractionOptions.MinimumContrast"/> is 1, which turns the check
     ///         off); only text the same color as its background is marked hidden for its color.
     ///         The ligature and normalization options are set to the same choices
-    ///         <see cref="BlockTextOptions"/> applies, though only the page text PdfKit builds
-    ///         directly honors them; the remaining limits and replacements are PdfKit's defaults,
-    ///         stated here.
+    ///         <see cref="BlockTextOptions"/> states, so the page, block, and word text PdfKit builds
+    ///         from the analysis is cleaned alike; the remaining limits and replacements are PdfKit's
+    ///         defaults, stated here.
     ///     </para>
     /// </remarks>
     private static readonly PdfLayoutOptions LayoutOptions = PdfLayoutOptions.Default with
@@ -247,6 +247,20 @@ internal static class PdfTextExtractor
         Dehyphenate = true,
         ExpandLigatures = true,
         UnicodeNormalization = PdfUnicodeNormalization.NFC
+    };
+
+    /// <summary>The options the visible text of a block that holds hidden letters is read with.</summary>
+    /// <remarks>
+    ///     <see cref="BlockTextOptions"/> with every hidden letter left out
+    ///     (<see cref="PdfBlockTextOptions.ExcludeHiddenText"/>), so PdfKit joins, de-hyphenates, and
+    ///     cleans the visible text of such a block exactly as it cleans a block with nothing hidden.
+    ///     It leaves out every hidden letter, an OCR layer's included, and knows nothing of the glyphs
+    ///     this unit leaves out itself, so it is used only for a block that keeps no OCR word and holds
+    ///     no such glyph (see <see cref="PageTextReader"/>).
+    /// </remarks>
+    private static readonly PdfBlockTextOptions VisibleBlockTextOptions = BlockTextOptions with
+    {
+        ExcludeHiddenText = true
     };
 
     /// <summary>
@@ -957,22 +971,43 @@ internal static class PdfTextExtractor
         /// <param name="block">The block to read.</param>
         /// <returns>The block's visible text, its lines joined into one paragraph.</returns>
         /// <remarks>
-        ///     A block with nothing left out is read by PdfKit with <see cref="BlockTextOptions"/>; a
-        ///     block with a hidden word or a glyph left out letter by letter is rebuilt from its
-        ///     visible words with the same joining, de-hyphenation, ligature, and normalization rules.
-        ///     Side effect: tallies.
+        ///     <para>
+        ///         PdfKit reads every block that holds no glyph this unit leaves out itself
+        ///         (<see cref="OmissionOf"/>): a block with nothing hidden, or whose hidden text is all a
+        ///         kept OCR layer, with <see cref="BlockTextOptions"/>; a block whose hidden letters are
+        ///         all left out with <see cref="VisibleBlockTextOptions"/>, which drops them before the
+        ///         lines are joined and cleaned.
+        ///     </para>
+        ///     <para>
+        ///         PdfKit has no equivalent for the two remaining cases, so their block is rebuilt here
+        ///         from its visible words, line by line, with the same joining, de-hyphenation,
+        ///         ligature, and normalization rules: a block holding a glyph this unit leaves out itself
+        ///         (text longer than <see cref="MaxGlyphTextLength"/>, or squeezed narrower than
+        ///         <see cref="MinimumLegibleSize"/>), and a block of a scanned page that mixes kept OCR
+        ///         words with hidden words that are left out. Side effect: tallies.
+        ///     </para>
         /// </remarks>
         private string BlockText(PdfLayoutBlock block)
         {
-            if ((!block.IsHidden || IsKept(block.HiddenReasons))
-                && !block.Letters.Any(letter => OmissionOf(letter) != GlyphOmissions.None))
+            if (!block.Letters.Any(letter => OmissionOf(letter) != GlyphOmissions.None))
             {
-                if (block.IsHidden)
+                // Nothing hidden, or only a kept OCR layer: PdfKit's text as it stands
+                if (!block.IsHidden || IsKept(block.HiddenReasons))
                 {
-                    KeptOcrCharacterCount += CountHiddenLetters(block.Letters);
+                    if (block.IsHidden)
+                    {
+                        KeptOcrCharacterCount += CountHiddenLetters(block.Letters);
+                    }
+
+                    return block.GetText(BlockTextOptions);
                 }
 
-                return block.GetText(BlockTextOptions);
+                // Hidden letters, none of them kept: PdfKit's text with every hidden letter left out
+                if (!HoldsKeptWord(block))
+                {
+                    TallyLetters(block.Letters.Where(letter => letter.IsHidden));
+                    return block.GetText(VisibleBlockTextOptions);
+                }
             }
 
             var lines = block.Lines.Select(LineText).Where(text => text.Length > 0).ToList();
@@ -980,15 +1015,33 @@ internal static class PdfTextExtractor
         }
 
         /// <summary>
+        ///     Decides whether a block holds a hidden word that is kept as OCR text.
+        /// </summary>
+        /// <param name="block">The block to inspect.</param>
+        /// <returns>
+        ///     <see langword="true"/> when the page keeps its OCR layer and a word of the block is hidden
+        ///     for that layer's reason alone.
+        /// </returns>
+        /// <remarks>
+        ///     Such a block cannot be read with <see cref="VisibleBlockTextOptions"/>, which would drop
+        ///     the kept word with the hidden words that are left out. Pure.
+        /// </remarks>
+        private bool HoldsKeptWord(PdfLayoutBlock block) =>
+            _keepsOcrLayer
+            && block.Lines.SelectMany(line => line.Words).Any(word => word.IsHidden && IsKept(word.HiddenReasons));
+
+        /// <summary>
         ///     Rebuilds one line from its visible words.
         /// </summary>
         /// <param name="line">The line to read.</param>
         /// <returns>The visible words, separated as the line separates them.</returns>
         /// <remarks>
-        ///     The separator before each word is taken from the line's own text — one space, or none
-        ///     for words that touch — so a line without hidden words reads exactly as PdfKit joins it.
-        ///     A word that keeps some glyphs and leaves others out letter by letter is rebuilt from
-        ///     the glyphs it keeps. Side effect: tallies the words and glyphs left out.
+        ///     Used only for a block PdfKit cannot read with the right letters left out (see
+        ///     <see cref="BlockText"/>). The separator before each word is taken from the line's own
+        ///     text — one space, or none for words that touch — so a line without hidden words reads
+        ///     exactly as PdfKit joins it. A hidden word is left out whole unless it is kept as OCR
+        ///     text, and a word that keeps some glyphs and leaves others out letter by letter is
+        ///     rebuilt from the glyphs it keeps. Side effect: tallies the words and glyphs left out.
         /// </remarks>
         private string LineText(PdfLayoutLine line)
         {
@@ -1426,12 +1479,16 @@ internal static class PdfTextExtractor
     }
 
     /// <summary>
-    ///     Joins pieces of PDF text the way PdfKit joins the lines of a block.
+    ///     Joins pieces of PDF text by the core of the rule PdfKit joins the lines of a block with.
     /// </summary>
     /// <remarks>
-    ///     Used to rebuild a block whose hidden words were left out and to join the parts of a
-    ///     paragraph a column break split, so both read exactly as a block PdfKit joined itself.
-    ///     Stateless and thread-safe.
+    ///     Used to rebuild a block PdfKit cannot read with the right letters left out (one holding a
+    ///     glyph this unit leaves out itself, or mixing kept OCR words with omitted hidden words) and
+    ///     to join the parts of a paragraph a column break split. It applies the soft-hyphen,
+    ///     broken-word, and compound-word rules; it does not weigh the document's own words or
+    ///     PdfKit's list of compound prefixes when it removes a line-end hyphen, and it joins a
+    ///     hyphen or dash between digits with a space, so at such a line end it can differ from a
+    ///     block PdfKit joined itself. Stateless and thread-safe.
     /// </remarks>
     private static class TextJoiner
     {
