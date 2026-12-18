@@ -71,10 +71,10 @@ declares no pages. Evidence for `DocDown-OTS-PdfKitCore`.
 
 Together these prove the parser lists every drawn image with its declared dimensions (8 by 8), its filter chain, and its
 stored data (the passed-through JPEG is byte-identical to the embedded source, and a CMYK JPEG listed with its
-`DeviceCMYK` dictionary is decoded through the document it came from); that an image with an encoding nothing can decode
-(JBIG2) is still listed — two found, one written — rather than dropped; and that an inline image written in the content
-stream (`BI` ... `ID` ... `EI`) is listed and its samples delivered, decoding to the known checkerboard. Evidence for
-`DocDown-OTS-PdfKitCore-ImageListing`.
+`DeviceCMYK` dictionary is decoded through the document it came from); that an image whose data cannot be decoded
+(malformed JBIG2 data) is still listed — two found, one written — rather than dropped; and that an inline image written
+in the content stream (`BI` ... `ID` ... `EI`) is listed and its samples delivered, decoding to the known checkerboard.
+Evidence for `DocDown-OTS-PdfKitCore-ImageListing`.
 
 #### Lossless image export
 

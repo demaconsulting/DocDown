@@ -77,12 +77,16 @@ namespace. Evidence for `DocDown-OTS-PdfKitLayout-TaggedHeadings`.
 **Tests**: `PdfTextExtractor_Extract_UntaggedDocument_WritesInferredHeadingAndBodyParagraph`,
 `PdfTextExtractor_Extract_UntaggedHeadings_RendersInferredLevels`,
 `PdfTextExtractor_Extract_UntaggedBodyTextOnly_EmitsNoHeading`,
+`PdfTextExtractor_Extract_HiddenFillerUnderBodyText_EmitsNoHeading`,
+`PdfTextExtractor_Extract_UntaggedHeadingsOverHiddenFiller_KeepsGenuineHeadings`,
 `DocDownPdf_Extract_UntaggedHeadings_WritesInferredHeadingsAndKeepsBodyText`
 
 An untagged page with an 18-point line over 12-point body text gets one level-one heading; an untagged page with a
 24-point bold title and 16-point bold section headings over 11-point body text gets levels one and two, while every
 body paragraph, one opening with a bold run-in label included, gets none; and an untagged page whose lines all share
-the body style, a short heading-shaped line included, gets no heading. Evidence for
+the body style, a short heading-shaped line included, gets no heading. Forty lines of white 4-point filler under
+12-point body text make PdfKit infer levels for the visible short body lines, which shows the body size counts hidden
+letters; the same filler under the headings page leaves its genuine levels in place. Evidence for
 `DocDown-OTS-PdfKitLayout-InferredHeadings`.
 
 #### Hidden text is marked per word with its reasons
@@ -211,7 +215,7 @@ end `inter-` before `national` and `non-` before `English`, read as one paragrap
 #### Visible block text
 
 **Tests**: `PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndCountsThemByReason`,
-`PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansRebuiltText`,
+`PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansVisibleText`,
 `DocDownPdf_Extract_LineEndHyphensWithHiddenWord_CleansTextAndOmitsHiddenWord`
 
 A block that mixes white words with visible ones, read with hidden text excluded, keeps its visible words joined as

@@ -30,9 +30,9 @@ it is the layout companion of `PdfKit.Core`, is fully managed with no dependency
   `Decorations` (with `PdfLayoutDecoration.Block` and its `Letters`), `ContentKind`, `Statistics`, and `IsTruncated`
   (a page whose letters the analysis cut short, which `PdfTextExtractor` names in a plain note)
 - `PdfLayoutItem.ReadingIndex`, `PageIndex`, `HeadingLevel` (declared by the structure, or inferred from the font
-  statistics of a page laid out from geometry), and `StructureType`; `PdfLayoutBlock.Lines`,
+  statistics of a page laid out from geometry), `HeadingSource`, and `StructureType`; `PdfLayoutBlock.Lines`,
   `IsHidden`, `HiddenReasons`, `NextPart`, and `Letters`; `PdfLayoutLine.Text` and `Words`; `PdfLayoutWord.Text`,
-  `IsHidden`, `HiddenReasons`, and `Letters`
+  `IsHidden`, `HiddenReasons`, `IsBold`, and `Letters`
 - `PdfLayoutRegion.FirstItemIndex`, `ContentItems`, and `StructurePath`; `PdfLayoutTable.Rows`, `ColumnCount`, and
   `CaptionBlocks`; `PdfLayoutTableRow.Index`, `IsHeader`, and `Cells`; `PdfLayoutTableCell.Column`, `RowSpan`,
   `ColSpan`, `IsHeader`, `Blocks`, and `Regions`; `PdfLayoutList.ListNumbering` and `ListItems`;
@@ -51,7 +51,11 @@ and a page-sized image is set apart as a page background rather than a figure, s
 measured through `PdfKit.Core`'s image listing instead. Heading inference is on: a block of a page laid out from
 geometry gets the level PdfKit infers from the font statistics (`HeadingSource = FontStatistics`), conservatively
 and ranked by size and weight across the analyzed pages, while a tagged page keeps only the levels its structure
-declares (`HeadingSource = Structure`), because the structure always wins. A block whose hidden letters are all left
+declares (`HeadingSource = Structure`), because the structure always wins. PdfKit takes the body size it ranks against
+from every letter of the analyzed pages, hidden letters included, so hidden filler in a small size can make visible
+body text look like headings; `PdfTextExtractor` therefore keeps an inferred level only when the block's visible
+letters stand out from the body size of the visible letters by PdfKit's own two style rules, so body text is never
+promoted. A block whose hidden letters are all left
 out is read with `ExcludeHiddenText = true`, so PdfKit drops them before it joins and cleans the visible words; a
 block holding a glyph DocDown leaves out itself, or mixing kept OCR words with hidden words that are left out, is
 rebuilt by DocDown instead, because the option drops every hidden letter and knows nothing of DocDown's own glyph

@@ -153,7 +153,8 @@ sections:
           The system shall write the headings of a PDF as markdown headings: at the level the tagged
           structure declares on a tagged page, at a level ranked by font size and weight on a page
           without tagged structure, clamped to levels one to six, and without promoting body text to
-          a heading; and shall count the headings in the content inventory.
+          a heading, whatever hidden text the page carries; and shall count the headings in the
+          content inventory.
         tags: [system]
         justification: |
           Headings give a consumer the document's outline, which is how it navigates and cites a
@@ -161,7 +162,9 @@ sections:
           Most PDFs carry no tags, and for them a short line set clearly larger than the body text,
           or a bold body-sized line introducing regular text, is how a reader of the page sees a
           heading; inferring it conservatively recovers the outline, while a body paragraph written
-          as a heading would assert structure the document does not have.
+          as a heading would assert structure the document does not have. Text a reader cannot see
+          must not shape that outline either, so hidden text that would make visible body text look
+          small cannot promote it.
         children:
           - DocDownPdf-PdfTextExtractor-RendersTaggedHeadings
           - DocDownPdf-PdfTextExtractor-RendersInferredHeadings
@@ -172,6 +175,8 @@ sections:
           - DocDownPdf_Extract_TaggedHeadings_WritesDeclaredLevels
           - DocDownPdf_Extract_TaggedLargeBoldParagraph_KeepsDeclaredHeadingsOnly
           - DocDownPdf_Extract_UntaggedHeadings_WritesInferredHeadingsAndKeepsBodyText
+          - DocDownPdf_Extract_TaggedHeadingDeeperThanSix_WritesLevelSix
+          - DocDownPdf_Extract_HiddenFillerUnderBodyText_WritesNoHeadingAndQuotesFillerNowhere
 
       - id: DocDownPdf-CjkText
         title: >-

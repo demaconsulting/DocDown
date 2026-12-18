@@ -266,6 +266,79 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves a tagged PDF whose heading is declared deeper than markdown's six levels writes it
+    ///     at level six and counts it.
+    /// </summary>
+    /// <remarks>
+    ///     The page tags an <c>H1</c>, an <c>H7</c> in the PDF 2.0 structure namespace, and a
+    ///     paragraph. The deep heading is clamped rather than dropped or demoted to a paragraph.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_TaggedHeadingDeeperThanSix_WritesLevelSix()
+    {
+        // Arrange: a tagged page with an H1, an H7, and a P element
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "deep.pdf", PdfFidelityFixtures.WithDeepTaggedHeading());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the H7 heading is written at level six and nothing deeper is written
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains($"\n###### {PdfFidelityFixtures.DeepHeading}\n", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("#######", content, StringComparison.Ordinal);
+
+        // Assert: the inventory counts the two declared headings
+        using var manifest = await ReadManifestAsync(scratch);
+        var headings = manifest.RootElement.GetProperty("contentFeatures").EnumerateArray()
+            .Single(feature => feature.GetProperty("label").GetString() == "headings");
+        Assert.Equal(2, headings.GetProperty("count").GetInt32());
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves hidden text cannot turn visible body text into headings: a PDF whose visible lines
+    ///     are all in the body style, over forty lines of white 4-point filler, is written with no
+    ///     heading, and the filler is quoted in no artifact or file name.
+    /// </summary>
+    /// <remarks>
+    ///     The filler lowers the body size PdfKit infers headings against, which would make the short
+    ///     12-point body lines headings; DocDown confirms an inferred heading against the body size of
+    ///     the visible letters, so they stay paragraphs.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_HiddenFillerUnderBodyText_WritesNoHeadingAndQuotesFillerNowhere()
+    {
+        // Arrange: the untagged filler page
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "filler.pdf", PdfFidelityFixtures.WithHiddenFillerUnderBodyText());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: every visible line is a plain paragraph
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        var lines = content.Split('\n');
+        Assert.All(PdfFidelityFixtures.FillerShortBodyLines, line => Assert.Contains(line, lines));
+        Assert.Contains(PdfFidelityFixtures.FillerBodyParagraph, lines);
+
+        // Assert: no heading is counted, the document title is the only heading line, and the filler appears nowhere
+        Assert.Single(lines, line => line.StartsWith('#'));
+        using var manifest = await ReadManifestAsync(scratch);
+        var headings = manifest.RootElement.GetProperty("contentFeatures").EnumerateArray()
+            .Single(feature => feature.GetProperty("label").GetString() == "headings");
+        Assert.Equal(0, headings.GetProperty("count").GetInt32());
+        await AssertQuotedNowhereAsync(scratch, result, PdfFidelityFixtures.HiddenFillerToken);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves a truncated PDF the parser can repair is extracted from the pages it recovered, with
     ///     a plain note saying it was repaired.
     /// </summary>

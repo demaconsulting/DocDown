@@ -183,8 +183,11 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   read; glyphs that draw nothing in a font PdfKit does not examine (standard 14, Type 1, or not embedded), and glyphs
   that draw something other than their mapped text within the length limit; and text, or part of a scanned page's
   image, covered only by later paint that is not an opaque axis-aligned rectangle or image, covered after the first
-  4,096 paints of a page, or outside a non-rectangular clip but inside its bounding box. The figure `/Alt` and
-  document `/Title` risks below are accepted. Closing the detection gaps is tracked with the PDF library.
+  4,096 paints of a page, or outside a non-rectangular clip but inside its bounding box. Text drawn with any blend
+  mode other than Normal (`/BM`) is not judged for color or contrast at all, so white text under `/BM /Multiply`,
+  which looks exactly like plain white on white, or black text under Lighten, Screen, Difference, Exclusion, or
+  ColorDodge, is written. The figure `/Alt` and document `/Title` risks below are accepted. Closing the detection
+  gaps is tracked with the PDF library.
 - **OCR-layer exception, narrowed.** PdfKit classifies a page as an OCR layer when at least half of its
   letters are invisible, which needs no image: a planted instruction beside one visible line satisfies
   it. Invisible text is therefore kept only when every condition holds: PdfKit classifies the page as
@@ -261,8 +264,12 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   document declares, and the structure always wins. An untagged page declares none, so its headings
   come from the levels PdfKit infers from the font statistics: a short line set clearly larger than
   the body text, or a bold body-sized line that introduces regular text, ranked by size and weight
-  across the selected pages. Every level is clamped to markdown's six, and body text, a bold run-in
-  label included, is never promoted; a missed heading is preferred to a false one.
+  across the selected pages. PdfKit counts hidden letters toward the body size, so hidden filler in a
+  small size would make visible body text look like headings; an inferred level is therefore kept
+  only when the block also stands out from the body size of the visible letters alone, by PdfKit's
+  own two rules (at least 1.15 times that size, or bold at that size over regular body text). Every
+  level is clamped to markdown's six, and body text, a bold run-in label included, is never promoted,
+  whatever hidden text the page carries; a missed heading is preferred to a false one.
 - **The visible page, not page furniture.** `content.md` carries the text a reader sees: hidden text
   and page decorations (running headers, footers, page numbers, margin text, and `/Artifact` content)
   are left out and counted rather than written.

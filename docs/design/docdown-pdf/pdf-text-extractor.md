@@ -164,7 +164,21 @@ document tally live only for the duration of one call.
   not ending in sentence punctuation, not a list label, table cell, caption, or decoration, outside the top and
   bottom bands of the page, and either at least 1.15 times the body size or a bold body-sized line that introduces
   regular text; the levels are ranked by size and weight across the analyzed pages. A bold run-in label at the start
-  of a paragraph is part of that paragraph, and body text is never promoted.
+  of a paragraph is part of that paragraph. PdfKit takes the body size from every letter, hidden ones included, so
+  forty lines of white 4-point filler make 12-point body text three times the body size; an inferred level
+  (`FontStatistics`) is therefore kept only when `IsVisiblyHeading` confirms it, and a declared level always is. With
+  that check, body text is never promoted, whatever hidden text the page carries.
+- **`IsVisiblyHeading`** (private) - confirms an inferred heading from the visible letters alone. `VisibleStyle.Of`
+  measures the body style once over every block of the analyzed pages (the scope PdfKit's body size has), and the
+  block's own style: the most common point size, rounded to 0.1 point and weighted by letter count (the smaller
+  size on a tie), and the share of letters in bold words. A letter counts only when it has text other than
+  whitespace, PdfKit does not mark it hidden, and it passes DocDown's own glyph checks (`OmissionOf`), so a kept OCR
+  layer, which is invisible, does not count either. The block passes PdfKit's own two style rules measured that way:
+  its size is at least `InferredHeadingMinSizeRatio` (1.15) times the body size; or it is at least
+  `InferredBoldHeadingMinSizeRatio` (0.95) times that size with at least `InferredBoldHeadingMinBoldShare` (0.9) of
+  its letters bold, over body text under `BoldBodyMinBoldShare` (half) of whose body-sized letters are bold. With no
+  visible letter on the analyzed pages it fails. PdfKit's remaining conditions (a short line, no closing
+  punctuation, a following regular block) are not repeated, so the check can only take an inferred heading away.
 - **`PageTextReader.VisibleText`** - the visible, cleaned text of a sequence of blocks, joined with spaces and
   collapsed. Each block is read one of three ways (`BlockText`). A block with nothing hidden, or whose hidden text is
   all a kept OCR layer, and with no glyph that fails one of DocDown's glyph checks (`OmissionOf`) is read by PdfKit
@@ -243,6 +257,9 @@ counted:
   translucent shape), by a cover after the first 4,096 paints of the page, or text inside the bounding box of a
   non-rectangular clip but outside the clip itself. The same bounds apply to the part of a scanned page's image that
   later paint covers.
+- Text drawn with a blend mode other than Normal (`/BM`). PdfKit does not judge the color or contrast of such text at
+  all, so white text under `/BM /Multiply`, which looks exactly like plain white on white, is written, as is black
+  text under Lighten, Screen, Difference, Exclusion, or ColorDodge, or under a blend-mode array.
 
 A tagged figure's `/Alt` and the document's `/Title` are not page text and are written unfiltered, as accepted risks
 (see *Key Methods* above and the system design). Closing the inherited gaps is tracked with the PDF library.

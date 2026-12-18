@@ -488,7 +488,9 @@ for.
   largest style is level one, the next level two, and so on, the same on every page of one
   extraction. The rule is conservative: body text is never made a heading, a bold label at the
   start of a paragraph stays in its paragraph, and a heading set in the body's own style is not
-  found. On a tagged PDF only the declared headings are used. An untagged heading that repeats the
+  found. Sizes are compared with the body text a reader sees, so hidden text cannot make visible
+  body text a heading. On a page read from its tags, only the declared headings are used. An
+  untagged heading that repeats the
   declared title appears twice, once as the title and once where the page draws it.
 - **Tables** — written as Markdown tables where they are read, whether the PDF tags them or they are
   only drawn as a ruled grid or aligned columns. The first row is the header unless the PDF marks a
@@ -575,6 +577,9 @@ so some text a reader cannot see is still written and not counted. The known lim
   picture (a curved, outlined, rotated, or see-through shape), or covered late on a page with very
   many drawing operations, and text inside the outline box of a curved clipping shape but outside the
   shape itself;
+- text drawn with a blend mode other than Normal, such as white text under the Multiply blend mode,
+  which looks exactly like white text on a white page, or black text under Lighten, Screen,
+  Difference, Exclusion, or Color Dodge, whose color is not compared with what lies behind it at all;
 - a figure's alternate description (`/Alt`) and the document's declared title (`/Title`), which are
   written as declared, as described above.
 

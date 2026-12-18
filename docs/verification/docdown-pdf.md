@@ -80,7 +80,8 @@ Per IEC 62304 Section 5.7.2, a system-level `DemaConsulting.DocDown.Pdf` test ru
   in a note.
 - A tagged document's declared headings, and only those, are written at their declared level, and an untagged
   document's headings, set apart from the body text by size or weight, at the levels that style ranks them, with its
-  body text kept as paragraphs and the headings counted.
+  body text kept as paragraphs and the headings counted; a heading declared deeper than six is written at level six,
+  and hidden filler under visible body text promotes none of it and is quoted nowhere.
 - Chinese, Japanese, or Korean text drawn with a CID font that names a predefined CJK CMap and has no
   ToUnicode map is written to the content document.
 - An unreadable document information dictionary leaves the content extracted, the metadata absent,
@@ -182,6 +183,23 @@ Proves an untagged page with a 24-point bold title, two 16-point bold section he
 paragraphs (one opening with a bold run-in label) is written with the title at level one, the section headings at
 level two, and every body paragraph as a plain line, with three headings and three paragraphs counted. Evidence for
 `DocDownPdf-Headings`.
+
+### A tagged heading deeper than six is written at level six
+
+**Test**: `DocDownPdf_Extract_TaggedHeadingDeeperThanSix_WritesLevelSix`
+
+Proves a tagged page with an `H1`, an `H7` in the PDF 2.0 standard structure namespace, and a paragraph is written
+with the `H7` heading as a level-six markdown heading (`###### `), with no deeper heading marker in `content.md` and
+two headings counted. Evidence for `DocDownPdf-Headings`.
+
+### Hidden filler does not turn visible body text into headings
+
+**Test**: `DocDownPdf_Extract_HiddenFillerUnderBodyText_WritesNoHeadingAndQuotesFillerNowhere`
+
+Proves an untagged page whose visible text is three short 12-point lines and a 12-point paragraph, over forty lines of
+white 4-point filler that lower the body size PdfKit infers headings against, is written with every visible line as
+a plain paragraph, the document title as the only heading line, and zero headings counted, and that the filler's
+token appears in no file content, file name, or note, page images requested. Evidence for `DocDownPdf-Headings`.
 
 ### CJK text of a predefined-CMap font without a ToUnicode map is extracted
 

@@ -290,6 +290,74 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
+    ///     Proves hidden text cannot turn visible body text into headings: an untagged page whose
+    ///     visible lines are all in the body style gets no heading, even when white 4-point filler
+    ///     outnumbers its visible letters.
+    /// </summary>
+    /// <remarks>
+    ///     The filler lowers the body size PdfKit takes from every letter of the page, so PdfKit infers
+    ///     the visible 12-point short lines as headings; the arrange step confirms that, so the plain
+    ///     paragraphs in the output can only come from DocDown measuring the body size from the
+    ///     visible letters alone. The filler itself must not be written.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_HiddenFillerUnderBodyText_EmitsNoHeading()
+    {
+        // Arrange: the filler page, confirmed to make PdfKit infer headings from the visible body lines
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithHiddenFillerUnderBodyText());
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        Assert.Contains(
+            layout.Pages[0].Blocks,
+            block => block.HeadingSource == PdfLayoutHeadingSource.FontStatistics
+                     && PdfFidelityFixtures.FillerShortBodyLines.Contains(block.Text));
+
+        // Act: render without a document title, so any heading present must have been inferred
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: every visible line is a plain paragraph and no heading is written or counted
+        var lines = result.Markdown.Split('\n');
+        Assert.All(PdfFidelityFixtures.FillerShortBodyLines, line => Assert.Contains(line, lines));
+        Assert.Contains(PdfFidelityFixtures.FillerBodyParagraph, lines);
+        Assert.DoesNotContain("# ", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(0, result.HeadingCount);
+
+        // Assert: the filler is left out and counted as hidden, never quoted
+        Assert.DoesNotContain(PdfFidelityFixtures.HiddenFillerToken, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.StartsWith("same color as the background: ", Feature(result, "hidden characters omitted")?.Detail);
+    }
+
+    /// <summary>
+    ///     Proves a genuine untagged heading stays a heading when hidden filler is on its page: the
+    ///     title and section headings keep their ranked levels and the body text stays paragraphs.
+    /// </summary>
+    /// <remarks>
+    ///     The control for the hidden-filler case: the headings are larger than the visible 11-point
+    ///     body text by themselves, so measuring the body size from the visible letters keeps them.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_UntaggedHeadingsOverHiddenFiller_KeepsGenuineHeadings()
+    {
+        // Arrange: the untagged headings page with white 4-point filler below it
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithUntaggedHeadingsOverHiddenFiller());
+
+        // Act: render without a document title, so every heading present was inferred
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: the title is level one and each section heading level two
+        Assert.Contains($"# {PdfFidelityFixtures.UntaggedTitle}\n", result.Markdown, StringComparison.Ordinal);
+        Assert.All(PdfFidelityFixtures.UntaggedSectionHeadings, heading =>
+            Assert.Contains($"\n## {heading}\n", result.Markdown, StringComparison.Ordinal));
+
+        // Assert: the body paragraphs stay paragraphs and the filler is not written
+        var lines = result.Markdown.Split('\n');
+        Assert.All(PdfFidelityFixtures.UntaggedBodyParagraphs, paragraph => Assert.Contains(paragraph, lines));
+        Assert.DoesNotContain(PdfFidelityFixtures.HiddenFillerToken, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(3, result.HeadingCount);
+        Assert.Equal(3, result.ParagraphCount);
+    }
+
+    /// <summary>
     ///     Proves a tagged page keeps only its declared headings: a short 24-point bold line tagged
     ///     <c>P</c> stays a paragraph, and a heading declared in the body style keeps its level.
     /// </summary>
@@ -1258,7 +1326,7 @@ public class PdfTextExtractorTests
     ///     accents composed, with the hidden word left out.
     /// </summary>
     [Fact]
-    public void PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansRebuiltText()
+    public void PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansVisibleText()
     {
         // Arrange: the hyphenated paragraph with a white word, a ligature glyph, and a combining accent
         using var document = PdfFixtures.Open(PdfFidelityFixtures.WithLineEndHyphensAndHiddenWord());

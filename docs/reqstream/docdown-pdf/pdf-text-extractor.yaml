@@ -70,7 +70,7 @@ sections:
               PdfTextExtractor shall write a block of a page without tagged structure that is set apart
               from the page's body text by its font size or weight as a markdown heading at a level from
               one to six ranked by that style across the selected pages, and shall write body text as
-              paragraphs.
+              paragraphs, measuring the body text and the block from their visible letters only.
             justification: |
               Most PDFs carry no tagged structure, so without inferred headings their outline is lost
               and a consumer sees one flat run of paragraphs. A short line set clearly larger than the
@@ -78,13 +78,17 @@ sections:
               page recognizes a heading. The inference is conservative because a false heading asserts
               structure the document does not have: body text, including a bold run-in label at the
               start of a paragraph, is never promoted, and a tagged page keeps only the headings its
-              structure declares.
+              structure declares. Hidden letters are left out of that measure because hidden filler in
+              a small size would otherwise make visible body text look larger than the body and
+              promote it.
             children:
               - DocDown-OTS-PdfKitLayout-InferredHeadings
             tests:
               - PdfTextExtractor_Extract_UntaggedDocument_WritesInferredHeadingAndBodyParagraph
               - PdfTextExtractor_Extract_UntaggedHeadings_RendersInferredLevels
               - PdfTextExtractor_Extract_UntaggedBodyTextOnly_EmitsNoHeading
+              - PdfTextExtractor_Extract_HiddenFillerUnderBodyText_EmitsNoHeading
+              - PdfTextExtractor_Extract_UntaggedHeadingsOverHiddenFiller_KeepsGenuineHeadings
 
           - id: DocDownPdf-PdfTextExtractor-AvoidsRawPageText
             title: >-
@@ -335,7 +339,7 @@ sections:
             tests:
               - PdfTextExtractor_Extract_LigatureAccentAndSuperscript_CleansTextToNfc
               - PdfTextExtractor_Extract_LineEndHyphens_JoinsBrokenWordsAndKeepsCompounds
-              - PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansRebuiltText
+              - PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansVisibleText
               - PdfTextExtractor_Extract_OverlongGlyphWithLigatureAndHyphen_CleansRebuiltText
 
           - id: DocDownPdf-PdfTextExtractor-CountsPrivateUseCharacters

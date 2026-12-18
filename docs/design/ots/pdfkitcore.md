@@ -29,19 +29,21 @@ typed annotations, a raw-letter text extractor, and a document writer used to ge
   aggregates them into one note per code and describes a damaged document's issues by code, and no DocDown note or
   failure explanation quotes `Message`
 - `PdfHiddenReasons`, `PdfLetter` (`IsHidden`, `HiddenReasons`, `Text`, `CharacterCode`, `IsVertical`, `Quad`,
-  and `Font`), `PdfDocumentFont.GetWidth`, `PdfQuadrilateral` (`BottomLeft` and `BottomRight`, whose distance is
-  the glyph's advance as drawn), `PdfTextExtractionOptions`
-  (every member, stated explicitly for the layout analysis, with `HiddenText = PdfHiddenTextHandling.Mark`,
-  `MinimumVisibleFontSize` at DocDown's legible minimum, and `MinimumContrast` at DocDown's legible contrast),
-  `PdfTextNormalizer.Normalize` with
-  `PdfUnicodeNormalization.NFC`, and `PdfTextStatistics` (`PrivateUseCount` and `UnmappedGlyphCount`)
+  `PointSize`, and `Font`), `PdfDocumentFont.GetWidth`, `PdfQuadrilateral` (`BottomLeft` and `BottomRight`, whose
+  distance is the glyph's advance as drawn), `PdfTextExtractionOptions` (every member, stated explicitly for the layout
+  analysis, with `HiddenText = PdfHiddenTextHandling.Mark`, `MinimumVisibleFontSize` at DocDown's legible minimum, and
+  `MinimumContrast` at DocDown's legible contrast), `PdfTextNormalizer.Normalize` with `PdfUnicodeNormalization.NFC`,
+  and `PdfTextStatistics` (`PrivateUseCount` and `UnmappedGlyphCount`)
 - PdfKit's hidden-text detection behind `PdfHiddenReasons`: `SameColorAsBackground` (colors compared in sRGB from
   DeviceGray, DeviceRGB, DeviceCMYK, CalGray, CalRGB, Lab, ICC-based, Indexed, Separation, and DeviceN spaces, a
   stroke never taken as a covering background, while a glyph a stroke crosses does not have its background judged
   and is not flagged), `LowContrast` (WCAG contrast ratio below `MinimumContrast`),
   `GlyphDrawsNothing` (a Type 3 glyph procedure, or an embedded TrueType or CFF glyph, that paints nothing), and
   `BelowMinimumSize` (height below the minimum, or advance below a quarter of it); each reason is named in plain words
-  in the content inventory
+  in the content inventory. Text drawn with any blend mode other than Normal (`/BM`, a blend-mode array included) is
+  not judged for color or contrast at all, so white text under `/BM /Multiply` or black text under Lighten, Screen,
+  Difference, Exclusion, or ColorDodge is never flagged for either reason; this is a residual limit, recorded with the
+  other detection limits in the `PdfTextExtractor` and system designs
 - `PdfImageExtractor.Extract(PdfPage, PdfImageExtractionOptions?, CancellationToken)`, and on each
   `PdfPageImage`: `Width`, `Height`, `Filters`, and `Location` (`PdfContentLocation.GetPath()`, the drawing
   operation that painted the image, which keys the image to the layout figure that reports the same location);

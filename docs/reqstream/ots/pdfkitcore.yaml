@@ -292,7 +292,7 @@ sections:
               PdfKit.Core shall mark a glyph hidden when its color matches its background, comparing in
               sRGB the colors of every convertible color space and never taking a stroke as the
               background; when its contrast ratio with its background is below a requested minimum; and
-              when its font's glyph draws nothing.
+              when its glyph in a Type 3 font or an embedded TrueType or CFF font program draws nothing.
             justification: |
               DemaConsulting.DocDown.Pdf leaves hidden text out of every output and counts it by reason.
               White text inside a stroked box or a ruled table cell, white or no ink in a Lab or
