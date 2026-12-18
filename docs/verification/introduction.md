@@ -237,6 +237,8 @@ The following OTS tools, which build, test, and document the repository but neve
 - **ReqStream** — requirements traceability tool
 - **ReviewMark** — file review enforcement tool
 - **SarifMark** — SARIF report conversion tool
+- **SbomMark** — SBOM generation and checking tool, verified by its self-validation suite and a FileAssert check of
+  every package
 - **SonarMark** — SonarCloud quality report tool
 - **SonarScanner** — SonarCloud analysis submission tool, verified by a FileAssert check of its report-task file
 - **SysML2Tools** — architecture model lint and diagram rendering tool

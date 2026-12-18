@@ -1,0 +1,30 @@
+---
+# SbomMark OTS Software Requirements
+#
+# Requirements for the SbomMark tool that embeds a software bill of materials (SBOM) in every DocDown package.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: SbomMark Requirements
+        requirements:
+          - id: DocDown-OTS-SbomMark
+            title: >-
+              SbomMark shall embed CycloneDX and SPDX SBOMs in every DocDown package and verify them against the
+              package.
+            justification: |
+              DemaConsulting.SbomMark.MSBuild runs during 'dotnet pack' and embeds a CycloneDX 1.6 and an SPDX 2.3
+              SBOM in every DocDown NuGet package, naming every shipped file under the component that brought it
+              and carrying the reviewed concluded license of each shipped third-party package. The
+              DemaConsulting.SbomMark.Tool command 'sbommark' then verifies that the SBOMs still describe the files
+              of each package, checks them against the NTIA 2021 minimum elements (failing the build on a finding),
+              and reports the components of the tool package for the build notes. The tool's self-validation covers
+              SBOM generation, package verification, a failing check, and the dependency report, and FileAssert
+              checks that every package built by CI carries both SBOMs.
+            tags: [ots]
+            tests:
+              - SbomMarkTool_GenerateBothFormats
+              - SbomMarkTool_VerifyPackage
+              - SbomMarkTool_CheckFailsOnFinding
+              - SbomMarkTool_ReportDependencies
+              - SbomMark_PackageSboms

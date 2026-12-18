@@ -112,6 +112,13 @@
         "apimark"
       ],
       "rollForward": false
+    },
+    "demaconsulting.sbommark.tool": {
+      "version": "0.1.6",
+      "commands": [
+        "sbommark"
+      ],
+      "rollForward": false
     }
   }
 }
