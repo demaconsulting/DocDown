@@ -83,7 +83,10 @@ sections:
               - PdfTextExtractor_Extract_UntaggedBodyTextOnly_EmitsNoHeading
               - PdfTextExtractor_Extract_HiddenFillerUnderBodyText_EmitsNoHeading
               - PdfTextExtractor_Extract_UntaggedHeadingsOverHiddenFiller_KeepsGenuineHeadings
+              - PdfTextExtractor_Extract_BoldBodySizeLineOverRegularBody_WritesInferredHeading
+              - PdfTextExtractor_Extract_BoldBodySizeLineOverBoldBody_EmitsNoHeading
               - DocDownPdf_Extract_UntaggedHeadings_WritesInferredHeadingsAndKeepsBodyText
+              - DocDownPdf_Extract_BoldBodySizeLine_IsHeadingOnlyOverRegularBody
 
           - id: DocDown-OTS-PdfKitLayout-HiddenText
             title: >-

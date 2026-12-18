@@ -60,7 +60,11 @@ named outside `PageRenderer.cs`. Evidence for `DocDown-OTS-CanvasNetPdf`.
 `PdfImageExtractor_Extract_CcittGroup3Image_DecodesToPng`,
 `PdfImageExtractor_Extract_CcittGroup3TwoDimensionalImage_DecodesToPng`,
 `PdfImageExtractor_Extract_CcittGroup4Image_DecodesToPng`,
-`DocDownPdf_Extract_CmykJpeg_IsDecodedToPngWithoutNote`
+`PdfImageExtractor_Extract_Jbig2Image_DecodesToPng`,
+`PdfImageExtractor_Extract_Jbig2ImageWithGlobalsTextOrRefinement_DecodesToKnownPage`,
+`DocDownPdf_Extract_CmykJpeg_IsDecodedToPngWithoutNote`,
+`DocDownPdf_Extract_Jbig2Image_IsDecodedToPngWithoutNote`,
+`DocDownPdf_Extract_Jbig2ImageWithGlobalsTextOrRefinement_IsDecodedToKnownPage`
 
 These prove, in order of the list: a Flate sample buffer and a lossless JPEG 2000 codestream are decoded to PNG files of
 the image's size (the JPEG 2000 one checked pixel by pixel, because PNG bytes can differ between .NET runtimes); a JPEG
@@ -68,7 +72,11 @@ with a soft mask is decoded, with masks applied, to a PNG whose alpha channel is
 to its known pixels; a CMYK JPEG is decoded to PNG, also when it carries a soft mask, which becomes the alpha channel;
 a CCITT Group 3 one-dimensional image, a Group 3 image mixing one- and two-dimensional rows (`/K 4`), and a Group 4
 image (`/K -1`), each hand-coded from the same known rows, are decoded to exactly those pixels; an MMR-coded JBIG2
-generic region is decoded to its known pixels, at the unit level and end to end through the engine; and a CMYK JPEG is
+generic region is decoded to its known pixels, at the unit level and end to end through the engine; JBIG2 images with
+generic regions split between shared `/JBIG2Globals` segments and the image's own stream, with a symbol dictionary in
+`/JBIG2Globals` and a text region, and with a refinement region (known-answer vectors from the CanvasNet repository,
+whose expected pages independent decoders produced) are each decoded to exactly their expected pages, at the unit
+level and end to end through the engine; and a CMYK JPEG is
 decoded end to end through the engine. Within `DemaConsulting.DocDown.Pdf`, no CanvasNet.Pdf type is named outside
 `PdfImageExtractor.cs`. Evidence for `DocDown-OTS-CanvasNetPdf-ImageDecoding`.
 

@@ -696,6 +696,47 @@ public class PdfImageExtractorTests
     }
 
     /// <summary>
+    ///     Proves JBIG2 images coded with shared <c>/JBIG2Globals</c> segments, a symbol dictionary and
+    ///     text region, and a refinement region are each decoded to a PNG of exactly the page the
+    ///     independent decoders produced, labeled as decoded, with no note.
+    /// </summary>
+    /// <param name="vector">The name of the known-answer vector (see <see cref="PdfFixtures.Jbig2Vectors"/>).</param>
+    /// <remarks>
+    ///     The vectors are CanvasNet's known-answer fixtures, whose expected pages were decoded by
+    ///     pdf.js, poppler, and PDFium; the PNG's pixels are packed as those pages were and compared by
+    ///     size, black-pixel count, and digest.
+    /// </remarks>
+    [Theory]
+    [InlineData("globals")]
+    [InlineData("text-global-dictionary")]
+    [InlineData("refine-region-page-t0")]
+    public async Task PdfImageExtractor_Extract_Jbig2ImageWithGlobalsTextOrRefinement_DecodesToKnownPage(string vector)
+    {
+        // Arrange: a document with the vector's one JBIG2 image, and the page it must decode to
+        var sink = new RecordingSink();
+        var expected = PdfFixtures.Jbig2Vectors[vector];
+
+        // Act: extract its images
+        var result = await ExtractAsync(PdfFixtures.WithJbig2Vector(vector), sink);
+
+        // Assert: the image reached the output as a PNG, labeled as decoded, with no note
+        Assert.Equal(1, result.Found);
+        Assert.Equal(1, result.Written);
+        Assert.Empty(sink.Notes);
+        var recorded = Assert.Single(sink.Images);
+        Assert.Equal("image/png", recorded.Hint.MediaType);
+        Assert.Equal(ImageTransform.DecodedToPng, recorded.Hint.Transform);
+        Assert.Equal(expected.Width, recorded.Hint.WidthPx);
+        Assert.Equal(expected.Height, recorded.Hint.HeightPx);
+
+        // Assert: its pixels are exactly the expected page
+        var page = PdfFixtures.DescribeBlackAndWhitePng(recorded.Content);
+        Assert.Equal((expected.Width, expected.Height), (page.Width, page.Height));
+        Assert.Equal(expected.BlackPixels, page.BlackPixels);
+        Assert.Equal(expected.PackedRowsSha256, page.PackedRowsSha256);
+    }
+
+    /// <summary>
     ///     Proves a size-limit skip is a distinct note from a decode failure.
     /// </summary>
     [Fact]

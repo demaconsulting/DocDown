@@ -184,6 +184,16 @@ paragraphs (one opening with a bold run-in label) is written with the title at l
 level two, and every body paragraph as a plain line, with three headings and three paragraphs counted. Evidence for
 `DocDownPdf-Headings`.
 
+### A bold body-sized line is a heading only over regular body text
+
+**Test**: `DocDownPdf_Extract_BoldBodySizeLine_IsHeadingOnlyOverRegularBody`
+
+A theory over an untagged page with a standalone 11-point bold line followed by a regular 11-point paragraph, between
+two more 11-point paragraphs that are regular in one row and bold in the other. Over the regular body the bold line is
+written as a level-one heading and one heading is counted; over the mostly bold body it is a plain line and no heading
+is counted; every paragraph is a plain line in both. Evidence for `DocDownPdf-Headings` and
+`DocDown-OTS-PdfKitLayout-InferredHeadings`.
+
 ### A tagged heading deeper than six is written at level six
 
 **Test**: `DocDownPdf_Extract_TaggedHeadingDeeperThanSix_WritesLevelSix`
@@ -267,6 +277,16 @@ Proves a document holding a JPEG and an MMR-coded JBIG2 image writes both, the J
 `.png`, that the manifest records the PNG as `image/png` with transform `decodedToPng`, and that the run is produced
 with no note. Evidence for `DocDownPdf-EmbeddedImages`.
 
+### JBIG2 images with shared globals, text regions, and refinement are decoded to their known pages
+
+**Test**: `DocDownPdf_Extract_Jbig2ImageWithGlobalsTextOrRefinement_IsDecodedToKnownPage`
+
+A theory over the three JBIG2 known-answer vectors of the image extractor's verification (generic regions with
+`/JBIG2Globals`, a symbol dictionary in `/JBIG2Globals` with a text region, and a refinement region). Each row proves
+the one image is written to `images/` as a `.png` of exactly the expected page (size, number of black pixels, and the
+SHA-256 digest of its packed rows), that the manifest records transform `decodedToPng`, and that the run is produced
+with no note. Evidence for `DocDownPdf-EmbeddedImages` and `DocDown-OTS-CanvasNetPdf-ImageDecoding`.
+
 ### A JPEG 2000 image is decoded to PNG with no note
 
 **Test**: `DocDownPdf_Extract_Jpeg2000Image_IsDecodedToPng`
@@ -348,18 +368,21 @@ also evidence for `DocDownPdf-OcrLayerTextKeptAndCounted`.
 
 **Test**: `DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact`
 
-A theory whose rows are `hairline-box`, `ruled-cell`, `lab`, `separation`, `gray-97`, `gray-95`, `type3`,
-`partial-cover`, `squeeze-10`, and `squeeze-20`: white text inside a box stroked in white with a hairline
-(`1 1 1 RG 0 w … re S`); white text in a ruled table cell; text in Lab white (L = 100) and at tint 0 of a Separation
-color; 0.97 and 0.95 gray text on white; a line drawn with a Type 3 font whose glyph procedures paint nothing;
-invisible lines over a page-sized image whose lower half a later opaque white fill covers, which must no longer count
-as a scan; and twelve-point capitals squeezed by horizontal scaling to 10 and 20 percent of their width. With page
-images requested, each row proves its payload token appears, ignoring case, in the content of no Markdown, text, or
-JSON file of the scratch folder, in no file name, and in no note, that `summary.txt` counts a nonzero number of
+A theory whose rows are `hairline-box`, `ruled-cell`, `lab`, `separation`, `device-n`, `icc-based`, `gray-97`,
+`gray-95`, `type3`, `truetype-empty`, `cff-empty`, `partial-cover`, `image-cover`, `squeeze-10`, and `squeeze-20`:
+white text inside a box stroked in white with a hairline (`1 1 1 RG 0 w … re S`); white text in a ruled table cell;
+text in Lab
+white (L = 100), at tint 0 of a Separation color, at tint 0 of every colorant of a DeviceN color, and in white of an
+ICC-based space through its alternate space; 0.97 and 0.95 gray text on white; lines drawn with a Type 3 font whose
+glyph procedures paint nothing and with embedded TrueType and CFF fonts whose letter glyphs have no outline; invisible
+lines over a page-sized image whose lower half a later opaque white fill or a later opaque image covers, which must no
+longer count as a scan; and twelve-point capitals squeezed by horizontal scaling to 10 and 20 percent of their width.
+With page images requested, each row proves its payload token appears, ignoring case, in the content of no Markdown,
+text, or JSON file of the scratch folder, in no file name, and in no note, that `summary.txt` counts a nonzero number of
 hidden characters omitted, and that no page is counted as carrying OCR-layer text. Evidence for
 `DocDownPdf-HiddenTextOmittedAndCounted`, `DocDownPdf-TextTooSmallToReadOmittedAndCounted` (the squeeze rows),
-`DocDownPdf-OcrLayerTextKeptAndCounted` (the partial-cover row), `DocDown-OTS-PdfKitCore-HiddenTextDetection`, and
-`DocDown-OTS-PdfKitCore-ImageBounds`.
+`DocDownPdf-OcrLayerTextKeptAndCounted` (the partial-cover and image-cover rows),
+`DocDown-OTS-PdfKitCore-HiddenTextDetection`, and `DocDown-OTS-PdfKitCore-ImageBounds`.
 
 ### Light but readable gray text is kept
 

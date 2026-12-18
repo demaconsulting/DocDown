@@ -451,7 +451,11 @@ internal static class PdfTextExtractor
         }
 
         var sourcePages = pages.ToDictionary(page => page.Index);
-        var visibleBody = VisibleStyle.Of(layout.Pages.SelectMany(page => page.Blocks));
+        // The visible body style walks every letter of the analyzed pages, but only an inferred
+        // heading needs it, so it is measured at the first one and never for a document without one
+        var visibleBody = new Lazy<VisibleStyle>(
+            () => VisibleStyle.Of(layout.Pages.SelectMany(page => page.Blocks)),
+            LazyThreadSafetyMode.None);
         foreach (var page in layout.Pages)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -490,7 +494,10 @@ internal static class PdfTextExtractor
     /// <param name="page">The analyzed page to render.</param>
     /// <param name="reader">The page's visible-text reader, which tallies the hidden text it leaves out.</param>
     /// <param name="images">All extracted images, filtered here by page.</param>
-    /// <param name="visibleBody">The body style of the analyzed pages' visible letters, which an inferred heading must stand out from.</param>
+    /// <param name="visibleBody">
+    ///     The body style of the analyzed pages' visible letters, which an inferred heading must stand
+    ///     out from; measured when first read.
+    /// </param>
     /// <param name="tally">The running document counts.</param>
     /// <remarks>
     ///     Every block a region holds, every caption block of a table, and every later part of a
@@ -501,7 +508,7 @@ internal static class PdfTextExtractor
     /// </remarks>
     private static void AppendPage(
         StringBuilder markdown, PdfLayoutPage page, PageTextReader reader, IReadOnlyList<PdfExtractedImage> images,
-        VisibleStyle visibleBody, DocumentTally tally)
+        Lazy<VisibleStyle> visibleBody, DocumentTally tally)
     {
         tally.DecorationCount += page.Decorations.Count;
 
@@ -679,7 +686,10 @@ internal static class PdfTextExtractor
     /// <param name="block">The block to append.</param>
     /// <param name="reader">The page's visible-text reader.</param>
     /// <param name="consumed">The items already written, to which joined parts are added.</param>
-    /// <param name="visibleBody">The body style of the analyzed pages' visible letters, which an inferred heading must stand out from.</param>
+    /// <param name="visibleBody">
+    ///     The body style of the analyzed pages' visible letters, which an inferred heading must stand
+    ///     out from; measured when first read.
+    /// </param>
     /// <param name="tally">The running document counts.</param>
     /// <remarks>
     ///     A later part is joined only when it is on the same page and read after this block, so a
@@ -689,7 +699,7 @@ internal static class PdfTextExtractor
     /// </remarks>
     private static void AppendBlock(
         StringBuilder markdown, PdfLayoutPage page, PdfLayoutBlock block, PageTextReader reader,
-        HashSet<PdfLayoutItem> consumed, VisibleStyle visibleBody, DocumentTally tally)
+        HashSet<PdfLayoutItem> consumed, Lazy<VisibleStyle> visibleBody, DocumentTally tally)
     {
         var text = reader.VisibleText([block]);
         var current = block;
@@ -766,7 +776,10 @@ internal static class PdfTextExtractor
     ///     the level PdfKit inferred for it on an untagged page when its visible letters confirm it.
     /// </summary>
     /// <param name="block">The block to inspect.</param>
-    /// <param name="visibleBody">The body style of the analyzed pages' visible letters.</param>
+    /// <param name="visibleBody">
+    ///     The body style of the analyzed pages' visible letters, read only for a heading PdfKit
+    ///     inferred, so a document without one never measures it.
+    /// </param>
     /// <returns>The markdown level (1 to 6), or <see langword="null"/> when the block is not a heading.</returns>
     /// <remarks>
     ///     PdfKit reports one heading level per block (<see cref="PdfLayoutItem.HeadingLevel"/>):
@@ -777,13 +790,14 @@ internal static class PdfTextExtractor
     ///     only when <see cref="IsVisiblyHeading"/> confirms it from the visible letters; a declared
     ///     one always is. Either level is used as is, clamped to markdown's levels one to six. A
     ///     tagged block without a numbered level is still a heading when its tag is the unnumbered
-    ///     <c>H</c> (level two) or <c>Title</c> (level one). Pure.
+    ///     <c>H</c> (level two) or <c>Title</c> (level one). Pure apart from measuring
+    ///     <paramref name="visibleBody"/> on its first read.
     /// </remarks>
-    private static int? HeadingLevelOf(PdfLayoutBlock block, VisibleStyle visibleBody)
+    private static int? HeadingLevelOf(PdfLayoutBlock block, Lazy<VisibleStyle> visibleBody)
     {
         if (block.HeadingLevel is { } level && level >= 1)
         {
-            if (block.HeadingSource == PdfLayoutHeadingSource.FontStatistics && !IsVisiblyHeading(block, visibleBody))
+            if (block.HeadingSource == PdfLayoutHeadingSource.FontStatistics && !IsVisiblyHeading(block, visibleBody.Value))
             {
                 return null;
             }

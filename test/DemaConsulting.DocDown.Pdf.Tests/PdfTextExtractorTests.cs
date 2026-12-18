@@ -358,6 +358,64 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
+    ///     Proves a standalone bold line at the body size, followed by regular body text on an
+    ///     untagged page, is written as the heading PdfKit infers for its weight alone.
+    /// </summary>
+    /// <remarks>
+    ///     The bold rule of the heading inference: the line is no larger than the 11-point body text,
+    ///     so only its weight sets it apart. The arrange step confirms PdfKit inferred it, so the
+    ///     heading in the output shows DocDown's visible-letter check keeps a bold heading at body
+    ///     size, not only a larger one.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_BoldBodySizeLineOverRegularBody_WritesInferredHeading()
+    {
+        // Arrange: the bold line between regular body paragraphs, confirmed to be inferred by PdfKit
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithBoldBodySizeLine(boldBody: false));
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        Assert.Contains(
+            layout.Pages[0].Blocks,
+            block => block.HeadingSource == PdfLayoutHeadingSource.FontStatistics
+                     && block.Text == PdfFidelityFixtures.BoldBodySizeLine);
+
+        // Act: render without a document title, so any heading present must have been inferred
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: the bold line is the only heading and every body paragraph stays a paragraph
+        Assert.Contains($"# {PdfFidelityFixtures.BoldBodySizeLine}\n", result.Markdown, StringComparison.Ordinal);
+        var lines = result.Markdown.Split('\n');
+        Assert.All(PdfFidelityFixtures.BoldBodySizeLineParagraphs, paragraph => Assert.Contains(paragraph, lines));
+        Assert.Equal(1, result.HeadingCount);
+        Assert.Equal(3, result.ParagraphCount);
+    }
+
+    /// <summary>
+    ///     Proves a standalone bold line at the body size is not a heading on an untagged page whose
+    ///     body text is itself mostly bold.
+    /// </summary>
+    /// <remarks>
+    ///     The guard of the bold rule: when most body-sized letters are bold, weight sets nothing
+    ///     apart, so the same line before the same regular paragraph stays a paragraph.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_BoldBodySizeLineOverBoldBody_EmitsNoHeading()
+    {
+        // Arrange: the bold line between body paragraphs that are mostly bold
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithBoldBodySizeLine(boldBody: true));
+
+        // Act: render without a document title
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: the bold line and every paragraph are plain paragraphs and no heading is counted
+        var lines = result.Markdown.Split('\n');
+        Assert.Contains(PdfFidelityFixtures.BoldBodySizeLine, lines);
+        Assert.All(PdfFidelityFixtures.BoldBodySizeLineParagraphs, paragraph => Assert.Contains(paragraph, lines));
+        Assert.DoesNotContain("# ", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(0, result.HeadingCount);
+    }
+
+    /// <summary>
     ///     Proves a tagged page keeps only its declared headings: a short 24-point bold line tagged
     ///     <c>P</c> stays a paragraph, and a heading declared in the body style keeps its level.
     /// </summary>
@@ -1054,19 +1112,25 @@ public class PdfTextExtractorTests
     /// <param name="reason">The plain reason the hidden characters must be counted under.</param>
     /// <remarks>
     ///     The reproductions are white text inside a white hairline box and inside a ruled table cell,
-    ///     white in a Lab color space and at tint 0 of a spot color, gray of 0.97 (the same color as
-    ///     the page within PdfKit's tolerance) and of 0.95 (outside it, but too faint to read), and a
-    ///     Type 3 font whose glyphs draw nothing. Each payload must be absent and counted under its
-    ///     reason alone, while the page's visible line is kept.
+    ///     white in a Lab color space, at tint 0 of a spot color, at tint 0 of every colorant of a
+    ///     DeviceN color, and in an ICC-based color space through its alternate space, gray of 0.97
+    ///     (the same color as the page within PdfKit's tolerance) and of 0.95 (outside it, but too
+    ///     faint to read), and a Type 3 font and embedded TrueType and CFF fonts whose glyphs draw nothing.
+    ///     Each payload must be absent and counted under its reason alone, while the page's visible
+    ///     line is kept.
     /// </remarks>
     [Theory]
     [InlineData("hairline-box", "same color as the background")]
     [InlineData("ruled-cell", "same color as the background")]
     [InlineData("lab", "same color as the background")]
     [InlineData("separation", "same color as the background")]
+    [InlineData("device-n", "same color as the background")]
+    [InlineData("icc-based", "same color as the background")]
     [InlineData("gray-97", "same color as the background")]
     [InlineData("gray-95", "too faint against the background")]
     [InlineData("type3", "glyph draws nothing")]
+    [InlineData("truetype-empty", "glyph draws nothing")]
+    [InlineData("cff-empty", "glyph draws nothing")]
     public void PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason(string scenario, string reason)
     {
         // Arrange: the reproduction and the distinctive token of its payload
@@ -1148,6 +1212,36 @@ public class PdfTextExtractorTests
 
         // Assert: the invisible lines are omitted and counted, and the page is not an OCR page
         Assert.DoesNotContain("jackal", result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+        Assert.Matches(@"^drawn invisibly: \d+; page 1$", Feature(result, "hidden characters omitted")?.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves invisible text over a page image whose lower half a later opaque image covers is left
+    ///     out, because the part of the page image a reader sees covers only half of the page.
+    /// </summary>
+    /// <remarks>
+    ///     The arrange step confirms PdfKit reports the page image visible but with about half of it
+    ///     uncovered, so the omission rests on the later image being subtracted, not on the page image
+    ///     being marked hidden. Without that subtraction the page image would count as a scan and its
+    ///     invisible lines would be kept as OCR text.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_InvisibleTextOverImageCoveredPageImage_OmitsIt()
+    {
+        // Arrange: a page-sized image half covered by a later opaque image, and invisible lines over the rest
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithOcrLayerOverImageCoveredPageImage());
+        var sink = new RecordingSink();
+        var pageImage = global::DemaConsulting.PdfKit.PdfImageExtractor.Extract(document.Pages[0], null, Ct)[0];
+        Assert.False(pageImage.IsHidden);
+        Assert.InRange(pageImage.VisibleFraction, 0.45, 0.55);
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the invisible lines are omitted and counted, and the page is not an OCR page
+        Assert.DoesNotContain("gecko", result.Markdown, StringComparison.OrdinalIgnoreCase);
         Assert.Null(Feature(result, "pages with OCR-layer text"));
         Assert.Matches(@"^drawn invisibly: \d+; page 1$", Feature(result, "hidden characters omitted")?.Detail);
         Assert.Empty(sink.Notes);
@@ -1742,8 +1836,12 @@ public class PdfTextExtractorTests
         "ruled-cell" => (PdfDetectionFixtures.WithWhiteTextInRuledTableCell(), "manatee"),
         "lab" => (PdfDetectionFixtures.WithLabWhiteText(), "tapir"),
         "separation" => (PdfDetectionFixtures.WithSeparationTintZeroText(), "ibex"),
+        "device-n" => (PdfDetectionFixtures.WithDeviceNTintZeroText(), "koala"),
+        "icc-based" => (PdfDetectionFixtures.WithIccBasedWhiteText(), "narwhal"),
         "gray-97" => (PdfDetectionFixtures.WithGrayText(0.97), "lemur"),
         "gray-95" => (PdfDetectionFixtures.WithGrayText(0.95), "lemur"),
+        "truetype-empty" => (PdfDetectionFixtures.WithEmbeddedTrueTypeEmptyGlyphs(), "ocelot"),
+        "cff-empty" => (PdfDetectionFixtures.WithEmbeddedCffEmptyGlyphs(), "marmot"),
         _ => (PdfDetectionFixtures.WithType3GlyphsThatDrawNothing(), "dingo")
     };
 }

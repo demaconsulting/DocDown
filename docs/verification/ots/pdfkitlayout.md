@@ -79,14 +79,19 @@ namespace. Evidence for `DocDown-OTS-PdfKitLayout-TaggedHeadings`.
 `PdfTextExtractor_Extract_UntaggedBodyTextOnly_EmitsNoHeading`,
 `PdfTextExtractor_Extract_HiddenFillerUnderBodyText_EmitsNoHeading`,
 `PdfTextExtractor_Extract_UntaggedHeadingsOverHiddenFiller_KeepsGenuineHeadings`,
-`DocDownPdf_Extract_UntaggedHeadings_WritesInferredHeadingsAndKeepsBodyText`
+`PdfTextExtractor_Extract_BoldBodySizeLineOverRegularBody_WritesInferredHeading`,
+`PdfTextExtractor_Extract_BoldBodySizeLineOverBoldBody_EmitsNoHeading`,
+`DocDownPdf_Extract_UntaggedHeadings_WritesInferredHeadingsAndKeepsBodyText`,
+`DocDownPdf_Extract_BoldBodySizeLine_IsHeadingOnlyOverRegularBody`
 
 An untagged page with an 18-point line over 12-point body text gets one level-one heading; an untagged page with a
 24-point bold title and 16-point bold section headings over 11-point body text gets levels one and two, while every
 body paragraph, one opening with a bold run-in label included, gets none; and an untagged page whose lines all share
 the body style, a short heading-shaped line included, gets no heading. Forty lines of white 4-point filler under
 12-point body text make PdfKit infer levels for the visible short body lines, which shows the body size counts hidden
-letters; the same filler under the headings page leaves its genuine levels in place. Evidence for
+letters; the same filler under the headings page leaves its genuine levels in place. A standalone 11-point bold line
+followed by a regular paragraph over regular 11-point body text gets a level from its weight alone, at the unit and
+system level, while the same line over mostly bold body text gets none. Evidence for
 `DocDown-OTS-PdfKitLayout-InferredHeadings`.
 
 #### Hidden text is marked per word with its reasons

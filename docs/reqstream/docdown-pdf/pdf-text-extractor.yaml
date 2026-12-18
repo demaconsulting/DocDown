@@ -89,6 +89,8 @@ sections:
               - PdfTextExtractor_Extract_UntaggedBodyTextOnly_EmitsNoHeading
               - PdfTextExtractor_Extract_HiddenFillerUnderBodyText_EmitsNoHeading
               - PdfTextExtractor_Extract_UntaggedHeadingsOverHiddenFiller_KeepsGenuineHeadings
+              - PdfTextExtractor_Extract_BoldBodySizeLineOverRegularBody_WritesInferredHeading
+              - PdfTextExtractor_Extract_BoldBodySizeLineOverBoldBody_EmitsNoHeading
 
           - id: DocDownPdf-PdfTextExtractor-AvoidsRawPageText
             title: >-
@@ -220,6 +222,7 @@ sections:
               - PdfTextExtractor_Extract_InvisibleTextOverTransparentPageImage_OmitsIt
               - PdfTextExtractor_Extract_InvisibleTextOverImageBeyondPageEdge_OmitsIt
               - PdfTextExtractor_Extract_InvisibleTextOverPartlyCoveredPageImage_OmitsIt
+              - PdfTextExtractor_Extract_InvisibleTextOverImageCoveredPageImage_OmitsIt
               - PdfTextExtractor_Extract_OcrLayerImageCoverageBoundary_KeepsLayerOnlyFromEightyPercent
               - PdfTextExtractor_Extract_OcrLayerVisibleLetterBoundaries_KeepsLayerOnlyWithinLimits
 

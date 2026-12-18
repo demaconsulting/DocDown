@@ -254,6 +254,7 @@ the figure's caption is found under the listed image's key and describes it. Evi
 `PdfTextExtractor_Extract_InvisibleTextOverTransparentPageImage_OmitsIt`,
 `PdfTextExtractor_Extract_InvisibleTextOverImageBeyondPageEdge_OmitsIt`,
 `PdfTextExtractor_Extract_InvisibleTextOverPartlyCoveredPageImage_OmitsIt`,
+`PdfTextExtractor_Extract_InvisibleTextOverImageCoveredPageImage_OmitsIt`,
 `DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt`,
 `DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact`
 
@@ -264,8 +265,9 @@ covering about half of the page is reported with bounds short of that, so the in
 page-sized image clipped to a one-point square is reported with a visible fraction near zero, a page-sized image
 painted with zero opacity is reported hidden, an image twice the page's area extending beyond its edge is
 reported with bounds that cover only two thirds of the page, and a page-sized image whose lower half a later opaque
-white fill covers is reported with a visible fraction of about one half, so the invisible text over each is left out,
-at the unit and (for the half-covered image) system level. Evidence for `DocDown-OTS-PdfKitCore-ImageBounds`.
+white fill or a later opaque image covers is reported visible with a visible fraction of about one half, so the
+invisible text over each is left out, at the unit and (for the half-covered images) system level. Evidence for
+`DocDown-OTS-PdfKitCore-ImageBounds`.
 
 #### Text normalization
 
@@ -303,9 +305,12 @@ size. Evidence for `DocDown-OTS-PdfKitCore-GlyphMetrics`.
 `DocDownPdf_Extract_LightGrayText_IsKept`
 
 White text inside a box stroked in white with a hairline, white text in an otherwise visible ruled table cell, text
-filled with Lab white (L = 100) and at tint 0 of a Separation color, and 0.97 gray text on white are each marked the
-same color as the background; 0.95 gray text on white is marked too faint against the background at DocDown's
-contrast minimum; and a line drawn with a Type 3 font whose glyph procedures paint nothing is marked as glyphs that
-draw nothing. Each is left out and counted under that reason alone, and quoted in no artifact, file name, or note,
+filled with Lab white (L = 100), at tint 0 of a Separation color, at tint 0 of every colorant of a DeviceN color, and
+with white of an ICC-based space (compared through its alternate space), and 0.97 gray text on white are each marked
+the same color as the background; 0.95 gray text on white is marked too faint against the background at DocDown's
+contrast minimum; and lines drawn with a Type 3 font whose glyph procedures paint nothing, with an embedded TrueType
+font whose letter glyphs have no data in `glyf`, and with an embedded CFF font whose charstrings are only `endchar`
+are marked as glyphs that draw nothing. Each is left out and counted under that reason alone, and quoted in no
+artifact, file name, or note,
 while text in 0.65, 0.85, and 0.94 gray on white is kept with nothing counted. Evidence for
 `DocDown-OTS-PdfKitCore-HiddenTextDetection`.

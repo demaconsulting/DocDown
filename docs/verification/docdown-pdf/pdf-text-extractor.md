@@ -176,6 +176,19 @@ its 24-point title as a level-one heading and its 16-point section headings as l
 paragraphs as plain lines, three headings and three paragraphs counted, and no filler written. Evidence for
 `DocDownPdf-PdfTextExtractor-RendersInferredHeadings` and `DocDown-OTS-PdfKitLayout-InferredHeadings`.
 
+#### A bold line at the body size is a heading only over regular body text
+
+**Tests**: `PdfTextExtractor_Extract_BoldBodySizeLineOverRegularBody_WritesInferredHeading`,
+`PdfTextExtractor_Extract_BoldBodySizeLineOverBoldBody_EmitsNoHeading`
+
+The first draws, on an untagged page, a standalone 11-point bold line (`Method of inspection`) followed by a regular
+11-point paragraph, between two more regular 11-point paragraphs. It first confirms PdfKit infers a heading level for
+the bold line (`HeadingSource = FontStatistics`), then proves it is written as a level-one heading, the three
+paragraphs as plain lines, one heading and three paragraphs counted. The second sets the paragraphs before and after
+in bold, so most body-sized letters are bold, and proves the same line and every paragraph are plain lines with no
+heading written or counted. Evidence for `DocDownPdf-PdfTextExtractor-RendersInferredHeadings` and
+`DocDown-OTS-PdfKitLayout-InferredHeadings`.
+
 #### Tagged headings are written at their declared level
 
 **Test**: `PdfTextExtractor_Extract_TaggedHeadings_RendersMarkdownHeadingsAtDeclaredLevel`
@@ -305,14 +318,17 @@ and `DocDown-OTS-PdfKitLayout-HiddenText`.
 **Tests**: `PdfTextExtractor_Extract_InvisibleTextOverClippedPageImage_OmitsIt`,
 `PdfTextExtractor_Extract_InvisibleTextOverTransparentPageImage_OmitsIt`,
 `PdfTextExtractor_Extract_InvisibleTextOverImageBeyondPageEdge_OmitsIt`,
-`PdfTextExtractor_Extract_InvisibleTextOverPartlyCoveredPageImage_OmitsIt`
+`PdfTextExtractor_Extract_InvisibleTextOverPartlyCoveredPageImage_OmitsIt`,
+`PdfTextExtractor_Extract_InvisibleTextOverImageCoveredPageImage_OmitsIt`
 
 The first reproduces the formal review's clipped cover: a page-sized image clipped to a one-point square, which
 PdfKit does not mark hidden because part of it is inside the clip, with two lines in rendering mode 3 and no visible
 text. The second paints the page-sized image with zero opacity, which PdfKit marks hidden, and restores the opacity
 before the text. The third draws an image twice the page's area that extends beyond the left edge, covering about two
 thirds of the page. The fourth draws a page-sized image and then an opaque white fill over its lower half, with the
-invisible lines over the upper half. Each proves the invisible lines are not written, no `pages with OCR-layer text`
+invisible lines over the upper half. The fifth covers the lower half of the page-sized image with a later opaque
+image (an RGB PNG without alpha) instead of a fill, and first confirms that PdfKit reports the page image visible with
+a visible fraction of about one half. Each proves the invisible lines are not written, no `pages with OCR-layer text`
 count is reported, and the characters are counted as `drawn invisibly` in the `hidden characters omitted` count,
 because only the part of an image a reader can see, clipped to the displayed page and not painted over afterwards,
 counts toward the 80 percent. Evidence for `DocDownPdf-PdfTextExtractor-KeepsOcrLayerText` and
@@ -391,11 +407,15 @@ the `hidden characters omitted` detail is only `too small to read: N; page 1`, a
 **Tests**: `PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason`,
 `PdfTextExtractor_Extract_WhiteTextInRuledTableCell_KeepsTheOtherCells`
 
-The first is a theory over seven reproductions, each a page with a visible line and a payload carrying a distinctive
+The first is a theory over ten reproductions, each a page with a visible line and a payload carrying a distinctive
 token: white text inside a box stroked in white with a hairline (`1 1 1 RG 0 w … re S`), white text in a ruled table
-cell, text in Lab white (`100 0 0 sc`), text at tint 0 of a Separation color, and 0.97 gray text, each counted as
-`same color as the background`; 0.95 gray text, counted as `too faint against the background`; and a line drawn with
-a Type 3 font whose glyph procedures are only `1000 0 d0`, counted as `glyph draws nothing`. Each row proves the
+cell, text in Lab white (`100 0 0 sc`), text at tint 0 of a Separation color, text at tint 0 of both colorants of a
+DeviceN color whose alternate space is DeviceCMYK, white text (`1 1 1 sc`) in an ICC-based space of three components
+whose alternate space is DeviceRGB, and 0.97 gray text, each counted as `same color as the background`; 0.95 gray
+text, counted as `too faint against the background`; and a line drawn with a Type 3 font whose glyph procedures are
+only `1000 0 d0`, with an embedded TrueType font whose character map sends every lowercase letter to a glyph with no
+data in `glyf`, and with an embedded bare CFF font whose charstrings are only `endchar`, each counted as `glyph draws
+nothing`. Each row proves the
 visible line is written, the token is not, the `hidden characters omitted` detail is only that reason with a count
 above zero, and no note is recorded. The second proves every visible cell of the ruled table is still written while
 the white cell text is not. Evidence for `DocDownPdf-PdfTextExtractor-OmitsHiddenText`,

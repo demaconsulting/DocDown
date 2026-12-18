@@ -170,7 +170,9 @@ document tally live only for the duration of one call.
   that check, body text is never promoted, whatever hidden text the page carries.
 - **`IsVisiblyHeading`** (private) - confirms an inferred heading from the visible letters alone. `VisibleStyle.Of`
   measures the body style once over every block of the analyzed pages (the scope PdfKit's body size has), and the
-  block's own style: the most common point size, rounded to 0.1 point and weighted by letter count (the smaller
+  block's own style. The body style is measured lazily, when the first inferred heading is checked, so a document
+  whose layout carries no inferred heading (a tagged one, or one with no text set apart) never walks its letters for
+  it. Both styles are: the most common point size, rounded to 0.1 point and weighted by letter count (the smaller
   size on a tie), and the share of letters in bold words. A letter counts only when it has text other than
   whitespace, PdfKit does not mark it hidden, and it passes DocDown's own glyph checks (`OmissionOf`), so a kept OCR
   layer, which is invisible, does not count either. The block passes PdfKit's own two style rules measured that way:

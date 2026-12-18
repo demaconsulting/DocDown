@@ -175,6 +175,7 @@ sections:
           - DocDownPdf_Extract_TaggedHeadings_WritesDeclaredLevels
           - DocDownPdf_Extract_TaggedLargeBoldParagraph_KeepsDeclaredHeadingsOnly
           - DocDownPdf_Extract_UntaggedHeadings_WritesInferredHeadingsAndKeepsBodyText
+          - DocDownPdf_Extract_BoldBodySizeLine_IsHeadingOnlyOverRegularBody
           - DocDownPdf_Extract_TaggedHeadingDeeperThanSix_WritesLevelSix
           - DocDownPdf_Extract_HiddenFillerUnderBodyText_WritesNoHeadingAndQuotesFillerNowhere
 
@@ -241,6 +242,7 @@ sections:
           - DocDownPdf_Extract_FlateSampleImage_IsLabeledDecodedToPng
           - DocDownPdf_Extract_Jpeg2000Image_IsDecodedToPng
           - DocDownPdf_Extract_Jbig2Image_IsDecodedToPngWithoutNote
+          - DocDownPdf_Extract_Jbig2ImageWithGlobalsTextOrRefinement_IsDecodedToKnownPage
 
       - id: DocDownPdf-ImageProvenance
         title: >-

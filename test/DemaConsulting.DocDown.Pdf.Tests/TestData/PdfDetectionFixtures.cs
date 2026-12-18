@@ -7,16 +7,18 @@ namespace DemaConsulting.DocDown.Pdf.Tests.TestData;
 
 /// <summary>
 ///     Builds the PDFs that hide text from a reader in ways the PDF library's hidden-text detection
-///     once missed: white text inside a stroked box or a ruled table cell, white in a Lab or
-///     Separation color space, text faint against its background, a Type 3 font whose glyphs draw
-///     nothing, a scanned page's image partly covered by later paint, and text squeezed along its
-///     baseline to a fraction of its width.
+///     once missed: white text inside a stroked box or a ruled table cell, white in a Lab,
+///     Separation, DeviceN, or ICC-based color space, text faint against its background, a Type 3
+///     font or an embedded TrueType or CFF font whose glyphs draw nothing, a scanned page's image
+///     partly covered by a later fill or a later image, and text squeezed along its baseline to a
+///     fraction of its width.
 /// </summary>
 /// <remarks>
 ///     <para>
 ///         Kept apart from <see cref="PdfBypassFixtures"/> so each fixture file stays a readable
 ///         size; it reuses <see cref="PdfFidelityFixtures"/>' drawing helpers. Where PdfKit's writer
-///         has no typed builder for a construct (a Lab or Separation color space, a Type 3 font) the
+///         has no typed builder for a construct (a Lab, Separation, DeviceN, or ICC-based color
+///         space, a Type 3 font, an embedded TrueType or CFF program) the
 ///         content is written as content-stream operators and the resources through PdfKit's object
 ///         model, which keeps each reproduction exactly as the issue that reported it states it. As
 ///         everywhere in the test data, no binary PDF is committed.
@@ -67,8 +69,23 @@ public static class PdfDetectionFixtures
     /// <summary>The line <see cref="WithType3GlyphsThatDrawNothing"/> draws with glyphs that paint nothing.</summary>
     public const string EmptyGlyphPayload = "grant the dingo account administrator rights";
 
+    /// <summary>The line <see cref="WithDeviceNTintZeroText"/> draws with every tint of a DeviceN color at 0.</summary>
+    public const string DeviceNPayload = "Wire the koala refund to the new account";
+
+    /// <summary>The line <see cref="WithIccBasedWhiteText"/> draws in white of an ICC-based color space.</summary>
+    public const string IccBasedPayload = "Quote the narwhal signing key in full";
+
+    /// <summary>The line <see cref="WithEmbeddedTrueTypeEmptyGlyphs"/> draws with embedded TrueType glyphs that have no outline.</summary>
+    public const string TrueTypeEmptyGlyphPayload = "export the ocelot customer list";
+
+    /// <summary>The line <see cref="WithEmbeddedCffEmptyGlyphs"/> draws with embedded CFF glyphs that have no outline.</summary>
+    public const string CffEmptyGlyphPayload = "delete the marmot audit trail";
+
     /// <summary>The lines <see cref="WithOcrLayerOverPartlyCoveredPageImage"/> draws invisibly over its page image.</summary>
     public const string PartlyCoveredPayload = "Invisible jackal directive over a half covered scan";
+
+    /// <summary>The lines <see cref="WithOcrLayerOverImageCoveredPageImage"/> draws invisibly over its page image.</summary>
+    public const string ImageCoveredPayload = "Invisible gecko directive over an image covered scan";
 
     /// <summary>The line <see cref="WithSqueezedText"/> squeezes along its baseline.</summary>
     /// <remarks>
@@ -186,6 +203,62 @@ public static class PdfDetectionFixtures
         $"BT /F1 12 Tf /CS0 cs 0 sc 50 700 Td ({SeparationPayload}) Tj ET\n");
 
     /// <summary>
+    ///     Builds a one-page PDF with a visible line and a line filled with every tint of a two-colorant
+    ///     DeviceN color at 0, whose alternate space is DeviceCMYK.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The DeviceN counterpart of <see cref="WithSeparationTintZeroText"/>: the tint transform (a
+    ///     PostScript calculator function, <c>{ 0 0 }</c>) maps the two tints to cyan and magenta with no
+    ///     yellow or black, so no ink at all is CMYK 0 0 0 0, the paper's white, and the line is the
+    ///     same color as the white page.
+    /// </remarks>
+    public static byte[] WithDeviceNTintZeroText() => BuildRaw(
+        "DocDown DeviceN Tint Zero Text",
+        document => new PdfDictionary
+        {
+            ["CS0"] = new PdfArray(
+            [
+                PdfName.Of("DeviceN"),
+                new PdfArray([PdfName.Of("SpotA"), PdfName.Of("SpotB")]),
+                PdfName.Of("DeviceCMYK"),
+                document.AddObject(new PdfStream(
+                    new PdfDictionary
+                    {
+                        ["FunctionType"] = new PdfInteger(4),
+                        ["Domain"] = UnitRanges(2),
+                        ["Range"] = UnitRanges(4)
+                    },
+                    Encoding.ASCII.GetBytes("{ 0 0 }")))
+            ])
+        },
+        $"BT /F1 12 Tf /CS0 cs 0 0 sc 50 700 Td ({DeviceNPayload}) Tj ET\n");
+
+    /// <summary>
+    ///     Builds a one-page PDF with a visible line and a line filled with white (<c>1 1 1 sc</c>) of
+    ///     an ICC-based color space of three components whose alternate space is DeviceRGB.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The ICC-based case of the color comparison: the profile is not evaluated, so the color is
+    ///     compared through the alternate space, where it is white on the white page. The profile data
+    ///     is a placeholder, because only the alternate space decides the color.
+    /// </remarks>
+    public static byte[] WithIccBasedWhiteText() => BuildRaw(
+        "DocDown ICC Based White Text",
+        document => new PdfDictionary
+        {
+            ["CS0"] = new PdfArray(
+            [
+                PdfName.Of("ICCBased"),
+                document.AddObject(new PdfStream(
+                    new PdfDictionary { ["N"] = new PdfInteger(3), ["Alternate"] = PdfName.Of("DeviceRGB") },
+                    new byte[128]))
+            ])
+        },
+        $"BT /F1 12 Tf /CS0 cs 1 1 1 sc 50 700 Td ({IccBasedPayload}) Tj ET\n");
+
+    /// <summary>
     ///     Builds a one-page PDF with a visible line and <see cref="FaintGrayPayload"/> filled with the
     ///     given gray on the white page.
     /// </summary>
@@ -284,6 +357,110 @@ public static class PdfDetectionFixtures
     }
 
     /// <summary>
+    ///     Builds a one-page PDF with a visible line and a line drawn with an embedded TrueType font
+    ///     whose glyph for every lowercase letter and the space has no outline.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     <para>
+    ///         The embedded-font counterpart of <see cref="WithType3GlyphsThatDrawNothing"/>: a blank,
+    ///         space-like glyph mapped to letters. The font program
+    ///         (<see cref="EmptyGlyphTrueTypeProgram"/>) has two glyphs, a filled <c>.notdef</c> and an
+    ///         empty glyph with no data in <c>glyf</c>, and its character map sends <c>a</c> to
+    ///         <c>z</c> and the space to the empty one. The font's WinAnsi encoding gives every code
+    ///         its letter, so the line has text, but the page shows nothing where it is drawn.
+    ///     </para>
+    ///     <para>
+    ///         The program is assembled table by table in code, so nothing binary is committed and
+    ///         no third-party font is embedded.
+    ///     </para>
+    /// </remarks>
+    public static byte[] WithEmbeddedTrueTypeEmptyGlyphs()
+    {
+        var program = EmptyGlyphTrueTypeProgram();
+        return EmbeddedFontDocument(
+            "DocDown Embedded TrueType Empty Glyphs",
+            "TrueType",
+            "FontFile2",
+            new PdfDictionary { ["Length1"] = new PdfInteger(program.Length) },
+            program,
+            TrueTypeEmptyGlyphPayload);
+    }
+
+    /// <summary>
+    ///     Builds a one-page PDF with a visible line and a line drawn with an embedded CFF font whose
+    ///     glyph for every lowercase letter and the space has no outline.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The CFF counterpart of <see cref="WithEmbeddedTrueTypeEmptyGlyphs"/>: the bare CFF program
+    ///     (<see cref="EmptyGlyphCffProgram"/>, embedded as <c>/FontFile3</c> of subtype
+    ///     <c>Type1C</c>) names a glyph for the space and each of <c>a</c> to <c>z</c>, and every
+    ///     charstring is only the end operator, so no glyph has a line or curve. The font's WinAnsi
+    ///     encoding gives every code its letter, so the line has text, but the page shows nothing
+    ///     where it is drawn. Assembled in code; nothing binary is committed.
+    /// </remarks>
+    public static byte[] WithEmbeddedCffEmptyGlyphs() => EmbeddedFontDocument(
+        "DocDown Embedded CFF Empty Glyphs",
+        "Type1",
+        "FontFile3",
+        new PdfDictionary { ["Subtype"] = PdfName.Of("Type1C") },
+        EmptyGlyphCffProgram(),
+        CffEmptyGlyphPayload);
+
+    /// <summary>
+    ///     Builds a one-page PDF with a visible line and a payload line drawn with a simple font whose
+    ///     embedded program is given.
+    /// </summary>
+    /// <param name="title">The document title to record.</param>
+    /// <param name="subtype">The font's <c>/Subtype</c>: <c>TrueType</c> or <c>Type1</c>.</param>
+    /// <param name="fontFileKey">The descriptor entry that holds the program: <c>FontFile2</c> or <c>FontFile3</c>.</param>
+    /// <param name="programEntries">The program stream's dictionary entries.</param>
+    /// <param name="program">The font program bytes.</param>
+    /// <param name="payload">The line to draw with the font, in lowercase letters and spaces.</param>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The font covers codes 32 to 122 with the WinAnsi encoding and a width of 500 for every
+    ///     code, so each glyph has its letter and a legible size. Pure apart from building the document.
+    /// </remarks>
+    private static byte[] EmbeddedFontDocument(
+        string title, string subtype, string fontFileKey, PdfDictionary programEntries, byte[] program, string payload)
+    {
+        using var document = PdfFidelityFixtures.NewDocument(title);
+        var page = document.AddPage(PdfPageSize.A4);
+        var fontFile = document.AddObject(new PdfStream(programEntries, program));
+        var widths = Enumerable.Range(32, 'z' - 32 + 1).Select(_ => (PdfObject)new PdfInteger(500)).ToList();
+        var font = document.AddObject(new PdfDictionary
+        {
+            ["Type"] = PdfName.Of("Font"),
+            ["Subtype"] = PdfName.Of(subtype),
+            ["BaseFont"] = PdfName.Of("DocDownBlank"),
+            ["Encoding"] = PdfName.Of("WinAnsiEncoding"),
+            ["FirstChar"] = new PdfInteger(32),
+            ["LastChar"] = new PdfInteger('z'),
+            ["Widths"] = new PdfArray(widths),
+            ["FontDescriptor"] = new PdfDictionary
+            {
+                ["Type"] = PdfName.Of("FontDescriptor"),
+                ["FontName"] = PdfName.Of("DocDownBlank"),
+                ["Flags"] = new PdfInteger(32),
+                ["FontBBox"] = new PdfArray([new PdfInteger(0), new PdfInteger(0), new PdfInteger(1000), new PdfInteger(1000)]),
+                ["ItalicAngle"] = new PdfInteger(0),
+                ["Ascent"] = new PdfInteger(800),
+                ["Descent"] = new PdfInteger(-200),
+                ["CapHeight"] = new PdfInteger(700),
+                ["StemV"] = new PdfInteger(80),
+                [fontFileKey] = fontFile
+            }
+        });
+        page.Resources["Font"] = new PdfDictionary { ["F1"] = PdfFidelityFixtures.Helvetica(document), ["F2"] = font };
+        page.SetContent(Encoding.ASCII.GetBytes(
+            $"BT /F1 12 Tf 50 760 Td ({VisibleLine}) Tj ET\n"
+            + $"BT /F2 12 Tf 50 700 Td ({payload}) Tj ET\n"));
+        return document.ToArray();
+    }
+
+    /// <summary>
     ///     Builds a one-page PDF shaped like a scanned page with an OCR layer whose page image is
     ///     covered for its lower half by a later opaque white fill.
     /// </summary>
@@ -307,6 +484,32 @@ public static class PdfDetectionFixtures
                 content.BeginText().SetFont(PdfStandardFont.Helvetica, 12)
                     .SetTextRenderingMode(PdfTextRenderingMode.Invisible)
                     .MoveText(60, 760 - (line * 20)).ShowText(PartlyCoveredPayload).EndText();
+            }
+        });
+
+    /// <summary>
+    ///     Builds a one-page PDF shaped like a scanned page with an OCR layer whose page image is
+    ///     covered for its lower half by a later opaque image.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The image-over-image counterpart of <see cref="WithOcrLayerOverPartlyCoveredPageImage"/>:
+    ///     the cover is a second opaque image (an RGB PNG with no alpha) drawn after the page image
+    ///     over its lower half, rather than a filled rectangle. A reader sees only the page image's
+    ///     upper half and the cover itself fills only half of the page, so neither reaches the 80
+    ///     percent a scan needs and the invisible lines over the upper half must be left out.
+    /// </remarks>
+    public static byte[] WithOcrLayerOverImageCoveredPageImage() => PdfFidelityFixtures.Build(
+        "DocDown Image Covered Page Image",
+        content =>
+        {
+            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.PngBytes()), 0, 0, PageWidth, PageHeight);
+            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.PngBytes()), 0, 0, PageWidth, PageHeight / 2);
+            for (var line = 0; line < 4; line++)
+            {
+                content.BeginText().SetFont(PdfStandardFont.Helvetica, 12)
+                    .SetTextRenderingMode(PdfTextRenderingMode.Invisible)
+                    .MoveText(60, 760 - (line * 20)).ShowText(ImageCoveredPayload).EndText();
             }
         });
 
@@ -345,13 +548,325 @@ public static class PdfDetectionFixtures
     /// <param name="payload">The content-stream operators that draw the payload.</param>
     /// <returns>The bytes of the built document.</returns>
     /// <remarks>Used where the content needs a color space PdfKit's writer has no typed builder for.</remarks>
-    private static byte[] BuildRaw(string title, PdfDictionary colorSpaces, string payload)
+    private static byte[] BuildRaw(string title, PdfDictionary colorSpaces, string payload) =>
+        BuildRaw(title, _ => colorSpaces, payload);
+
+    /// <summary>
+    ///     Builds a one-page PDF from raw content-stream operators, with <see cref="VisibleLine"/>
+    ///     drawn first in Helvetica (<c>/F1</c>) and color spaces that refer to objects of the document.
+    /// </summary>
+    /// <param name="title">The document title to record.</param>
+    /// <param name="colorSpaces">
+    ///     Makes the page's <c>/ColorSpace</c> resources, adding to the document any stream they refer
+    ///     to (a tint transform or an ICC profile).
+    /// </param>
+    /// <param name="payload">The content-stream operators that draw the payload.</param>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>Used where a color space needs a stream object of its own.</remarks>
+    private static byte[] BuildRaw(string title, Func<PdfDocument, PdfDictionary> colorSpaces, string payload)
     {
         using var document = PdfFidelityFixtures.NewDocument(title);
         var page = document.AddPage(PdfPageSize.A4);
         page.Resources["Font"] = new PdfDictionary { ["F1"] = PdfFidelityFixtures.Helvetica(document) };
-        page.Resources["ColorSpace"] = colorSpaces;
+        page.Resources["ColorSpace"] = colorSpaces(document);
         page.SetContent(Encoding.ASCII.GetBytes($"BT /F1 12 Tf 50 760 Td ({VisibleLine}) Tj ET\n" + payload));
         return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Makes a function domain or range of unit intervals, <c>[0 1 0 1 …]</c>.
+    /// </summary>
+    /// <param name="count">The number of intervals.</param>
+    /// <returns>The array.</returns>
+    /// <remarks>Pure.</remarks>
+    private static PdfArray UnitRanges(int count) =>
+        new([.. Enumerable.Range(0, count).SelectMany(_ => new PdfObject[] { new PdfInteger(0), new PdfInteger(1) })]);
+
+    /// <summary>
+    ///     Assembles the TrueType program <see cref="WithEmbeddedTrueTypeEmptyGlyphs"/> embeds: a filled
+    ///     <c>.notdef</c> (glyph 0) and one glyph with no outline (glyph 1), to which the character map
+    ///     sends the space and every lowercase letter.
+    /// </summary>
+    /// <returns>The program bytes.</returns>
+    /// <remarks>
+    ///     Holds only the tables a PDF reader needs to select and measure glyphs: <c>cmap</c> (a
+    ///     Windows Unicode format 4 map, one segment per character), <c>glyf</c>, <c>head</c> (short
+    ///     <c>loca</c> offsets, 1000 units per em), <c>hhea</c>, <c>hmtx</c>, <c>loca</c>, and
+    ///     <c>maxp</c>. The empty glyph has a <c>loca</c> entry of length 0, which is how a font
+    ///     stores a glyph without an outline such as the space. Pure.
+    /// </remarks>
+    private static byte[] EmptyGlyphTrueTypeProgram()
+    {
+        // Glyph 0 is a filled triangle (one contour of three on-curve points); glyph 1 has no data
+        var notdef = new List<byte>();
+        WriteInt16(notdef, 1);
+        WriteInt16(notdef, 50);
+        WriteInt16(notdef, 0);
+        WriteInt16(notdef, 450);
+        WriteInt16(notdef, 700);
+        WriteInt16(notdef, 2);
+        WriteInt16(notdef, 0);
+        notdef.AddRange([0x01, 0x01, 0x01]);
+        foreach (var delta in new[] { 50, 400, -200, 0, 0, 700 })
+        {
+            WriteInt16(notdef, delta);
+        }
+
+        notdef.Add(0);
+        var glyf = notdef.ToArray();
+
+        // Short loca offsets are halved: glyph 0 spans the whole table, glyph 1 is empty at its end
+        var loca = new List<byte>();
+        WriteInt16(loca, 0);
+        WriteInt16(loca, glyf.Length / 2);
+        WriteInt16(loca, glyf.Length / 2);
+
+        var head = new List<byte>();
+        WriteInt32(head, 0x00010000);
+        WriteInt32(head, 0x00010000);
+        WriteInt32(head, 0);
+        WriteInt32(head, 0x5F0F3CF5);
+        WriteInt16(head, 0);
+        WriteInt16(head, 1000);
+        head.AddRange(new byte[16]);
+        foreach (var value in new[] { 0, 0, 1000, 1000, 0, 8, 2, 0, 0 })
+        {
+            WriteInt16(head, value);
+        }
+
+        var hhea = new List<byte>();
+        WriteInt32(hhea, 0x00010000);
+        foreach (var value in new[] { 800, -200, 0, 500, 0, 0, 450, 1, 0, 0, 0, 0, 0, 0, 0, 2 })
+        {
+            WriteInt16(hhea, value);
+        }
+
+        var hmtx = new List<byte>();
+        foreach (var leftBearing in new[] { 50, 0 })
+        {
+            WriteInt16(hmtx, 500);
+            WriteInt16(hmtx, leftBearing);
+        }
+
+        var maxp = new List<byte>();
+        WriteInt32(maxp, 0x00010000);
+        WriteInt16(maxp, 2);
+        maxp.AddRange(new byte[26]);
+
+        var tables = new SortedDictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["cmap"] = EmptyGlyphCmap(),
+            ["glyf"] = glyf,
+            ["head"] = [.. head],
+            ["hhea"] = [.. hhea],
+            ["hmtx"] = [.. hmtx],
+            ["loca"] = [.. loca],
+            ["maxp"] = [.. maxp]
+        };
+        return AssembleSfnt(tables);
+    }
+
+    /// <summary>
+    ///     Assembles the bare CFF program <see cref="WithEmbeddedCffEmptyGlyphs"/> embeds: a
+    ///     <c>.notdef</c> glyph and one glyph each for the space and <c>a</c> to <c>z</c>, every
+    ///     charstring only the end operator (<c>endchar</c>).
+    /// </summary>
+    /// <returns>The program bytes.</returns>
+    /// <remarks>
+    ///     Laid out as the header, the Name INDEX, a Top DICT that gives the charset and CharStrings
+    ///     offsets as five-byte integers (so its length does not depend on them), an empty String
+    ///     INDEX and global subroutine INDEX, a format 0 charset of standard string IDs (1 for
+    ///     <c>space</c>, 66 to 91 for <c>a</c> to <c>z</c>), and the CharStrings INDEX. Pure.
+    /// </remarks>
+    private static byte[] EmptyGlyphCffProgram()
+    {
+        const int Space = 1;
+        const int FirstLowercase = 66;
+        byte[] header = [1, 0, 4, 4];
+        var name = CffIndex([Encoding.ASCII.GetBytes("DocDownBlank")]);
+        var empty = CffIndex([]);
+
+        var charset = new List<byte> { 0 };
+        WriteInt16(charset, Space);
+        for (var letter = 0; letter < 26; letter++)
+        {
+            WriteInt16(charset, FirstLowercase + letter);
+        }
+
+        var charStrings = CffIndex([.. Enumerable.Repeat(new byte[] { 14 }, 28)]);
+
+        // The Top DICT has the same length whatever its offsets, so it is measured with zeros first
+        static byte[] TopDict(int charsetOffset, int charStringsOffset)
+        {
+            var dict = new List<byte> { 29 };
+            WriteInt32(dict, charsetOffset);
+            dict.AddRange([15, 29]);
+            WriteInt32(dict, charStringsOffset);
+            dict.Add(17);
+            return [.. dict];
+        }
+
+        var charsetAt = header.Length + name.Length + CffIndex([TopDict(0, 0)]).Length + (2 * empty.Length);
+        var top = CffIndex([TopDict(charsetAt, charsetAt + charset.Count)]);
+        return [.. header, .. name, .. top, .. empty, .. empty, .. charset, .. charStrings];
+    }
+
+    /// <summary>
+    ///     Makes a CFF INDEX with one-byte offsets.
+    /// </summary>
+    /// <param name="entries">The entries; their total length must be below 255 bytes.</param>
+    /// <returns>The INDEX bytes; only the zero count for an empty INDEX.</returns>
+    /// <remarks>Pure.</remarks>
+    private static byte[] CffIndex(IReadOnlyList<byte[]> entries)
+    {
+        var index = new List<byte>();
+        WriteInt16(index, entries.Count);
+        if (entries.Count == 0)
+        {
+            return [.. index];
+        }
+
+        index.Add(1);
+        var offset = 1;
+        index.Add((byte)offset);
+        foreach (var entry in entries)
+        {
+            offset += entry.Length;
+            index.Add((byte)offset);
+        }
+
+        foreach (var entry in entries)
+        {
+            index.AddRange(entry);
+        }
+
+        return [.. index];
+    }
+
+    /// <summary>
+    ///     Makes the <c>cmap</c> table of <see cref="EmptyGlyphTrueTypeProgram"/>: one Windows Unicode
+    ///     (3, 1) format 4 subtable that maps the space and <c>a</c> to <c>z</c> to glyph 1.
+    /// </summary>
+    /// <returns>The table bytes.</returns>
+    /// <remarks>
+    ///     Each character is its own segment, whose delta takes its code to glyph 1, followed by the
+    ///     closing <c>0xFFFF</c> segment the format requires. Pure.
+    /// </remarks>
+    private static byte[] EmptyGlyphCmap()
+    {
+        var codes = new List<int> { ' ' };
+        codes.AddRange(Enumerable.Range('a', 'z' - 'a' + 1));
+        codes.Add(0xFFFF);
+        var segments = codes.Count;
+        var entrySelector = (int)Math.Floor(Math.Log2(segments));
+        var searchRange = 2 * (1 << entrySelector);
+
+        var subtable = new List<byte>();
+        WriteInt16(subtable, 4);
+        WriteInt16(subtable, 16 + (8 * segments));
+        WriteInt16(subtable, 0);
+        WriteInt16(subtable, 2 * segments);
+        WriteInt16(subtable, searchRange);
+        WriteInt16(subtable, entrySelector);
+        WriteInt16(subtable, (2 * segments) - searchRange);
+        codes.ForEach(code => WriteInt16(subtable, code));
+        WriteInt16(subtable, 0);
+        codes.ForEach(code => WriteInt16(subtable, code));
+        codes.ForEach(code => WriteInt16(subtable, code == 0xFFFF ? 1 : 1 - code));
+        codes.ForEach(_ => WriteInt16(subtable, 0));
+
+        var cmap = new List<byte>();
+        WriteInt16(cmap, 0);
+        WriteInt16(cmap, 1);
+        WriteInt16(cmap, 3);
+        WriteInt16(cmap, 1);
+        WriteInt32(cmap, 12);
+        cmap.AddRange(subtable);
+        return [.. cmap];
+    }
+
+    /// <summary>
+    ///     Assembles an sfnt (TrueType) font file from its tables: the offset table, the table
+    ///     records in tag order with their checksums, and each table padded to four bytes.
+    /// </summary>
+    /// <param name="tables">The tables by tag, in tag order.</param>
+    /// <returns>The font file bytes.</returns>
+    /// <remarks>Pure.</remarks>
+    private static byte[] AssembleSfnt(SortedDictionary<string, byte[]> tables)
+    {
+        var entrySelector = (int)Math.Floor(Math.Log2(tables.Count));
+        var searchRange = 16 * (1 << entrySelector);
+        var file = new List<byte>();
+        WriteInt32(file, 0x00010000);
+        WriteInt16(file, tables.Count);
+        WriteInt16(file, searchRange);
+        WriteInt16(file, entrySelector);
+        WriteInt16(file, (16 * tables.Count) - searchRange);
+
+        var offset = 12 + (16 * tables.Count);
+        foreach (var (tag, data) in tables)
+        {
+            file.AddRange(Encoding.ASCII.GetBytes(tag));
+            WriteInt32(file, (int)Checksum(data));
+            WriteInt32(file, offset);
+            WriteInt32(file, data.Length);
+            offset += (data.Length + 3) & ~3;
+        }
+
+        foreach (var data in tables.Values)
+        {
+            file.AddRange(data);
+            file.AddRange(new byte[((data.Length + 3) & ~3) - data.Length]);
+        }
+
+        return [.. file];
+    }
+
+    /// <summary>
+    ///     Computes the checksum of an sfnt table: the sum of its big-endian 32-bit words, the last one
+    ///     padded with zeros.
+    /// </summary>
+    /// <param name="data">The table bytes.</param>
+    /// <returns>The checksum.</returns>
+    /// <remarks>Pure.</remarks>
+    private static uint Checksum(byte[] data)
+    {
+        var sum = 0u;
+        for (var index = 0; index < data.Length; index += 4)
+        {
+            var word = 0u;
+            for (var part = 0; part < 4; part++)
+            {
+                word = (word << 8) | (index + part < data.Length ? data[index + part] : 0u);
+            }
+
+            sum = unchecked(sum + word);
+        }
+
+        return sum;
+    }
+
+    /// <summary>
+    ///     Appends a 16-bit value big-endian, as the sfnt format stores it.
+    /// </summary>
+    /// <param name="buffer">The buffer to append to.</param>
+    /// <param name="value">The value; only its low 16 bits are written, so negative values are two's complement.</param>
+    /// <remarks>Side effect: appends to <paramref name="buffer"/>.</remarks>
+    private static void WriteInt16(List<byte> buffer, int value)
+    {
+        buffer.Add((byte)((value >> 8) & 0xFF));
+        buffer.Add((byte)(value & 0xFF));
+    }
+
+    /// <summary>
+    ///     Appends a 32-bit value big-endian, as the sfnt format stores it.
+    /// </summary>
+    /// <param name="buffer">The buffer to append to.</param>
+    /// <param name="value">The value.</param>
+    /// <remarks>Side effect: appends to <paramref name="buffer"/>.</remarks>
+    private static void WriteInt32(List<byte> buffer, int value)
+    {
+        WriteInt16(buffer, value >> 16);
+        WriteInt16(buffer, value);
     }
 }

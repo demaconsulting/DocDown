@@ -204,6 +204,20 @@ public static class PdfFidelityFixtures
         "Each site reported steady demand throughout the year."
     ];
 
+    /// <summary>The standalone line <see cref="WithBoldBodySizeLine"/> sets in 11-point bold, the body size.</summary>
+    public const string BoldBodySizeLine = "Method of inspection";
+
+    /// <summary>
+    ///     The paragraphs <see cref="WithBoldBodySizeLine"/> sets in 11 points, top to bottom: the first
+    ///     above the bold line, the second right after it (always regular), and the third below.
+    /// </summary>
+    public static readonly IReadOnlyList<string> BoldBodySizeLineParagraphs =
+    [
+        "The northern sites were inspected in the spring by two teams of engineers.",
+        "Each site was walked end to end and every valve was checked.",
+        "The southern sites follow the same plan later in the year with a third team."
+    ];
+
     /// <summary>The 8x8 opaque PNG the image fixtures embed.</summary>
     private const string PngBase64 =
         "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAF0lEQVR4nGNkYGhQYGDARCwgAhsYnBIAaG8CXsbfrCgAAAAASUVORK5CYII=";
@@ -819,6 +833,35 @@ public static class PdfFidelityFixtures
         DrawUntaggedHeadings(content);
         DrawHiddenFiller(content);
     });
+
+    /// <summary>
+    ///     Builds a one-page untagged PDF with a standalone 11-point bold line followed by regular
+    ///     body text, between body paragraphs set regular or bold.
+    /// </summary>
+    /// <param name="boldBody">
+    ///     <see langword="false"/> to set the first and third of <see cref="BoldBodySizeLineParagraphs"/>
+    ///     regular, so the body text is regular; <see langword="true"/> to set them bold, so most of the
+    ///     body-sized letters are bold.
+    /// </param>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The bold-at-body-size case of the heading inference. <see cref="BoldBodySizeLine"/> is the
+    ///     body's size, so only its weight can set it apart: it is one short line without closing
+    ///     punctuation, bold throughout, and the paragraph after it is regular. Over regular body text
+    ///     it introduces that paragraph as a heading does. When the body itself is mostly bold, a bold
+    ///     line is not set apart by its weight and must stay a paragraph. Every block is separated by
+    ///     more than a line's spacing, and the text is kept away from the top and bottom bands of the
+    ///     page.
+    /// </remarks>
+    public static byte[] WithBoldBodySizeLine(bool boldBody) =>
+        Build(boldBody ? "DocDown Bold Body With Bold Line" : "DocDown Bold Body Size Line", content =>
+        {
+            var bodyFont = boldBody ? PdfStandardFont.HelveticaBold : PdfStandardFont.Helvetica;
+            content.BeginText().SetFont(bodyFont, 11).MoveText(72, 720).ShowText(BoldBodySizeLineParagraphs[0]).EndText();
+            content.BeginText().SetFont(PdfStandardFont.HelveticaBold, 11).MoveText(72, 680).ShowText(BoldBodySizeLine).EndText();
+            ShowText(content, BoldBodySizeLineParagraphs[1], 11, 72, 655);
+            content.BeginText().SetFont(bodyFont, 11).MoveText(72, 615).ShowText(BoldBodySizeLineParagraphs[2]).EndText();
+        });
 
     /// <summary>
     ///     Draws the untagged title, section headings, and body paragraphs of <see cref="WithUntaggedHeadings"/>.

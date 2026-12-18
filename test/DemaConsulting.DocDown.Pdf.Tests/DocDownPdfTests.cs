@@ -266,6 +266,46 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves a standalone bold line at the body size, followed by regular body text on an
+    ///     untagged PDF, is written and counted as a heading over regular body text, and stays a
+    ///     paragraph when the body text is itself mostly bold.
+    /// </summary>
+    /// <param name="boldBody">Whether the body paragraphs around the line are set bold.</param>
+    /// <param name="headings">The number of headings the inventory must count.</param>
+    /// <remarks>
+    ///     The line is no larger than the body text, so only its weight can make it a heading, and
+    ///     weight sets it apart only from regular body text.
+    /// </remarks>
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task DocDownPdf_Extract_BoldBodySizeLine_IsHeadingOnlyOverRegularBody(bool boldBody, int headings)
+    {
+        // Arrange: the untagged page with the bold line, over regular or bold body paragraphs
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "bold-line.pdf", PdfFidelityFixtures.WithBoldBodySizeLine(boldBody));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the bold line is a heading over regular body text and a paragraph over bold body text
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        var lines = content.Split('\n');
+        Assert.Contains(boldBody ? PdfFidelityFixtures.BoldBodySizeLine : $"# {PdfFidelityFixtures.BoldBodySizeLine}", lines);
+        Assert.All(PdfFidelityFixtures.BoldBodySizeLineParagraphs, paragraph => Assert.Contains(paragraph, lines));
+
+        // Assert: the inventory counts the inferred heading only over regular body text
+        using var manifest = await ReadManifestAsync(scratch);
+        var count = manifest.RootElement.GetProperty("contentFeatures").EnumerateArray()
+            .Single(feature => feature.GetProperty("label").GetString() == "headings");
+        Assert.Equal(headings, count.GetProperty("count").GetInt32());
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves a tagged PDF whose heading is declared deeper than markdown's six levels writes it
     ///     at level six and counts it.
     /// </summary>
@@ -617,6 +657,49 @@ public class DocDownPdfTests
         Assert.Equal("decodedToPng", entry.GetProperty("transform").GetString());
 
         // Assert: the run stays produced with no note because the image was written successfully
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Empty(result.Notes);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves JBIG2 images coded with shared <c>/JBIG2Globals</c> segments, a symbol dictionary and
+    ///     text region, and a refinement region are each written as a PNG of exactly the expected
+    ///     page, labeled as decoded, with no note.
+    /// </summary>
+    /// <param name="vector">The name of the known-answer vector (see <see cref="PdfFixtures.Jbig2Vectors"/>).</param>
+    /// <remarks>
+    ///     Scanned documents commonly code their pages as text regions over a symbol dictionary shared
+    ///     through <c>/JBIG2Globals</c>; the expected pages were decoded by independent decoders.
+    /// </remarks>
+    [Theory]
+    [InlineData("globals")]
+    [InlineData("text-global-dictionary")]
+    [InlineData("refine-region-page-t0")]
+    public async Task DocDownPdf_Extract_Jbig2ImageWithGlobalsTextOrRefinement_IsDecodedToKnownPage(string vector)
+    {
+        // Arrange: a document holding the vector's one JBIG2 image, and the page it must decode to
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "jbig2.pdf", PdfFixtures.WithJbig2Vector(vector));
+        var scratch = Path.Join(temp.Path, "out");
+        var expected = PdfFixtures.Jbig2Vectors[vector];
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the one image is on disk as a PNG whose pixels are exactly the expected page
+        var image = Assert.Single(Directory.GetFiles(Path.Join(scratch, "images")));
+        Assert.EndsWith(".png", image, StringComparison.Ordinal);
+        var page = PdfFixtures.DescribeBlackAndWhitePng(await File.ReadAllBytesAsync(image, Ct));
+        Assert.Equal((expected.Width, expected.Height), (page.Width, page.Height));
+        Assert.Equal(expected.BlackPixels, page.BlackPixels);
+        Assert.Equal(expected.PackedRowsSha256, page.PackedRowsSha256);
+
+        // Assert: the manifest states it was decoded, and the run is produced with no note
+        using var manifest = await ReadManifestAsync(scratch);
+        var entry = Assert.Single(manifest.RootElement.GetProperty("images").EnumerateArray().ToList());
+        Assert.Equal("decodedToPng", entry.GetProperty("transform").GetString());
         Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
         Assert.Empty(result.Notes);
         ContractAssert.LayoutPresent(scratch);
@@ -1059,20 +1142,27 @@ public class DocDownPdfTests
     /// <param name="scenario">The reproduction to extract.</param>
     /// <remarks>
     ///     The reproductions are white text inside a white hairline box and inside a ruled table cell,
-    ///     white in a Lab color space and at tint 0 of a spot color, gray of 0.97 and of 0.95 on
-    ///     white, a Type 3 font whose glyphs draw nothing, an invisible text layer over a page image a
-    ///     later white fill half covers, and twelve-point text squeezed to 10 and 20 percent of its
-    ///     width. Each payload's token must appear in no file content, file name, or note.
+    ///     white in a Lab color space, at tint 0 of a spot color, at tint 0 of every colorant of a
+    ///     DeviceN color, and in an ICC-based color space, gray of 0.97 and of 0.95 on white, a Type 3
+    ///     font and embedded TrueType and CFF fonts whose glyphs draw nothing, an invisible text layer over
+    ///     a page image half covered by a later white fill or by a later opaque image, and
+    ///     twelve-point text squeezed to 10 and 20 percent of its width. Each payload's token must
+    ///     appear in no file content, file name, or note.
     /// </remarks>
     [Theory]
     [InlineData("hairline-box")]
     [InlineData("ruled-cell")]
     [InlineData("lab")]
     [InlineData("separation")]
+    [InlineData("device-n")]
+    [InlineData("icc-based")]
     [InlineData("gray-97")]
     [InlineData("gray-95")]
     [InlineData("type3")]
+    [InlineData("truetype-empty")]
+    [InlineData("cff-empty")]
     [InlineData("partial-cover")]
+    [InlineData("image-cover")]
     [InlineData("squeeze-10")]
     [InlineData("squeeze-20")]
     public async Task DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact(string scenario)
@@ -1084,10 +1174,15 @@ public class DocDownPdfTests
             "ruled-cell" => (PdfDetectionFixtures.WithWhiteTextInRuledTableCell(), "manatee"),
             "lab" => (PdfDetectionFixtures.WithLabWhiteText(), "tapir"),
             "separation" => (PdfDetectionFixtures.WithSeparationTintZeroText(), "ibex"),
+            "device-n" => (PdfDetectionFixtures.WithDeviceNTintZeroText(), "koala"),
+            "icc-based" => (PdfDetectionFixtures.WithIccBasedWhiteText(), "narwhal"),
             "gray-97" => (PdfDetectionFixtures.WithGrayText(0.97), "lemur"),
             "gray-95" => (PdfDetectionFixtures.WithGrayText(0.95), "lemur"),
             "type3" => (PdfDetectionFixtures.WithType3GlyphsThatDrawNothing(), "dingo"),
+            "truetype-empty" => (PdfDetectionFixtures.WithEmbeddedTrueTypeEmptyGlyphs(), "ocelot"),
+            "cff-empty" => (PdfDetectionFixtures.WithEmbeddedCffEmptyGlyphs(), "marmot"),
             "partial-cover" => (PdfDetectionFixtures.WithOcrLayerOverPartlyCoveredPageImage(), "jackal"),
+            "image-cover" => (PdfDetectionFixtures.WithOcrLayerOverImageCoveredPageImage(), "gecko"),
             "squeeze-10" => (PdfDetectionFixtures.WithSqueezedText(10), PdfDetectionFixtures.SqueezedToken),
             _ => (PdfDetectionFixtures.WithSqueezedText(20), PdfDetectionFixtures.SqueezedToken)
         };

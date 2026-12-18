@@ -255,6 +255,7 @@ sections:
               - DocDown-OTS-CanvasNetPdf-ImageDecoding
             tests:
               - PdfImageExtractor_Extract_Jbig2Image_DecodesToPng
+              - PdfImageExtractor_Extract_Jbig2ImageWithGlobalsTextOrRefinement_DecodesToKnownPage
 
           - id: DocDownPdf-PdfImageExtractor-ReportsUndecodableJpeg
             title: >-
