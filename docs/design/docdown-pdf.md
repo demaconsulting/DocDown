@@ -24,7 +24,8 @@ The system is flat: it has no subsystems. Seven units divide the work.
   propagate to Core, which converts them to `ExtractionOutcome.Unreadable`; an unreadable document
   information dictionary costs only the metadata and is noted.
 - **PdfTextExtractor** turns PdfKit's layout analysis into markdown in reading order: the headings a
-  tagged document declares, paragraphs joined across a column break (never across a page break),
+  tagged document declares (or, on an untagged page, the headings PdfKit infers from its font
+  statistics), paragraphs joined across a column break (never across a page break),
   tables and lists through PdfRegionWriter, and image links placed at the figure that drew them. It
   leaves hidden text (except the OCR layer of a page shaped like a scan) and page decorations out,
   expands ligatures, removes line-end hyphenation, normalizes to NFC, emits page markers, and counts
@@ -102,7 +103,8 @@ Additional interface constraints:
   lossless export of a PNG-compatible image's stored data into a PNG file, the stable issue codes, and
   the text normalizer. See *PdfKit.Core* in the OTS integration design.
 - **PdfKit.Layout** (OTS) - word, block, and reading-order analysis, the heading levels of tagged
-  structure, hidden-text marks, page content kinds, tagged and detected tables and lists and the regions
+  structure and those inferred from the font statistics of an untagged page, hidden-text marks, page content kinds,
+  tagged and detected tables and lists and the regions
   nested in them, figures with their captions and alternate descriptions, page decorations, paragraph
   continuations, cleaned block text, page statistics, and analysis issues. See
   *PdfKit.Layout* in the OTS integration design.
@@ -243,10 +245,12 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   states that plainly.
 - **Reading order over paint order.** A page's raw letters are not an acceptable output because they
   follow content-stream paint order rather than human reading order.
-- **Declared headings only.** Headings come from the levels a tagged document declares; an untagged
-  page yields paragraphs only, never a heading guessed from appearance. PdfKit exposes no heading
-  level or flag for a page laid out from geometry (only raw font statistics), so this behavior is
-  kept as it was.
+- **Declared headings first, inferred headings conservatively.** Headings come from the levels a tagged
+  document declares, and the structure always wins. An untagged page declares none, so its headings
+  come from the levels PdfKit infers from the font statistics: a short line set clearly larger than
+  the body text, or a bold body-sized line that introduces regular text, ranked by size and weight
+  across the selected pages. Every level is clamped to markdown's six, and body text, a bold run-in
+  label included, is never promoted; a missed heading is preferred to a false one.
 - **The visible page, not page furniture.** `content.md` carries the text a reader sees: hidden text
   and page decorations (running headers, footers, page numbers, margin text, and `/Artifact` content)
   are left out and counted rather than written.

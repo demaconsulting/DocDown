@@ -5,14 +5,14 @@ for this OTS item are defined in the PdfKit.Layout OTS Software Requirements doc
 
 ### Required Functionality
 
-PdfKit.Layout is the managed layout analysis `DemaConsulting.DocDown.Pdf` renders page text from. It must analyze
-pages through a fully managed API, group letters into words and blocks in reading order, flag a page whose letters it
-cut short, and report the heading levels and structure types a tagged document declares — and none for a page laid
-out from geometry. It must also mark hidden text per word with its reasons, classify each page's content, report tagged
-tables and detect ruled and whitespace tables, report lists and the tables and lists nested in cells and items, report
-figures with their captions and alternate descriptions, set decorations such as page numbers and margin text apart,
-link the parts of a broken paragraph, return cleaned block text, count unreadable glyphs, and report the problems it
-found.
+PdfKit.Layout is the managed layout analysis `DemaConsulting.DocDown.Pdf` renders page text from. It must analyze pages
+through a fully managed API, group letters into words and blocks in reading order, flag a page whose letters it cut
+short, report the heading levels and structure types a tagged document declares, and infer heading levels from the font
+statistics of a page laid out from geometry without promoting body text. It must also mark hidden text per word with its
+reasons, classify each page's content, report tagged tables and detect ruled and whitespace tables, report lists and the
+tables and lists nested in cells and items, report figures with their captions and alternate descriptions, set
+decorations such as page numbers and margin text apart, link the parts of a broken paragraph, return cleaned block text,
+count unreadable glyphs, and report the problems it found.
 
 ### Verification Approach
 
@@ -61,12 +61,29 @@ still laid out, so the extractor writes that text and names the page in a note. 
 
 **Tests**: `PdfTextExtractor_Extract_TaggedHeadings_RendersMarkdownHeadingsAtDeclaredLevel`,
 `PdfTextExtractor_Extract_TaggedHeadingDeeperThanSix_ClampsToLevelSix`,
-`PdfTextExtractor_Extract_UntaggedDocument_EmitsParagraphsWithoutInventedHeadings`
+`PdfTextExtractor_Extract_TaggedLargeBoldParagraph_StaysParagraph`,
+`DocDownPdf_Extract_TaggedHeadings_WritesDeclaredLevels`,
+`DocDownPdf_Extract_TaggedLargeBoldParagraph_KeepsDeclaredHeadingsOnly`
 
-The first proves the analysis reports level 1 for an `H1` element and structure type `H` for an unnumbered heading
-of a tagged page, and a paragraph for a `P` element. The second proves it reports a level deeper than six for an
-`H7` element in the PDF 2.0 standard structure namespace. The third proves an untagged page is laid out from
-geometry and yields no heading. Evidence for `DocDown-OTS-PdfKitLayout-TaggedHeadings`.
+The first and fourth prove the analysis reports level 1 for an `H1` element and structure type `H` for an unnumbered
+heading of a tagged page, and a paragraph for a `P` element, with heading inference on. The third and fifth prove a
+tagged page keeps only its declared levels: a short 24-point bold line tagged `P` is reported with no heading level,
+although the same line drawn with no structure is inferred as a heading, and an `H1` set in the body style keeps
+level 1. The second proves it reports a level deeper than six for an `H7` element in the PDF 2.0 standard structure
+namespace. Evidence for `DocDown-OTS-PdfKitLayout-TaggedHeadings`.
+
+#### Inferred headings
+
+**Tests**: `PdfTextExtractor_Extract_UntaggedDocument_WritesInferredHeadingAndBodyParagraph`,
+`PdfTextExtractor_Extract_UntaggedHeadings_RendersInferredLevels`,
+`PdfTextExtractor_Extract_UntaggedBodyTextOnly_EmitsNoHeading`,
+`DocDownPdf_Extract_UntaggedHeadings_WritesInferredHeadingsAndKeepsBodyText`
+
+An untagged page with an 18-point line over 12-point body text gets one level-one heading; an untagged page with a
+24-point bold title and 16-point bold section headings over 11-point body text gets levels one and two, while every
+body paragraph, one opening with a bold run-in label included, gets none; and an untagged page whose lines all share
+the body style, a short heading-shaped line included, gets no heading. Evidence for
+`DocDown-OTS-PdfKitLayout-InferredHeadings`.
 
 #### Hidden text is marked per word with its reasons
 

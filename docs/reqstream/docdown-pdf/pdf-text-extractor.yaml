@@ -50,20 +50,41 @@ sections:
             title: >-
               PdfTextExtractor shall write a block that the document's tagged structure declares a
               heading as a markdown heading at the declared level, clamping a level deeper than six to
-              markdown's level six, and shall infer no heading for a page without such structure.
+              markdown's level six, and shall write no other block of a tagged page as a heading,
+              whatever its font size or weight.
             justification: |
               A tagged PDF states its own headings, and carrying them into the markdown gives a
-              consumer the document's outline. PdfKit exposes no heading level or flag for a page laid
-              out from geometry, and a heading guessed here from font size would assert a structure the
-              document never declared, which is worse for a consumer than plain paragraphs. Markdown has
-              six heading levels while a tagged document may declare deeper ones; clamping keeps such a
-              heading a heading rather than dropping it or demoting it to a paragraph.
+              consumer the document's outline. Markdown has six heading levels while a tagged document
+              may declare deeper ones; clamping keeps such a heading a heading rather than dropping it
+              or demoting it to a paragraph. The declared structure is authoritative, so a paragraph a
+              tagged page sets in large bold type stays a paragraph.
             children:
               - DocDown-OTS-PdfKitLayout-TaggedHeadings
             tests:
               - PdfTextExtractor_Extract_TaggedHeadings_RendersMarkdownHeadingsAtDeclaredLevel
               - PdfTextExtractor_Extract_TaggedHeadingDeeperThanSix_ClampsToLevelSix
-              - PdfTextExtractor_Extract_UntaggedDocument_EmitsParagraphsWithoutInventedHeadings
+              - PdfTextExtractor_Extract_TaggedLargeBoldParagraph_StaysParagraph
+
+          - id: DocDownPdf-PdfTextExtractor-RendersInferredHeadings
+            title: >-
+              PdfTextExtractor shall write a block of a page without tagged structure that is set apart
+              from the page's body text by its font size or weight as a markdown heading at a level from
+              one to six ranked by that style across the selected pages, and shall write body text as
+              paragraphs.
+            justification: |
+              Most PDFs carry no tagged structure, so without inferred headings their outline is lost
+              and a consumer sees one flat run of paragraphs. A short line set clearly larger than the
+              body text, or a bold body-sized line that introduces regular text, is how a reader of the
+              page recognizes a heading. The inference is conservative because a false heading asserts
+              structure the document does not have: body text, including a bold run-in label at the
+              start of a paragraph, is never promoted, and a tagged page keeps only the headings its
+              structure declares.
+            children:
+              - DocDown-OTS-PdfKitLayout-InferredHeadings
+            tests:
+              - PdfTextExtractor_Extract_UntaggedDocument_WritesInferredHeadingAndBodyParagraph
+              - PdfTextExtractor_Extract_UntaggedHeadings_RendersInferredLevels
+              - PdfTextExtractor_Extract_UntaggedBodyTextOnly_EmitsNoHeading
 
           - id: DocDownPdf-PdfTextExtractor-AvoidsRawPageText
             title: >-
@@ -75,7 +96,7 @@ sections:
               detect, which is the worst combination available.
             tests:
               - PdfTextExtractor_Extract_AnyPage_ProducesStructureRawPageTextDoesNot
-              - PdfTextExtractor_Extract_UntaggedDocument_EmitsParagraphsWithoutInventedHeadings
+              - PdfTextExtractor_Extract_UntaggedDocument_WritesInferredHeadingAndBodyParagraph
 
           - id: DocDownPdf-PdfTextExtractor-MarksPageBoundaries
             title: PdfTextExtractor shall mark where each source page's content begins.

@@ -42,6 +42,10 @@
 # written as markdown tables and lists rather than as paragraphs (DocDownPdf-Tables,
 # DocDownPdf-Lists).
 #
+# FIDELITY CHANGE: an untagged PDF, which earlier releases wrote as paragraphs only, now gets the
+# markdown headings its font statistics set apart from the body text; a tagged PDF keeps only the
+# headings its structure declares (DocDownPdf-Headings).
+#
 # SUPERSEDED REQUIREMENT: DocDownPdf-EmptyDocument
 # required an explicit empty-document gap. It is superseded, not satisfied, because DocDown now
 # reports what it extracted and where and makes no acceptability judgment; a zero-page PDF is
@@ -87,7 +91,8 @@
 # reported as undecodable rather than written (DocDownPdf-UndecodableImagesUseNotes); an image whose
 # Flate data uses a PNG predictor is written losslessly as a PNG carrying that data unchanged and
 # labeled rewrapped rather than decoded (DocDownPdf-LosslessPngImages); headings come from the heading
-# levels PdfKit derives from tagged structure (DocDownPdf-PdfTextExtractor-RendersTaggedHeadings);
+# levels PdfKit derives from tagged structure, and on an untagged page from the levels PdfKit infers
+# from its font statistics (DocDownPdf-Headings);
 # a damaged PDF that PdfKit repairs with at least one page recovered is extracted with a note
 # rather than reported unreadable (DocDownPdf-RepairedDocumentUsesNote); a damaged PDF that PdfKit
 # repairs and that declares no pages is extracted with zero counts and a note rather than reported
@@ -136,14 +141,37 @@ sections:
           - DocDownPdf-PdfTextExtractor-ReadingOrder
           - DocDownPdf-PdfTextExtractor-AvoidsRawPageText
           - DocDownPdf-PdfTextExtractor-MarksPageBoundaries
-          - DocDownPdf-PdfTextExtractor-RendersTaggedHeadings
           - DocDown-OTS-PdfKitCore
           - DocDown-OTS-PdfKitLayout-ReadingOrder
-          - DocDown-OTS-PdfKitLayout-TaggedHeadings
         tests:
           - DocDownPdf_Extract_SimpleTextPdf_ProducesContractLayout
           - DocDownPdf_Extract_MultiPagePdf_ReportsPageCountAndAllText
           - DocDownPdf_Extract_TwoColumnPdfDrawnOutOfOrder_WritesColumnsInReadingOrder
+
+      - id: DocDownPdf-Headings
+        title: >-
+          The system shall write the headings of a PDF as markdown headings: at the level the tagged
+          structure declares on a tagged page, at a level ranked by font size and weight on a page
+          without tagged structure, clamped to levels one to six, and without promoting body text to
+          a heading; and shall count the headings in the content inventory.
+        tags: [system]
+        justification: |
+          Headings give a consumer the document's outline, which is how it navigates and cites a
+          long document. A tagged PDF declares its headings, and that declaration is authoritative.
+          Most PDFs carry no tags, and for them a short line set clearly larger than the body text,
+          or a bold body-sized line introducing regular text, is how a reader of the page sees a
+          heading; inferring it conservatively recovers the outline, while a body paragraph written
+          as a heading would assert structure the document does not have.
+        children:
+          - DocDownPdf-PdfTextExtractor-RendersTaggedHeadings
+          - DocDownPdf-PdfTextExtractor-RendersInferredHeadings
+          - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
+          - DocDown-OTS-PdfKitLayout-TaggedHeadings
+          - DocDown-OTS-PdfKitLayout-InferredHeadings
+        tests:
+          - DocDownPdf_Extract_TaggedHeadings_WritesDeclaredLevels
+          - DocDownPdf_Extract_TaggedLargeBoldParagraph_KeepsDeclaredHeadingsOnly
+          - DocDownPdf_Extract_UntaggedHeadings_WritesInferredHeadingsAndKeepsBodyText
 
       - id: DocDownPdf-CjkText
         title: >-

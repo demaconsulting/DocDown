@@ -208,15 +208,16 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
-    ///     Proves an untagged document degrades to plain paragraphs rather than guessed headings.
+    ///     Proves an untagged document gets the heading PdfKit infers from its font statistics, while
+    ///     its body text stays a paragraph.
     /// </summary>
     /// <remarks>
-    ///     Untagged PDFs are the overwhelmingly common case. Guessing headings from font size would
-    ///     produce a confident structure the document never declared, which is worse for a downstream
-    ///     consumer than a flat one — so the fallback is deliberate, and asserted.
+    ///     Untagged PDFs are the overwhelmingly common case and declare no headings, so the heading
+    ///     level comes from PdfKit's font statistics: the 18-point "Introduction" over 12-point body
+    ///     text is a heading, and the body line is not.
     /// </remarks>
     [Fact]
-    public void PdfTextExtractor_Extract_UntaggedDocument_EmitsParagraphsWithoutInventedHeadings()
+    public void PdfTextExtractor_Extract_UntaggedDocument_WritesInferredHeadingAndBodyParagraph()
     {
         // Arrange: an untagged document, confirmed to be laid out from geometry rather than structure
         using var document = PdfFixtures.Open(PdfFixtures.SimpleText());
@@ -228,9 +229,105 @@ public class PdfTextExtractorTests
         // Act: render without a document title, so any heading present must have been inferred
         var result = Render(document, pages, null, [], new RecordingSink());
 
-        // Assert: the text is present but no heading was invented for it
-        Assert.Contains("Introduction", result.Markdown, StringComparison.Ordinal);
-        Assert.DoesNotContain("# Introduction", result.Markdown, StringComparison.Ordinal);
+        // Assert: the large line is a level-one heading and the body line stays a paragraph
+        Assert.Contains("# Introduction\n", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("# The quick brown fox", result.Markdown, StringComparison.Ordinal);
+        Assert.Contains("quick brown fox", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(1, result.HeadingCount);
+        Assert.Equal(1, result.ParagraphCount);
+    }
+
+    /// <summary>
+    ///     Proves an untagged page with a large bold title and bold section headings gets markdown
+    ///     headings at the levels their sizes rank them, and its body text, a bold run-in label
+    ///     included, is never promoted.
+    /// </summary>
+    /// <remarks>
+    ///     The 24-point title outranks the 16-point section headings, so they are written at levels
+    ///     one and two; every 11-point body paragraph stays a paragraph, which is the half of the
+    ///     rule that keeps a heuristic from inventing structure.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_UntaggedHeadings_RendersInferredLevels()
+    {
+        // Arrange: an untagged page with a title, two section headings, and three body paragraphs
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithUntaggedHeadings());
+
+        // Act: render without a document title, so every heading present was inferred
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: the title is level one and each section heading level two
+        Assert.Contains($"# {PdfFidelityFixtures.UntaggedTitle}\n", result.Markdown, StringComparison.Ordinal);
+        Assert.All(PdfFidelityFixtures.UntaggedSectionHeadings, heading =>
+            Assert.Contains($"\n## {heading}\n", result.Markdown, StringComparison.Ordinal));
+
+        // Assert: every body paragraph is written as a plain paragraph, never behind a heading marker
+        var lines = result.Markdown.Split('\n');
+        Assert.All(PdfFidelityFixtures.UntaggedBodyParagraphs, paragraph =>
+            Assert.Contains(paragraph, lines));
+        Assert.Equal(3, result.HeadingCount);
+        Assert.Equal(3, result.ParagraphCount);
+    }
+
+    /// <summary>
+    ///     Proves an untagged page whose lines all share the body style gets no heading, even for a
+    ///     short line shaped like one.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_UntaggedBodyTextOnly_EmitsNoHeading()
+    {
+        // Arrange: an untagged page whose lines are all 11-point regular text
+        using var document = PdfFixtures.Open(PdfFidelityFixtures.WithUntaggedBodyTextOnly());
+
+        // Act: render without a document title
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: every line is present and none is a heading
+        Assert.All(PdfFidelityFixtures.UntaggedBodyOnlyLines, line =>
+            Assert.Contains(line, result.Markdown, StringComparison.Ordinal));
+        Assert.DoesNotContain("# ", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(0, result.HeadingCount);
+    }
+
+    /// <summary>
+    ///     Proves a tagged page keeps only its declared headings: a short 24-point bold line tagged
+    ///     <c>P</c> stays a paragraph, and a heading declared in the body style keeps its level.
+    /// </summary>
+    /// <remarks>
+    ///     The control renders the same text drawn with no structure and shows the large line is
+    ///     then inferred as a heading, so the tagged page's plain paragraph can only come from the
+    ///     structure winning over the font statistics, not from a line that would never be promoted.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_TaggedLargeBoldParagraph_StaysParagraph()
+    {
+        // Arrange: the same four lines, once tagged (H1 in body style, large bold P) and once untagged
+        using var tagged = PdfFixtures.Open(PdfFidelityFixtures.WithLargeBoldParagraph(tagged: true));
+        using var untagged = PdfFixtures.Open(PdfFidelityFixtures.WithLargeBoldParagraph(tagged: false));
+        var layout = PdfLayoutAnalyzer.Analyze(tagged, null, Ct);
+        Assert.True(layout.IsTagged);
+        Assert.Equal(PdfLayoutSource.Structure, layout.Pages[0].Source);
+
+        // Act: render both without a document title, so every heading present is the page's own
+        var taggedResult = Render(tagged, tagged.Pages, null, [], new RecordingSink());
+        var untaggedResult = Render(untagged, untagged.Pages, null, [], new RecordingSink());
+
+        // Assert: the control proves the large line is styled as an inferred heading would be
+        Assert.Contains(
+            $"# {PdfFidelityFixtures.LargeBoldParagraph}\n",
+            untaggedResult.Markdown,
+            StringComparison.Ordinal);
+
+        // Assert: on the tagged page the large P is a plain paragraph and the declared H1 is level one
+        var lines = taggedResult.Markdown.Split('\n');
+        Assert.Contains(PdfFidelityFixtures.LargeBoldParagraph, lines);
+        Assert.DoesNotContain($"# {PdfFidelityFixtures.LargeBoldParagraph}", taggedResult.Markdown, StringComparison.Ordinal);
+        Assert.Contains($"# {PdfFidelityFixtures.DeclaredBodyStyleHeading}", lines);
+        Assert.All(PdfFidelityFixtures.LargeBoldParagraphBody, paragraph => Assert.Contains(paragraph, lines));
+
+        // Assert: only the declared heading is counted, and the large line counts as a paragraph
+        Assert.Equal(1, taggedResult.HeadingCount);
+        Assert.Equal(3, taggedResult.ParagraphCount);
     }
 
     /// <summary>

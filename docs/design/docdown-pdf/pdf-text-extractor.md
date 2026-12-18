@@ -6,7 +6,8 @@
 
 `PdfTextExtractor` turns PdfKit's layout analysis of the selected pages into markdown. Its responsibility is to
 render, in human reading order, the text a reader of each page sees, taken from the glyphs the page draws and never
-from a replacement text the PDF supplies for them: the headings a tagged document declares,
+from a replacement text the PDF supplies for them: the headings a tagged document declares, or, on an untagged
+page, the headings PdfKit infers from its font statistics,
 paragraphs (joined across a column break), tables and lists (through `PdfRegionWriter`), and the image links of the
 page, placed where the figure that drew them is read. It preserves page boundaries; counts what it wrote and, for the
 content inventory, what it left out on purpose or how a page was read (hidden characters by reason, page decorations,
@@ -24,6 +25,8 @@ document tally live only for the duration of one call.
   covers enough of the page, at PdfKit's default threshold); `RegionDetection = TaggedThenGeometric` with
   `StructuredRegions = true` and `GeometricRegions` detecting ruled tables, whitespace tables, and lists;
   `HonorArtifacts = true` (`/Artifact` content becomes decorations); `IncludeImages = true` (images become figures);
+  `InferHeadings = true` (a block of a page laid out from geometry gets the heading level PdfKit infers from the font
+  statistics; a tagged page keeps only its declared levels);
   `MaxLettersPerPage = 250 000`; every grouping, reading-order, and header-and-footer option at its stated default;
   and `Text` = a `PdfTextExtractionOptions` with `HiddenText = Mark`, `IncludeInvisibleText = true`,
   `AnnotationAppearances = None`, `ApplyActualText = false`, `ExpandLigatures = true`, `UnicodeNormalization = NFC`,
@@ -133,10 +136,15 @@ document tally live only for the duration of one call.
   (`NextPart`) that is on the same page and read after it, joined by `TextJoiner.JoinParts`, consuming each part. A
   part on another page is not joined, so text stays under its own page marker. The result is a heading when
   `HeadingLevelOf` says so, and a paragraph otherwise.
-- **`HeadingLevelOf`** (private) - a block's `HeadingLevel` (set by PdfKit for a numbered heading tag) clamped to six;
-  otherwise `H` is level two and `Title` level one. A page laid out from geometry carries neither, and PdfKit exposes
-  no heading level or flag of its own for such a page (its font statistics are raw sizes, not a heading signal), so
-  an untagged page never yields a heading.
+- **`HeadingLevelOf`** (private) - a block's `HeadingLevel`, clamped to levels one to six. PdfKit sets it from a
+  numbered heading tag on a page laid out from its tags (`HeadingSource = Structure`), and from the font statistics
+  on a page laid out from geometry (`HeadingSource = FontStatistics`); the structure always wins, so a block of a
+  tagged page never carries an inferred level. Otherwise a tagged block is a heading when its tag is `H` (level two)
+  or `Title` (level one). PdfKit's inference is conservative: a body block of at most two lines and twenty words,
+  not ending in sentence punctuation, not a list label, table cell, caption, or decoration, outside the top and
+  bottom bands of the page, and either at least 1.15 times the body size or a bold body-sized line that introduces
+  regular text; the levels are ranked by size and weight across the analyzed pages. A bold run-in label at the start
+  of a paragraph is part of that paragraph, and body text is never promoted.
 - **`PageTextReader.VisibleText`** - the visible, cleaned text of a sequence of blocks, joined with spaces and
   collapsed. A block with nothing to leave out is read with `BlockTextOptions`. A block with a hidden word or a glyph
   that fails a glyph check is rebuilt line by line from its visible words, each separated as the line's own text

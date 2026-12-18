@@ -37,8 +37,9 @@ produces its boundary marker; when a declared document title heads the output; w
 under the page they came from; when two columns painted interleaved are emitted column by column;
 when a page cut short by a text-extraction limit keeps its text so far and is named in a note, while
 an ordinary page records no note; when text-free or empty inputs yield zero heading and paragraph counts;
-when headings a tagged PDF declares are written at their declared level; when untagged PDFs do not
-acquire invented headings; when hidden text (white on white, clipped, in a layer that is off, or drawn
+when only the headings a tagged PDF declares are written at their declared level; when an untagged PDF gets the headings
+PdfKit infers from its font statistics at their ranked levels while its body text, a bold run-in label included, stays
+paragraphs; when hidden text (white on white, clipped, in a layer that is off, or drawn
 invisibly on an ordinary page) is left out word by word and counted by reason and page in the
 `hidden characters omitted` count, with no note; when invisible text is kept only on a page PdfKit classifies as an
 OCR layer whose displayed area the visible part of one image covers for at least 80 percent and that carries fewer
@@ -58,7 +59,8 @@ noted; when a figure's caption is collected under its image's drawing operation 
 figure; when a paragraph split by a column break is joined and one split by a page break is not; when ligatures are
 expanded, accents composed, and superscripts kept; when private-use characters are counted in the `private-use
 characters` count and glyphs without a Unicode mapping are stated in one document note; and when text found only in
-an annotation's appearance is not written. Any raw-page-text output, misplaced image link, invented heading, hidden
+an annotation's appearance is not written. Any raw-page-text output, misplaced image link, body text promoted to a
+heading, hidden
 text or decoration in the body, invisible text kept on a page that is not a scan, replacement text in the output,
 the text of a glyph longer than a ligature or text too small to read in the output, quoted hidden or decoration text,
 deliberate omission reported as a note, or annotation appearance text in the body is a failure.
@@ -129,14 +131,31 @@ image no figure places is linked at the end of its page).
 Proves a page with no glyphs contributes no invented text and returns zero heading and paragraph
 counts. Evidence for `DocDownPdf-PdfTextExtractor-ReportsZeroTextCounts`.
 
-#### An untagged document gets no invented headings
+#### An untagged document gets its inferred heading and keeps its body paragraph
 
-**Test**: `PdfTextExtractor_Extract_UntaggedDocument_EmitsParagraphsWithoutInventedHeadings`
+**Test**: `PdfTextExtractor_Extract_UntaggedDocument_WritesInferredHeadingAndBodyParagraph`
 
-Proves, on a page confirmed to be laid out from geometry rather than tagged structure, that the
-extractor emits plain paragraphs rather than guessing headings from appearance. Evidence for
-`DocDownPdf-PdfTextExtractor-AvoidsRawPageText`, `DocDownPdf-PdfTextExtractor-RendersTaggedHeadings`, and
-`DocDown-OTS-PdfKitLayout-TaggedHeadings`.
+Proves, on a page confirmed to be laid out from geometry rather than tagged structure, that the 18-point line over
+12-point body text is written as a level-one heading and the body line as a paragraph, with one heading and one
+paragraph counted. Evidence for `DocDownPdf-PdfTextExtractor-AvoidsRawPageText`,
+`DocDownPdf-PdfTextExtractor-RendersInferredHeadings`, and `DocDown-OTS-PdfKitLayout-InferredHeadings`.
+
+#### Untagged headings are written at the levels their sizes rank them
+
+**Test**: `PdfTextExtractor_Extract_UntaggedHeadings_RendersInferredLevels`
+
+Proves, on an untagged page with a 24-point bold title, two 16-point bold section headings, and three 11-point body
+paragraphs (the last opening with a bold `Note:` run-in label), that the title is a level-one heading, each section
+heading a level-two heading, and every body paragraph a plain line, with three headings and three paragraphs counted.
+Evidence for `DocDownPdf-PdfTextExtractor-RendersInferredHeadings` and `DocDown-OTS-PdfKitLayout-InferredHeadings`.
+
+#### Untagged body text alone yields no heading
+
+**Test**: `PdfTextExtractor_Extract_UntaggedBodyTextOnly_EmitsNoHeading`
+
+Proves, on an untagged page whose lines all share the 11-point regular body style, the first of them short and
+without closing punctuation, that no heading is written or counted. Evidence for
+`DocDownPdf-PdfTextExtractor-RendersInferredHeadings` and `DocDown-OTS-PdfKitLayout-InferredHeadings`.
 
 #### Tagged headings are written at their declared level
 
@@ -155,6 +174,17 @@ Proves, on a PdfKit-written tagged page whose `H7` element is in the PDF 2.0 sta
 PdfKit reports level seven), that the heading is written as a level-six markdown heading (`###### `), that no
 deeper heading marker appears, and that the `H1` heading and the paragraph are unaffected. Evidence for
 `DocDownPdf-PdfTextExtractor-RendersTaggedHeadings` and `DocDown-OTS-PdfKitLayout-TaggedHeadings`.
+
+#### A large bold paragraph on a tagged page stays a paragraph
+
+**Test**: `PdfTextExtractor_Extract_TaggedLargeBoldParagraph_StaysParagraph`
+
+Proves, on a PdfKit-written page laid out from its tags, that a short 24-point bold line tagged `P` over 11-point
+body text is written as a plain paragraph and an `H1` set in the 11-point body style as a level-one heading, with one
+heading and three paragraphs counted. A control renders the same lines drawn with no structure and shows the large
+line is then inferred as a heading, so the plain paragraph can only come from the declared structure taking
+precedence over the font statistics. Evidence for `DocDownPdf-PdfTextExtractor-RendersTaggedHeadings` and
+`DocDown-OTS-PdfKitLayout-TaggedHeadings`.
 
 #### An empty page list produces empty output and zero counts
 

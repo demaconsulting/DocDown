@@ -482,8 +482,14 @@ for.
   read too. The text is always the text of the glyphs the page draws: replacement text a PDF attaches
   to drawn glyphs (`/ActualText`) is never drawn, so DocDown never writes it.
 - **Headings** — the headings a tagged PDF declares, at their declared level; a level deeper than
-  six is written at level six, the deepest Markdown has. An untagged PDF gets no headings: the PDF
-  reader offers no heading signal for it, and DocDown does not guess one from font size.
+  six is written at level six, the deepest Markdown has. An untagged PDF declares no headings, so
+  DocDown writes the ones its font sizes and weights set apart from the body text: a short line set
+  clearly larger than the body text, or a bold line of body size that introduces a paragraph. The
+  largest style is level one, the next level two, and so on, the same on every page of one
+  extraction. The rule is conservative: body text is never made a heading, a bold label at the
+  start of a paragraph stays in its paragraph, and a heading set in the body's own style is not
+  found. On a tagged PDF only the declared headings are used. An untagged heading that repeats the
+  declared title appears twice, once as the title and once where the page draws it.
 - **Tables** — written as Markdown tables where they are read, whether the PDF tags them or they are
   only drawn as a ruled grid or aligned columns. The first row is the header unless the PDF marks a
   header row; a caption is written on its own line just before the table. Markdown has no merged

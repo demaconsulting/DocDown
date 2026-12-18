@@ -46,10 +46,14 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         cleaned of ligatures and line-end hyphenation and normalized to NFC.
 ///     </para>
 ///     <para>
-///         Heading inference is deliberately conservative. A tagged PDF marks its headings, and the
-///         levels PdfKit derives from those tags are honored; PdfKit offers no heading level for an
-///         untagged page, and a heading guessed from font size would assert a structure the document
-///         never declared, so an untagged page yields paragraphs only.
+///         Headings come from two sources, and the document's own declaration always wins. A
+///         tagged PDF marks its headings, and the levels PdfKit derives from those tags are
+///         honored. An untagged page declares none, so the level PdfKit infers from the page's
+///         font statistics is used instead (<see cref="PdfLayoutOptions.InferHeadings"/>): a short
+///         line set clearly larger than the body text, or a bold body-sized line that introduces
+///         regular text, ranked by size across the analyzed pages. PdfKit's rule is deliberately
+///         conservative (a missed heading is better than a false one), and body text is never
+///         promoted. Every level is clamped to markdown's six.
 ///     </para>
 ///     <para>
 ///         The layout and text options are stated in full (<see cref="LayoutOptions"/> and
@@ -161,10 +165,11 @@ internal static class PdfTextExtractor
     ///         Tables and lists come from the tags of a tagged page and from ruling lines, aligned
     ///         whitespace, and list labels on an untagged one. <c>/Artifact</c> content is set apart
     ///         as decorations, and images become figures, so an image's link can be placed where the
-    ///         figure is read and its caption offered as its description. No heading level is
-    ///         inferred for an untagged page (<see cref="PdfLayoutOptions.InferHeadings"/> is off), so
-    ///         only the headings a tagged structure declares are written. Every grouping, reading
-    ///         order, and header-and-footer option keeps PdfKit's stated default.
+    ///         figure is read and its caption offered as its description. A page laid out from
+    ///         geometry gets heading levels inferred from its font statistics
+    ///         (<see cref="PdfLayoutOptions.InferHeadings"/>); a tagged page keeps only the levels
+    ///         its structure declares. Every grouping, reading order, and header-and-footer option
+    ///         keeps PdfKit's stated default.
     ///     </para>
     ///     <para>
     ///         The text-extraction options mark hidden text rather than drop it, so this unit can
@@ -202,7 +207,7 @@ internal static class PdfTextExtractor
         },
         HonorArtifacts = true,
         IncludeImages = true,
-        InferHeadings = false,
+        InferHeadings = true,
         MaxLettersPerPage = 250_000,
         Words = PdfWordOptions.Default,
         Lines = PdfLineOptions.Default,
@@ -623,7 +628,7 @@ internal static class PdfTextExtractor
             return;
         }
 
-        // Honor a heading the document itself declared; never guess one from appearance
+        // Write a heading the document declared, or, on an untagged page, the one PdfKit inferred
         if (HeadingLevelOf(block) is { } level)
         {
             markdown.Append('#', level).Append(' ').Append(text).Append("\n\n");
@@ -676,22 +681,26 @@ internal static class PdfTextExtractor
         markdown.Append("![").Append(image.AltText).Append("](").Append(image.RelativePath).Append(")\n\n");
 
     /// <summary>
-    ///     Reads the markdown heading level a block's tagged structure declares.
+    ///     Reads the markdown heading level of a block: the level its tagged structure declares, or
+    ///     the level PdfKit inferred for it on an untagged page.
     /// </summary>
     /// <param name="block">The block to inspect.</param>
-    /// <returns>The markdown level (1 to 6), or <see langword="null"/> when the block is not a declared heading.</returns>
+    /// <returns>The markdown level (1 to 6), or <see langword="null"/> when the block is not a heading.</returns>
     /// <remarks>
-    ///     PdfKit reports the numbered level of a heading tag (<c>H1</c> to <c>H6</c> and deeper) and
-    ///     the structure type of every block of a page laid out from its tags. A numbered level is used
-    ///     as is, clamped to markdown's six levels; the unnumbered <c>H</c> tag maps to level two and
-    ///     the <c>Title</c> tag to level one. A page laid out from geometry carries neither, and PdfKit
-    ///     exposes no heading level of its own for such a page, so it never yields a heading. Pure.
+    ///     PdfKit reports one heading level per block (<see cref="PdfLayoutItem.HeadingLevel"/>):
+    ///     on a page laid out from its tags, the numbered level of a heading tag (<c>H1</c> to
+    ///     <c>H6</c> and deeper); on a page laid out from geometry, the level it inferred from the
+    ///     font statistics (<see cref="PdfLayoutHeadingSource.FontStatistics"/>). The structure always
+    ///     wins: a block of a tagged page never carries an inferred level. Either level is used as is,
+    ///     clamped to markdown's levels one to six. A tagged block without a numbered level is still
+    ///     a heading when its tag is the unnumbered <c>H</c> (level two) or <c>Title</c> (level one).
+    ///     Pure.
     /// </remarks>
     private static int? HeadingLevelOf(PdfLayoutBlock block)
     {
         if (block.HeadingLevel is { } level && level >= 1)
         {
-            return Math.Min(level, DeepestHeadingLevel);
+            return Math.Clamp(level, 1, DeepestHeadingLevel);
         }
 
         return block.StructureType?.Value switch
@@ -1514,7 +1523,10 @@ internal static class PdfTextExtractor
 ///     The outcome of rendering a document's text.
 /// </summary>
 /// <param name="Markdown">The rendered markdown, which may contain only page markers.</param>
-/// <param name="HeadingCount">The number of markdown headings emitted from tagged PDF structure.</param>
+/// <param name="HeadingCount">
+///     The number of markdown headings emitted: declared by the tagged structure, or inferred from the
+///     font statistics of an untagged page.
+/// </param>
 /// <param name="ParagraphCount">The number of markdown paragraphs emitted from page text blocks.</param>
 /// <param name="TableCount">The number of tables written, a table spanning pages counted once.</param>
 /// <param name="ListItemCount">The number of list items written, nested ones included.</param>

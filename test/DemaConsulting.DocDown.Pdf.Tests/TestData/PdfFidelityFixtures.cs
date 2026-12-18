@@ -142,6 +142,43 @@ public static class PdfFidelityFixtures
     /// <summary>The heading <see cref="WithDeepTaggedHeading"/> tags at level seven.</summary>
     public const string DeepHeading = "Detailed tolerances";
 
+    /// <summary>The title <see cref="WithUntaggedHeadings"/> sets in 24-point bold.</summary>
+    public const string UntaggedTitle = "Annual Report";
+
+    /// <summary>The section headings <see cref="WithUntaggedHeadings"/> sets in 16-point bold, top to bottom.</summary>
+    public static readonly IReadOnlyList<string> UntaggedSectionHeadings = ["Background", "Outlook"];
+
+    /// <summary>The body paragraphs <see cref="WithUntaggedHeadings"/> sets in 11-point regular text, top to bottom.</summary>
+    /// <remarks>The last one opens with a bold run-in label, which is part of its paragraph, not a heading.</remarks>
+    public static readonly IReadOnlyList<string> UntaggedBodyParagraphs =
+    [
+        "Sales grew in every region this year and margins held steady.",
+        "The market was stable throughout the year and no new competitor entered it.",
+        "Note: the forecast assumes steady demand in all regions."
+    ];
+
+    /// <summary>The lines <see cref="WithUntaggedBodyTextOnly"/> sets, all in 11-point regular text, top to bottom.</summary>
+    /// <remarks>The first is short and ends without punctuation, the shape of a heading, but is set in the body style.</remarks>
+    public static readonly IReadOnlyList<string> UntaggedBodyOnlyLines =
+    [
+        "Summary of the findings",
+        "The survey covered twelve sites over three months of fieldwork.",
+        "Every site reported the same pattern of seasonal demand."
+    ];
+
+    /// <summary>The heading <see cref="WithLargeBoldParagraph"/> declares at level one, set in the 11-point body style.</summary>
+    public const string DeclaredBodyStyleHeading = "Scope of the review";
+
+    /// <summary>The short line <see cref="WithLargeBoldParagraph"/> sets in 24-point bold, tagged as a paragraph.</summary>
+    public const string LargeBoldParagraph = "Results at a glance";
+
+    /// <summary>The body paragraphs <see cref="WithLargeBoldParagraph"/> sets in 11-point regular text, top to bottom.</summary>
+    public static readonly IReadOnlyList<string> LargeBoldParagraphBody =
+    [
+        "The review covered every site in the northern region.",
+        "Each site reported steady demand throughout the year."
+    ];
+
     /// <summary>The 8x8 opaque PNG the image fixtures embed.</summary>
     private const string PngBase64 =
         "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAF0lEQVR4nGNkYGhQYGDARCwgAhsYnBIAaG8CXsbfrCgAAAAASUVORK5CYII=";
@@ -645,6 +682,102 @@ public static class PdfFidelityFixtures
         Tagged(content, root.BeginChild(PdfStandardStructureType.P), "The quick brown fox jumps over the lazy dog.", 40, 660);
         content.Finish();
         root.End();
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Builds a one-page untagged PDF with a large bold title, two bold section headings, and
+    ///     body paragraphs, one of which opens with a bold run-in label.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The untagged-heading case: the page has no structure, so any heading must come from the
+    ///     font statistics. <see cref="UntaggedTitle"/> is 24-point bold and each of
+    ///     <see cref="UntaggedSectionHeadings"/> 16-point bold, both well above the 11-point body
+    ///     size; ranked by size they are levels one and two. <see cref="UntaggedBodyParagraphs"/> are
+    ///     the body text, and the last one's bold <c>Note:</c> starts a regular paragraph on the
+    ///     same line, so it is part of that paragraph and must not become a heading. The text is
+    ///     kept away from the top and bottom bands of the page where page furniture is.
+    /// </remarks>
+    public static byte[] WithUntaggedHeadings() => Build("DocDown Untagged Headings", content =>
+    {
+        content.BeginText().SetFont(PdfStandardFont.HelveticaBold, 24).MoveText(72, 700).ShowText(UntaggedTitle).EndText();
+        ShowText(content, UntaggedBodyParagraphs[0], 11, 72, 665);
+        content.BeginText().SetFont(PdfStandardFont.HelveticaBold, 16).MoveText(72, 620)
+            .ShowText(UntaggedSectionHeadings[0]).EndText();
+        ShowText(content, UntaggedBodyParagraphs[1], 11, 72, 595);
+        content.BeginText().SetFont(PdfStandardFont.HelveticaBold, 16).MoveText(72, 550)
+            .ShowText(UntaggedSectionHeadings[1]).EndText();
+        content.BeginText().SetFont(PdfStandardFont.HelveticaBold, 11).MoveText(72, 525).ShowText("Note:")
+            .SetFont(PdfStandardFont.Helvetica, 11).ShowText(UntaggedBodyParagraphs[2]["Note:".Length..])
+            .EndText();
+    });
+
+    /// <summary>
+    ///     Builds a one-page untagged PDF whose lines are all set in the same regular body style.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The negative case of the heading inference: the first of <see cref="UntaggedBodyOnlyLines"/>
+    ///     is short and ends without a period, the shape of a heading, but it is set in the body's
+    ///     size and weight, so no font statistic sets it apart and it must stay a paragraph. The
+    ///     lines are spaced as separate paragraphs.
+    /// </remarks>
+    public static byte[] WithUntaggedBodyTextOnly() => Build("DocDown Untagged Body Text", content =>
+    {
+        for (var index = 0; index < UntaggedBodyOnlyLines.Count; index++)
+        {
+            ShowText(content, UntaggedBodyOnlyLines[index], 11, 72, 700 - (index * 35));
+        }
+    });
+
+    /// <summary>
+    ///     Builds a one-page PDF with a body-style line, a short 24-point bold line, and two body
+    ///     paragraphs; when tagged, the first line is an <c>H1</c> element and the others <c>P</c>
+    ///     elements.
+    /// </summary>
+    /// <param name="tagged">
+    ///     <see langword="true"/> to tag the page; <see langword="false"/> to draw the same text with no
+    ///     structure, the control that shows the large line is styled as an inferred heading would be.
+    /// </param>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The "tagged wins" case of the heading rule. <see cref="LargeBoldParagraph"/> is set like a
+    ///     title, 24-point bold over 11-point body text, so on an untagged page the font statistics
+    ///     make it a heading. On the tagged page its <c>P</c> tag is authoritative: it must stay a
+    ///     paragraph, while <see cref="DeclaredBodyStyleHeading"/>, set in the body style, stays the
+    ///     declared level-one heading. Only the structure differs between the two documents.
+    /// </remarks>
+    public static byte[] WithLargeBoldParagraph(bool tagged)
+    {
+        using var document = NewDocument(tagged ? "DocDown Tagged Large Paragraph" : "DocDown Untagged Large Line");
+        var page = document.AddPage(PdfPageSize.A4);
+        var root = tagged ? document.StructureBuilder.BeginElement(PdfStandardStructureType.Document) : null;
+        var content = page.BeginContent();
+
+        void Draw(PdfStandardStructureType type, PdfStandardFont font, double size, string text, double y)
+        {
+            if (root is null)
+            {
+                content.BeginText().SetFont(font, size).MoveText(72, y).ShowText(text).EndText();
+                return;
+            }
+
+            var element = root.BeginChild(type);
+            using (content.Tag(element))
+            {
+                content.BeginText().SetFont(font, size).MoveText(72, y).ShowText(text).EndText();
+            }
+
+            element.End();
+        }
+
+        Draw(PdfStandardStructureType.H1, PdfStandardFont.Helvetica, 11, DeclaredBodyStyleHeading, 720);
+        Draw(PdfStandardStructureType.P, PdfStandardFont.HelveticaBold, 24, LargeBoldParagraph, 680);
+        Draw(PdfStandardStructureType.P, PdfStandardFont.Helvetica, 11, LargeBoldParagraphBody[0], 640);
+        Draw(PdfStandardStructureType.P, PdfStandardFont.Helvetica, 11, LargeBoldParagraphBody[1], 605);
+        content.Finish();
+        root?.End();
         return document.ToArray();
     }
 

@@ -34,7 +34,8 @@ pages on request:
 - Text: Every page in reading order, as Markdown paragraphs in content.md, with ligatures expanded,
   line-end hyphens joined, and a paragraph split by a column break joined. Chinese, Japanese, and
   Korean text is read too.
-- Headings: The headings a tagged PDF declares. An untagged PDF gets no headings.
+- Headings: The headings a tagged PDF declares. In an untagged PDF, short lines set larger than the
+  body text, or bold lines that introduce a paragraph, ranked by size; body text is never a heading.
 - Tables: As Markdown tables, tagged or drawn as a grid; the caption goes on the line before.
 - Lists: As Markdown lists, numbered or bulleted, keeping labels such as "a)" without a second number.
 - Embedded images: In images/, linked from the text. A JPEG image is copied unchanged (.jpg) when the

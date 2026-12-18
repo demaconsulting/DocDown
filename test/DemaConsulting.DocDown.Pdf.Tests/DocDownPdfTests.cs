@@ -148,6 +148,124 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves a tagged PDF's declared headings are written at their declared level and counted.
+    /// </summary>
+    /// <remarks>
+    ///     The structure is authoritative on a tagged page: the <c>H1</c> element is level one, the
+    ///     unnumbered <c>H</c> element level two, and the <c>P</c> element a paragraph.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_TaggedHeadings_WritesDeclaredLevels()
+    {
+        // Arrange: a tagged page carrying an H1, an unnumbered H, and a P element
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "tagged.pdf", PdfFixtures.WithTaggedHeadings());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: both declared headings are written at their level, and the paragraph stays a paragraph
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains("\n# Introduction\n", content, StringComparison.Ordinal);
+        Assert.Contains("\n## Background\n", content, StringComparison.Ordinal);
+        Assert.Contains("\nThe quick brown fox jumps over the lazy dog.\n", content, StringComparison.Ordinal);
+
+        // Assert: the inventory counts the two declared headings
+        using var manifest = await ReadManifestAsync(scratch);
+        var headings = manifest.RootElement.GetProperty("contentFeatures").EnumerateArray()
+            .Single(feature => feature.GetProperty("label").GetString() == "headings");
+        Assert.Equal(2, headings.GetProperty("count").GetInt32());
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves an untagged PDF with a large bold title and bold section headings is written with
+    ///     the inferred markdown headings, its body text kept as paragraphs, and the headings counted.
+    /// </summary>
+    /// <remarks>
+    ///     An untagged PDF declares no headings, so the outline in content.md comes from the font
+    ///     statistics of the page: the title at level one and the section headings at level two,
+    ///     below the document's own title heading. The body text, a bold run-in label included, is
+    ///     never promoted.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_UntaggedHeadings_WritesInferredHeadingsAndKeepsBodyText()
+    {
+        // Arrange: an untagged page with a 24-point bold title, 16-point bold sections, and body text
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "headings.pdf", PdfFidelityFixtures.WithUntaggedHeadings());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the inferred headings are markdown headings at their ranked levels
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains($"\n# {PdfFidelityFixtures.UntaggedTitle}\n", content, StringComparison.Ordinal);
+        Assert.All(PdfFidelityFixtures.UntaggedSectionHeadings, heading =>
+            Assert.Contains($"\n## {heading}\n", content, StringComparison.Ordinal));
+
+        // Assert: the body text is written as plain paragraphs
+        var lines = content.Split('\n');
+        Assert.All(PdfFidelityFixtures.UntaggedBodyParagraphs, paragraph => Assert.Contains(paragraph, lines));
+
+        // Assert: the inventory counts the three inferred headings and the three body paragraphs
+        using var manifest = await ReadManifestAsync(scratch);
+        var features = manifest.RootElement.GetProperty("contentFeatures").EnumerateArray()
+            .ToDictionary(
+                feature => feature.GetProperty("label").GetString()!,
+                feature => feature.GetProperty("count").GetInt32(),
+                StringComparer.Ordinal);
+        Assert.Equal(3, features["headings"]);
+        Assert.Equal(3, features["paragraphs"]);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a tagged PDF whose short 24-point bold line is tagged as a paragraph writes it as a
+    ///     paragraph, keeps the heading it declares in the body style, and counts only that heading.
+    /// </summary>
+    /// <remarks>
+    ///     The structure is authoritative on a tagged page, so the font statistics that would make the
+    ///     large line a heading on an untagged page add no heading here.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_TaggedLargeBoldParagraph_KeepsDeclaredHeadingsOnly()
+    {
+        // Arrange: a tagged page with an H1 in the body style and a 24-point bold line tagged P
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "tagged-large.pdf", PdfFidelityFixtures.WithLargeBoldParagraph(tagged: true));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the declared heading is level one and the large line a plain paragraph
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains($"\n# {PdfFidelityFixtures.DeclaredBodyStyleHeading}\n", content, StringComparison.Ordinal);
+        Assert.Contains($"\n{PdfFidelityFixtures.LargeBoldParagraph}\n", content, StringComparison.Ordinal);
+        Assert.DoesNotContain($"# {PdfFidelityFixtures.LargeBoldParagraph}", content, StringComparison.Ordinal);
+
+        // Assert: the inventory counts the one declared heading and three paragraphs
+        using var manifest = await ReadManifestAsync(scratch);
+        var features = manifest.RootElement.GetProperty("contentFeatures").EnumerateArray()
+            .ToDictionary(
+                feature => feature.GetProperty("label").GetString()!,
+                feature => feature.GetProperty("count").GetInt32(),
+                StringComparer.Ordinal);
+        Assert.Equal(1, features["headings"]);
+        Assert.Equal(3, features["paragraphs"]);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves a truncated PDF the parser can repair is extracted from the pages it recovered, with
     ///     a plain note saying it was repaired.
     /// </summary>

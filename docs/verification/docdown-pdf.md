@@ -78,6 +78,9 @@ Per IEC 62304 Section 5.7.2, a system-level `DemaConsulting.DocDown.Pdf` test ru
 - Text drawn in an order other than reading order (two columns painted interleaved) is written in
   reading order, and a page cut short by a text-extraction limit keeps its text so far and is named
   in a note.
+- A tagged document's declared headings, and only those, are written at their declared level, and an untagged
+  document's headings, set apart from the body text by size or weight, at the levels that style ranks them, with its
+  body text kept as paragraphs and the headings counted.
 - Chinese, Japanese, or Korean text drawn with a CID font that names a predefined CJK CMap and has no
   ToUnicode map is written to the content document.
 - An unreadable document information dictionary leaves the content extracted, the metadata absent,
@@ -150,6 +153,32 @@ Proves a page whose content stream paints the two columns interleaved, right col
 written as the whole left column then the whole right column, each top to bottom. Paint-order output
 would start with the right column and alternate, so this scenario can only pass when reading order
 is recovered. Evidence for `DocDownPdf-TextContent`.
+
+### A tagged document's declared headings are written at their declared level
+
+**Test**: `DocDownPdf_Extract_TaggedHeadings_WritesDeclaredLevels`
+
+Proves a tagged page carrying an `H1`, an unnumbered `H`, and a `P` element is written with `# Introduction`,
+`## Background`, and a plain paragraph, with two headings counted in the inventory. Evidence for
+`DocDownPdf-Headings`.
+
+### A tagged document's large bold paragraph is not promoted to a heading
+
+**Test**: `DocDownPdf_Extract_TaggedLargeBoldParagraph_KeepsDeclaredHeadingsOnly`
+
+Proves a tagged page whose short 24-point bold line is tagged `P` and whose `H1` is set in the 11-point body style is
+written with the `H1` as a level-one heading and the large line as a plain paragraph, with one heading and three
+paragraphs counted in the inventory: the declared structure, not the font statistics, decides a tagged page's
+headings. Evidence for `DocDownPdf-Headings`.
+
+### An untagged document's inferred headings are written and its body text kept
+
+**Test**: `DocDownPdf_Extract_UntaggedHeadings_WritesInferredHeadingsAndKeepsBodyText`
+
+Proves an untagged page with a 24-point bold title, two 16-point bold section headings, and three 11-point body
+paragraphs (one opening with a bold run-in label) is written with the title at level one, the section headings at
+level two, and every body paragraph as a plain line, with three headings and three paragraphs counted. Evidence for
+`DocDownPdf-Headings`.
 
 ### CJK text of a predefined-CMap font without a ToUnicode map is extracted
 
