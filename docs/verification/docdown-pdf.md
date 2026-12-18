@@ -97,11 +97,13 @@ Per IEC 62304 Section 5.7.2, a system-level `DemaConsulting.DocDown.Pdf` test ru
   text only on a page shaped like a scan, with the page and the characters kept counted in the `pages with OCR-layer
   text` count and no note.
 - Hidden text — white, clipped, in a layer that is off, drawn invisibly on a page that is not a scan, or hidden in a
-  table cell, a table caption, a list item, or a figure caption — is absent from the content of every artifact, from
-  every file name, and from every note, and counted by reason and page in the `hidden characters omitted` count, which
-  is reported even at zero; page decorations, page numbers, and margin text are absent and counted in the `page
-  decoration blocks omitted` count; each PdfKit issue code is one note for the whole document naming at most twenty
-  pages; private-use characters are counted in the `private-use characters` count and glyphs without a Unicode
+  table cell, a table caption, a list item, or a figure caption; white inside a stroked box or a ruled cell, in Lab or
+  spot colors, too faint against its background (0.95 gray on white), or drawn with glyphs that paint nothing — is
+  absent from the content of every artifact, from every file name, and from every note, and counted by reason and page
+  in the `hidden characters omitted` count, which is reported even at zero, while light but readable gray text (as light
+  as 0.94 gray on white) is written; page decorations, page numbers, and margin text are absent and counted in the
+  `page decoration blocks omitted` count; each PdfKit issue code is one note for the whole document naming at most
+  twenty pages; private-use characters are counted in the `private-use characters` count and glyphs without a Unicode
   mapping are stated in one note for the document.
 - Replacement text a PDF attaches to drawn glyphs (`/ActualText`), on a visible glyph, over a span mixing visible and
   invisible words, or on a figure caption, is absent from the content of every artifact, from every file name, and
@@ -109,7 +111,8 @@ Per IEC 62304 Section 5.7.2, a system-level `DemaConsulting.DocDown.Pdf` test ru
 - A drawn glyph whose Unicode text holds more than four characters, in a paragraph or a figure caption, is absent from
   the content of every artifact, from every file name, and from every note, and counted as glyph text longer than the
   glyph, while a three-letter ligature glyph is written as its letters.
-- Text smaller than 3 points, drawn at one point or squeezed by horizontal scaling, is absent from every artifact, file
+- Text smaller than 3 points, drawn at one point or squeezed by horizontal scaling (to 1, 10, or 20 percent of its
+  width), is absent from every artifact, file
   name, and note and counted as too small to read, while an eight-point footnote is written.
 - Tables, tagged, ruled, or drawn as aligned columns of text, and lists are written as markdown tables and lists, with
   flattened table cells noted; a figure's image is described by its caption or by a tagged figure's alternate
@@ -314,6 +317,31 @@ transparent, or twice the page's area and mostly beyond its edge. With page imag
 each row proves its hidden token appears, ignoring case, in the content of no Markdown, text, or JSON file of the
 scratch folder, in no file name, and in no note. Evidence for `DocDownPdf-HiddenTextOmittedAndCounted`; the theory is
 also evidence for `DocDownPdf-OcrLayerTextKeptAndCounted`.
+
+### Text hidden in ways PdfKit once missed is quoted nowhere and counted
+
+**Test**: `DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact`
+
+A theory whose rows are `hairline-box`, `ruled-cell`, `lab`, `separation`, `gray-97`, `gray-95`, `type3`,
+`partial-cover`, `squeeze-10`, and `squeeze-20`: white text inside a box stroked in white with a hairline
+(`1 1 1 RG 0 w … re S`); white text in a ruled table cell; text in Lab white (L = 100) and at tint 0 of a Separation
+color; 0.97 and 0.95 gray text on white; a line drawn with a Type 3 font whose glyph procedures paint nothing;
+invisible lines over a page-sized image whose lower half a later opaque white fill covers, which must no longer count
+as a scan; and twelve-point capitals squeezed by horizontal scaling to 10 and 20 percent of their width. With page
+images requested, each row proves its payload token appears, ignoring case, in the content of no Markdown, text, or
+JSON file of the scratch folder, in no file name, and in no note, that `summary.txt` counts a nonzero number of
+hidden characters omitted, and that no page is counted as carrying OCR-layer text. Evidence for
+`DocDownPdf-HiddenTextOmittedAndCounted`, `DocDownPdf-TextTooSmallToReadOmittedAndCounted` (the squeeze rows),
+`DocDownPdf-OcrLayerTextKeptAndCounted` (the partial-cover row), `DocDown-OTS-PdfKitCore-HiddenTextDetection`, and
+`DocDown-OTS-PdfKitCore-ImageBounds`.
+
+### Light but readable gray text is kept
+
+**Test**: `DocDownPdf_Extract_LightGrayText_IsKept`
+
+Proves lines in 0.65, 0.85, and 0.94 gray on white reach `content.md` and `summary.txt` carries
+`0 hidden characters omitted`. Evidence for `DocDownPdf-HiddenTextOmittedAndCounted` and
+`DocDown-OTS-PdfKitCore-HiddenTextDetection`.
 
 ### Replacement text is quoted nowhere
 

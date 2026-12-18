@@ -27,8 +27,10 @@ namespace DemaConsulting.DocDown.Pdf;
 ///     <para>
 ///         The markdown is the text a reader of the page sees: the text of the glyphs the page
 ///         draws, never a replacement text the PDF supplies for them (<c>/ActualText</c>), which
-///         is not drawn. Text PdfKit marks as hidden (white on white, clipped away, in a layer
-///         that is off, drawn invisibly, smaller than <see cref="MinimumLegibleSize"/>, and so on)
+///         is not drawn. Text PdfKit marks as hidden (white on white, also inside a stroked box or
+///         a ruled cell and in any color space PdfKit can convert, too faint against its
+///         background, clipped away, in a layer that is off, drawn invisibly, smaller than
+///         <see cref="MinimumLegibleSize"/>, drawn with a glyph that paints nothing, and so on)
 ///         is left out word by word, and a glyph whose own text is longer than
 ///         <see cref="MaxGlyphTextLength"/> or that is squeezed narrower than
 ///         <see cref="MinimumLegibleSize"/> is left out letter by letter; both are counted, by
@@ -146,12 +148,39 @@ internal static class PdfTextExtractor
     /// <remarks>
     ///     Body text is 8 points or more and footnotes rarely go below 6, while text a reader sees
     ///     only as a smudge or a hairline is a way to plant content no one reads. PdfKit compares the
-    ///     glyph's height on the page with this size (<see cref="PdfTextExtractionOptions.MinimumVisibleFontSize"/>);
-    ///     its width along the baseline, which horizontal scaling (<c>Tz</c>) and the text matrix can
-    ///     squeeze without changing the height, is compared here (see <see cref="PageTextReader"/>).
+    ///     glyph's height on the page with this size (<see cref="PdfTextExtractionOptions.MinimumVisibleFontSize"/>),
+    ///     and its advance width with a quarter of it, which catches a glyph squeezed to a sliver.
+    ///     The font size along the baseline, which horizontal scaling (<c>Tz</c>) and the text matrix
+    ///     can squeeze without changing the height, is compared with the full size here (see
+    ///     <see cref="PageTextReader"/>), because a quarter of it lets a moderate squeeze through.
     ///     Text below it is left out and counted under <see cref="PdfHiddenReasons.BelowMinimumSize"/>.
     /// </remarks>
     internal const double MinimumLegibleSize = 3;
+
+    /// <summary>
+    ///     The smallest contrast ratio, in the WCAG 2.x sense, at which drawn text is treated as
+    ///     readable against what lies behind it.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         The ratio runs from 1 (the same color) to 21 (black on white). Text whose ratio with its
+    ///         background is below this value is marked hidden by PdfKit under
+    ///         <see cref="PdfHiddenReasons.LowContrast"/>, so it is left out and counted as too faint
+    ///         against the background; text the very color of its background is marked
+    ///         <see cref="PdfHiddenReasons.SameColorAsBackground"/> instead.
+    ///     </para>
+    ///     <para>
+    ///         On a white page, 1.12 omits gray text lighter than about 0.949 (about 95 percent
+    ///         lightness and above), which a reader sees, if at all, as a faint tint rather than as
+    ///         text, while it keeps 0.94 gray (ratio about 1.14), the 0.85 gray of a light watermark
+    ///         (about 1.42), and the 0.60 to 0.70 gray of ordinary de-emphasized text (about 2.1 to
+    ///         2.9). It is slightly stricter than PdfKit's default of 1.1, which lets gray up to about
+    ///         0.957 through, so text at 95 percent lightness is caught; it stays far below the WCAG
+    ///         reading minimums of 3 and 4.5, which would leave out legitimate watermarks and
+    ///         light-gray captions.
+    ///     </para>
+    /// </remarks>
+    internal const double MinimumLegibleContrast = 1.12;
 
     /// <summary>
     ///     The layout options every analysis starts from; the page selection is applied per call.
@@ -184,9 +213,9 @@ internal static class PdfTextExtractor
     ///         is then written as it decodes, and one with no Unicode text is stated in the
     ///         unmapped-glyph note. Glyphs smaller than <see cref="MinimumLegibleSize"/> on the page
     ///         are marked hidden, so text a reader sees only as a smudge is left out and counted.
-    ///         Text is not judged by its contrast with the background
-    ///         (<see cref="PdfTextExtractionOptions.MinimumContrast"/> is 1, which turns the check
-    ///         off); only text the same color as its background is marked hidden for its color.
+    ///         Glyphs whose contrast with their background is below
+    ///         <see cref="MinimumLegibleContrast"/> are marked hidden too, so text a reader sees only
+    ///         as a faint tint is left out and counted as well.
     ///         The ligature and normalization options are set to the same choices
     ///         <see cref="BlockTextOptions"/> states, so the page, block, and word text PdfKit builds
     ///         from the analysis is cleaned alike; the remaining limits and replacements are PdfKit's
@@ -224,7 +253,7 @@ internal static class PdfTextExtractor
             ExpandLigatures = true,
             UnicodeNormalization = PdfUnicodeNormalization.NFC,
             MinimumVisibleFontSize = MinimumLegibleSize,
-            MinimumContrast = 1,
+            MinimumContrast = MinimumLegibleContrast,
             UnmappedCharacter = UnmappedCharacter,
             OptionalContent = null,
             MaxIssues = 1000,
@@ -747,8 +776,10 @@ internal static class PdfTextExtractor
     ///         clipped to the displayed page, so an image drawn beyond the page edges counts only for
     ///         the part of the page it covers. Its whole area is then weighted by
     ///         <see cref="PdfPageImage.VisibleFraction"/>, the share of its bounds inside both the clip
-    ///         and the crop box, so a page-sized image clipped to a small square counts only for that
-    ///         square; PdfKit marks such an image hidden only when nothing of it is inside the clip.
+    ///         and the crop box that no later opaque rectangle or image covers, so a page-sized image
+    ///         clipped to a small square counts only for that square, and one half covered by a later
+    ///         opaque fill counts only for the other half; PdfKit marks such an image hidden only when
+    ///         nothing of it is inside the clip or one later cover contains all of it.
     ///         The smaller of the two areas is used, because the visible fraction already leaves out
     ///         the part beyond the crop box and the clipped bounds alone ignore the clip. Pure apart
     ///         from reading the page.
@@ -880,8 +911,10 @@ internal static class PdfTextExtractor
     ///         period a whole sentence), counted as text longer than the glyph; and a glyph squeezed
     ///         along its baseline below <see cref="MinimumLegibleSize"/> (horizontal scaling or a
     ///         text matrix that leaves its height alone), counted under
-    ///         <see cref="PdfHiddenReasons.BelowMinimumSize"/> as PdfKit counts glyphs too short to
-    ///         read.
+    ///         <see cref="PdfHiddenReasons.BelowMinimumSize"/> as PdfKit counts glyphs too small to
+    ///         read. PdfKit flags a squeezed glyph only when its own advance is below a quarter of
+    ///         the minimum, so twelve-point text at 10 or 20 percent horizontal scaling, 1.2 or 2.4
+    ///         points along its baseline, would otherwise be written in part or in full.
     ///     </para>
     ///     <para>
     ///         Invisible text is kept only on a page that is shaped like a scan with an OCR layer, and
@@ -1151,7 +1184,10 @@ internal static class PdfTextExtractor
         ///         leave it along the baseline, the same measure PdfKit's size check makes across it; a
         ///         narrow glyph (an <c>i</c>, a period) is therefore measured by its font size, not by
         ///         its own width. It is not measured for a glyph PdfKit already found too small or of
-        ///         zero size, for vertical text, or for a glyph whose font states no width. Pure.
+        ///         zero size, for vertical text, or for a glyph whose font states no width. PdfKit's own
+        ///         width rule is weaker: it compares the glyph's advance itself with a quarter of the
+        ///         minimum, so it flags only the narrowest glyphs of a moderately squeezed line, or none
+        ///         of them, and this check stays. Pure.
         ///     </para>
         /// </remarks>
         private static GlyphOmissions OmissionOf(PdfLetter letter)
@@ -1389,6 +1425,8 @@ internal static class PdfTextExtractor
             PdfHiddenReasons.SameColorAsBackground => "same color as the background",
             PdfHiddenReasons.Occluded => "covered by something drawn over it",
             PdfHiddenReasons.SoftMasked => "possibly hidden by a soft mask",
+            PdfHiddenReasons.LowContrast => "too faint against the background",
+            PdfHiddenReasons.GlyphDrawsNothing => "glyph draws nothing",
             _ => "hidden for another reason"
         };
 

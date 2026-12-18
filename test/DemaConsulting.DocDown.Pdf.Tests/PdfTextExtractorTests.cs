@@ -979,6 +979,155 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
+    ///     Proves text hidden in the ways PdfKit's detection once missed is left out and counted under
+    ///     the plain reason that names how it was hidden.
+    /// </summary>
+    /// <param name="scenario">The reproduction to render.</param>
+    /// <param name="reason">The plain reason the hidden characters must be counted under.</param>
+    /// <remarks>
+    ///     The reproductions are white text inside a white hairline box and inside a ruled table cell,
+    ///     white in a Lab color space and at tint 0 of a spot color, gray of 0.97 (the same color as
+    ///     the page within PdfKit's tolerance) and of 0.95 (outside it, but too faint to read), and a
+    ///     Type 3 font whose glyphs draw nothing. Each payload must be absent and counted under its
+    ///     reason alone, while the page's visible line is kept.
+    /// </remarks>
+    [Theory]
+    [InlineData("hairline-box", "same color as the background")]
+    [InlineData("ruled-cell", "same color as the background")]
+    [InlineData("lab", "same color as the background")]
+    [InlineData("separation", "same color as the background")]
+    [InlineData("gray-97", "same color as the background")]
+    [InlineData("gray-95", "too faint against the background")]
+    [InlineData("type3", "glyph draws nothing")]
+    public void PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason(string scenario, string reason)
+    {
+        // Arrange: the reproduction and the distinctive token of its payload
+        var (bytes, token) = DetectionScenario(scenario);
+        using var document = PdfFixtures.Open(bytes);
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the visible line is written and the payload is not
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(token, result.Markdown, StringComparison.OrdinalIgnoreCase);
+
+        // Assert: the payload is counted under its plain reason alone, and no note is recorded
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.NotNull(hidden);
+        Assert.True(hidden.Count > 0, "the hidden payload was not counted");
+        Assert.Matches($@"^{reason}: \d+; page 1$", hidden.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves the visible cells of a ruled table are still written as a table when one of its
+    ///     cells holds white text, which is left out.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_WhiteTextInRuledTableCell_KeepsTheOtherCells()
+    {
+        // Arrange: a ruled table whose empty cell holds white text
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithWhiteTextInRuledTableCell());
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: every visible cell is written and the white text is not
+        Assert.All(
+            PdfDetectionFixtures.RuledCells.SelectMany(row => row).Where(cell => cell.Length > 0),
+            cell => Assert.Contains(cell, result.Markdown, StringComparison.Ordinal));
+        Assert.DoesNotContain("manatee", result.Markdown, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    ///     Proves light but readable gray text — watermark-like 0.65, 0.85, and 0.94 gray on white —
+    ///     is kept, so the contrast check leaves out only text too faint to read.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_LightGrayText_KeepsIt()
+    {
+        // Arrange: three lines in light grays a reader can see
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithLightGrayText());
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: every gray line is written and nothing is counted as hidden
+        Assert.All(PdfDetectionFixtures.LightGrayLines.Values, line =>
+            Assert.Contains(line, result.Markdown, StringComparison.Ordinal));
+        Assert.Equal(0, Feature(result, "hidden characters omitted")?.Count);
+    }
+
+    /// <summary>
+    ///     Proves invisible text over a page image whose lower half a later opaque fill covers is left
+    ///     out, because the part of the image a reader sees covers only half of the page.
+    /// </summary>
+    /// <remarks>
+    ///     The image fills the page, so without subtracting the later cover it would count as a scan
+    ///     and its invisible lines would be kept as OCR text.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_InvisibleTextOverPartlyCoveredPageImage_OmitsIt()
+    {
+        // Arrange: a page-sized image half covered by a later white fill, and invisible lines over the rest
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithOcrLayerOverPartlyCoveredPageImage());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the invisible lines are omitted and counted, and the page is not an OCR page
+        Assert.DoesNotContain("jackal", result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+        Assert.Matches(@"^drawn invisibly: \d+; page 1$", Feature(result, "hidden characters omitted")?.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves twelve-point text squeezed by horizontal scaling to 10 or 20 percent of its width,
+    ///     which PdfKit's own size check lets through, is left out and counted as too small to read.
+    /// </summary>
+    /// <param name="horizontalScaling">The horizontal scaling (<c>Tz</c>) of the payload, in percent.</param>
+    /// <remarks>
+    ///     The regression test for DocDown's own check along the baseline: PdfKit flags a glyph only
+    ///     when its advance is below a quarter of the minimum size, so the payload's wide capitals are
+    ///     first confirmed to pass PdfKit's check at the 3-point minimum.
+    /// </remarks>
+    [Theory]
+    [InlineData(10)]
+    [InlineData(20)]
+    public void PdfTextExtractor_Extract_ModeratelySqueezedText_OmitsItAndCountsIt(double horizontalScaling)
+    {
+        // Arrange: a twelve-point line squeezed along its baseline, confirmed to be visible to PdfKit's own check
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithSqueezedText(horizontalScaling));
+        var pdfKitOnly = PdfLayoutAnalyzer.Analyze(
+            document,
+            PdfLayoutOptions.Default with
+            {
+                Text = new PdfTextExtractionOptions
+                {
+                    HiddenText = PdfHiddenTextHandling.Mark,
+                    MinimumVisibleFontSize = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.MinimumLegibleSize
+                }
+            },
+            Ct);
+        var visibleToPdfKit = pdfKitOnly.Pages[0].GetText(new PdfBlockTextOptions { ExcludeHiddenText = true });
+        Assert.Contains(PdfDetectionFixtures.SqueezedToken, visibleToPdfKit.Replace(" ", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the squeezed line is left out and counted as too small to read, and the visible line is kept
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(PdfDetectionFixtures.SqueezedToken, result.Markdown.Replace(" ", string.Empty, StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase);
+        Assert.Matches(@"^too small to read: \d+; page 1$", Feature(result, "hidden characters omitted")?.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
     ///     Proves a page that is a scanned image with no text layer is counted in the content
     ///     inventory, with no note.
     /// </summary>
@@ -1511,4 +1660,22 @@ public class PdfTextExtractorTests
     /// <remarks>Pure.</remarks>
     private static ContentFeature? Feature(global::DemaConsulting.DocDown.Pdf.PdfTextResult result, string label) =>
         result.PageFeatures.SingleOrDefault(feature => feature.Label == label);
+
+    /// <summary>
+    ///     Gets the reproduction of one way of hiding text that PdfKit's detection once missed, with
+    ///     the distinctive token of its payload.
+    /// </summary>
+    /// <param name="scenario">The scenario name used by the tests' data rows.</param>
+    /// <returns>The bytes of the reproduction and the token that must appear nowhere.</returns>
+    /// <remarks>Pure apart from building the document.</remarks>
+    private static (byte[] Bytes, string Token) DetectionScenario(string scenario) => scenario switch
+    {
+        "hairline-box" => (PdfDetectionFixtures.WithWhiteTextInHairlineBox(), "kestrel"),
+        "ruled-cell" => (PdfDetectionFixtures.WithWhiteTextInRuledTableCell(), "manatee"),
+        "lab" => (PdfDetectionFixtures.WithLabWhiteText(), "tapir"),
+        "separation" => (PdfDetectionFixtures.WithSeparationTintZeroText(), "ibex"),
+        "gray-97" => (PdfDetectionFixtures.WithGrayText(0.97), "lemur"),
+        "gray-95" => (PdfDetectionFixtures.WithGrayText(0.95), "lemur"),
+        _ => (PdfDetectionFixtures.WithType3GlyphsThatDrawNothing(), "dingo")
+    };
 }

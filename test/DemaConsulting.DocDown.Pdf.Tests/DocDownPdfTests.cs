@@ -941,6 +941,90 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves text hidden in the ways PdfKit's detection once missed is quoted in no artifact,
+    ///     names no file, and is counted in the content inventory.
+    /// </summary>
+    /// <param name="scenario">The reproduction to extract.</param>
+    /// <remarks>
+    ///     The reproductions are white text inside a white hairline box and inside a ruled table cell,
+    ///     white in a Lab color space and at tint 0 of a spot color, gray of 0.97 and of 0.95 on
+    ///     white, a Type 3 font whose glyphs draw nothing, an invisible text layer over a page image a
+    ///     later white fill half covers, and twelve-point text squeezed to 10 and 20 percent of its
+    ///     width. Each payload's token must appear in no file content, file name, or note.
+    /// </remarks>
+    [Theory]
+    [InlineData("hairline-box")]
+    [InlineData("ruled-cell")]
+    [InlineData("lab")]
+    [InlineData("separation")]
+    [InlineData("gray-97")]
+    [InlineData("gray-95")]
+    [InlineData("type3")]
+    [InlineData("partial-cover")]
+    [InlineData("squeeze-10")]
+    [InlineData("squeeze-20")]
+    public async Task DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact(string scenario)
+    {
+        // Arrange: the reproduction and the distinctive token of its payload
+        var (bytes, token) = scenario switch
+        {
+            "hairline-box" => (PdfDetectionFixtures.WithWhiteTextInHairlineBox(), "kestrel"),
+            "ruled-cell" => (PdfDetectionFixtures.WithWhiteTextInRuledTableCell(), "manatee"),
+            "lab" => (PdfDetectionFixtures.WithLabWhiteText(), "tapir"),
+            "separation" => (PdfDetectionFixtures.WithSeparationTintZeroText(), "ibex"),
+            "gray-97" => (PdfDetectionFixtures.WithGrayText(0.97), "lemur"),
+            "gray-95" => (PdfDetectionFixtures.WithGrayText(0.95), "lemur"),
+            "type3" => (PdfDetectionFixtures.WithType3GlyphsThatDrawNothing(), "dingo"),
+            "partial-cover" => (PdfDetectionFixtures.WithOcrLayerOverPartlyCoveredPageImage(), "jackal"),
+            "squeeze-10" => (PdfDetectionFixtures.WithSqueezedText(10), PdfDetectionFixtures.SqueezedToken),
+            _ => (PdfDetectionFixtures.WithSqueezedText(20), PdfDetectionFixtures.SqueezedToken)
+        };
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "detection.pdf", bytes);
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the token appears in no file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        await AssertQuotedNowhereAsync(scratch, result, token);
+
+        // Assert: the payload is counted as hidden characters omitted, and no page keeps OCR text
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Matches(@"[1-9]\d* hidden characters omitted \(", summary);
+        Assert.DoesNotContain("OCR-layer text", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves light but readable gray text, as light as 0.94 gray on white, is written to
+    ///     content.md and not counted as hidden.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_LightGrayText_IsKept()
+    {
+        // Arrange: three lines in 0.65, 0.85, and 0.94 gray
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "light-gray.pdf", PdfDetectionFixtures.WithLightGrayText());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: every gray line is in content.md, and nothing was left out as hidden
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.All(PdfDetectionFixtures.LightGrayLines.Values, line =>
+            Assert.Contains(line, content, StringComparison.Ordinal));
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains("0 hidden characters omitted", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Asserts that a token appears in no file name of a scratch folder, in the content of none of
     ///     its Markdown, text, or JSON files, and in no note of the extraction.
     /// </summary>

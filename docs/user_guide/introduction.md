@@ -518,16 +518,20 @@ for.
 out. Leaving it out is a choice, not a failure, so it is counted in the content inventory of
 `summary.txt` and `manifest.json` rather than noted, and the text itself is never quoted:
 
-- **Hidden text** — text painted white on white, clipped out of view, in a layer that is turned off, drawn invisibly,
-  smaller than 3 points (in height, or in width when it is squeezed by horizontal scaling), and the like, wherever it
+- **Hidden text** — text painted white on white (also inside an outlined box or a table's borders, and in any color
+  the PDF reader can convert, such as Lab or spot colors), too faint against its background (such as 0.95 gray on
+  white; light gray that you can read, such as a 0.85 gray watermark, is kept), clipped out of view, in a layer that is
+  turned off, drawn invisibly, drawn with a font whose glyphs paint nothing, smaller than 3 points (in height, or in
+  width when it is squeezed by horizontal scaling), and the like, wherever it
   is: in a paragraph, a table cell or caption, a list item, or a figure caption. Hidden text is a known way to plant
   content a person never sees. It is counted as `hidden characters omitted`, by reason and page; the count is always
   stated, so `0 hidden characters omitted` tells you none was found. A drawn glyph whose font says it stands for more
   than four characters, such as a period that reads as a whole sentence, is left out the same way and counted as
   `glyph text longer than the glyph`; a real ligature such as "ffi" is kept. The one exception is the invisible OCR text
   of a scanned page, which is that page's only text. It is kept only when the page is one image whose visible part
-  covers at least 80 percent of the page (an image that is hidden, clipped to a small area, or mostly off the page does
-  not count) with almost no visible text (fewer than 20 visible letters, or at most 5 percent of the page's letters),
+  covers at least 80 percent of the page (an image that is hidden, clipped to a small area, mostly off the page, or
+  partly painted over does not count, or counts only for the part you can see) with almost no visible text (fewer
+  than 20 visible letters, or at most 5 percent of the page's letters),
   and only where being drawn invisibly is its only hidden reason; such pages are counted as `pages with OCR-layer text`,
   with the number of characters kept. Invisible text on any other page, such as invisible instructions beside a visible
   paragraph, is left out and counted like any other hidden text.
@@ -558,13 +562,19 @@ Hidden-text detection is a best-effort defense, not a guarantee: treat `content.
 PDF as untrusted input. DocDown decides what is hidden from the page content, without rendering it,
 so some text a reader cannot see is still written and not counted. The known limits are:
 
-- text whose color is nearly but not exactly that of its background (low contrast);
-- white text inside a shape that is only outlined, such as a box or the borders of a ruled table, and
-  text in a Lab, Separation, or DeviceN color space;
-- fonts whose glyphs draw nothing, or draw something other than the text they map to (a Type 3 font
-  whose glyphs paint nothing, or a crafted character map within the four-character limit);
-- a scanned page whose page image is partly covered by later content, whose invisible OCR text is
-  still kept;
+- text over a background that is not a solid, opaque fill, such as white text on a white picture, a
+  gradient, or a pattern, whose color is not compared with what lies behind it;
+- text that a line passes through or under, such as a box border, a rule, or a hairline: white text
+  crossed by white lines, or the letter a white box border runs through, is written, because what
+  lies behind it is not compared;
+- text that is faint but above the contrast limit, such as very small, very light text;
+- fonts whose glyphs draw nothing in a font the PDF reader does not examine (the standard fonts,
+  Type 1 fonts, and fonts that are not embedded), and fonts whose glyphs draw something other than
+  the text they map to (a crafted character map within the four-character limit);
+- text, or part of a scanned page's image, covered by something other than an opaque rectangle or
+  picture (a curved, outlined, rotated, or see-through shape), or covered late on a page with very
+  many drawing operations, and text inside the outline box of a curved clipping shape but outside the
+  shape itself;
 - a figure's alternate description (`/Alt`) and the document's declared title (`/Title`), which are
   written as declared, as described above.
 

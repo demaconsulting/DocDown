@@ -39,18 +39,22 @@ when a page cut short by a text-extraction limit keeps its text so far and is na
 an ordinary page records no note; when text-free or empty inputs yield zero heading and paragraph counts;
 when only the headings a tagged PDF declares are written at their declared level; when an untagged PDF gets the headings
 PdfKit infers from its font statistics at their ranked levels while its body text, a bold run-in label included, stays
-paragraphs; when hidden text (white on white, clipped, in a layer that is off, or drawn
+paragraphs; when hidden text (white on white, also inside a stroked box or a ruled cell and in Lab or spot colors,
+too faint against its background, drawn with glyphs that paint nothing, clipped, in a layer that is off, or drawn
 invisibly on an ordinary page) is left out word by word and counted by reason and page in the
-`hidden characters omitted` count, with no note; when invisible text is kept only on a page PdfKit classifies as an
+`hidden characters omitted` count, with no note, while light but readable gray text is kept; when invisible text is
+kept only on a page PdfKit classifies as an
 OCR layer whose displayed area the visible part of one image covers for at least 80 percent and that carries fewer
 than 20 visible letters or at most 5 percent visible letters, the page counted in the
 `pages with OCR-layer text` count with the characters kept, and any word hidden for a further reason still left out;
 when invisible instructions beside a visible line with no image, invisible text over an image too small to be a
-scan, over a page image clipped to a dot, transparent, or mostly beyond the page edge, and invisible text beside a
-visible paragraph on a scan are all left out; when only the glyphs a page draws are written and a replacement text
+scan, over a page image clipped to a dot, transparent, mostly beyond the page edge, or half painted over, and
+invisible text beside a visible paragraph on a scan are all left out; when only the glyphs a page draws are written
+and a replacement text
 (`/ActualText`) appears in no paragraph or figure caption; when a glyph whose text holds more than four characters is
 left out of its word and figure caption and counted as glyph text longer than the glyph, while a three-letter
-ligature glyph is written as its letters; when text smaller than 3 points, in height or squeezed along its baseline,
+ligature glyph is written as its letters; when text smaller than 3 points, in height or squeezed along its baseline
+(at 1, 10, or 20 percent horizontal scaling),
 is left out and counted as too small to read while an eight-point footnote is kept; when scanned pages without text are
 counted once in the `pages without a text layer` count, naming at most twenty pages; when page decorations, page
 numbers, and margin text are left out and counted in the `page decoration blocks omitted` count; when tables and
@@ -285,16 +289,19 @@ and `DocDown-OTS-PdfKitLayout-HiddenText`.
 
 **Tests**: `PdfTextExtractor_Extract_InvisibleTextOverClippedPageImage_OmitsIt`,
 `PdfTextExtractor_Extract_InvisibleTextOverTransparentPageImage_OmitsIt`,
-`PdfTextExtractor_Extract_InvisibleTextOverImageBeyondPageEdge_OmitsIt`
+`PdfTextExtractor_Extract_InvisibleTextOverImageBeyondPageEdge_OmitsIt`,
+`PdfTextExtractor_Extract_InvisibleTextOverPartlyCoveredPageImage_OmitsIt`
 
 The first reproduces the formal review's clipped cover: a page-sized image clipped to a one-point square, which
 PdfKit does not mark hidden because part of it is inside the clip, with two lines in rendering mode 3 and no visible
 text. The second paints the page-sized image with zero opacity, which PdfKit marks hidden, and restores the opacity
 before the text. The third draws an image twice the page's area that extends beyond the left edge, covering about two
-thirds of the page. Each proves the invisible lines are not written, no `pages with OCR-layer text` count is
-reported, and the characters are counted as `drawn invisibly` in the `hidden characters omitted` count, because only
-the part of an image a reader can see, clipped to the displayed page, counts toward the 80 percent. Evidence for
-`DocDownPdf-PdfTextExtractor-KeepsOcrLayerText` and `DocDown-OTS-PdfKitCore-ImageBounds`.
+thirds of the page. The fourth draws a page-sized image and then an opaque white fill over its lower half, with the
+invisible lines over the upper half. Each proves the invisible lines are not written, no `pages with OCR-layer text`
+count is reported, and the characters are counted as `drawn invisibly` in the `hidden characters omitted` count,
+because only the part of an image a reader can see, clipped to the displayed page and not painted over afterwards,
+counts toward the 80 percent. Evidence for `DocDownPdf-PdfTextExtractor-KeepsOcrLayerText` and
+`DocDown-OTS-PdfKitCore-ImageBounds`.
 
 #### The OCR-layer conditions hold at their boundaries
 
@@ -349,10 +356,44 @@ letters (`office`). The third proves the caption collected for the figure's imag
 Two cases, each a page with a visible line, an unreadable line, and an eight-point footnote: a line drawn at one
 point, and a twelve-point line squeezed by horizontal scaling (`1 Tz`) to one percent of its width, which keeps its
 full height. Each proves the unreadable line's word (`platypus`, `wombat`) is not written, the visible line and the
-footnote are, and the `hidden characters omitted` detail is only `too small to read: N; page 1`. The squeezed case
-is caught only by DocDown's measure along the baseline, because PdfKit's minimum-size check measures the glyph's
-height. Evidence for `DocDownPdf-PdfTextExtractor-OmitsTextTooSmallToRead`, `DocDown-OTS-PdfKitCore-GlyphMetrics`,
+footnote are, and the `hidden characters omitted` detail is only `too small to read: N; page 1`. Evidence for
+`DocDownPdf-PdfTextExtractor-OmitsTextTooSmallToRead`, `DocDown-OTS-PdfKitCore-GlyphMetrics`,
 and `DocDown-OTS-PdfKitLayout-HiddenText`.
+
+#### Text squeezed to 10 or 20 percent of its width is left out and counted
+
+**Test**: `PdfTextExtractor_Extract_ModeratelySqueezedText_OmitsItAndCountsIt`
+
+The regression test for DocDown's own size check along the baseline. A theory over twelve-point capitals
+(`SQUASH ROGUE ORDERS NOW`) squeezed by horizontal scaling to 10 and 20 percent of their width, a font size along the
+baseline of 1.2 and 2.4 points. Each row first confirms that PdfKit alone, with the 3-point minimum, leaves the line
+visible (its advance stays above a quarter of the minimum), then proves `ROGUE` is not written, the visible line is,
+the `hidden characters omitted` detail is only `too small to read: N; page 1`, and no note is recorded. Evidence for
+`DocDownPdf-PdfTextExtractor-OmitsTextTooSmallToRead` and `DocDown-OTS-PdfKitCore-GlyphMetrics`.
+
+#### Text hidden in ways PdfKit once missed is left out and counted by reason
+
+**Tests**: `PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason`,
+`PdfTextExtractor_Extract_WhiteTextInRuledTableCell_KeepsTheOtherCells`
+
+The first is a theory over seven reproductions, each a page with a visible line and a payload carrying a distinctive
+token: white text inside a box stroked in white with a hairline (`1 1 1 RG 0 w … re S`), white text in a ruled table
+cell, text in Lab white (`100 0 0 sc`), text at tint 0 of a Separation color, and 0.97 gray text, each counted as
+`same color as the background`; 0.95 gray text, counted as `too faint against the background`; and a line drawn with
+a Type 3 font whose glyph procedures are only `1000 0 d0`, counted as `glyph draws nothing`. Each row proves the
+visible line is written, the token is not, the `hidden characters omitted` detail is only that reason with a count
+above zero, and no note is recorded. The second proves every visible cell of the ruled table is still written while
+the white cell text is not. Evidence for `DocDownPdf-PdfTextExtractor-OmitsHiddenText`,
+`DocDownPdf-PdfTextExtractor-OmitsLowContrastText` (the gray rows),
+`DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason`, and `DocDown-OTS-PdfKitCore-HiddenTextDetection`.
+
+#### Light but readable gray text is kept
+
+**Test**: `PdfTextExtractor_Extract_LightGrayText_KeepsIt`
+
+Proves lines in 0.65, 0.85, and 0.94 gray on white are all written and the `hidden characters omitted` count is zero,
+so the contrast minimum leaves out only text too faint to read. Evidence for
+`DocDownPdf-PdfTextExtractor-OmitsLowContrastText` and `DocDown-OTS-PdfKitCore-HiddenTextDetection`.
 
 #### A scanned page without text is counted
 

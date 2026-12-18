@@ -30,7 +30,8 @@ document tally live only for the duration of one call.
   `MaxLettersPerPage = 250 000`; every grouping, reading-order, and header-and-footer option at its stated default;
   and `Text` = a `PdfTextExtractionOptions` with `HiddenText = Mark`, `IncludeInvisibleText = true`,
   `AnnotationAppearances = None`, `ApplyActualText = false`, `ExpandLigatures = true`, `UnicodeNormalization = NFC`,
-  `MinimumVisibleFontSize = MinimumLegibleSize` (3 points), `UnmappedCharacter = UnmappedCharacter` (U+FFFD), the
+  `MinimumVisibleFontSize = MinimumLegibleSize` (3 points), `MinimumContrast = MinimumLegibleContrast` (1.12),
+  `UnmappedCharacter = UnmappedCharacter` (U+FFFD), the
   default optional-content context, `MaxIssues = 1000`, and `MaxTextLength = 16 000 000`. The page selection is
   applied per call through `PageIndexes`.
   `ApplyActualText = false` is a containment decision. A marked-content `/ActualText` entry is replacement text the
@@ -73,7 +74,19 @@ document tally live only for the duration of one call.
   treated as readable, both across the baseline (PdfKit's `MinimumVisibleFontSize`, which compares
   `PdfLetter.PointSize`) and along it (DocDown's own check, because horizontal scaling and the text matrix can squeeze
   a glyph to a hairline without changing its point size). Body text is 8 points or more and footnotes rarely go
-  below 6.
+  below 6. PdfKit also measures width, but only by comparing the glyph's own advance with a quarter of the minimum
+  (0.75 points): that catches a 1 percent squeeze, yet lets twelve-point capitals at 10 percent horizontal scaling
+  (font size along the baseline 1.2 points) and almost any glyph at 20 percent (2.4 points) through, so DocDown's
+  along-baseline check, which compares the font size along the baseline with the full minimum, stays.
+- **`MinimumLegibleContrast`** (`internal const double`, 1.12) - the smallest WCAG 2.x contrast ratio between a
+  glyph's color and the color behind it at which text is treated as readable; PdfKit marks text below it
+  `LowContrast`, and text the very color of its background `SameColorAsBackground` instead. The ratio runs from 1
+  (equal colors) to 21 (black on white). On white, 1.12 leaves out gray lighter than about 0.949 (about 95 percent
+  lightness and above), which a reader sees at most as a faint tint, and keeps 0.94 gray (ratio about 1.14), the
+  0.85 gray of a light watermark (about 1.42), and the 0.60 to 0.70 gray of ordinary de-emphasized text (about 2.1 to
+  2.9). It is slightly stricter than PdfKit's default of 1.1 (which lets gray up to about 0.957 through), so text at
+  95 percent lightness is caught, and far below the WCAG reading minimums of 3 and 4.5, which would leave out
+  legitimate watermarks and light-gray captions.
 - **`GlyphOmissions`** (private `[Flags]` enum) - the two glyph checks DocDown makes itself: `TextLongerThanGlyph`
   and `TooNarrow`.
 - **`UnmappedCharacter`** (private `const`, U+FFFD) - the text of a glyph without Unicode text, stated once so the
@@ -116,12 +129,14 @@ document tally live only for the duration of one call.
 - **`LargestImageCoverage`** (private) - lists the page's drawn images with PdfKit.Core's image listing (PdfKit.Layout
   sets a page-sized image apart as a page background, not a figure) and returns the largest share of the page area
   that the visible part of one image covers. An image PdfKit marks hidden for any reason (`IsHidden`: clipped out
-  entirely, outside the crop box, transparent, in a layer that is off, occluded) is skipped. For each other image two
-  areas are computed: its display bounds clipped to the displayed page, and its whole bounds' area weighted by
-  `PdfPageImage.VisibleFraction`, the share of its bounds inside both the clip and the crop box. The smaller of the two
-  is the covered area: the visible fraction already excludes the part beyond the crop box, and the clipped bounds
-  alone ignore the clip. PdfKit marks an image hidden only when nothing of it is inside the clip, so without the
-  weighting a page-sized image clipped to a one-point square would count as covering the whole page.
+  entirely, outside the crop box, transparent, in a layer that is off, wholly covered by later paint) is skipped. For
+  each other image two areas are computed: its display bounds clipped to the displayed page, and its whole bounds' area
+  weighted by `PdfPageImage.VisibleFraction`, the share of its bounds inside both the clip and the crop box that no
+  later opaque rectangle or image covers. The smaller of the two is the covered area: the visible fraction already
+  excludes the part beyond the crop box, and the clipped bounds alone ignore the clip. PdfKit marks an image hidden
+  only when nothing of it is inside the clip or one later cover contains all of it, so without the weighting a
+  page-sized image clipped to a one-point square, or half painted over by a later white fill, would count as covering
+  the whole page.
 - **`AppendPage`** (private) - walks `PdfLayoutPage.Items` in reading order. Every item a region holds, and every
   caption block of a table, is consumed first, and each region is written where its first item, or its caption
   when the caption comes first, is read (`AppendRegions`). A figure links the extracted images whose `DrawKey`
@@ -177,7 +192,9 @@ document tally live only for the duration of one call.
   glyph PdfKit already marked `BelowMinimumSize` or `ZeroSize`, for vertical text, or when the font states no
   width. A narrow glyph is counted under `BelowMinimumSize` ("too small to read"); a glyph with text too long under
   its own reason, "glyph text longer than the glyph". Character spacing (`Tc`) is not part of the glyph box, so it
-  does not affect the measure.
+  does not affect the measure. `TooNarrow` is kept although PdfKit now measures width too, because PdfKit's rule
+  (advance below a quarter of the minimum) is not an equivalent guarantee: a regression test proves twelve-point text
+  at 10 and 20 percent horizontal scaling passes PdfKit's check and is left out only by this one.
 - **`TextJoiner.JoinParts`** - a soft hyphen at the end of the earlier piece is removed and the pieces touch; a
   hyphen after a letter is removed before a lowercase letter and kept, touching, before any other letter; anything
   else is joined with one space. This is the core of PdfKit's rule, not all of it: PdfKit also weighs the document's
@@ -187,7 +204,11 @@ document tally live only for the duration of one call.
 - **`DocumentTally.BuildPageFeatures`** (private) - the content-inventory counts, which follow the Word backend's
   convention for a skipped table of contents: a lower-case plural label, a singular label, and a `Detail` qualifier.
   `hidden characters omitted` is always stated, zero included (`LookedFor`), because "none was left out" is itself
-  the reassurance a reader needs; its detail lists PdfKit's reasons in plain words, then the glyphs whose text is
+  the reassurance a reader needs; its detail lists PdfKit's reasons in plain words (`drawn invisibly`,
+  `clipped out of view`, `outside the visible page area`, `in a layer that is turned off`, `fully transparent`,
+  `of zero size`, `too small to read`, `same color as the background`, `covered by something drawn over it`,
+  `possibly hidden by a soft mask`, `too faint against the background`, `glyph draws nothing`, and, for a reason a
+  later PdfKit adds, `hidden for another reason`), then the glyphs whose text is
   longer than the glyph, and the pages (`same color as the background: 42; page 1`,
   `glyph text longer than the glyph: 2; page 1`). `page decoration blocks omitted`, `pages without a text layer`,
   `pages with OCR-layer text` (with the number of invisible characters kept), and `private-use characters` are stated
@@ -200,18 +221,28 @@ document tally live only for the duration of one call.
 
 **Hidden-text detection limits.** Hidden-text detection is a best-effort defense, not a guarantee, and the system
 design records these limits as residual risk. Whether a glyph is hidden is decided from the content alone, nothing is
-rasterized, and most of the decision is PdfKit's (`PdfLetter.HiddenReasons`), so its limits are inherited here. Text
-that a reader cannot see in the following cases is still written, and is not counted:
+rasterized, and most of the decision is PdfKit's (`PdfLetter.HiddenReasons`), so its limits are inherited here. PdfKit
+now compares colors in sRGB from every convertible color space (Lab, Separation, and DeviceN included), does not
+treat a stroke as a covering background (so white text wholly inside a white-bordered box or a ruled table cell is
+judged against the fill behind it), flags low contrast and glyphs that draw nothing, and subtracts later opaque covers
+from an image's visible fraction. Text that a reader cannot see in the following cases is still written, and is not
+counted:
 
-- Text whose color is near but not within PdfKit's tolerance of its background (low contrast).
-- White text inside a shape that is only stroked, such as an outlined box or the borders of a ruled table, because the
-  stroke is taken as the newest paint over the text and the background is then unknown; and text in a Lab,
-  Separation, or DeviceN color space, whose color is not reduced and so never matches the background.
-- Fonts whose glyphs draw nothing or something other than their mapped text: a Type 3 font whose glyph procedures
-  paint nothing, or a ToUnicode map that gives a glyph different text within `MaxGlyphTextLength`. Neither can be
-  detected without rendering the glyph.
-- A cover image of a scanned page that later content partly covers: image coverage does not subtract later paints
-  that partly cover the image, so the page's invisible OCR layer is still kept.
+- Text over a background that is not an opaque solid fill covering the whole glyph: an image, a shading, a pattern, a
+  translucent or soft-masked fill, or a fill that covers only part of the glyph. Its background is unknown, so neither
+  its color nor its contrast is judged; a pattern color is never judged either.
+- Text that a stroked line (a box border, a rule, or a hairline) passes through or under. The background of a glyph
+  a stroke crosses is not judged, so white text on a white page crossed by white hairlines a few points apart is
+  written in full, and a letter of white text that a white box border runs through is written.
+- Text whose contrast with its background is at or above `MinimumLegibleContrast` but that is still hard to read,
+  for example small, light text.
+- Glyphs that draw nothing in a font PdfKit does not examine (the standard 14 fonts, Type 1 programs, and fonts with
+  no embedded program), and glyphs that draw something other than their mapped text, such as a ToUnicode map that
+  gives a glyph different text within `MaxGlyphTextLength`. Neither can be detected without rendering the glyph.
+- Text covered by later paint other than an opaque axis-aligned rectangle or image (a curved, stroked, rotated, or
+  translucent shape), by a cover after the first 4,096 paints of the page, or text inside the bounding box of a
+  non-rectangular clip but outside the clip itself. The same bounds apply to the part of a scanned page's image that
+  later paint covers.
 
 A tagged figure's `/Alt` and the document's `/Title` are not page text and are written unfiltered, as accepted risks
 (see *Key Methods* above and the system design). Closing the inherited gaps is tracked with the PDF library.

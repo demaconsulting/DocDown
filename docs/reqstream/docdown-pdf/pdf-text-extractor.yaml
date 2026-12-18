@@ -141,12 +141,33 @@ sections:
             children:
               - DocDown-OTS-PdfKitLayout-HiddenText
               - DocDown-OTS-PdfKitLayout-VisibleBlockText
+              - DocDown-OTS-PdfKitCore-HiddenTextDetection
             tests:
               - PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndCountsThemByReason
               - PdfTextExtractor_Extract_ClippedText_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_HiddenLayerText_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_InvisibleInstructionsWithoutPageImage_OmitsThem
+              - PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason
+              - PdfTextExtractor_Extract_WhiteTextInRuledTableCell_KeepsTheOtherCells
+
+          - id: DocDownPdf-PdfTextExtractor-OmitsLowContrastText
+            title: >-
+              PdfTextExtractor shall leave out each drawn glyph whose WCAG contrast ratio with the color
+              behind it is below 1.12, count it among the hidden characters omitted as too faint against
+              the background, and keep text of a light but readable gray such as 0.94 gray on white.
+            justification: |
+              Text only a shade off its background, such as 0.95 gray on a white page, is on the page but
+              reads as a faint tint at most, so it is a way to plant content no one reads, while light
+              gray watermarks and de-emphasized text are meant to be read. A ratio of 1.12 leaves out
+              text at about 95 percent lightness on white and keeps 0.94 gray (about 1.14) and anything
+              darker; the WCAG reading minimums (3 and 4.5) would drop legitimate watermarks and light
+              captions.
+            children:
+              - DocDown-OTS-PdfKitCore-HiddenTextDetection
+            tests:
+              - PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason
+              - PdfTextExtractor_Extract_LightGrayText_KeepsIt
 
           - id: DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason
             title: >-
@@ -154,15 +175,18 @@ sections:
               it left out, with a breakdown by reason and the pages they were on, without quoting them.
             justification: |
               The omission must be observable without reintroducing the hidden text, so the count
-              carries numbers, plain-language reasons, and page numbers only. Leaving hidden text out is
-              deliberate, so it is a count in the inventory, not a note.
+              carries numbers, plain-language reasons (such as "same color as the background", "too
+              faint against the background", and "glyph draws nothing"), and page numbers only. Leaving
+              hidden text out is deliberate, so it is a count in the inventory, not a note.
             children:
               - DocDown-OTS-PdfKitLayout-HiddenText
+              - DocDown-OTS-PdfKitCore-HiddenTextDetection
             tests:
               - PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndCountsThemByReason
               - PdfTextExtractor_Extract_ClippedText_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_HiddenLayerText_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason
 
           - id: DocDownPdf-PdfTextExtractor-KeepsOcrLayerText
             title: >-
@@ -176,9 +200,9 @@ sections:
               classification alone needs only that most letters be invisible, which a planted
               instruction beside one visible line satisfies; requiring a page-sized image under the text
               and no meaningful visible text beside it confines the exception to a scan. An image that
-              is hidden, clipped to a small area, or mostly beyond the page edge shows a reader little or
-              nothing, so only its visible part counts. Text hidden for any further reason on such a
-              page is still left out.
+              is hidden, clipped to a small area, mostly beyond the page edge, or partly painted over
+              afterwards shows a reader little or nothing of itself, so only its visible part counts.
+              Text hidden for any further reason on such a page is still left out.
             children:
               - DocDown-OTS-PdfKitLayout-ContentKind
               - DocDown-OTS-PdfKitCore-ImageBounds
@@ -191,6 +215,7 @@ sections:
               - PdfTextExtractor_Extract_InvisibleTextOverClippedPageImage_OmitsIt
               - PdfTextExtractor_Extract_InvisibleTextOverTransparentPageImage_OmitsIt
               - PdfTextExtractor_Extract_InvisibleTextOverImageBeyondPageEdge_OmitsIt
+              - PdfTextExtractor_Extract_InvisibleTextOverPartlyCoveredPageImage_OmitsIt
               - PdfTextExtractor_Extract_OcrLayerImageCoverageBoundary_KeepsLayerOnlyFromEightyPercent
               - PdfTextExtractor_Extract_OcrLayerVisibleLetterBoundaries_KeepsLayerOnlyWithinLimits
 
@@ -240,14 +265,17 @@ sections:
             justification: |
               Text drawn at one point, or squeezed by horizontal scaling (Tz) or the text matrix into a
               hairline while keeping its full height, is drawn but cannot be read, so it is a way to
-              plant content no one reads. PdfKit measures the size across the baseline only; measuring
-              along it too closes the squeeze. Three points stays well below the smallest footnote text,
-              so readable text is kept.
+              plant content no one reads. PdfKit measures the size across the baseline, and flags a
+              squeezed glyph only when its own advance is below a quarter of the minimum, which lets
+              twelve-point text at 10 or 20 percent horizontal scaling through; measuring the font size
+              along the baseline against the full minimum closes the squeeze. Three points stays well
+              below the smallest footnote text, so readable text is kept.
             children:
               - DocDown-OTS-PdfKitCore-GlyphMetrics
               - DocDown-OTS-PdfKitLayout-HiddenText
             tests:
               - PdfTextExtractor_Extract_TextTooSmallToRead_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_ModeratelySqueezedText_OmitsItAndCountsIt
 
           - id: DocDownPdf-PdfTextExtractor-CountsPagesWithoutTextLayer
             title: >-
