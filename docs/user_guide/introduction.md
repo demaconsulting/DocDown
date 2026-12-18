@@ -715,7 +715,8 @@ A PDF JPEG the image decoder can neither copy out nor decode — a JPEG coding o
 progressive (for example arithmetic-coded, 12-bit, or lossless), which typical viewers cannot open
 either, or one drawn through a color space the decoder does not support — is not written, because
 its stored file would not show what the page draws; a note names the reason. An image that cannot be
-decoded at all (for example JBIG2) is not written either; a note names its encoding and the reason.
+decoded at all (for example damaged data, or a JBIG2 halftone region) is not written either; a note names its
+encoding and the reason. JBIG2 images, common in scanned black-and-white pages, are decoded to PNG.
 
 The distinction matters if you need an extracted image to stand for the original: only a
 `passthrough` image is byte-for-byte what the document contained, and a `rewrappedToPng` image

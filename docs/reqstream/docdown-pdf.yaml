@@ -217,6 +217,7 @@ sections:
           - DocDownPdf-PdfImageExtractor-DecodesNonFaithfulJpegToPng
           - DocDownPdf-PdfImageExtractor-DecodesToPng
           - DocDownPdf-PdfImageExtractor-DecodesJpeg2000ToPng
+          - DocDownPdf-PdfImageExtractor-DecodesJbig2ToPng
           - DocDownPdf-PdfImageExtractor-WritesOnlyPngOrJpeg
           - DocDownPdf-PdfImageExtractor-DecodesLargeImages
           - DocDownPdf-PdfTextExtractor-LinksImages
@@ -234,6 +235,7 @@ sections:
           - DocDownPdf_Extract_DctImage_RoundTripsByteIdenticalAsPassthrough
           - DocDownPdf_Extract_FlateSampleImage_IsLabeledDecodedToPng
           - DocDownPdf_Extract_Jpeg2000Image_IsDecodedToPng
+          - DocDownPdf_Extract_Jbig2Image_IsDecodedToPngWithoutNote
 
       - id: DocDownPdf-ImageProvenance
         title: >-

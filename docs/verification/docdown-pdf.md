@@ -237,9 +237,17 @@ of DocDown), that it decodes to those pixels, that the manifest records it with 
 
 **Test**: `DocDownPdf_Extract_UndecodableImage_ReportsPlainNoteNamingEncoding`
 
-Proves a mixed document still produces its decodable image, reports the undecodable image with a
-one-sentence note naming the encoding, the decoder's reason, and the `n of m` count, and records the
+Proves a mixed document still produces its decodable image, reports the undecodable image (JBIG2 data that is
+malformed) with a one-sentence note naming the encoding, the decoder's reason, and the `n of m` count, and records the
 same note in the persisted artifacts. Evidence for `DocDownPdf-UndecodableImagesUseNotes`.
+
+### A JBIG2 image is decoded to PNG with no note
+
+**Test**: `DocDownPdf_Extract_Jbig2Image_IsDecodedToPngWithoutNote`
+
+Proves a document holding a JPEG and an MMR-coded JBIG2 image writes both, the JPEG as `.jpg` and the JBIG2 image as
+`.png`, that the manifest records the PNG as `image/png` with transform `decodedToPng`, and that the run is produced
+with no note. Evidence for `DocDownPdf-EmbeddedImages`.
 
 ### A JPEG 2000 image is decoded to PNG with no note
 

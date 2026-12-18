@@ -533,14 +533,16 @@ public static class PdfFixtures
         SourceJpegBytes(), "DCTDecode", Convert.FromBase64String(Jpeg2000Base64), "JPXDecode", string.Empty);
 
     /// <summary>
-    ///     Assembles a one-page PDF holding one decodable JPEG image and one JBIG2 image.
+    ///     Assembles a one-page PDF holding one decodable JPEG image and one JBIG2 image whose data is
+    ///     malformed.
     /// </summary>
     /// <returns>The bytes of the built document.</returns>
     /// <remarks>
-    ///     The undecodable case, kept distinct from the JPEG 2000 one. A JBIG2 stream is an embedded
-    ///     segment with no container: the decoder does not support it, and it cannot be written out
-    ///     under any extension that would describe it, so it is the encoding that must produce a
-    ///     counted loss.
+    ///     The undecodable case, kept distinct from the JPEG 2000 one. The JBIG2 stream is a single
+    ///     generic-region segment header cut short before its region data, so the decoder, which
+    ///     reads JBIG2, rejects it as malformed; and a JBIG2 stream is an embedded segment with no
+    ///     container, so it cannot be written out under any extension that would describe it. It is
+    ///     therefore the encoding that must produce a counted loss.
     ///     The mixture with a deliverable image is deliberate, because a document where everything
     ///     failed would not prove the extractor reports a partial success precisely.
     /// </remarks>
@@ -548,12 +550,54 @@ public static class PdfFixtures
     {
         var jpeg = SourceJpegBytes();
 
-        // A short JBIG2 generic-region segment header. It is identifiable as JBIG2 so the gap can
-        // name the encoding, and it carries no container, so no extension could make it viewable.
+        // A short JBIG2 generic-region segment header cut short. It is identifiable as JBIG2 so the
+        // note can name the encoding, and it carries no container, so no extension could make it viewable.
         var jbig2 = new byte[] { 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x26, 0xA0, 0x00, 0x00, 0x00, 0x00 };
 
         return TwoImageDocument(jpeg, "DCTDecode", jbig2, "JBIG2Decode");
     }
+
+    /// <summary>
+    ///     Assembles a one-page PDF holding one decodable JPEG image and one 8 by 8 black-and-white JBIG2 image
+    ///     whose left half is black.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     <para>
+    ///         The JBIG2 stream is in the embedded organization a PDF uses: a page-information segment
+    ///         for an 8 by 8 page, then an immediate generic-region segment for the whole page coded
+    ///         with MMR (CCITT Group 4) data. The first row is coded in horizontal mode as a white run
+    ///         of 0 and a black run of 4, then a vertical mode closing the row; every later row repeats
+    ///         the row above with three vertical-mode codes. Each row therefore has its four left
+    ///         pixels black and its four right pixels white (<see cref="Jbig2IsBlackAt"/>).
+    ///     </para>
+    ///     <para>
+    ///         The image is declared 1-bit DeviceGray, as a JBIG2 image must be. It is assembled byte by
+    ///         byte, still entirely in code, so nothing binary is committed.
+    ///     </para>
+    /// </remarks>
+    public static byte[] WithJbig2Image()
+    {
+        var jbig2 = Convert.FromHexString(
+            // Segment 0: page information, 19 bytes: 8 x 8 page, no resolution, default flags, no striping
+            "00000000" + "30" + "00" + "01" + "00000013"
+            + "00000008" + "00000008" + "00000000" + "00000000" + "00" + "0000"
+            // Segment 1: immediate generic region, 23 bytes: an 8 x 8 region at the origin, MMR coded
+            + "00000001" + "26" + "00" + "01" + "00000017"
+            + "00000008" + "00000008" + "00000000" + "00000000" + "00" + "01"
+            // The MMR rows: 001 00110101 011 1, then 111 seven times, padded with zero bits
+            + "26AFFFFFF0");
+        return TwoImageDocument(SourceJpegBytes(), "DCTDecode", jbig2, "JBIG2Decode", "/ColorSpace /DeviceGray /BitsPerComponent 1 ");
+    }
+
+    /// <summary>
+    ///     Gets whether a pixel of the image <see cref="WithJbig2Image"/> embeds is black.
+    /// </summary>
+    /// <param name="x">The column, from 0 to 7.</param>
+    /// <param name="y">The row, from 0 to 7.</param>
+    /// <returns><see langword="true"/> for the four left columns of every row.</returns>
+    /// <remarks>Pure.</remarks>
+    public static bool Jbig2IsBlackAt(int x, int y) => y is >= 0 and < 8 && x is >= 0 and < 4;
 
     /// <summary>
     ///     Assembles a one-page PDF holding one Flate-compressed grayscale image a single pixel high

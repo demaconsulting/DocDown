@@ -627,10 +627,14 @@ public class PdfImageExtractorTests
     /// <summary>
     ///     Proves an undecodable image is counted and named rather than dropped.
     /// </summary>
+    /// <remarks>
+    ///     The JBIG2 image's data is malformed, so the decoder, which reads JBIG2, reports it as
+    ///     invalid image data; its reason is quoted after the encoding, whatever its wording.
+    /// </remarks>
     [Fact]
     public async Task PdfImageExtractor_Extract_UndecodableEncoding_ReportsPlainNoteAndWritesNothingForIt()
     {
-        // Arrange: a document with one decodable JPEG and one JBIG2 image
+        // Arrange: a document with one decodable JPEG and one malformed JBIG2 image
         var sink = new RecordingSink();
 
         // Act: extract its images
@@ -643,9 +647,52 @@ public class PdfImageExtractorTests
 
         // Assert: the note names the encoding, the decoder's reason, the count, and the consequence
         var note = SingleNoteMessage(sink);
-        Assert.Contains("JBIG2Decode (JBIG2Decode is not supported): 1", note, StringComparison.Ordinal);
+        Assert.Contains("JBIG2Decode (", note, StringComparison.Ordinal);
+        Assert.Contains("): 1", note, StringComparison.Ordinal);
         Assert.Contains("1 of 2", note, StringComparison.Ordinal);
         Assert.Contains("were not written", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a JBIG2 image is decoded to a PNG with its pixels, labeled as decoded, with no note.
+    /// </summary>
+    /// <remarks>
+    ///     The image is an 8 by 8 MMR-coded generic region whose four left columns are black, so the
+    ///     PNG must be dark on the left and light on the right, as the page draws it.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_Jbig2Image_DecodesToPng()
+    {
+        // Arrange: a document with one JPEG and one JBIG2 image
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(PdfFixtures.WithJbig2Image(), sink);
+
+        // Assert: both images reached the output, and nothing needed a note
+        Assert.Equal(2, result.Found);
+        Assert.Equal(2, result.Written);
+        Assert.Equal(2, sink.Images.Count);
+        Assert.Empty(sink.Notes);
+
+        // Assert: the JBIG2 image is a PNG, labeled as decoded, with the region's size
+        var recorded = sink.Images[1];
+        Assert.Equal("image/png", recorded.Hint.MediaType);
+        Assert.Equal(ImageTransform.DecodedToPng, recorded.Hint.Transform);
+        Assert.Equal(8, recorded.Hint.WidthPx);
+        Assert.Equal(8, recorded.Hint.HeightPx);
+
+        // Assert: and its pixels are the region's, black on the left and white on the right
+        using var surface = PngCodec.Load(new MemoryStream(recorded.Content));
+        for (var y = 0; y < 8; y++)
+        {
+            for (var x = 0; x < 8; x++)
+            {
+                var pixel = surface[x, y];
+                var black = PdfFixtures.Jbig2IsBlackAt(x, y);
+                Assert.True(black ? pixel.R < 64 : pixel.R > 191, $"pixel ({x}, {y}) is {pixel.R}, expected {(black ? "black" : "white")}");
+            }
+        }
     }
 
     /// <summary>

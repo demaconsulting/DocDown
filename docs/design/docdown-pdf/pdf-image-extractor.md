@@ -168,15 +168,14 @@ copy while it is written.
 - **Too large under a caller limit.** A `TooLarge` result with reason code `image-too-large`, when the
   caller set a dimension limit and the image's declared pixel count (width times height) is within
   the decoder's hard cap, is that limit at work and is recorded as a size skip.
-- **Any other failure.** Any other `Unsupported`, `Invalid`, or `TooLarge` result is not written; its
-  encoding and the decoder's reason go in the undecodable note. That includes JBIG2, an image beyond
-  the decoder's pixel budget when no caller limit is set or beyond its hard cap under any limit, and
-  every `DCTDecode` image the decoder refuses: JPEG data it cannot read (`unsupported-jpeg`: an
-  arithmetic-coded, 12-bit, lossless, or hierarchical coding, which typical viewers cannot show
-  either) or a JPEG the page reinterprets in a way it cannot apply (for example
-  `unsupported-feature` for a tint transform it cannot evaluate). Writing the stored bytes would
-  deliver a file that opens in nothing or a picture the page does not draw, so DocDown never writes
-  them.
+- **Any other failure.** Any other `Unsupported`, `Invalid`, or `TooLarge` result is not written; its encoding and the
+  decoder's reason go in the undecodable note. That includes malformed JBIG2 data and a JBIG2 pattern or halftone region
+  (JBIG2 the decoder reads is decoded to PNG like any other image), an image beyond the decoder's pixel budget when no
+  caller limit is set or beyond its hard cap under any limit, and every `DCTDecode` image the decoder refuses: JPEG data
+  it cannot read (`unsupported-jpeg`: an arithmetic-coded, 12-bit, lossless, or hierarchical coding, which typical
+  viewers cannot show either) or a JPEG the page reinterprets in a way it cannot apply (for example
+  `unsupported-feature` for a tint transform it cannot evaluate). Writing the stored bytes would deliver a file that
+  opens in nothing or a picture the page does not draw, so DocDown never writes them.
 
 The decoder never throws for content, so no image condition raises an exception after the walk
 starts.

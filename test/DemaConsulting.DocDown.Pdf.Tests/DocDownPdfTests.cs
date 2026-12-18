@@ -22,7 +22,7 @@ namespace DemaConsulting.DocDown.Pdf.Tests;
 ///     <para>
 ///         An incomplete step is treated as the common case, not the exception. A PDF extractor that
 ///         ships no renderer records a note on every page-rendering request; a scanned document has
-///         no text to find; a JBIG2 image cannot be decoded; a
+///         no text to find; a malformed JBIG2 image cannot be decoded; a
 ///         truncated file yields only the pages its repair recovered. Most rows below therefore
 ///         assert an honest, explained outcome rather than a clean success — which is what the
 ///         library promises.
@@ -484,7 +484,7 @@ public class DocDownPdfTests
     [Fact]
     public async Task DocDownPdf_Extract_UndecodableImage_ReportsPlainNoteNamingEncoding()
     {
-        // Arrange: a document holding one decodable JPEG and one JBIG2 image
+        // Arrange: a document holding one decodable JPEG and one malformed JBIG2 image
         using var temp = new TempScratch();
         var engine = BuildEngine();
         var input = WriteFixture(temp, "mixed.pdf", PdfFixtures.WithUndecodableImage());
@@ -497,7 +497,8 @@ public class DocDownPdfTests
         Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
         Assert.Single(Directory.GetFiles(Path.Join(scratch, "images")));
         var note = Assert.Single(result.Notes).Message;
-        Assert.Contains("JBIG2Decode (JBIG2Decode is not supported): 1", note, StringComparison.Ordinal);
+        Assert.Contains("JBIG2Decode (", note, StringComparison.Ordinal);
+        Assert.Contains("): 1", note, StringComparison.Ordinal);
         Assert.Contains("1 of 2", note, StringComparison.Ordinal);
         Assert.Contains("were not written", note, StringComparison.Ordinal);
 
@@ -507,6 +508,44 @@ public class DocDownPdfTests
         Assert.Equal(note, Assert.Single(manifest.RootElement.GetProperty("notes").EnumerateArray()).GetString());
         var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
         Assert.Contains("1 of 2", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a JBIG2 image is decoded to a PNG, labeled as decoded, with no note.
+    /// </summary>
+    /// <remarks>
+    ///     A JBIG2 stream is an embedded segment with no container no viewer can open, so a decodable
+    ///     one is delivered as a PNG every consumer can read, and the manifest says it was decoded.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_Jbig2Image_IsDecodedToPngWithoutNote()
+    {
+        // Arrange: a document holding one JPEG and one MMR-coded JBIG2 image
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "jbig2.pdf", PdfFixtures.WithJbig2Image());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: both images are on disk — the JPEG as .jpg, the JBIG2 image as .png
+        var images = Directory.GetFiles(Path.Join(scratch, "images")).Order(StringComparer.Ordinal).ToList();
+        Assert.Equal(2, images.Count);
+        Assert.Single(images, path => path.EndsWith(".jpg", StringComparison.Ordinal));
+        Assert.Single(images, path => path.EndsWith(".png", StringComparison.Ordinal));
+
+        // Assert: the manifest calls it a PNG and states it was decoded
+        using var manifest = await ReadManifestAsync(scratch);
+        var entry = Assert.Single(manifest.RootElement.GetProperty("images").EnumerateArray().ToList(),
+            candidate => candidate.GetProperty("path").GetString()!.EndsWith(".png", StringComparison.Ordinal));
+        Assert.Equal("image/png", entry.GetProperty("mediaType").GetString());
+        Assert.Equal("decodedToPng", entry.GetProperty("transform").GetString());
+
+        // Assert: the run stays produced with no note because the image was written successfully
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Empty(result.Notes);
         ContractAssert.LayoutPresent(scratch);
     }
 
