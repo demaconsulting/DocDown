@@ -27,8 +27,10 @@ namespace DemaConsulting.DocDown.Pdf;
 ///     <para>
 ///         The markdown is the text a reader of the page sees: the text of the glyphs the page
 ///         draws, never a replacement text the PDF supplies for them (<c>/ActualText</c>), which
-///         is not drawn. Text PdfKit marks as hidden (white on white, clipped away, in a layer
-///         that is off, drawn invisibly, smaller than <see cref="MinimumLegibleSize"/>, and so on)
+///         is not drawn. Text PdfKit marks as hidden (white on white, also inside a stroked box or
+///         a ruled cell and in any color space PdfKit can convert, too faint against its
+///         background, clipped away, in a layer that is off, drawn invisibly, smaller than
+///         <see cref="MinimumLegibleSize"/>, drawn with a glyph that paints nothing, and so on)
 ///         is left out word by word, and a glyph whose own text is longer than
 ///         <see cref="MaxGlyphTextLength"/> or that is squeezed narrower than
 ///         <see cref="MinimumLegibleSize"/> is left out letter by letter; both are counted, by
@@ -46,10 +48,17 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         cleaned of ligatures and line-end hyphenation and normalized to NFC.
 ///     </para>
 ///     <para>
-///         Heading inference is deliberately conservative. A tagged PDF marks its headings, and the
-///         levels PdfKit derives from those tags are honored; PdfKit offers no heading level for an
-///         untagged page, and a heading guessed from font size would assert a structure the document
-///         never declared, so an untagged page yields paragraphs only.
+///         Headings come from two sources, and the document's own declaration always wins. A
+///         tagged PDF marks its headings, and the levels PdfKit derives from those tags are
+///         honored. An untagged page declares none, so the level PdfKit infers from the page's
+///         font statistics is used instead (<see cref="PdfLayoutOptions.InferHeadings"/>): a short
+///         line set clearly larger than the body text, or a bold body-sized line that introduces
+///         regular text, ranked by size across the analyzed pages. PdfKit's rule is deliberately
+///         conservative (a missed heading is better than a false one). PdfKit counts hidden letters
+///         toward the body size, so an inferred heading is kept only when the block also stands out
+///         from the body text of the visible letters alone (<see cref="IsVisiblyHeading"/>), and
+///         body text is never promoted, however much hidden text the page carries. Every level is
+///         clamped to markdown's six.
 ///     </para>
 ///     <para>
 ///         The layout and text options are stated in full (<see cref="LayoutOptions"/> and
@@ -70,6 +79,36 @@ internal static class PdfTextExtractor
     /// <summary>The deepest heading level markdown can express.</summary>
     /// <remarks>A deeper tagged level is clamped here rather than dropped.</remarks>
     private const int DeepestHeadingLevel = 6;
+
+    /// <summary>
+    ///     The smallest ratio of a block's visible font size to the visible body size at which a
+    ///     heading PdfKit inferred is kept for its size alone.
+    /// </summary>
+    /// <remarks>
+    ///     PdfKit's own "larger" rule, applied again to the visible letters only (see
+    ///     <see cref="IsVisiblyHeading"/>): PdfKit takes the body size from every letter, hidden ones
+    ///     included, so hidden filler in a small size makes visible body text look larger than the
+    ///     body.
+    /// </remarks>
+    internal const double InferredHeadingMinSizeRatio = 1.15;
+
+    /// <summary>
+    ///     The smallest ratio of a block's visible font size to the visible body size at which a bold
+    ///     heading PdfKit inferred at body size is kept.
+    /// </summary>
+    /// <remarks>PdfKit's own "bold at body size" rule, applied again to the visible letters only.</remarks>
+    internal const double InferredBoldHeadingMinSizeRatio = 0.95;
+
+    /// <summary>The smallest share of a block's visible letters that must be bold for a bold heading at body size to be kept.</summary>
+    /// <remarks>PdfKit's own "bold throughout" threshold, applied again to the visible letters only.</remarks>
+    internal const double InferredBoldHeadingMinBoldShare = 0.9;
+
+    /// <summary>
+    ///     The share of the visible body-sized letters that must be bold for the body text to count
+    ///     as bold, which rules out a bold heading at body size.
+    /// </summary>
+    /// <remarks>PdfKit's own "regular body" threshold (under half bold), applied again to the visible letters only.</remarks>
+    internal const double BoldBodyMinBoldShare = 0.5;
 
     /// <summary>The hidden reason of the text layer OCR puts over a scanned image.</summary>
     /// <remarks>
@@ -142,12 +181,39 @@ internal static class PdfTextExtractor
     /// <remarks>
     ///     Body text is 8 points or more and footnotes rarely go below 6, while text a reader sees
     ///     only as a smudge or a hairline is a way to plant content no one reads. PdfKit compares the
-    ///     glyph's height on the page with this size (<see cref="PdfTextExtractionOptions.MinimumVisibleFontSize"/>);
-    ///     its width along the baseline, which horizontal scaling (<c>Tz</c>) and the text matrix can
-    ///     squeeze without changing the height, is compared here (see <see cref="PageTextReader"/>).
+    ///     glyph's height on the page with this size (<see cref="PdfTextExtractionOptions.MinimumVisibleFontSize"/>),
+    ///     and its advance width with a quarter of it, which catches a glyph squeezed to a sliver.
+    ///     The font size along the baseline, which horizontal scaling (<c>Tz</c>) and the text matrix
+    ///     can squeeze without changing the height, is compared with the full size here (see
+    ///     <see cref="PageTextReader"/>), because a quarter of it lets a moderate squeeze through.
     ///     Text below it is left out and counted under <see cref="PdfHiddenReasons.BelowMinimumSize"/>.
     /// </remarks>
     internal const double MinimumLegibleSize = 3;
+
+    /// <summary>
+    ///     The smallest contrast ratio, in the WCAG 2.x sense, at which drawn text is treated as
+    ///     readable against what lies behind it.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         The ratio runs from 1 (the same color) to 21 (black on white). Text whose ratio with its
+    ///         background is below this value is marked hidden by PdfKit under
+    ///         <see cref="PdfHiddenReasons.LowContrast"/>, so it is left out and counted as too faint
+    ///         against the background; text the very color of its background is marked
+    ///         <see cref="PdfHiddenReasons.SameColorAsBackground"/> instead.
+    ///     </para>
+    ///     <para>
+    ///         On a white page, 1.12 omits gray text lighter than about 0.949 (about 95 percent
+    ///         lightness and above), which a reader sees, if at all, as a faint tint rather than as
+    ///         text, while it keeps 0.94 gray (ratio about 1.14), the 0.85 gray of a light watermark
+    ///         (about 1.42), and the 0.60 to 0.70 gray of ordinary de-emphasized text (about 2.1 to
+    ///         2.9). It is slightly stricter than PdfKit's default of 1.1, which lets gray up to about
+    ///         0.957 through, so text at 95 percent lightness is caught; it stays far below the WCAG
+    ///         reading minimums of 3 and 4.5, which would leave out legitimate watermarks and
+    ///         light-gray captions.
+    ///     </para>
+    /// </remarks>
+    internal const double MinimumLegibleContrast = 1.12;
 
     /// <summary>
     ///     The layout options every analysis starts from; the page selection is applied per call.
@@ -161,8 +227,12 @@ internal static class PdfTextExtractor
     ///         Tables and lists come from the tags of a tagged page and from ruling lines, aligned
     ///         whitespace, and list labels on an untagged one. <c>/Artifact</c> content is set apart
     ///         as decorations, and images become figures, so an image's link can be placed where the
-    ///         figure is read and its caption offered as its description. Every grouping, reading
-    ///         order, and header-and-footer option keeps PdfKit's stated default.
+    ///         figure is read and its caption offered as its description. A page laid out from
+    ///         geometry gets heading levels inferred from its font statistics
+    ///         (<see cref="PdfLayoutOptions.InferHeadings"/>), kept only where its visible letters
+    ///         confirm them (<see cref="IsVisiblyHeading"/>); a tagged page keeps only the levels
+    ///         its structure declares. Every grouping, reading order, and header-and-footer option
+    ///         keeps PdfKit's stated default.
     ///     </para>
     ///     <para>
     ///         The text-extraction options mark hidden text rather than drop it, so this unit can
@@ -177,10 +247,13 @@ internal static class PdfTextExtractor
     ///         is then written as it decodes, and one with no Unicode text is stated in the
     ///         unmapped-glyph note. Glyphs smaller than <see cref="MinimumLegibleSize"/> on the page
     ///         are marked hidden, so text a reader sees only as a smudge is left out and counted.
+    ///         Glyphs whose contrast with their background is below
+    ///         <see cref="MinimumLegibleContrast"/> are marked hidden too, so text a reader sees only
+    ///         as a faint tint is left out and counted as well.
     ///         The ligature and normalization options are set to the same choices
-    ///         <see cref="BlockTextOptions"/> applies, though only the page text PdfKit builds
-    ///         directly honors them; the remaining limits and replacements are PdfKit's defaults,
-    ///         stated here.
+    ///         <see cref="BlockTextOptions"/> states, so the page, block, and word text PdfKit builds
+    ///         from the analysis is cleaned alike; the remaining limits and replacements are PdfKit's
+    ///         defaults, stated here.
     ///     </para>
     /// </remarks>
     private static readonly PdfLayoutOptions LayoutOptions = PdfLayoutOptions.Default with
@@ -197,6 +270,7 @@ internal static class PdfTextExtractor
         },
         HonorArtifacts = true,
         IncludeImages = true,
+        InferHeadings = true,
         MaxLettersPerPage = 250_000,
         Words = PdfWordOptions.Default,
         Lines = PdfLineOptions.Default,
@@ -213,6 +287,7 @@ internal static class PdfTextExtractor
             ExpandLigatures = true,
             UnicodeNormalization = PdfUnicodeNormalization.NFC,
             MinimumVisibleFontSize = MinimumLegibleSize,
+            MinimumContrast = MinimumLegibleContrast,
             UnmappedCharacter = UnmappedCharacter,
             OptionalContent = null,
             MaxIssues = 1000,
@@ -235,6 +310,20 @@ internal static class PdfTextExtractor
         Dehyphenate = true,
         ExpandLigatures = true,
         UnicodeNormalization = PdfUnicodeNormalization.NFC
+    };
+
+    /// <summary>The options the visible text of a block that holds hidden letters is read with.</summary>
+    /// <remarks>
+    ///     <see cref="BlockTextOptions"/> with every hidden letter left out
+    ///     (<see cref="PdfBlockTextOptions.ExcludeHiddenText"/>), so PdfKit joins, de-hyphenates, and
+    ///     cleans the visible text of such a block exactly as it cleans a block with nothing hidden.
+    ///     It leaves out every hidden letter, an OCR layer's included, and knows nothing of the glyphs
+    ///     this unit leaves out itself, so it is used only for a block that keeps no OCR word and holds
+    ///     no such glyph (see <see cref="PageTextReader"/>).
+    /// </remarks>
+    private static readonly PdfBlockTextOptions VisibleBlockTextOptions = BlockTextOptions with
+    {
+        ExcludeHiddenText = true
     };
 
     /// <summary>
@@ -362,6 +451,11 @@ internal static class PdfTextExtractor
         }
 
         var sourcePages = pages.ToDictionary(page => page.Index);
+        // The visible body style walks every letter of the analyzed pages, but only an inferred
+        // heading needs it, so it is measured at the first one and never for a document without one
+        var visibleBody = new Lazy<VisibleStyle>(
+            () => VisibleStyle.Of(layout.Pages.SelectMany(page => page.Blocks)),
+            LazyThreadSafetyMode.None);
         foreach (var page in layout.Pages)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -383,7 +477,7 @@ internal static class PdfTextExtractor
                 ? LargestImageCoverage(sourcePage, cancellationToken)
                 : 0;
             var reader = new PageTextReader(page, coverage);
-            AppendPage(markdown, page, reader, images, tally);
+            AppendPage(markdown, page, reader, images, visibleBody, tally);
             tally.RecordPage(page, reader);
         }
 
@@ -400,6 +494,10 @@ internal static class PdfTextExtractor
     /// <param name="page">The analyzed page to render.</param>
     /// <param name="reader">The page's visible-text reader, which tallies the hidden text it leaves out.</param>
     /// <param name="images">All extracted images, filtered here by page.</param>
+    /// <param name="visibleBody">
+    ///     The body style of the analyzed pages' visible letters, which an inferred heading must stand
+    ///     out from; measured when first read.
+    /// </param>
     /// <param name="tally">The running document counts.</param>
     /// <remarks>
     ///     Every block a region holds, every caption block of a table, and every later part of a
@@ -410,7 +508,7 @@ internal static class PdfTextExtractor
     /// </remarks>
     private static void AppendPage(
         StringBuilder markdown, PdfLayoutPage page, PageTextReader reader, IReadOnlyList<PdfExtractedImage> images,
-        DocumentTally tally)
+        Lazy<VisibleStyle> visibleBody, DocumentTally tally)
     {
         tally.DecorationCount += page.Decorations.Count;
 
@@ -438,7 +536,7 @@ internal static class PdfTextExtractor
                     break;
 
                 case PdfLayoutBlock block:
-                    AppendBlock(markdown, page, block, reader, consumed, tally);
+                    AppendBlock(markdown, page, block, reader, consumed, visibleBody, tally);
                     break;
 
                 default:
@@ -588,6 +686,10 @@ internal static class PdfTextExtractor
     /// <param name="block">The block to append.</param>
     /// <param name="reader">The page's visible-text reader.</param>
     /// <param name="consumed">The items already written, to which joined parts are added.</param>
+    /// <param name="visibleBody">
+    ///     The body style of the analyzed pages' visible letters, which an inferred heading must stand
+    ///     out from; measured when first read.
+    /// </param>
     /// <param name="tally">The running document counts.</param>
     /// <remarks>
     ///     A later part is joined only when it is on the same page and read after this block, so a
@@ -597,7 +699,7 @@ internal static class PdfTextExtractor
     /// </remarks>
     private static void AppendBlock(
         StringBuilder markdown, PdfLayoutPage page, PdfLayoutBlock block, PageTextReader reader,
-        HashSet<PdfLayoutItem> consumed, DocumentTally tally)
+        HashSet<PdfLayoutItem> consumed, Lazy<VisibleStyle> visibleBody, DocumentTally tally)
     {
         var text = reader.VisibleText([block]);
         var current = block;
@@ -616,8 +718,9 @@ internal static class PdfTextExtractor
             return;
         }
 
-        // Honor a heading the document itself declared; never guess one from appearance
-        if (HeadingLevelOf(block) is { } level)
+        // Write a heading the document declared, or, on an untagged page, the one PdfKit inferred
+        // and the visible letters confirm
+        if (HeadingLevelOf(block, visibleBody) is { } level)
         {
             markdown.Append('#', level).Append(' ').Append(text).Append("\n\n");
             tally.HeadingCount++;
@@ -669,22 +772,37 @@ internal static class PdfTextExtractor
         markdown.Append("![").Append(image.AltText).Append("](").Append(image.RelativePath).Append(")\n\n");
 
     /// <summary>
-    ///     Reads the markdown heading level a block's tagged structure declares.
+    ///     Reads the markdown heading level of a block: the level its tagged structure declares, or
+    ///     the level PdfKit inferred for it on an untagged page when its visible letters confirm it.
     /// </summary>
     /// <param name="block">The block to inspect.</param>
-    /// <returns>The markdown level (1 to 6), or <see langword="null"/> when the block is not a declared heading.</returns>
+    /// <param name="visibleBody">
+    ///     The body style of the analyzed pages' visible letters, read only for a heading PdfKit
+    ///     inferred, so a document without one never measures it.
+    /// </param>
+    /// <returns>The markdown level (1 to 6), or <see langword="null"/> when the block is not a heading.</returns>
     /// <remarks>
-    ///     PdfKit reports the numbered level of a heading tag (<c>H1</c> to <c>H6</c> and deeper) and
-    ///     the structure type of every block of a page laid out from its tags. A numbered level is used
-    ///     as is, clamped to markdown's six levels; the unnumbered <c>H</c> tag maps to level two and
-    ///     the <c>Title</c> tag to level one. A page laid out from geometry carries neither, and PdfKit
-    ///     exposes no heading level of its own for such a page, so it never yields a heading. Pure.
+    ///     PdfKit reports one heading level per block (<see cref="PdfLayoutItem.HeadingLevel"/>):
+    ///     on a page laid out from its tags, the numbered level of a heading tag (<c>H1</c> to
+    ///     <c>H6</c> and deeper); on a page laid out from geometry, the level it inferred from the
+    ///     font statistics (<see cref="PdfLayoutHeadingSource.FontStatistics"/>). The structure always
+    ///     wins: a block of a tagged page never carries an inferred level. An inferred level is kept
+    ///     only when <see cref="IsVisiblyHeading"/> confirms it from the visible letters; a declared
+    ///     one always is. Either level is used as is, clamped to markdown's levels one to six. A
+    ///     tagged block without a numbered level is still a heading when its tag is the unnumbered
+    ///     <c>H</c> (level two) or <c>Title</c> (level one). Pure apart from measuring
+    ///     <paramref name="visibleBody"/> on its first read.
     /// </remarks>
-    private static int? HeadingLevelOf(PdfLayoutBlock block)
+    private static int? HeadingLevelOf(PdfLayoutBlock block, Lazy<VisibleStyle> visibleBody)
     {
         if (block.HeadingLevel is { } level && level >= 1)
         {
-            return Math.Min(level, DeepestHeadingLevel);
+            if (block.HeadingSource == PdfLayoutHeadingSource.FontStatistics && !IsVisiblyHeading(block, visibleBody.Value))
+            {
+                return null;
+            }
+
+            return Math.Clamp(level, 1, DeepestHeadingLevel);
         }
 
         return block.StructureType?.Value switch
@@ -693,6 +811,44 @@ internal static class PdfTextExtractor
             "Title" => 1,
             _ => null
         };
+    }
+
+    /// <summary>
+    ///     Decides whether a block's visible letters stand out from the visible body text as a heading
+    ///     does, which confirms a heading PdfKit inferred.
+    /// </summary>
+    /// <param name="block">The block PdfKit inferred as a heading.</param>
+    /// <param name="visibleBody">The body style of the analyzed pages' visible letters.</param>
+    /// <returns>
+    ///     <see langword="true"/> when the block's visible font size is at least
+    ///     <see cref="InferredHeadingMinSizeRatio"/> times the visible body size, or when it is at
+    ///     least <see cref="InferredBoldHeadingMinSizeRatio"/> times that size, at least
+    ///     <see cref="InferredBoldHeadingMinBoldShare"/> of its visible letters are bold, and the
+    ///     visible body text is regular (under <see cref="BoldBodyMinBoldShare"/> of its body-sized
+    ///     letters bold); <see langword="false"/> when no letter of the analyzed pages is visible.
+    /// </returns>
+    /// <remarks>
+    ///     PdfKit takes the body size from every letter of the analyzed pages, hidden ones included,
+    ///     so forty lines of white 4-point filler make 12-point body text three times the body size
+    ///     and its short lines headings. These are PdfKit's own two style rules, the larger size and
+    ///     the bold line at body size, measured again with the hidden letters (and the glyphs
+    ///     <see cref="PageTextReader"/> leaves out itself) not counted, so hidden text can only take
+    ///     an inferred heading away, never add one. PdfKit's other conditions (a short line, no
+    ///     closing punctuation, a following regular block) are its own and are not repeated. Pure.
+    /// </remarks>
+    private static bool IsVisiblyHeading(PdfLayoutBlock block, VisibleStyle visibleBody)
+    {
+        var style = VisibleStyle.Of([block]);
+        if (visibleBody.FontSize <= 0 || style.FontSize <= 0)
+        {
+            return false;
+        }
+
+        var ratio = style.FontSize / visibleBody.FontSize;
+        return ratio >= InferredHeadingMinSizeRatio
+               || (ratio >= InferredBoldHeadingMinSizeRatio
+                   && style.BoldShare >= InferredBoldHeadingMinBoldShare
+                   && visibleBody.DominantSizeBoldShare < BoldBodyMinBoldShare);
     }
 
     /// <summary>
@@ -717,8 +873,10 @@ internal static class PdfTextExtractor
     ///         clipped to the displayed page, so an image drawn beyond the page edges counts only for
     ///         the part of the page it covers. Its whole area is then weighted by
     ///         <see cref="PdfPageImage.VisibleFraction"/>, the share of its bounds inside both the clip
-    ///         and the crop box, so a page-sized image clipped to a small square counts only for that
-    ///         square; PdfKit marks such an image hidden only when nothing of it is inside the clip.
+    ///         and the crop box that no later opaque rectangle or image covers, so a page-sized image
+    ///         clipped to a small square counts only for that square, and one half covered by a later
+    ///         opaque fill counts only for the other half; PdfKit marks such an image hidden only when
+    ///         nothing of it is inside the clip or one later cover contains all of it.
     ///         The smaller of the two areas is used, because the visible fraction already leaves out
     ///         the part beyond the crop box and the clipped bounds alone ignore the clip. Pure apart
     ///         from reading the page.
@@ -850,8 +1008,10 @@ internal static class PdfTextExtractor
     ///         period a whole sentence), counted as text longer than the glyph; and a glyph squeezed
     ///         along its baseline below <see cref="MinimumLegibleSize"/> (horizontal scaling or a
     ///         text matrix that leaves its height alone), counted under
-    ///         <see cref="PdfHiddenReasons.BelowMinimumSize"/> as PdfKit counts glyphs too short to
-    ///         read.
+    ///         <see cref="PdfHiddenReasons.BelowMinimumSize"/> as PdfKit counts glyphs too small to
+    ///         read. PdfKit flags a squeezed glyph only when its own advance is below a quarter of
+    ///         the minimum, so twelve-point text at 10 or 20 percent horizontal scaling, 1.2 or 2.4
+    ///         points along its baseline, would otherwise be written in part or in full.
     ///     </para>
     ///     <para>
     ///         Invisible text is kept only on a page that is shaped like a scan with an OCR layer, and
@@ -941,22 +1101,43 @@ internal static class PdfTextExtractor
         /// <param name="block">The block to read.</param>
         /// <returns>The block's visible text, its lines joined into one paragraph.</returns>
         /// <remarks>
-        ///     A block with nothing left out is read by PdfKit with <see cref="BlockTextOptions"/>; a
-        ///     block with a hidden word or a glyph left out letter by letter is rebuilt from its
-        ///     visible words with the same joining, de-hyphenation, ligature, and normalization rules.
-        ///     Side effect: tallies.
+        ///     <para>
+        ///         PdfKit reads every block that holds no glyph this unit leaves out itself
+        ///         (<see cref="OmissionOf"/>): a block with nothing hidden, or whose hidden text is all a
+        ///         kept OCR layer, with <see cref="BlockTextOptions"/>; a block whose hidden letters are
+        ///         all left out with <see cref="VisibleBlockTextOptions"/>, which drops them before the
+        ///         lines are joined and cleaned.
+        ///     </para>
+        ///     <para>
+        ///         PdfKit has no equivalent for the two remaining cases, so their block is rebuilt here
+        ///         from its visible words, line by line, with the same joining, de-hyphenation,
+        ///         ligature, and normalization rules: a block holding a glyph this unit leaves out itself
+        ///         (text longer than <see cref="MaxGlyphTextLength"/>, or squeezed narrower than
+        ///         <see cref="MinimumLegibleSize"/>), and a block of a scanned page that mixes kept OCR
+        ///         words with hidden words that are left out. Side effect: tallies.
+        ///     </para>
         /// </remarks>
         private string BlockText(PdfLayoutBlock block)
         {
-            if ((!block.IsHidden || IsKept(block.HiddenReasons))
-                && !block.Letters.Any(letter => OmissionOf(letter) != GlyphOmissions.None))
+            if (!block.Letters.Any(letter => OmissionOf(letter) != GlyphOmissions.None))
             {
-                if (block.IsHidden)
+                // Nothing hidden, or only a kept OCR layer: PdfKit's text as it stands
+                if (!block.IsHidden || IsKept(block.HiddenReasons))
                 {
-                    KeptOcrCharacterCount += CountHiddenLetters(block.Letters);
+                    if (block.IsHidden)
+                    {
+                        KeptOcrCharacterCount += CountHiddenLetters(block.Letters);
+                    }
+
+                    return block.GetText(BlockTextOptions);
                 }
 
-                return block.GetText(BlockTextOptions);
+                // Hidden letters, none of them kept: PdfKit's text with every hidden letter left out
+                if (!HoldsKeptWord(block))
+                {
+                    TallyLetters(block.Letters.Where(letter => letter.IsHidden));
+                    return block.GetText(VisibleBlockTextOptions);
+                }
             }
 
             var lines = block.Lines.Select(LineText).Where(text => text.Length > 0).ToList();
@@ -964,15 +1145,33 @@ internal static class PdfTextExtractor
         }
 
         /// <summary>
+        ///     Decides whether a block holds a hidden word that is kept as OCR text.
+        /// </summary>
+        /// <param name="block">The block to inspect.</param>
+        /// <returns>
+        ///     <see langword="true"/> when the page keeps its OCR layer and a word of the block is hidden
+        ///     for that layer's reason alone.
+        /// </returns>
+        /// <remarks>
+        ///     Such a block cannot be read with <see cref="VisibleBlockTextOptions"/>, which would drop
+        ///     the kept word with the hidden words that are left out. Pure.
+        /// </remarks>
+        private bool HoldsKeptWord(PdfLayoutBlock block) =>
+            _keepsOcrLayer
+            && block.Lines.SelectMany(line => line.Words).Any(word => word.IsHidden && IsKept(word.HiddenReasons));
+
+        /// <summary>
         ///     Rebuilds one line from its visible words.
         /// </summary>
         /// <param name="line">The line to read.</param>
         /// <returns>The visible words, separated as the line separates them.</returns>
         /// <remarks>
-        ///     The separator before each word is taken from the line's own text — one space, or none
-        ///     for words that touch — so a line without hidden words reads exactly as PdfKit joins it.
-        ///     A word that keeps some glyphs and leaves others out letter by letter is rebuilt from
-        ///     the glyphs it keeps. Side effect: tallies the words and glyphs left out.
+        ///     Used only for a block PdfKit cannot read with the right letters left out (see
+        ///     <see cref="BlockText"/>). The separator before each word is taken from the line's own
+        ///     text — one space, or none for words that touch — so a line without hidden words reads
+        ///     exactly as PdfKit joins it. A hidden word is left out whole unless it is kept as OCR
+        ///     text, and a word that keeps some glyphs and leaves others out letter by letter is
+        ///     rebuilt from the glyphs it keeps. Side effect: tallies the words and glyphs left out.
         /// </remarks>
         private string LineText(PdfLayoutLine line)
         {
@@ -1082,10 +1281,13 @@ internal static class PdfTextExtractor
         ///         leave it along the baseline, the same measure PdfKit's size check makes across it; a
         ///         narrow glyph (an <c>i</c>, a period) is therefore measured by its font size, not by
         ///         its own width. It is not measured for a glyph PdfKit already found too small or of
-        ///         zero size, for vertical text, or for a glyph whose font states no width. Pure.
+        ///         zero size, for vertical text, or for a glyph whose font states no width. PdfKit's own
+        ///         width rule is weaker: it compares the glyph's advance itself with a quarter of the
+        ///         minimum, so it flags only the narrowest glyphs of a moderately squeezed line, or none
+        ///         of them, and this check stays. Pure.
         ///     </para>
         /// </remarks>
-        private static GlyphOmissions OmissionOf(PdfLetter letter)
+        public static GlyphOmissions OmissionOf(PdfLetter letter)
         {
             var omissions = GlyphOmissions.None;
             if (letter.Text is { Length: > MaxGlyphTextLength } text && text.EnumerateRunes().Count() > MaxGlyphTextLength)
@@ -1167,6 +1369,73 @@ internal static class PdfTextExtractor
                 remaining &= ~lowest;
             }
         }
+    }
+
+    /// <summary>
+    ///     The font style of a group of blocks as a reader sees it: measured from their visible
+    ///     letters only.
+    /// </summary>
+    /// <param name="FontSize">The most common point size of the visible letters, rounded to 0.1 point, the smaller among equally common sizes; 0 when no letter is visible.</param>
+    /// <param name="BoldShare">The share of the visible letters, from 0 to 1, that are in a bold word.</param>
+    /// <param name="DominantSizeBoldShare">The share of the visible letters of <paramref name="FontSize"/>, from 0 to 1, that are in a bold word.</param>
+    /// <remarks>
+    ///     Measured as PdfKit measures a block's font statistics (the size as drawn on the page,
+    ///     rounded to 0.1 point, weighted by letter count, whitespace not counted), except that a
+    ///     letter PdfKit marks hidden or <see cref="PageTextReader"/> leaves out itself is not
+    ///     counted. Hidden text is never kept here, not even a scanned page's OCR layer, whose text is
+    ///     invisible and which PdfKit never infers a heading for. Boldness is PdfKit's per word, read
+    ///     from the word's visible letters. Immutable.
+    /// </remarks>
+    private readonly record struct VisibleStyle(double FontSize, double BoldShare, double DominantSizeBoldShare)
+    {
+        /// <summary>
+        ///     Measures the visible letters of blocks.
+        /// </summary>
+        /// <param name="blocks">The blocks to measure.</param>
+        /// <returns>Their visible style; all zero when no letter is visible.</returns>
+        /// <remarks>Pure.</remarks>
+        public static VisibleStyle Of(IEnumerable<PdfLayoutBlock> blocks)
+        {
+            var bySize = new Dictionary<double, (int Letters, int Bold)>();
+            var letters = 0;
+            var bold = 0;
+            foreach (var word in blocks.SelectMany(block => block.Lines).SelectMany(line => line.Words))
+            {
+                foreach (var letter in word.Letters.Where(IsVisibleLetter))
+                {
+                    var size = Math.Round(letter.PointSize, 1);
+                    var (sizeLetters, sizeBold) = bySize.GetValueOrDefault(size);
+                    bySize[size] = (sizeLetters + 1, sizeBold + (word.IsBold ? 1 : 0));
+                    letters++;
+                    bold += word.IsBold ? 1 : 0;
+                }
+            }
+
+            if (letters == 0)
+            {
+                return default;
+            }
+
+            var dominant = bySize.OrderByDescending(entry => entry.Value.Letters).ThenBy(entry => entry.Key).First();
+            return new VisibleStyle(
+                dominant.Key,
+                (double)bold / letters,
+                (double)dominant.Value.Bold / dominant.Value.Letters);
+        }
+
+        /// <summary>
+        ///     Decides whether a letter is drawn visibly and written.
+        /// </summary>
+        /// <param name="letter">The letter to check.</param>
+        /// <returns>
+        ///     <see langword="true"/> for a letter with text other than whitespace that PdfKit does not
+        ///     mark hidden and that passes the glyph checks of <see cref="PageTextReader"/>.
+        /// </returns>
+        /// <remarks>Pure.</remarks>
+        private static bool IsVisibleLetter(PdfLetter letter) =>
+            !string.IsNullOrWhiteSpace(letter.Text)
+            && !letter.IsHidden
+            && PageTextReader.OmissionOf(letter) == GlyphOmissions.None;
     }
 
     /// <summary>
@@ -1320,6 +1589,8 @@ internal static class PdfTextExtractor
             PdfHiddenReasons.SameColorAsBackground => "same color as the background",
             PdfHiddenReasons.Occluded => "covered by something drawn over it",
             PdfHiddenReasons.SoftMasked => "possibly hidden by a soft mask",
+            PdfHiddenReasons.LowContrast => "too faint against the background",
+            PdfHiddenReasons.GlyphDrawsNothing => "glyph draws nothing",
             _ => "hidden for another reason"
         };
 
@@ -1410,12 +1681,16 @@ internal static class PdfTextExtractor
     }
 
     /// <summary>
-    ///     Joins pieces of PDF text the way PdfKit joins the lines of a block.
+    ///     Joins pieces of PDF text by the core of the rule PdfKit joins the lines of a block with.
     /// </summary>
     /// <remarks>
-    ///     Used to rebuild a block whose hidden words were left out and to join the parts of a
-    ///     paragraph a column break split, so both read exactly as a block PdfKit joined itself.
-    ///     Stateless and thread-safe.
+    ///     Used to rebuild a block PdfKit cannot read with the right letters left out (one holding a
+    ///     glyph this unit leaves out itself, or mixing kept OCR words with omitted hidden words) and
+    ///     to join the parts of a paragraph a column break split. It applies the soft-hyphen,
+    ///     broken-word, and compound-word rules; it does not weigh the document's own words or
+    ///     PdfKit's list of compound prefixes when it removes a line-end hyphen, and it joins a
+    ///     hyphen or dash between digits with a space, so at such a line end it can differ from a
+    ///     block PdfKit joined itself. Stateless and thread-safe.
     /// </remarks>
     private static class TextJoiner
     {
@@ -1507,7 +1782,10 @@ internal static class PdfTextExtractor
 ///     The outcome of rendering a document's text.
 /// </summary>
 /// <param name="Markdown">The rendered markdown, which may contain only page markers.</param>
-/// <param name="HeadingCount">The number of markdown headings emitted from tagged PDF structure.</param>
+/// <param name="HeadingCount">
+///     The number of markdown headings emitted: declared by the tagged structure, or inferred from the
+///     font statistics of an untagged page.
+/// </param>
 /// <param name="ParagraphCount">The number of markdown paragraphs emitted from page text blocks.</param>
 /// <param name="TableCount">The number of tables written, a table spanning pages counted once.</param>
 /// <param name="ListItemCount">The number of list items written, nested ones included.</param>

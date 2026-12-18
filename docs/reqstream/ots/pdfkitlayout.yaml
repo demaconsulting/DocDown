@@ -51,25 +51,51 @@ sections:
           - id: DocDown-OTS-PdfKitLayout-TaggedHeadings
             title: >-
               PdfKit.Layout shall report the heading level and structure type a tagged document declares
-              for each block, and report none for a page laid out from geometry.
+              for each block of a page laid out from its tags, and no inferred level for such a page.
             justification: |
-              Headings are taken only from what the document declares. The analysis must therefore
-              carry the tagged structure through to the blocks, and must not invent structure for an
-              untagged page. It exposes no heading level or flag of its own for an untagged page (only
-              raw font statistics), which is why such a page yields no heading.
+              Declared headings are authoritative. The analysis must therefore carry the tagged
+              structure through to the blocks, and must not replace or add to it with an inferred level
+              on a tagged page.
             tags: [ots]
             tests:
               - PdfTextExtractor_Extract_TaggedHeadings_RendersMarkdownHeadingsAtDeclaredLevel
               - PdfTextExtractor_Extract_TaggedHeadingDeeperThanSix_ClampsToLevelSix
-              - PdfTextExtractor_Extract_UntaggedDocument_EmitsParagraphsWithoutInventedHeadings
+              - PdfTextExtractor_Extract_TaggedLargeBoldParagraph_StaysParagraph
+              - DocDownPdf_Extract_TaggedHeadings_WritesDeclaredLevels
+              - DocDownPdf_Extract_TaggedLargeBoldParagraph_KeepsDeclaredHeadingsOnly
+
+          - id: DocDown-OTS-PdfKitLayout-InferredHeadings
+            title: >-
+              PdfKit.Layout shall, when heading inference is on, give a block of a page laid out from
+              geometry a heading level from one to six when its font size or weight sets it apart from
+              the body text (the size most letters of the analyzed pages have, hidden letters
+              included), ranked by that style across the analyzed pages, and give body text none.
+            justification: |
+              DemaConsulting.DocDown.Pdf writes the headings of an untagged page from this level. The
+              inference must be conservative, because a body paragraph given a level would be written
+              as a heading the document does not have. Because the body size counts hidden letters,
+              DemaConsulting.DocDown.Pdf keeps an inferred level only when the visible letters confirm
+              it.
+            tags: [ots]
+            tests:
+              - PdfTextExtractor_Extract_UntaggedDocument_WritesInferredHeadingAndBodyParagraph
+              - PdfTextExtractor_Extract_UntaggedHeadings_RendersInferredLevels
+              - PdfTextExtractor_Extract_UntaggedBodyTextOnly_EmitsNoHeading
+              - PdfTextExtractor_Extract_HiddenFillerUnderBodyText_EmitsNoHeading
+              - PdfTextExtractor_Extract_UntaggedHeadingsOverHiddenFiller_KeepsGenuineHeadings
+              - PdfTextExtractor_Extract_BoldBodySizeLineOverRegularBody_WritesInferredHeading
+              - PdfTextExtractor_Extract_BoldBodySizeLineOverBoldBody_EmitsNoHeading
+              - DocDownPdf_Extract_UntaggedHeadings_WritesInferredHeadingsAndKeepsBodyText
+              - DocDownPdf_Extract_BoldBodySizeLine_IsHeadingOnlyOverRegularBody
 
           - id: DocDown-OTS-PdfKitLayout-HiddenText
             title: >-
               PdfKit.Layout shall, when hidden text is marked, keep hidden letters with their reasons and
               mark each word and block that holds them, never mixing hidden and visible letters in a word.
             justification: |
-              Hidden text is left out word by word and counted by reason, which needs the marking to be
-              per word and the reasons per letter.
+              Hidden text is left out and counted by reason, which needs the reasons per letter and a
+              marking that never mixes hidden and visible letters in a word, so a word is either written
+              or left out whole.
             tags: [ots]
             tests:
               - PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndCountsThemByReason
@@ -224,6 +250,21 @@ sections:
             tests:
               - PdfTextExtractor_Extract_LigatureAccentAndSuperscript_CleansTextToNfc
               - PdfTextExtractor_Extract_LineEndHyphens_JoinsBrokenWordsAndKeepsCompounds
+
+          - id: DocDown-OTS-PdfKitLayout-VisibleBlockText
+            title: >-
+              PdfKit.Layout shall, when asked to exclude hidden text, return a block's text without the
+              text of its hidden letters, keeping its visible words, joined and cleaned by the same
+              options as any other block.
+            justification: |
+              DemaConsulting.DocDown.Pdf reads a block that mixes hidden and visible words this way, so
+              the hidden words are left out and the visible ones are joined, de-hyphenated, and cleaned
+              exactly as a block with nothing hidden.
+            tags: [ots]
+            tests:
+              - PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndCountsThemByReason
+              - PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansVisibleText
+              - DocDownPdf_Extract_LineEndHyphensWithHiddenWord_CleansTextAndOmitsHiddenWord
 
           - id: DocDown-OTS-PdfKitLayout-Statistics
             title: >-

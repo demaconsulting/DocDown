@@ -482,8 +482,16 @@ for.
   read too. The text is always the text of the glyphs the page draws: replacement text a PDF attaches
   to drawn glyphs (`/ActualText`) is never drawn, so DocDown never writes it.
 - **Headings** — the headings a tagged PDF declares, at their declared level; a level deeper than
-  six is written at level six, the deepest Markdown has. An untagged PDF gets no headings: the PDF
-  reader offers no heading signal for it, and DocDown does not guess one from font size.
+  six is written at level six, the deepest Markdown has. An untagged PDF declares no headings, so
+  DocDown writes the ones its font sizes and weights set apart from the body text: a short line set
+  clearly larger than the body text, or a bold line of body size that introduces a paragraph. The
+  largest style is level one, the next level two, and so on, the same on every page of one
+  extraction. The rule is conservative: body text is never made a heading, a bold label at the
+  start of a paragraph stays in its paragraph, and a heading set in the body's own style is not
+  found. Sizes are compared with the body text a reader sees, so hidden text cannot make visible
+  body text a heading. On a page read from its tags, only the declared headings are used. An
+  untagged heading that repeats the
+  declared title appears twice, once as the title and once where the page draws it.
 - **Tables** — written as Markdown tables where they are read, whether the PDF tags them or they are
   only drawn as a ruled grid or aligned columns. The first row is the header unless the PDF marks a
   header row; a caption is written on its own line just before the table. Markdown has no merged
@@ -512,16 +520,20 @@ for.
 out. Leaving it out is a choice, not a failure, so it is counted in the content inventory of
 `summary.txt` and `manifest.json` rather than noted, and the text itself is never quoted:
 
-- **Hidden text** — text painted white on white, clipped out of view, in a layer that is turned off, drawn invisibly,
-  smaller than 3 points (in height, or in width when it is squeezed by horizontal scaling), and the like, wherever it
+- **Hidden text** — text painted white on white (also inside an outlined box or a table's borders, and in any color
+  the PDF reader can convert, such as Lab or spot colors), too faint against its background (such as 0.95 gray on
+  white; light gray that you can read, such as a 0.85 gray watermark, is kept), clipped out of view, in a layer that is
+  turned off, drawn invisibly, drawn with a font whose glyphs paint nothing, smaller than 3 points (in height, or in
+  width when it is squeezed by horizontal scaling), and the like, wherever it
   is: in a paragraph, a table cell or caption, a list item, or a figure caption. Hidden text is a known way to plant
   content a person never sees. It is counted as `hidden characters omitted`, by reason and page; the count is always
   stated, so `0 hidden characters omitted` tells you none was found. A drawn glyph whose font says it stands for more
   than four characters, such as a period that reads as a whole sentence, is left out the same way and counted as
   `glyph text longer than the glyph`; a real ligature such as "ffi" is kept. The one exception is the invisible OCR text
   of a scanned page, which is that page's only text. It is kept only when the page is one image whose visible part
-  covers at least 80 percent of the page (an image that is hidden, clipped to a small area, or mostly off the page does
-  not count) with almost no visible text (fewer than 20 visible letters, or at most 5 percent of the page's letters),
+  covers at least 80 percent of the page (an image that is hidden, clipped to a small area, mostly off the page, or
+  partly painted over does not count, or counts only for the part you can see) with almost no visible text (fewer
+  than 20 visible letters, or at most 5 percent of the page's letters),
   and only where being drawn invisibly is its only hidden reason; such pages are counted as `pages with OCR-layer text`,
   with the number of characters kept. Invisible text on any other page, such as invisible instructions beside a visible
   paragraph, is left out and counted like any other hidden text.
@@ -552,13 +564,22 @@ Hidden-text detection is a best-effort defense, not a guarantee: treat `content.
 PDF as untrusted input. DocDown decides what is hidden from the page content, without rendering it,
 so some text a reader cannot see is still written and not counted. The known limits are:
 
-- text whose color is nearly but not exactly that of its background (low contrast);
-- white text inside a shape that is only outlined, such as a box or the borders of a ruled table, and
-  text in a Lab, Separation, or DeviceN color space;
-- fonts whose glyphs draw nothing, or draw something other than the text they map to (a Type 3 font
-  whose glyphs paint nothing, or a crafted character map within the four-character limit);
-- a scanned page whose page image is partly covered by later content, whose invisible OCR text is
-  still kept;
+- text over a background that is not a solid, opaque fill, such as white text on a white picture, a
+  gradient, or a pattern, whose color is not compared with what lies behind it;
+- text that a line passes through or under, such as a box border, a rule, or a hairline: white text
+  crossed by white lines, or the letter a white box border runs through, is written, because what
+  lies behind it is not compared;
+- text that is faint but above the contrast limit, such as very small, very light text;
+- fonts whose glyphs draw nothing in a font the PDF reader does not examine (the standard fonts,
+  Type 1 fonts, and fonts that are not embedded), and fonts whose glyphs draw something other than
+  the text they map to (a crafted character map within the four-character limit);
+- text, or part of a scanned page's image, covered by something other than an opaque rectangle or
+  picture (a curved, outlined, rotated, or see-through shape), or covered late on a page with very
+  many drawing operations, and text inside the outline box of a curved clipping shape but outside the
+  shape itself;
+- text drawn with a blend mode other than Normal, such as white text under the Multiply blend mode,
+  which looks exactly like white text on a white page, or black text under Lighten, Screen,
+  Difference, Exclusion, or Color Dodge, whose color is not compared with what lies behind it at all;
 - a figure's alternate description (`/Alt`) and the document's declared title (`/Title`), which are
   written as declared, as described above.
 
@@ -699,7 +720,8 @@ A PDF JPEG the image decoder can neither copy out nor decode — a JPEG coding o
 progressive (for example arithmetic-coded, 12-bit, or lossless), which typical viewers cannot open
 either, or one drawn through a color space the decoder does not support — is not written, because
 its stored file would not show what the page draws; a note names the reason. An image that cannot be
-decoded at all (for example JBIG2) is not written either; a note names its encoding and the reason.
+decoded at all (for example damaged data, or a JBIG2 halftone region) is not written either; a note names its
+encoding and the reason. JBIG2 images, common in scanned black-and-white pages, are decoded to PNG.
 
 The distinction matters if you need an extracted image to stand for the original: only a
 `passthrough` image is byte-for-byte what the document contained, and a `rewrappedToPng` image

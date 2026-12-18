@@ -35,7 +35,7 @@ sections:
             title: >-
               CanvasNet.Pdf shall decode one embedded image listed by PdfKit to a PNG of the image the
               page draws, with its masks applied, for Flate samples, JPEG 2000, CMYK and YCCK JPEG data,
-              and CCITT Group 3 (one- and two-dimensional) and Group 4 data.
+              CCITT Group 3 (one- and two-dimensional) and Group 4 data, and JBIG2 data.
             justification: |
               DemaConsulting.DocDown.Pdf's embedded-image capability is delivered through
               `PdfImageDecoder.Decode`: every image that is not passed through or rewrapped reaches a
@@ -53,7 +53,11 @@ sections:
               - PdfImageExtractor_Extract_CcittGroup3Image_DecodesToPng
               - PdfImageExtractor_Extract_CcittGroup3TwoDimensionalImage_DecodesToPng
               - PdfImageExtractor_Extract_CcittGroup4Image_DecodesToPng
+              - PdfImageExtractor_Extract_Jbig2Image_DecodesToPng
+              - PdfImageExtractor_Extract_Jbig2ImageWithGlobalsTextOrRefinement_DecodesToKnownPage
               - DocDownPdf_Extract_CmykJpeg_IsDecodedToPngWithoutNote
+              - DocDownPdf_Extract_Jbig2Image_IsDecodedToPngWithoutNote
+              - DocDownPdf_Extract_Jbig2ImageWithGlobalsTextOrRefinement_IsDecodedToKnownPage
 
           - id: DocDown-OTS-CanvasNetPdf-JpegPassthrough
             title: >-

@@ -242,6 +242,21 @@ sections:
               - PdfImageExtractor_AddImage_JpxImage_SetsDecodedToPngTransformHint
               - PdfImageExtractor_Extract_Jpeg2000Image_WritesPngWithoutNote
 
+          - id: DocDownPdf-PdfImageExtractor-DecodesJbig2ToPng
+            title: >-
+              PdfImageExtractor shall decode an image stored as JBIG2 data to a PNG and report it as
+              decoded, with no note.
+            justification: |
+              A JBIG2 stream is an embedded segment sequence with no container, so no viewer or image
+              library can open it as stored; scanned black-and-white pages are commonly stored this way.
+              Decoding it to PNG delivers the page's pixels in a format every consumer can read, and
+              reporting the write as a decode keeps the provenance record truthful.
+            children:
+              - DocDown-OTS-CanvasNetPdf-ImageDecoding
+            tests:
+              - PdfImageExtractor_Extract_Jbig2Image_DecodesToPng
+              - PdfImageExtractor_Extract_Jbig2ImageWithGlobalsTextOrRefinement_DecodesToKnownPage
+
           - id: DocDownPdf-PdfImageExtractor-ReportsUndecodableJpeg
             title: >-
               PdfImageExtractor shall not write, and shall report as undecodable with the decoder's

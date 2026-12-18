@@ -627,10 +627,14 @@ public class PdfImageExtractorTests
     /// <summary>
     ///     Proves an undecodable image is counted and named rather than dropped.
     /// </summary>
+    /// <remarks>
+    ///     The JBIG2 image's data is malformed, so the decoder, which reads JBIG2, reports it as
+    ///     invalid image data; its reason is quoted after the encoding, whatever its wording.
+    /// </remarks>
     [Fact]
     public async Task PdfImageExtractor_Extract_UndecodableEncoding_ReportsPlainNoteAndWritesNothingForIt()
     {
-        // Arrange: a document with one decodable JPEG and one JBIG2 image
+        // Arrange: a document with one decodable JPEG and one malformed JBIG2 image
         var sink = new RecordingSink();
 
         // Act: extract its images
@@ -643,9 +647,93 @@ public class PdfImageExtractorTests
 
         // Assert: the note names the encoding, the decoder's reason, the count, and the consequence
         var note = SingleNoteMessage(sink);
-        Assert.Contains("JBIG2Decode (JBIG2Decode is not supported): 1", note, StringComparison.Ordinal);
+        Assert.Contains("JBIG2Decode (", note, StringComparison.Ordinal);
+        Assert.Contains("): 1", note, StringComparison.Ordinal);
         Assert.Contains("1 of 2", note, StringComparison.Ordinal);
         Assert.Contains("were not written", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a JBIG2 image is decoded to a PNG with its pixels, labeled as decoded, with no note.
+    /// </summary>
+    /// <remarks>
+    ///     The image is an 8 by 8 MMR-coded generic region whose four left columns are black, so the
+    ///     PNG must be dark on the left and light on the right, as the page draws it.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_Jbig2Image_DecodesToPng()
+    {
+        // Arrange: a document with one JPEG and one JBIG2 image
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(PdfFixtures.WithJbig2Image(), sink);
+
+        // Assert: both images reached the output, and nothing needed a note
+        Assert.Equal(2, result.Found);
+        Assert.Equal(2, result.Written);
+        Assert.Equal(2, sink.Images.Count);
+        Assert.Empty(sink.Notes);
+
+        // Assert: the JBIG2 image is a PNG, labeled as decoded, with the region's size
+        var recorded = sink.Images[1];
+        Assert.Equal("image/png", recorded.Hint.MediaType);
+        Assert.Equal(ImageTransform.DecodedToPng, recorded.Hint.Transform);
+        Assert.Equal(8, recorded.Hint.WidthPx);
+        Assert.Equal(8, recorded.Hint.HeightPx);
+
+        // Assert: and its pixels are the region's, black on the left and white on the right
+        using var surface = PngCodec.Load(new MemoryStream(recorded.Content));
+        for (var y = 0; y < 8; y++)
+        {
+            for (var x = 0; x < 8; x++)
+            {
+                var pixel = surface[x, y];
+                var black = PdfFixtures.Jbig2IsBlackAt(x, y);
+                Assert.True(black ? pixel.R < 64 : pixel.R > 191, $"pixel ({x}, {y}) is {pixel.R}, expected {(black ? "black" : "white")}");
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Proves JBIG2 images coded with shared <c>/JBIG2Globals</c> segments, a symbol dictionary and
+    ///     text region, and a refinement region are each decoded to a PNG of exactly the page the
+    ///     independent decoders produced, labeled as decoded, with no note.
+    /// </summary>
+    /// <param name="vector">The name of the known-answer vector (see <see cref="PdfFixtures.Jbig2Vectors"/>).</param>
+    /// <remarks>
+    ///     The vectors are CanvasNet's known-answer fixtures, whose expected pages were decoded by
+    ///     pdf.js, poppler, and PDFium; the PNG's pixels are packed as those pages were and compared by
+    ///     size, black-pixel count, and digest.
+    /// </remarks>
+    [Theory]
+    [InlineData("globals")]
+    [InlineData("text-global-dictionary")]
+    [InlineData("refine-region-page-t0")]
+    public async Task PdfImageExtractor_Extract_Jbig2ImageWithGlobalsTextOrRefinement_DecodesToKnownPage(string vector)
+    {
+        // Arrange: a document with the vector's one JBIG2 image, and the page it must decode to
+        var sink = new RecordingSink();
+        var expected = PdfFixtures.Jbig2Vectors[vector];
+
+        // Act: extract its images
+        var result = await ExtractAsync(PdfFixtures.WithJbig2Vector(vector), sink);
+
+        // Assert: the image reached the output as a PNG, labeled as decoded, with no note
+        Assert.Equal(1, result.Found);
+        Assert.Equal(1, result.Written);
+        Assert.Empty(sink.Notes);
+        var recorded = Assert.Single(sink.Images);
+        Assert.Equal("image/png", recorded.Hint.MediaType);
+        Assert.Equal(ImageTransform.DecodedToPng, recorded.Hint.Transform);
+        Assert.Equal(expected.Width, recorded.Hint.WidthPx);
+        Assert.Equal(expected.Height, recorded.Hint.HeightPx);
+
+        // Assert: its pixels are exactly the expected page
+        var page = PdfFixtures.DescribeBlackAndWhitePng(recorded.Content);
+        Assert.Equal((expected.Width, expected.Height), (page.Width, page.Height));
+        Assert.Equal(expected.BlackPixels, page.BlackPixels);
+        Assert.Equal(expected.PackedRowsSha256, page.PackedRowsSha256);
     }
 
     /// <summary>

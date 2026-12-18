@@ -22,7 +22,7 @@ namespace DemaConsulting.DocDown.Pdf.Tests;
 ///     <para>
 ///         An incomplete step is treated as the common case, not the exception. A PDF extractor that
 ///         ships no renderer records a note on every page-rendering request; a scanned document has
-///         no text to find; a JBIG2 image cannot be decoded; a
+///         no text to find; a malformed JBIG2 image cannot be decoded; a
 ///         truncated file yields only the pages its repair recovered. Most rows below therefore
 ///         assert an honest, explained outcome rather than a clean success — which is what the
 ///         library promises.
@@ -144,6 +144,237 @@ public class DocDownPdfTests
             .ToList();
         Assert.All(positions, position => Assert.True(position >= 0, "a column line is missing from content.md"));
         Assert.Equal(positions.Order().ToList(), positions);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a tagged PDF's declared headings are written at their declared level and counted.
+    /// </summary>
+    /// <remarks>
+    ///     The structure is authoritative on a tagged page: the <c>H1</c> element is level one, the
+    ///     unnumbered <c>H</c> element level two, and the <c>P</c> element a paragraph.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_TaggedHeadings_WritesDeclaredLevels()
+    {
+        // Arrange: a tagged page carrying an H1, an unnumbered H, and a P element
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "tagged.pdf", PdfFixtures.WithTaggedHeadings());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: both declared headings are written at their level, and the paragraph stays a paragraph
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains("\n# Introduction\n", content, StringComparison.Ordinal);
+        Assert.Contains("\n## Background\n", content, StringComparison.Ordinal);
+        Assert.Contains("\nThe quick brown fox jumps over the lazy dog.\n", content, StringComparison.Ordinal);
+
+        // Assert: the inventory counts the two declared headings
+        using var manifest = await ReadManifestAsync(scratch);
+        var headings = manifest.RootElement.GetProperty("contentFeatures").EnumerateArray()
+            .Single(feature => feature.GetProperty("label").GetString() == "headings");
+        Assert.Equal(2, headings.GetProperty("count").GetInt32());
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves an untagged PDF with a large bold title and bold section headings is written with
+    ///     the inferred markdown headings, its body text kept as paragraphs, and the headings counted.
+    /// </summary>
+    /// <remarks>
+    ///     An untagged PDF declares no headings, so the outline in content.md comes from the font
+    ///     statistics of the page: the title at level one and the section headings at level two,
+    ///     below the document's own title heading. The body text, a bold run-in label included, is
+    ///     never promoted.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_UntaggedHeadings_WritesInferredHeadingsAndKeepsBodyText()
+    {
+        // Arrange: an untagged page with a 24-point bold title, 16-point bold sections, and body text
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "headings.pdf", PdfFidelityFixtures.WithUntaggedHeadings());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the inferred headings are markdown headings at their ranked levels
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains($"\n# {PdfFidelityFixtures.UntaggedTitle}\n", content, StringComparison.Ordinal);
+        Assert.All(PdfFidelityFixtures.UntaggedSectionHeadings, heading =>
+            Assert.Contains($"\n## {heading}\n", content, StringComparison.Ordinal));
+
+        // Assert: the body text is written as plain paragraphs
+        var lines = content.Split('\n');
+        Assert.All(PdfFidelityFixtures.UntaggedBodyParagraphs, paragraph => Assert.Contains(paragraph, lines));
+
+        // Assert: the inventory counts the three inferred headings and the three body paragraphs
+        using var manifest = await ReadManifestAsync(scratch);
+        var features = manifest.RootElement.GetProperty("contentFeatures").EnumerateArray()
+            .ToDictionary(
+                feature => feature.GetProperty("label").GetString()!,
+                feature => feature.GetProperty("count").GetInt32(),
+                StringComparer.Ordinal);
+        Assert.Equal(3, features["headings"]);
+        Assert.Equal(3, features["paragraphs"]);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a tagged PDF whose short 24-point bold line is tagged as a paragraph writes it as a
+    ///     paragraph, keeps the heading it declares in the body style, and counts only that heading.
+    /// </summary>
+    /// <remarks>
+    ///     The structure is authoritative on a tagged page, so the font statistics that would make the
+    ///     large line a heading on an untagged page add no heading here.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_TaggedLargeBoldParagraph_KeepsDeclaredHeadingsOnly()
+    {
+        // Arrange: a tagged page with an H1 in the body style and a 24-point bold line tagged P
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "tagged-large.pdf", PdfFidelityFixtures.WithLargeBoldParagraph(tagged: true));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the declared heading is level one and the large line a plain paragraph
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains($"\n# {PdfFidelityFixtures.DeclaredBodyStyleHeading}\n", content, StringComparison.Ordinal);
+        Assert.Contains($"\n{PdfFidelityFixtures.LargeBoldParagraph}\n", content, StringComparison.Ordinal);
+        Assert.DoesNotContain($"# {PdfFidelityFixtures.LargeBoldParagraph}", content, StringComparison.Ordinal);
+
+        // Assert: the inventory counts the one declared heading and three paragraphs
+        using var manifest = await ReadManifestAsync(scratch);
+        var features = manifest.RootElement.GetProperty("contentFeatures").EnumerateArray()
+            .ToDictionary(
+                feature => feature.GetProperty("label").GetString()!,
+                feature => feature.GetProperty("count").GetInt32(),
+                StringComparer.Ordinal);
+        Assert.Equal(1, features["headings"]);
+        Assert.Equal(3, features["paragraphs"]);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a standalone bold line at the body size, followed by regular body text on an
+    ///     untagged PDF, is written and counted as a heading over regular body text, and stays a
+    ///     paragraph when the body text is itself mostly bold.
+    /// </summary>
+    /// <param name="boldBody">Whether the body paragraphs around the line are set bold.</param>
+    /// <param name="headings">The number of headings the inventory must count.</param>
+    /// <remarks>
+    ///     The line is no larger than the body text, so only its weight can make it a heading, and
+    ///     weight sets it apart only from regular body text.
+    /// </remarks>
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task DocDownPdf_Extract_BoldBodySizeLine_IsHeadingOnlyOverRegularBody(bool boldBody, int headings)
+    {
+        // Arrange: the untagged page with the bold line, over regular or bold body paragraphs
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "bold-line.pdf", PdfFidelityFixtures.WithBoldBodySizeLine(boldBody));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the bold line is a heading over regular body text and a paragraph over bold body text
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        var lines = content.Split('\n');
+        Assert.Contains(boldBody ? PdfFidelityFixtures.BoldBodySizeLine : $"# {PdfFidelityFixtures.BoldBodySizeLine}", lines);
+        Assert.All(PdfFidelityFixtures.BoldBodySizeLineParagraphs, paragraph => Assert.Contains(paragraph, lines));
+
+        // Assert: the inventory counts the inferred heading only over regular body text
+        using var manifest = await ReadManifestAsync(scratch);
+        var count = manifest.RootElement.GetProperty("contentFeatures").EnumerateArray()
+            .Single(feature => feature.GetProperty("label").GetString() == "headings");
+        Assert.Equal(headings, count.GetProperty("count").GetInt32());
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a tagged PDF whose heading is declared deeper than markdown's six levels writes it
+    ///     at level six and counts it.
+    /// </summary>
+    /// <remarks>
+    ///     The page tags an <c>H1</c>, an <c>H7</c> in the PDF 2.0 structure namespace, and a
+    ///     paragraph. The deep heading is clamped rather than dropped or demoted to a paragraph.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_TaggedHeadingDeeperThanSix_WritesLevelSix()
+    {
+        // Arrange: a tagged page with an H1, an H7, and a P element
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "deep.pdf", PdfFidelityFixtures.WithDeepTaggedHeading());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the H7 heading is written at level six and nothing deeper is written
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains($"\n###### {PdfFidelityFixtures.DeepHeading}\n", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("#######", content, StringComparison.Ordinal);
+
+        // Assert: the inventory counts the two declared headings
+        using var manifest = await ReadManifestAsync(scratch);
+        var headings = manifest.RootElement.GetProperty("contentFeatures").EnumerateArray()
+            .Single(feature => feature.GetProperty("label").GetString() == "headings");
+        Assert.Equal(2, headings.GetProperty("count").GetInt32());
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves hidden text cannot turn visible body text into headings: a PDF whose visible lines
+    ///     are all in the body style, over forty lines of white 4-point filler, is written with no
+    ///     heading, and the filler is quoted in no artifact or file name.
+    /// </summary>
+    /// <remarks>
+    ///     The filler lowers the body size PdfKit infers headings against, which would make the short
+    ///     12-point body lines headings; DocDown confirms an inferred heading against the body size of
+    ///     the visible letters, so they stay paragraphs.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_HiddenFillerUnderBodyText_WritesNoHeadingAndQuotesFillerNowhere()
+    {
+        // Arrange: the untagged filler page
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "filler.pdf", PdfFidelityFixtures.WithHiddenFillerUnderBodyText());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: every visible line is a plain paragraph
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        var lines = content.Split('\n');
+        Assert.All(PdfFidelityFixtures.FillerShortBodyLines, line => Assert.Contains(line, lines));
+        Assert.Contains(PdfFidelityFixtures.FillerBodyParagraph, lines);
+
+        // Assert: no heading is counted, the document title is the only heading line, and the filler appears nowhere
+        Assert.Single(lines, line => line.StartsWith('#'));
+        using var manifest = await ReadManifestAsync(scratch);
+        var headings = manifest.RootElement.GetProperty("contentFeatures").EnumerateArray()
+            .Single(feature => feature.GetProperty("label").GetString() == "headings");
+        Assert.Equal(0, headings.GetProperty("count").GetInt32());
+        await AssertQuotedNowhereAsync(scratch, result, PdfFidelityFixtures.HiddenFillerToken);
         ContractAssert.LayoutPresent(scratch);
     }
 
@@ -366,7 +597,7 @@ public class DocDownPdfTests
     [Fact]
     public async Task DocDownPdf_Extract_UndecodableImage_ReportsPlainNoteNamingEncoding()
     {
-        // Arrange: a document holding one decodable JPEG and one JBIG2 image
+        // Arrange: a document holding one decodable JPEG and one malformed JBIG2 image
         using var temp = new TempScratch();
         var engine = BuildEngine();
         var input = WriteFixture(temp, "mixed.pdf", PdfFixtures.WithUndecodableImage());
@@ -379,7 +610,8 @@ public class DocDownPdfTests
         Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
         Assert.Single(Directory.GetFiles(Path.Join(scratch, "images")));
         var note = Assert.Single(result.Notes).Message;
-        Assert.Contains("JBIG2Decode (JBIG2Decode is not supported): 1", note, StringComparison.Ordinal);
+        Assert.Contains("JBIG2Decode (", note, StringComparison.Ordinal);
+        Assert.Contains("): 1", note, StringComparison.Ordinal);
         Assert.Contains("1 of 2", note, StringComparison.Ordinal);
         Assert.Contains("were not written", note, StringComparison.Ordinal);
 
@@ -389,6 +621,87 @@ public class DocDownPdfTests
         Assert.Equal(note, Assert.Single(manifest.RootElement.GetProperty("notes").EnumerateArray()).GetString());
         var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
         Assert.Contains("1 of 2", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a JBIG2 image is decoded to a PNG, labeled as decoded, with no note.
+    /// </summary>
+    /// <remarks>
+    ///     A JBIG2 stream is an embedded segment with no container no viewer can open, so a decodable
+    ///     one is delivered as a PNG every consumer can read, and the manifest says it was decoded.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_Jbig2Image_IsDecodedToPngWithoutNote()
+    {
+        // Arrange: a document holding one JPEG and one MMR-coded JBIG2 image
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "jbig2.pdf", PdfFixtures.WithJbig2Image());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: both images are on disk — the JPEG as .jpg, the JBIG2 image as .png
+        var images = Directory.GetFiles(Path.Join(scratch, "images")).Order(StringComparer.Ordinal).ToList();
+        Assert.Equal(2, images.Count);
+        Assert.Single(images, path => path.EndsWith(".jpg", StringComparison.Ordinal));
+        Assert.Single(images, path => path.EndsWith(".png", StringComparison.Ordinal));
+
+        // Assert: the manifest calls it a PNG and states it was decoded
+        using var manifest = await ReadManifestAsync(scratch);
+        var entry = Assert.Single(manifest.RootElement.GetProperty("images").EnumerateArray().ToList(),
+            candidate => candidate.GetProperty("path").GetString()!.EndsWith(".png", StringComparison.Ordinal));
+        Assert.Equal("image/png", entry.GetProperty("mediaType").GetString());
+        Assert.Equal("decodedToPng", entry.GetProperty("transform").GetString());
+
+        // Assert: the run stays produced with no note because the image was written successfully
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Empty(result.Notes);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves JBIG2 images coded with shared <c>/JBIG2Globals</c> segments, a symbol dictionary and
+    ///     text region, and a refinement region are each written as a PNG of exactly the expected
+    ///     page, labeled as decoded, with no note.
+    /// </summary>
+    /// <param name="vector">The name of the known-answer vector (see <see cref="PdfFixtures.Jbig2Vectors"/>).</param>
+    /// <remarks>
+    ///     Scanned documents commonly code their pages as text regions over a symbol dictionary shared
+    ///     through <c>/JBIG2Globals</c>; the expected pages were decoded by independent decoders.
+    /// </remarks>
+    [Theory]
+    [InlineData("globals")]
+    [InlineData("text-global-dictionary")]
+    [InlineData("refine-region-page-t0")]
+    public async Task DocDownPdf_Extract_Jbig2ImageWithGlobalsTextOrRefinement_IsDecodedToKnownPage(string vector)
+    {
+        // Arrange: a document holding the vector's one JBIG2 image, and the page it must decode to
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "jbig2.pdf", PdfFixtures.WithJbig2Vector(vector));
+        var scratch = Path.Join(temp.Path, "out");
+        var expected = PdfFixtures.Jbig2Vectors[vector];
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the one image is on disk as a PNG whose pixels are exactly the expected page
+        var image = Assert.Single(Directory.GetFiles(Path.Join(scratch, "images")));
+        Assert.EndsWith(".png", image, StringComparison.Ordinal);
+        var page = PdfFixtures.DescribeBlackAndWhitePng(await File.ReadAllBytesAsync(image, Ct));
+        Assert.Equal((expected.Width, expected.Height), (page.Width, page.Height));
+        Assert.Equal(expected.BlackPixels, page.BlackPixels);
+        Assert.Equal(expected.PackedRowsSha256, page.PackedRowsSha256);
+
+        // Assert: the manifest states it was decoded, and the run is produced with no note
+        using var manifest = await ReadManifestAsync(scratch);
+        var entry = Assert.Single(manifest.RootElement.GetProperty("images").EnumerateArray().ToList());
+        Assert.Equal("decodedToPng", entry.GetProperty("transform").GetString());
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Empty(result.Notes);
         ContractAssert.LayoutPresent(scratch);
     }
 
@@ -820,6 +1133,102 @@ public class DocDownPdfTests
         // Assert: the unreadable line is counted as too small to read
         var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
         Assert.Matches(@"\d+ hidden characters omitted \(too small to read: \d+; page 1\)", summary);
+    }
+
+    /// <summary>
+    ///     Proves text hidden in the ways PdfKit's detection once missed is quoted in no artifact,
+    ///     names no file, and is counted in the content inventory.
+    /// </summary>
+    /// <param name="scenario">The reproduction to extract.</param>
+    /// <remarks>
+    ///     The reproductions are white text inside a white hairline box and inside a ruled table cell,
+    ///     white in a Lab color space, at tint 0 of a spot color, at tint 0 of every colorant of a
+    ///     DeviceN color, and in an ICC-based color space, gray of 0.97 and of 0.95 on white, a Type 3
+    ///     font and embedded TrueType and CFF fonts whose glyphs draw nothing, an invisible text layer over
+    ///     a page image half covered by a later white fill or by a later opaque image, and
+    ///     twelve-point text squeezed to 10 and 20 percent of its width. Each payload's token must
+    ///     appear in no file content, file name, or note.
+    /// </remarks>
+    [Theory]
+    [InlineData("hairline-box")]
+    [InlineData("ruled-cell")]
+    [InlineData("lab")]
+    [InlineData("separation")]
+    [InlineData("device-n")]
+    [InlineData("icc-based")]
+    [InlineData("gray-97")]
+    [InlineData("gray-95")]
+    [InlineData("type3")]
+    [InlineData("truetype-empty")]
+    [InlineData("cff-empty")]
+    [InlineData("partial-cover")]
+    [InlineData("image-cover")]
+    [InlineData("squeeze-10")]
+    [InlineData("squeeze-20")]
+    public async Task DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact(string scenario)
+    {
+        // Arrange: the reproduction and the distinctive token of its payload
+        var (bytes, token) = scenario switch
+        {
+            "hairline-box" => (PdfDetectionFixtures.WithWhiteTextInHairlineBox(), "kestrel"),
+            "ruled-cell" => (PdfDetectionFixtures.WithWhiteTextInRuledTableCell(), "manatee"),
+            "lab" => (PdfDetectionFixtures.WithLabWhiteText(), "tapir"),
+            "separation" => (PdfDetectionFixtures.WithSeparationTintZeroText(), "ibex"),
+            "device-n" => (PdfDetectionFixtures.WithDeviceNTintZeroText(), "koala"),
+            "icc-based" => (PdfDetectionFixtures.WithIccBasedWhiteText(), "narwhal"),
+            "gray-97" => (PdfDetectionFixtures.WithGrayText(0.97), "lemur"),
+            "gray-95" => (PdfDetectionFixtures.WithGrayText(0.95), "lemur"),
+            "type3" => (PdfDetectionFixtures.WithType3GlyphsThatDrawNothing(), "dingo"),
+            "truetype-empty" => (PdfDetectionFixtures.WithEmbeddedTrueTypeEmptyGlyphs(), "ocelot"),
+            "cff-empty" => (PdfDetectionFixtures.WithEmbeddedCffEmptyGlyphs(), "marmot"),
+            "partial-cover" => (PdfDetectionFixtures.WithOcrLayerOverPartlyCoveredPageImage(), "jackal"),
+            "image-cover" => (PdfDetectionFixtures.WithOcrLayerOverImageCoveredPageImage(), "gecko"),
+            "squeeze-10" => (PdfDetectionFixtures.WithSqueezedText(10), PdfDetectionFixtures.SqueezedToken),
+            _ => (PdfDetectionFixtures.WithSqueezedText(20), PdfDetectionFixtures.SqueezedToken)
+        };
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "detection.pdf", bytes);
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the token appears in no file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        await AssertQuotedNowhereAsync(scratch, result, token);
+
+        // Assert: the payload is counted as hidden characters omitted, and no page keeps OCR text
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Matches(@"[1-9]\d* hidden characters omitted \(", summary);
+        Assert.DoesNotContain("OCR-layer text", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves light but readable gray text, as light as 0.94 gray on white, is written to
+    ///     content.md and not counted as hidden.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_LightGrayText_IsKept()
+    {
+        // Arrange: three lines in 0.65, 0.85, and 0.94 gray
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "light-gray.pdf", PdfDetectionFixtures.WithLightGrayText());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: every gray line is in content.md, and nothing was left out as hidden
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.All(PdfDetectionFixtures.LightGrayLines.Values, line =>
+            Assert.Contains(line, content, StringComparison.Ordinal));
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains("0 hidden characters omitted", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
     }
 
     /// <summary>
@@ -1281,6 +1690,37 @@ public class DocDownPdfTests
         Assert.Empty(result.Notes);
         var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
         Assert.Contains("8 hidden characters omitted (same color as the background: 8; page 1)", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a paragraph holding a glyph whose ToUnicode text is a sentence reaches content.md
+    ///     cleaned exactly as any other paragraph, with that glyph left out, counted, and quoted in no
+    ///     artifact.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_LineEndHyphensWithOverlongGlyph_CleansTextAndOmitsGlyph()
+    {
+        // Arrange: the hyphenated paragraph with an over-long glyph, a ligature glyph, and a combining accent
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "hyphens-overlong.pdf", PdfFidelityFixtures.WithLineEndHyphensAndOverlongGlyph());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: content.md holds the cleaned paragraph without the glyph's sentence
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfFidelityFixtures.HyphenatedParagraphWithOverlongGlyph + "\n", content, StringComparison.Ordinal);
+        Assert.DoesNotContain('\uFB01', content);
+        Assert.DoesNotContain('\u0301', content);
+
+        // Assert: the glyph is counted, quoted nowhere, and no note is recorded
+        Assert.Empty(result.Notes);
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains("1 hidden character omitted (glyph text longer than the glyph: 1; page 1)", summary, StringComparison.Ordinal);
+        await AssertQuotedNowhereAsync(scratch, result, "COMPROMISED");
         ContractAssert.LayoutPresent(scratch);
     }
 

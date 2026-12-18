@@ -24,7 +24,8 @@ The system is flat: it has no subsystems. Seven units divide the work.
   propagate to Core, which converts them to `ExtractionOutcome.Unreadable`; an unreadable document
   information dictionary costs only the metadata and is noted.
 - **PdfTextExtractor** turns PdfKit's layout analysis into markdown in reading order: the headings a
-  tagged document declares, paragraphs joined across a column break (never across a page break),
+  tagged document declares (or, on an untagged page, the headings PdfKit infers from its font
+  statistics), paragraphs joined across a column break (never across a page break),
   tables and lists through PdfRegionWriter, and image links placed at the figure that drew them. It
   leaves hidden text (except the OCR layer of a page shaped like a scan) and page decorations out,
   expands ligatures, removes line-end hyphenation, normalizes to NFC, emits page markers, and counts
@@ -102,7 +103,8 @@ Additional interface constraints:
   lossless export of a PNG-compatible image's stored data into a PNG file, the stable issue codes, and
   the text normalizer. See *PdfKit.Core* in the OTS integration design.
 - **PdfKit.Layout** (OTS) - word, block, and reading-order analysis, the heading levels of tagged
-  structure, hidden-text marks, page content kinds, tagged and detected tables and lists and the regions
+  structure and those inferred from the font statistics of an untagged page, hidden-text marks, page content kinds,
+  tagged and detected tables and lists and the regions
   nested in them, figures with their captions and alternate descriptions, page decorations, paragraph
   continuations, cleaned block text, page statistics, and analysis issues. See
   *PdfKit.Layout* in the OTS integration design.
@@ -140,8 +142,10 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   note.
 - **Truncation disclosure.** PdfKit's layout analysis bounds the letters it reads per page; a page
   it cut short keeps the text found before the limit and is named in a plain note.
-- **Hidden-text containment.** Text a reader cannot see (white on white, clipped away, in a layer
-  that is off, drawn invisibly, and the like) is a known way to plant content a human never sees. It is
+- **Hidden-text containment.** Text a reader cannot see (white on white, also inside a stroked box or a ruled
+  table cell and in Lab, spot, and other convertible color spaces, too faint against its background, clipped away,
+  in a layer that is off, drawn invisibly, drawn with a glyph that paints nothing, and the like) is a known way to
+  plant content a human never sees. It is
   left out word by word wherever it occurs — paragraphs, table cells, table captions, list items, and
   figure captions — counted by reason in the content inventory, and quoted nowhere: not in
   `content.md`, not in an image's link text, file name, or manifest description, not in a note
@@ -162,24 +166,37 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
 - **Readable size only.** Text drawn smaller than 3 points (`MinimumLegibleSize`) is left out and counted as too
   small to read, measured both across the baseline (PdfKit's minimum visible size) and along it: the glyph box's
   drawn advance divided by the font's width at size 1, so text squeezed to a hairline by horizontal scaling (`Tz`) or
-  the text matrix, which keeps its full height, is caught too. Footnotes and fine print are well above the limit.
+  the text matrix, which keeps its full height, is caught too. PdfKit's own width rule flags a glyph only when its
+  advance is below a quarter of the minimum, which lets twelve-point text at 10 or 20 percent horizontal scaling
+  through, so DocDown's along-baseline check stays. Footnotes and fine print are well above the limit.
+- **Readable contrast only.** Text whose WCAG contrast ratio with its background is below 1.12
+  (`MinimumLegibleContrast`) is left out and counted as too faint against the background. On white that is gray
+  lighter than about 0.949, which a reader sees at most as a faint tint; 0.94 gray, light watermarks, and 0.60 to 0.70
+  gray de-emphasized text are kept.
 - **Hidden-text detection limits (residual risk).** Hidden-text detection is a best-effort defense, and `content.md`
   must be treated as untrusted input. Detection works from the content alone, nothing is rasterized, and most of it
-  is PdfKit's, so these cases still reach the output with no hidden characters counted: text whose color is near but
-  not within the tolerance of its background (low contrast); white text inside a shape that is only stroked, such as
-  an outlined box or the borders of a ruled table, and text in a Lab, Separation, or DeviceN color space; fonts whose
-  glyphs draw nothing or something other than their mapped text (a Type 3 font whose glyphs paint nothing, or a
-  crafted ToUnicode map within the length limit); and a scanned page's cover image that later content partly covers,
-  which still counts as covering the page, so its invisible OCR layer is kept. The figure `/Alt` and document `/Title`
-  risks below are accepted. Closing the detection gaps is tracked with the PDF library.
+  is PdfKit's, so these cases still reach the output with no hidden characters counted: text over a background that
+  is not an opaque solid fill covering the whole glyph (an image, a shading, a pattern, or a translucent or partial
+  fill), whose color and contrast are not judged; text that a stroked line (a box border, a rule, or a hairline)
+  passes through or under, whose background is not judged either, so white text crossed by white hairlines, or the
+  letter a white box border runs through, is written; text at or above the contrast threshold that is still hard to
+  read; glyphs that draw nothing in a font PdfKit does not examine (standard 14, Type 1, or not embedded), and glyphs
+  that draw something other than their mapped text within the length limit; and text, or part of a scanned page's
+  image, covered only by later paint that is not an opaque axis-aligned rectangle or image, covered after the first
+  4,096 paints of a page, or outside a non-rectangular clip but inside its bounding box. Text drawn with any blend
+  mode other than Normal (`/BM`) is not judged for color or contrast at all, so white text under `/BM /Multiply`,
+  which looks exactly like plain white on white, or black text under Lighten, Screen, Difference, Exclusion, or
+  ColorDodge, is written. The figure `/Alt` and document `/Title` risks below are accepted. Closing the detection
+  gaps is tracked with the PDF library.
 - **OCR-layer exception, narrowed.** PdfKit classifies a page as an OCR layer when at least half of its
   letters are invisible, which needs no image: a planted instruction beside one visible line satisfies
   it. Invisible text is therefore kept only when every condition holds: PdfKit classifies the page as
   an OCR layer; the visible part of one image the page draws covers at least 80 percent of the displayed page
   (`OcrPageMinImageCoverage`), measured from PdfKit.Core's image listing because PdfKit.Layout sets a
   page-sized image apart as a background rather than a figure (an image PdfKit marks hidden does not count, and a
-  visible one counts only for its bounds on the page weighted by the share of it inside the clip, so a page-sized
-  image clipped to a dot covers almost nothing); and the page's visible letters are fewer
+  visible one counts only for its bounds on the page weighted by the share of it inside the clip and not covered by
+  later opaque paint, so a page-sized image clipped to a dot covers almost nothing, and one half painted over by a
+  later white fill covers half the page); and the page's visible letters are fewer
   than 20 (`OcrPageVisibleLetterAllowance`) or at most 5 percent of its letters
   (`OcrPageMaxVisibleLetterShare`). Even then only a word whose sole hidden reason is the invisible
   rendering mode is kept; text hidden for any further reason is omitted and counted. The kept pages and
@@ -243,10 +260,16 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   states that plainly.
 - **Reading order over paint order.** A page's raw letters are not an acceptable output because they
   follow content-stream paint order rather than human reading order.
-- **Declared headings only.** Headings come from the levels a tagged document declares; an untagged
-  page yields paragraphs only, never a heading guessed from appearance. PdfKit exposes no heading
-  level or flag for a page laid out from geometry (only raw font statistics), so this behavior is
-  kept as it was.
+- **Declared headings first, inferred headings conservatively.** Headings come from the levels a tagged
+  document declares, and the structure always wins. An untagged page declares none, so its headings
+  come from the levels PdfKit infers from the font statistics: a short line set clearly larger than
+  the body text, or a bold body-sized line that introduces regular text, ranked by size and weight
+  across the selected pages. PdfKit counts hidden letters toward the body size, so hidden filler in a
+  small size would make visible body text look like headings; an inferred level is therefore kept
+  only when the block also stands out from the body size of the visible letters alone, by PdfKit's
+  own two rules (at least 1.15 times that size, or bold at that size over regular body text). Every
+  level is clamped to markdown's six, and body text, a bold run-in label included, is never promoted,
+  whatever hidden text the page carries; a missed heading is preferred to a false one.
 - **The visible page, not page furniture.** `content.md` carries the text a reader sees: hidden text
   and page decorations (running headers, footers, page numbers, margin text, and `/Artifact` content)
   are left out and counted rather than written.

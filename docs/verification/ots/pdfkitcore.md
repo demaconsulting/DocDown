@@ -19,7 +19,10 @@ does not support (with a code that tells the two apart), and a repair it had to 
 content silently. It must also describe each problem it records with a kind, a severity, a stable code, and a page;
 report the drawing location, displayed bounds, and visibility of each image a page draws; expand ligatures and
 normalize text to NFC on request; and report each glyph's mapped text, size, drawn advance, and font width, marking a
-glyph below a requested minimum size as hidden.
+glyph below a requested minimum size as hidden. Its hidden-text detection must mark a glyph that matches its
+background in any convertible color space with no stroke taken as the background, one too faint against its
+background, and one whose glyph draws nothing; and an image's visible fraction must leave out the part later opaque
+paint covers.
 
 ### Verification Approach
 
@@ -68,10 +71,10 @@ declares no pages. Evidence for `DocDown-OTS-PdfKitCore`.
 
 Together these prove the parser lists every drawn image with its declared dimensions (8 by 8), its filter chain, and its
 stored data (the passed-through JPEG is byte-identical to the embedded source, and a CMYK JPEG listed with its
-`DeviceCMYK` dictionary is decoded through the document it came from); that an image with an encoding nothing can decode
-(JBIG2) is still listed — two found, one written — rather than dropped; and that an inline image written in the content
-stream (`BI` ... `ID` ... `EI`) is listed and its samples delivered, decoding to the known checkerboard. Evidence for
-`DocDown-OTS-PdfKitCore-ImageListing`.
+`DeviceCMYK` dictionary is decoded through the document it came from); that an image whose data cannot be decoded
+(malformed JBIG2 data) is still listed — two found, one written — rather than dropped; and that an inline image written
+in the content stream (`BI` ... `ID` ... `EI`) is listed and its samples delivered, decoding to the known checkerboard.
+Evidence for `DocDown-OTS-PdfKitCore-ImageListing`.
 
 #### Lossless image export
 
@@ -250,38 +253,64 @@ the figure's caption is found under the listed image's key and describes it. Evi
 `PdfTextExtractor_Extract_InvisibleTextOverClippedPageImage_OmitsIt`,
 `PdfTextExtractor_Extract_InvisibleTextOverTransparentPageImage_OmitsIt`,
 `PdfTextExtractor_Extract_InvisibleTextOverImageBeyondPageEdge_OmitsIt`,
-`DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt`
+`PdfTextExtractor_Extract_InvisibleTextOverPartlyCoveredPageImage_OmitsIt`,
+`PdfTextExtractor_Extract_InvisibleTextOverImageCoveredPageImage_OmitsIt`,
+`DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt`,
+`DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact`
 
 DocDown keeps a page's invisible text as an OCR layer only when the image listing reports one visible image whose
 visible part covers at least 80 percent of the displayed page. A full-page image under an invisible text layer is
 reported with bounds that cover the page, so its OCR layer is kept and counted, at the unit and system level; an image
 covering about half of the page is reported with bounds short of that, so the invisible text over it is left out. A
 page-sized image clipped to a one-point square is reported with a visible fraction near zero, a page-sized image
-painted with zero opacity is reported hidden, and an image twice the page's area extending beyond its edge is
-reported with bounds that cover only two thirds of the page, so the invisible text over each is left out. Evidence
-for `DocDown-OTS-PdfKitCore-ImageBounds`.
+painted with zero opacity is reported hidden, an image twice the page's area extending beyond its edge is
+reported with bounds that cover only two thirds of the page, and a page-sized image whose lower half a later opaque
+white fill or a later opaque image covers is reported visible with a visible fraction of about one half, so the
+invisible text over each is left out, at the unit and (for the half-covered images) system level. Evidence for
+`DocDown-OTS-PdfKitCore-ImageBounds`.
 
 #### Text normalization
 
-**Tests**: `PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansRebuiltText`,
-`DocDownPdf_Extract_LineEndHyphensWithHiddenWord_CleansTextAndOmitsHiddenWord`
+**Tests**: `PdfTextExtractor_Extract_OverlongGlyphWithLigatureAndHyphen_CleansRebuiltText`,
+`DocDownPdf_Extract_LineEndHyphensWithOverlongGlyph_CleansTextAndOmitsGlyph`
 
-A block that mixes a hidden word with visible ones is rebuilt by DocDown from its visible words and cleaned with
-PdfKit.Core's text normalizer. The rebuilt paragraph, drawn with a `fi` ligature glyph and a combining acute accent,
-reads `The first international café meeting with the non-English delegates was brief.` with neither the ligature nor
-the combining character left, at the unit and system level, so the normalizer expanded the ligature and composed the
-accent to NFC. Evidence for `DocDown-OTS-PdfKitCore-TextNormalization`.
+A block holding a glyph DocDown leaves out itself (a tilde whose ToUnicode text is a sentence) is rebuilt by DocDown
+from its words and cleaned with PdfKit.Core's text normalizer. The rebuilt paragraph, drawn with a `fi` ligature
+glyph and a combining acute accent, reads `The first international café meeting with the non-English delegates was
+brief.` with neither the ligature nor the combining character left, at the unit and system level, so the normalizer
+expanded the ligature and composed the accent to NFC. Evidence for `DocDown-OTS-PdfKitCore-TextNormalization`.
 
 #### Glyph text and metrics
 
 **Tests**: `PdfTextExtractor_Extract_GlyphTextLongerThanGlyph_OmitsItAndCountsIt`,
 `PdfTextExtractor_Extract_ThreeLetterLigatureGlyph_WritesItsLetters`,
 `PdfTextExtractor_Extract_TextTooSmallToRead_OmitsItAndCountsIt`,
+`PdfTextExtractor_Extract_ModeratelySqueezedText_OmitsItAndCountsIt`,
 `DocDownPdf_Extract_TextTooSmallToRead_IsQuotedInNoArtifactAndCounted`
 
 A font whose ToUnicode map gives the period a sentence and one glyph the letters `ffi` reports each glyph's own text:
 the periods are left out and counted, and the ligature glyph reads `office`, so the mapped text is reported per
 glyph. Text drawn at one point is marked hidden as below the requested minimum size, while an eight-point footnote is
-not. Text squeezed by horizontal scaling to one percent keeps its full size across the baseline; it is left out only
-because its glyph box's advance, divided by the font's width at size 1, gives the squeezed size along the baseline,
-while the footnote's ratio gives its own font size. Evidence for `DocDown-OTS-PdfKitCore-GlyphMetrics`.
+not. Text squeezed by horizontal scaling to one percent keeps its full size across the baseline and is left out as too
+small to read. Twelve-point capitals squeezed to 10 and 20 percent are first confirmed to pass PdfKit's own size check
+(their advance is above a quarter of the minimum); they are left out only because each glyph box's advance, divided by
+the font's width at size 1, gives the squeezed size along the baseline, while the footnote's ratio gives its own font
+size. Evidence for `DocDown-OTS-PdfKitCore-GlyphMetrics`.
+
+#### Hidden-text detection
+
+**Tests**: `PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason`,
+`PdfTextExtractor_Extract_LightGrayText_KeepsIt`,
+`DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact`,
+`DocDownPdf_Extract_LightGrayText_IsKept`
+
+White text inside a box stroked in white with a hairline, white text in an otherwise visible ruled table cell, text
+filled with Lab white (L = 100), at tint 0 of a Separation color, at tint 0 of every colorant of a DeviceN color, and
+with white of an ICC-based space (compared through its alternate space), and 0.97 gray text on white are each marked
+the same color as the background; 0.95 gray text on white is marked too faint against the background at DocDown's
+contrast minimum; and lines drawn with a Type 3 font whose glyph procedures paint nothing, with an embedded TrueType
+font whose letter glyphs have no data in `glyf`, and with an embedded CFF font whose charstrings are only `endchar`
+are marked as glyphs that draw nothing. Each is left out and counted under that reason alone, and quoted in no
+artifact, file name, or note,
+while text in 0.65, 0.85, and 0.94 gray on white is kept with nothing counted. Evidence for
+`DocDown-OTS-PdfKitCore-HiddenTextDetection`.

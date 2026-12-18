@@ -50,20 +50,47 @@ sections:
             title: >-
               PdfTextExtractor shall write a block that the document's tagged structure declares a
               heading as a markdown heading at the declared level, clamping a level deeper than six to
-              markdown's level six, and shall infer no heading for a page without such structure.
+              markdown's level six, and shall write no other block of a tagged page as a heading,
+              whatever its font size or weight.
             justification: |
               A tagged PDF states its own headings, and carrying them into the markdown gives a
-              consumer the document's outline. PdfKit exposes no heading level or flag for a page laid
-              out from geometry, and a heading guessed here from font size would assert a structure the
-              document never declared, which is worse for a consumer than plain paragraphs. Markdown has
-              six heading levels while a tagged document may declare deeper ones; clamping keeps such a
-              heading a heading rather than dropping it or demoting it to a paragraph.
+              consumer the document's outline. Markdown has six heading levels while a tagged document
+              may declare deeper ones; clamping keeps such a heading a heading rather than dropping it
+              or demoting it to a paragraph. The declared structure is authoritative, so a paragraph a
+              tagged page sets in large bold type stays a paragraph.
             children:
               - DocDown-OTS-PdfKitLayout-TaggedHeadings
             tests:
               - PdfTextExtractor_Extract_TaggedHeadings_RendersMarkdownHeadingsAtDeclaredLevel
               - PdfTextExtractor_Extract_TaggedHeadingDeeperThanSix_ClampsToLevelSix
-              - PdfTextExtractor_Extract_UntaggedDocument_EmitsParagraphsWithoutInventedHeadings
+              - PdfTextExtractor_Extract_TaggedLargeBoldParagraph_StaysParagraph
+
+          - id: DocDownPdf-PdfTextExtractor-RendersInferredHeadings
+            title: >-
+              PdfTextExtractor shall write a block of a page without tagged structure that is set apart
+              from the page's body text by its font size or weight as a markdown heading at a level from
+              one to six ranked by that style across the selected pages, and shall write body text as
+              paragraphs, measuring the body text and the block from their visible letters only.
+            justification: |
+              Most PDFs carry no tagged structure, so without inferred headings their outline is lost
+              and a consumer sees one flat run of paragraphs. A short line set clearly larger than the
+              body text, or a bold body-sized line that introduces regular text, is how a reader of the
+              page recognizes a heading. The inference is conservative because a false heading asserts
+              structure the document does not have: body text, including a bold run-in label at the
+              start of a paragraph, is never promoted, and a tagged page keeps only the headings its
+              structure declares. Hidden letters are left out of that measure because hidden filler in
+              a small size would otherwise make visible body text look larger than the body and
+              promote it.
+            children:
+              - DocDown-OTS-PdfKitLayout-InferredHeadings
+            tests:
+              - PdfTextExtractor_Extract_UntaggedDocument_WritesInferredHeadingAndBodyParagraph
+              - PdfTextExtractor_Extract_UntaggedHeadings_RendersInferredLevels
+              - PdfTextExtractor_Extract_UntaggedBodyTextOnly_EmitsNoHeading
+              - PdfTextExtractor_Extract_HiddenFillerUnderBodyText_EmitsNoHeading
+              - PdfTextExtractor_Extract_UntaggedHeadingsOverHiddenFiller_KeepsGenuineHeadings
+              - PdfTextExtractor_Extract_BoldBodySizeLineOverRegularBody_WritesInferredHeading
+              - PdfTextExtractor_Extract_BoldBodySizeLineOverBoldBody_EmitsNoHeading
 
           - id: DocDownPdf-PdfTextExtractor-AvoidsRawPageText
             title: >-
@@ -75,7 +102,7 @@ sections:
               detect, which is the worst combination available.
             tests:
               - PdfTextExtractor_Extract_AnyPage_ProducesStructureRawPageTextDoesNot
-              - PdfTextExtractor_Extract_UntaggedDocument_EmitsParagraphsWithoutInventedHeadings
+              - PdfTextExtractor_Extract_UntaggedDocument_WritesInferredHeadingAndBodyParagraph
 
           - id: DocDownPdf-PdfTextExtractor-MarksPageBoundaries
             title: PdfTextExtractor shall mark where each source page's content begins.
@@ -109,22 +136,44 @@ sections:
 
           - id: DocDownPdf-PdfTextExtractor-OmitsHiddenText
             title: >-
-              PdfTextExtractor shall leave out of the markdown, word by word, every word PdfKit marks as
-              hidden, except a word whose only hidden reason is the invisible rendering mode on a page
-              that qualifies as a scanned page.
+              PdfTextExtractor shall leave out of the markdown every letter PdfKit marks as hidden, keeping
+              the visible words of a block that mixes hidden and visible words, except a word whose only
+              hidden reason is the invisible rendering mode on a page that qualifies as a scanned page.
             justification: |
-              Under PdfKit's hidden-text marking a word is wholly hidden or wholly visible, and a white
-              word can share a line with visible ones. Filtering per word keeps the visible words of a
-              mixed block while leaving out exactly what a reader cannot see, in paragraphs, table cells,
-              table captions, list items, and figure captions alike.
+              A white word can share a line with visible ones. Leaving out exactly the letters a reader
+              cannot see, and keeping the visible words of the same block, keeps the output faithful to
+              the visible page in paragraphs, table cells, table captions, list items, and figure
+              captions alike.
             children:
               - DocDown-OTS-PdfKitLayout-HiddenText
+              - DocDown-OTS-PdfKitLayout-VisibleBlockText
+              - DocDown-OTS-PdfKitCore-HiddenTextDetection
             tests:
               - PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndCountsThemByReason
               - PdfTextExtractor_Extract_ClippedText_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_HiddenLayerText_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_InvisibleInstructionsWithoutPageImage_OmitsThem
+              - PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason
+              - PdfTextExtractor_Extract_WhiteTextInRuledTableCell_KeepsTheOtherCells
+
+          - id: DocDownPdf-PdfTextExtractor-OmitsLowContrastText
+            title: >-
+              PdfTextExtractor shall leave out each drawn glyph whose WCAG contrast ratio with the color
+              behind it is below 1.12, count it among the hidden characters omitted as too faint against
+              the background, and keep text of a light but readable gray such as 0.94 gray on white.
+            justification: |
+              Text only a shade off its background, such as 0.95 gray on a white page, is on the page but
+              reads as a faint tint at most, so it is a way to plant content no one reads, while light
+              gray watermarks and de-emphasized text are meant to be read. A ratio of 1.12 leaves out
+              text at about 95 percent lightness on white and keeps 0.94 gray (about 1.14) and anything
+              darker; the WCAG reading minimums (3 and 4.5) would drop legitimate watermarks and light
+              captions.
+            children:
+              - DocDown-OTS-PdfKitCore-HiddenTextDetection
+            tests:
+              - PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason
+              - PdfTextExtractor_Extract_LightGrayText_KeepsIt
 
           - id: DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason
             title: >-
@@ -132,15 +181,18 @@ sections:
               it left out, with a breakdown by reason and the pages they were on, without quoting them.
             justification: |
               The omission must be observable without reintroducing the hidden text, so the count
-              carries numbers, plain-language reasons, and page numbers only. Leaving hidden text out is
-              deliberate, so it is a count in the inventory, not a note.
+              carries numbers, plain-language reasons (such as "same color as the background", "too
+              faint against the background", and "glyph draws nothing"), and page numbers only. Leaving
+              hidden text out is deliberate, so it is a count in the inventory, not a note.
             children:
               - DocDown-OTS-PdfKitLayout-HiddenText
+              - DocDown-OTS-PdfKitCore-HiddenTextDetection
             tests:
               - PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndCountsThemByReason
               - PdfTextExtractor_Extract_ClippedText_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_HiddenLayerText_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason
 
           - id: DocDownPdf-PdfTextExtractor-KeepsOcrLayerText
             title: >-
@@ -154,9 +206,9 @@ sections:
               classification alone needs only that most letters be invisible, which a planted
               instruction beside one visible line satisfies; requiring a page-sized image under the text
               and no meaningful visible text beside it confines the exception to a scan. An image that
-              is hidden, clipped to a small area, or mostly beyond the page edge shows a reader little or
-              nothing, so only its visible part counts. Text hidden for any further reason on such a
-              page is still left out.
+              is hidden, clipped to a small area, mostly beyond the page edge, or partly painted over
+              afterwards shows a reader little or nothing of itself, so only its visible part counts.
+              Text hidden for any further reason on such a page is still left out.
             children:
               - DocDown-OTS-PdfKitLayout-ContentKind
               - DocDown-OTS-PdfKitCore-ImageBounds
@@ -169,6 +221,8 @@ sections:
               - PdfTextExtractor_Extract_InvisibleTextOverClippedPageImage_OmitsIt
               - PdfTextExtractor_Extract_InvisibleTextOverTransparentPageImage_OmitsIt
               - PdfTextExtractor_Extract_InvisibleTextOverImageBeyondPageEdge_OmitsIt
+              - PdfTextExtractor_Extract_InvisibleTextOverPartlyCoveredPageImage_OmitsIt
+              - PdfTextExtractor_Extract_InvisibleTextOverImageCoveredPageImage_OmitsIt
               - PdfTextExtractor_Extract_OcrLayerImageCoverageBoundary_KeepsLayerOnlyFromEightyPercent
               - PdfTextExtractor_Extract_OcrLayerVisibleLetterBoundaries_KeepsLayerOnlyWithinLimits
 
@@ -218,14 +272,17 @@ sections:
             justification: |
               Text drawn at one point, or squeezed by horizontal scaling (Tz) or the text matrix into a
               hairline while keeping its full height, is drawn but cannot be read, so it is a way to
-              plant content no one reads. PdfKit measures the size across the baseline only; measuring
-              along it too closes the squeeze. Three points stays well below the smallest footnote text,
-              so readable text is kept.
+              plant content no one reads. PdfKit measures the size across the baseline, and flags a
+              squeezed glyph only when its own advance is below a quarter of the minimum, which lets
+              twelve-point text at 10 or 20 percent horizontal scaling through; measuring the font size
+              along the baseline against the full minimum closes the squeeze. Three points stays well
+              below the smallest footnote text, so readable text is kept.
             children:
               - DocDown-OTS-PdfKitCore-GlyphMetrics
               - DocDown-OTS-PdfKitLayout-HiddenText
             tests:
               - PdfTextExtractor_Extract_TextTooSmallToRead_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_ModeratelySqueezedText_OmitsItAndCountsIt
 
           - id: DocDownPdf-PdfTextExtractor-CountsPagesWithoutTextLayer
             title: >-
@@ -273,16 +330,20 @@ sections:
           - id: DocDownPdf-PdfTextExtractor-CleansText
             title: >-
               PdfTextExtractor shall join a block's lines into one paragraph, removing the hyphen of a
-              word broken at a line end, expand ligature characters, and normalize the text to NFC.
+              word broken at a line end, expand ligature characters, and normalize the text to NFC,
+              whether or not text of the block was left out.
             justification: |
               Ligatures and decomposed accents make words unsearchable and line-end hyphens split
               them; NFC composes accents without folding compatibility characters such as superscripts.
             children:
               - DocDown-OTS-PdfKitLayout-BlockText
+              - DocDown-OTS-PdfKitLayout-VisibleBlockText
+              - DocDown-OTS-PdfKitCore-TextNormalization
             tests:
               - PdfTextExtractor_Extract_LigatureAccentAndSuperscript_CleansTextToNfc
               - PdfTextExtractor_Extract_LineEndHyphens_JoinsBrokenWordsAndKeepsCompounds
-              - PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansRebuiltText
+              - PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansVisibleText
+              - PdfTextExtractor_Extract_OverlongGlyphWithLigatureAndHyphen_CleansRebuiltText
 
           - id: DocDownPdf-PdfTextExtractor-CountsPrivateUseCharacters
             title: >-

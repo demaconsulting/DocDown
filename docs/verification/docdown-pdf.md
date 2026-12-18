@@ -78,6 +78,10 @@ Per IEC 62304 Section 5.7.2, a system-level `DemaConsulting.DocDown.Pdf` test ru
 - Text drawn in an order other than reading order (two columns painted interleaved) is written in
   reading order, and a page cut short by a text-extraction limit keeps its text so far and is named
   in a note.
+- A tagged document's declared headings, and only those, are written at their declared level, and an untagged
+  document's headings, set apart from the body text by size or weight, at the levels that style ranks them, with its
+  body text kept as paragraphs and the headings counted; a heading declared deeper than six is written at level six,
+  and hidden filler under visible body text promotes none of it and is quoted nowhere.
 - Chinese, Japanese, or Korean text drawn with a CID font that names a predefined CJK CMap and has no
   ToUnicode map is written to the content document.
 - An unreadable document information dictionary leaves the content extracted, the metadata absent,
@@ -94,11 +98,13 @@ Per IEC 62304 Section 5.7.2, a system-level `DemaConsulting.DocDown.Pdf` test ru
   text only on a page shaped like a scan, with the page and the characters kept counted in the `pages with OCR-layer
   text` count and no note.
 - Hidden text — white, clipped, in a layer that is off, drawn invisibly on a page that is not a scan, or hidden in a
-  table cell, a table caption, a list item, or a figure caption — is absent from the content of every artifact, from
-  every file name, and from every note, and counted by reason and page in the `hidden characters omitted` count, which
-  is reported even at zero; page decorations, page numbers, and margin text are absent and counted in the `page
-  decoration blocks omitted` count; each PdfKit issue code is one note for the whole document naming at most twenty
-  pages; private-use characters are counted in the `private-use characters` count and glyphs without a Unicode
+  table cell, a table caption, a list item, or a figure caption; white inside a stroked box or a ruled cell, in Lab or
+  spot colors, too faint against its background (0.95 gray on white), or drawn with glyphs that paint nothing — is
+  absent from the content of every artifact, from every file name, and from every note, and counted by reason and page
+  in the `hidden characters omitted` count, which is reported even at zero, while light but readable gray text (as light
+  as 0.94 gray on white) is written; page decorations, page numbers, and margin text are absent and counted in the
+  `page decoration blocks omitted` count; each PdfKit issue code is one note for the whole document naming at most
+  twenty pages; private-use characters are counted in the `private-use characters` count and glyphs without a Unicode
   mapping are stated in one note for the document.
 - Replacement text a PDF attaches to drawn glyphs (`/ActualText`), on a visible glyph, over a span mixing visible and
   invisible words, or on a figure caption, is absent from the content of every artifact, from every file name, and
@@ -106,7 +112,8 @@ Per IEC 62304 Section 5.7.2, a system-level `DemaConsulting.DocDown.Pdf` test ru
 - A drawn glyph whose Unicode text holds more than four characters, in a paragraph or a figure caption, is absent from
   the content of every artifact, from every file name, and from every note, and counted as glyph text longer than the
   glyph, while a three-letter ligature glyph is written as its letters.
-- Text smaller than 3 points, drawn at one point or squeezed by horizontal scaling, is absent from every artifact, file
+- Text smaller than 3 points, drawn at one point or squeezed by horizontal scaling (to 1, 10, or 20 percent of its
+  width), is absent from every artifact, file
   name, and note and counted as too small to read, while an eight-point footnote is written.
 - Tables, tagged, ruled, or drawn as aligned columns of text, and lists are written as markdown tables and lists, with
   flattened table cells noted; a figure's image is described by its caption or by a tagged figure's alternate
@@ -150,6 +157,59 @@ Proves a page whose content stream paints the two columns interleaved, right col
 written as the whole left column then the whole right column, each top to bottom. Paint-order output
 would start with the right column and alternate, so this scenario can only pass when reading order
 is recovered. Evidence for `DocDownPdf-TextContent`.
+
+### A tagged document's declared headings are written at their declared level
+
+**Test**: `DocDownPdf_Extract_TaggedHeadings_WritesDeclaredLevels`
+
+Proves a tagged page carrying an `H1`, an unnumbered `H`, and a `P` element is written with `# Introduction`,
+`## Background`, and a plain paragraph, with two headings counted in the inventory. Evidence for
+`DocDownPdf-Headings`.
+
+### A tagged document's large bold paragraph is not promoted to a heading
+
+**Test**: `DocDownPdf_Extract_TaggedLargeBoldParagraph_KeepsDeclaredHeadingsOnly`
+
+Proves a tagged page whose short 24-point bold line is tagged `P` and whose `H1` is set in the 11-point body style is
+written with the `H1` as a level-one heading and the large line as a plain paragraph, with one heading and three
+paragraphs counted in the inventory: the declared structure, not the font statistics, decides a tagged page's
+headings. Evidence for `DocDownPdf-Headings`.
+
+### An untagged document's inferred headings are written and its body text kept
+
+**Test**: `DocDownPdf_Extract_UntaggedHeadings_WritesInferredHeadingsAndKeepsBodyText`
+
+Proves an untagged page with a 24-point bold title, two 16-point bold section headings, and three 11-point body
+paragraphs (one opening with a bold run-in label) is written with the title at level one, the section headings at
+level two, and every body paragraph as a plain line, with three headings and three paragraphs counted. Evidence for
+`DocDownPdf-Headings`.
+
+### A bold body-sized line is a heading only over regular body text
+
+**Test**: `DocDownPdf_Extract_BoldBodySizeLine_IsHeadingOnlyOverRegularBody`
+
+A theory over an untagged page with a standalone 11-point bold line followed by a regular 11-point paragraph, between
+two more 11-point paragraphs that are regular in one row and bold in the other. Over the regular body the bold line is
+written as a level-one heading and one heading is counted; over the mostly bold body it is a plain line and no heading
+is counted; every paragraph is a plain line in both. Evidence for `DocDownPdf-Headings` and
+`DocDown-OTS-PdfKitLayout-InferredHeadings`.
+
+### A tagged heading deeper than six is written at level six
+
+**Test**: `DocDownPdf_Extract_TaggedHeadingDeeperThanSix_WritesLevelSix`
+
+Proves a tagged page with an `H1`, an `H7` in the PDF 2.0 standard structure namespace, and a paragraph is written
+with the `H7` heading as a level-six markdown heading (`###### `), with no deeper heading marker in `content.md` and
+two headings counted. Evidence for `DocDownPdf-Headings`.
+
+### Hidden filler does not turn visible body text into headings
+
+**Test**: `DocDownPdf_Extract_HiddenFillerUnderBodyText_WritesNoHeadingAndQuotesFillerNowhere`
+
+Proves an untagged page whose visible text is three short 12-point lines and a 12-point paragraph, over forty lines of
+white 4-point filler that lower the body size PdfKit infers headings against, is written with every visible line as
+a plain paragraph, the document title as the only heading line, and zero headings counted, and that the filler's
+token appears in no file content, file name, or note, page images requested. Evidence for `DocDownPdf-Headings`.
 
 ### CJK text of a predefined-CMap font without a ToUnicode map is extracted
 
@@ -205,9 +265,27 @@ of DocDown), that it decodes to those pixels, that the manifest records it with 
 
 **Test**: `DocDownPdf_Extract_UndecodableImage_ReportsPlainNoteNamingEncoding`
 
-Proves a mixed document still produces its decodable image, reports the undecodable image with a
-one-sentence note naming the encoding, the decoder's reason, and the `n of m` count, and records the
+Proves a mixed document still produces its decodable image, reports the undecodable image (JBIG2 data that is
+malformed) with a one-sentence note naming the encoding, the decoder's reason, and the `n of m` count, and records the
 same note in the persisted artifacts. Evidence for `DocDownPdf-UndecodableImagesUseNotes`.
+
+### A JBIG2 image is decoded to PNG with no note
+
+**Test**: `DocDownPdf_Extract_Jbig2Image_IsDecodedToPngWithoutNote`
+
+Proves a document holding a JPEG and an MMR-coded JBIG2 image writes both, the JPEG as `.jpg` and the JBIG2 image as
+`.png`, that the manifest records the PNG as `image/png` with transform `decodedToPng`, and that the run is produced
+with no note. Evidence for `DocDownPdf-EmbeddedImages`.
+
+### JBIG2 images with shared globals, text regions, and refinement are decoded to their known pages
+
+**Test**: `DocDownPdf_Extract_Jbig2ImageWithGlobalsTextOrRefinement_IsDecodedToKnownPage`
+
+A theory over the three JBIG2 known-answer vectors of the image extractor's verification (generic regions with
+`/JBIG2Globals`, a symbol dictionary in `/JBIG2Globals` with a text region, and a refinement region). Each row proves
+the one image is written to `images/` as a `.png` of exactly the expected page (size, number of black pixels, and the
+SHA-256 digest of its packed rows), that the manifest records transform `decodedToPng`, and that the run is produced
+with no note. Evidence for `DocDownPdf-EmbeddedImages` and `DocDown-OTS-CanvasNetPdf-ImageDecoding`.
 
 ### A JPEG 2000 image is decoded to PNG with no note
 
@@ -285,6 +363,34 @@ transparent, or twice the page's area and mostly beyond its edge. With page imag
 each row proves its hidden token appears, ignoring case, in the content of no Markdown, text, or JSON file of the
 scratch folder, in no file name, and in no note. Evidence for `DocDownPdf-HiddenTextOmittedAndCounted`; the theory is
 also evidence for `DocDownPdf-OcrLayerTextKeptAndCounted`.
+
+### Text hidden in ways PdfKit once missed is quoted nowhere and counted
+
+**Test**: `DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact`
+
+A theory whose rows are `hairline-box`, `ruled-cell`, `lab`, `separation`, `device-n`, `icc-based`, `gray-97`,
+`gray-95`, `type3`, `truetype-empty`, `cff-empty`, `partial-cover`, `image-cover`, `squeeze-10`, and `squeeze-20`:
+white text inside a box stroked in white with a hairline (`1 1 1 RG 0 w … re S`); white text in a ruled table cell;
+text in Lab
+white (L = 100), at tint 0 of a Separation color, at tint 0 of every colorant of a DeviceN color, and in white of an
+ICC-based space through its alternate space; 0.97 and 0.95 gray text on white; lines drawn with a Type 3 font whose
+glyph procedures paint nothing and with embedded TrueType and CFF fonts whose letter glyphs have no outline; invisible
+lines over a page-sized image whose lower half a later opaque white fill or a later opaque image covers, which must no
+longer count as a scan; and twelve-point capitals squeezed by horizontal scaling to 10 and 20 percent of their width.
+With page images requested, each row proves its payload token appears, ignoring case, in the content of no Markdown,
+text, or JSON file of the scratch folder, in no file name, and in no note, that `summary.txt` counts a nonzero number of
+hidden characters omitted, and that no page is counted as carrying OCR-layer text. Evidence for
+`DocDownPdf-HiddenTextOmittedAndCounted`, `DocDownPdf-TextTooSmallToReadOmittedAndCounted` (the squeeze rows),
+`DocDownPdf-OcrLayerTextKeptAndCounted` (the partial-cover and image-cover rows),
+`DocDown-OTS-PdfKitCore-HiddenTextDetection`, and `DocDown-OTS-PdfKitCore-ImageBounds`.
+
+### Light but readable gray text is kept
+
+**Test**: `DocDownPdf_Extract_LightGrayText_IsKept`
+
+Proves lines in 0.65, 0.85, and 0.94 gray on white reach `content.md` and `summary.txt` carries
+`0 hidden characters omitted`. Evidence for `DocDownPdf-HiddenTextOmittedAndCounted` and
+`DocDown-OTS-PdfKitCore-HiddenTextDetection`.
 
 ### Replacement text is quoted nowhere
 
@@ -426,13 +532,17 @@ Evidence for `DocDownPdf-TextCleanup`.
 ### Line-end hyphens are removed from broken words and kept in compounds
 
 **Tests**: `DocDownPdf_Extract_LineEndHyphens_JoinsBrokenWordsAndKeepsCompounds`,
-`DocDownPdf_Extract_LineEndHyphensWithHiddenWord_CleansTextAndOmitsHiddenWord`
+`DocDownPdf_Extract_LineEndHyphensWithHiddenWord_CleansTextAndOmitsHiddenWord`,
+`DocDownPdf_Extract_LineEndHyphensWithOverlongGlyph_CleansTextAndOmitsGlyph`
 
 Proves a paragraph whose lines end `inter-` before `national` and `non-` before `English` reaches `content.md`
 as one paragraph reading `international` and `non-English`, and that the same kind of paragraph with one white
 word, a ligature glyph, and a combining accent reaches `content.md` equally cleaned, without the hidden word, with no
-note, and with `summary.txt` carrying `8 hidden characters omitted (same color as the background: 8; page 1)`.
-Evidence for `DocDownPdf-TextCleanup`.
+note, and with `summary.txt` carrying `8 hidden characters omitted (same color as the background: 8; page 1)`. The
+same paragraph with a glyph whose ToUnicode text is a sentence instead of the white word, which DocDown rebuilds
+rather than PdfKit reads, reaches `content.md` equally cleaned, with no note, `summary.txt` carrying
+`1 hidden character omitted (glyph text longer than the glyph: 1; page 1)`, and the sentence in no artifact, file
+name, or note. Evidence for `DocDownPdf-TextCleanup`.
 
 ### Private-use characters are counted and unmapped glyphs noted
 

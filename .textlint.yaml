@@ -289,6 +289,30 @@ words:
   - findresource
   - defineresource
   - currentdict
+
+  # The second half of the PDF key 'CharProcs' (a Type 3 font's glyph procedures), which the spell
+  # checker splits at its capital letter, written verbatim where a test fixture builds such a font.
+  # A specification token, not a misspelling.
+  - Procs
+
+  # The table tags and structures of the sfnt (TrueType/OpenType) and CFF font formats as their
+  # specifications spell them, written verbatim where a test fixture assembles an embedded font
+  # program table by table, and poppler, one of the independent PDF decoders whose JBIG2 output the
+  # known-answer fixtures were checked against. Specification tokens and a product name, not
+  # misspellings.
+  - sfnt
+  - cmap
+  - glyf
+  - hhea
+  - hmtx
+  - loca
+  - maxp
+  - subtable
+  - notdef
+  - charstring
+  - charstrings
+  - endchar
+  - poppler
 # Ignore the raster and PDF payloads the PDF test fixtures build documents from. These are
 # generated binary data expressed as text so the repository stays free of committed binaries:
 # base64 image bytes, and PDF object syntax appended after a '\n' escape (which a spell checker

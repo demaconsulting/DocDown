@@ -56,10 +56,12 @@ passes a JPEG through only when it judges the stored file faithful to the drawn 
 any other JPEG it can to PNG — for example one with a `/Decode` inversion, one with a soft,
 explicit, or color-key mask (which becomes the PNG's alpha channel), and CMYK, YCCK, or
 RGB-component data (reported as the `cmyk-to-rgb` conversion). It also decodes CCITT Group 3 (one-
-and two-dimensional) and Group 4 data. JPEG data that is not baseline or progressive 8-bit Huffman
+and two-dimensional) and Group 4 data, and JBIG2 data (generic, symbol dictionary, text, and
+refinement regions, with shared `/JBIG2Globals` segments). JPEG data that is not baseline or progressive 8-bit Huffman
 (arithmetic-coded, 12-bit, lossless, hierarchical) is reported with the reason code
-`unsupported-jpeg`, and JBIG2 data (CanvasNet issue #234) with `unsupported-filter`;
-`PdfImageExtractor` reports both as undecodable and writes nothing for them.
+`unsupported-jpeg`, a JBIG2 feature beyond those regions (a pattern dictionary or halftone region) with
+`unsupported-jbig2`, and malformed JBIG2 data with `invalid-image-data`; `PdfImageExtractor` reports each as
+undecodable and writes nothing for it.
 
 A decode is limited by its pixel count, never by its width or height alone. `MaxPixels` left unset
 selects the default budget of 67,108,864 pixels per image or mask; a value raises or lowers it, up to

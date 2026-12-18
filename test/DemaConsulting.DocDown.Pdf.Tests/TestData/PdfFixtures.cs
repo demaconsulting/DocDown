@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
+using DemaConsulting.CanvasNet.Codecs;
 using DemaConsulting.PdfKit;
 using DemaConsulting.PdfKit.Objects;
 
@@ -533,14 +535,16 @@ public static class PdfFixtures
         SourceJpegBytes(), "DCTDecode", Convert.FromBase64String(Jpeg2000Base64), "JPXDecode", string.Empty);
 
     /// <summary>
-    ///     Assembles a one-page PDF holding one decodable JPEG image and one JBIG2 image.
+    ///     Assembles a one-page PDF holding one decodable JPEG image and one JBIG2 image whose data is
+    ///     malformed.
     /// </summary>
     /// <returns>The bytes of the built document.</returns>
     /// <remarks>
-    ///     The undecodable case, kept distinct from the JPEG 2000 one. A JBIG2 stream is an embedded
-    ///     segment with no container: the decoder does not support it, and it cannot be written out
-    ///     under any extension that would describe it, so it is the encoding that must produce a
-    ///     counted loss.
+    ///     The undecodable case, kept distinct from the JPEG 2000 one. The JBIG2 stream is a single
+    ///     generic-region segment header cut short before its region data, so the decoder, which
+    ///     reads JBIG2, rejects it as malformed; and a JBIG2 stream is an embedded segment with no
+    ///     container, so it cannot be written out under any extension that would describe it. It is
+    ///     therefore the encoding that must produce a counted loss.
     ///     The mixture with a deliverable image is deliberate, because a document where everything
     ///     failed would not prove the extractor reports a partial success precisely.
     /// </remarks>
@@ -548,11 +552,165 @@ public static class PdfFixtures
     {
         var jpeg = SourceJpegBytes();
 
-        // A short JBIG2 generic-region segment header. It is identifiable as JBIG2 so the gap can
-        // name the encoding, and it carries no container, so no extension could make it viewable.
+        // A short JBIG2 generic-region segment header cut short. It is identifiable as JBIG2 so the
+        // note can name the encoding, and it carries no container, so no extension could make it viewable.
         var jbig2 = new byte[] { 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x26, 0xA0, 0x00, 0x00, 0x00, 0x00 };
 
         return TwoImageDocument(jpeg, "DCTDecode", jbig2, "JBIG2Decode");
+    }
+
+    /// <summary>
+    ///     Assembles a one-page PDF holding one decodable JPEG image and one 8 by 8 black-and-white JBIG2 image
+    ///     whose left half is black.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     <para>
+    ///         The JBIG2 stream is in the embedded organization a PDF uses: a page-information segment
+    ///         for an 8 by 8 page, then an immediate generic-region segment for the whole page coded
+    ///         with MMR (CCITT Group 4) data. The first row is coded in horizontal mode as a white run
+    ///         of 0 and a black run of 4, then a vertical mode closing the row; every later row repeats
+    ///         the row above with three vertical-mode codes. Each row therefore has its four left
+    ///         pixels black and its four right pixels white (<see cref="Jbig2IsBlackAt"/>).
+    ///     </para>
+    ///     <para>
+    ///         The image is declared 1-bit DeviceGray, as a JBIG2 image must be. It is assembled byte by
+    ///         byte, still entirely in code, so nothing binary is committed.
+    ///     </para>
+    /// </remarks>
+    public static byte[] WithJbig2Image()
+    {
+        var jbig2 = Convert.FromHexString(
+            // Segment 0: page information, 19 bytes: 8 x 8 page, no resolution, default flags, no striping
+            "00000000" + "30" + "00" + "01" + "00000013"
+            + "00000008" + "00000008" + "00000000" + "00000000" + "00" + "0000"
+            // Segment 1: immediate generic region, 23 bytes: an 8 x 8 region at the origin, MMR coded
+            + "00000001" + "26" + "00" + "01" + "00000017"
+            + "00000008" + "00000008" + "00000000" + "00000000" + "00" + "01"
+            // The MMR rows: 001 00110101 011 1, then 111 seven times, padded with zero bits
+            + "26AFFFFFF0");
+        return TwoImageDocument(SourceJpegBytes(), "DCTDecode", jbig2, "JBIG2Decode", "/ColorSpace /DeviceGray /BitsPerComponent 1 ");
+    }
+
+    /// <summary>
+    ///     Gets whether a pixel of the image <see cref="WithJbig2Image"/> embeds is black.
+    /// </summary>
+    /// <param name="x">The column, from 0 to 7.</param>
+    /// <param name="y">The row, from 0 to 7.</param>
+    /// <returns><see langword="true"/> for the four left columns of every row.</returns>
+    /// <remarks>Pure.</remarks>
+    public static bool Jbig2IsBlackAt(int x, int y) => y is >= 0 and < 8 && x is >= 0 and < 4;
+
+    /// <summary>
+    ///     Gets the JBIG2 known-answer vectors <see cref="WithJbig2Vector"/> embeds, by name: each
+    ///     stream, its <c>/JBIG2Globals</c> segments when it has any, and the page it decodes to.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         The streams are copied byte for byte from the known-answer fixtures of the CanvasNet
+    ///         repository (<c>test/DemaConsulting.CanvasNet.Tests/Jbig2Fixtures/</c>, MIT license,
+    ///         copyright DEMA Consulting, the same holder as this repository). That project wrote them
+    ///         with its test-only encoder from synthetic bitmaps, so they hold no third-party content,
+    ///         and obtained each expected page from independent decoders (pdf.js, poppler, and
+    ///         PDFium), never from its own; the expected page is recorded here as its size, its
+    ///         number of black pixels, and the SHA-256 digest of its rows packed as in a PBM file (one
+    ///         bit per pixel, a set bit black, each row padded with zero bits to a byte).
+    ///     </para>
+    ///     <list type="bullet">
+    ///         <item><c>globals</c>: generic regions, one in the shared <c>/JBIG2Globals</c> segments with the page information and one in the image's own stream; a 33 by 15 page.</item>
+    ///         <item><c>text-global-dictionary</c>: a symbol dictionary in <c>/JBIG2Globals</c> and a text region that places its symbols; a 120 by 80 page.</item>
+    ///         <item><c>refine-region-page-t0</c>: a generic region and a refinement region of the page that refines it; a 60 by 40 page.</item>
+    ///     </list>
+    /// </remarks>
+    public static IReadOnlyDictionary<string, Jbig2Vector> Jbig2Vectors { get; } = new Dictionary<string, Jbig2Vector>(StringComparer.Ordinal)
+    {
+        ["globals"] = new(
+            "0000000226000100000038000000210000000F0000000000000000020126A0D7C9D947279D25E1247CD74B450FD2D2F4B4BB3C6975A5FA5FA5E5C92302C44780080080",
+            "0000000030000100000013000000210000000F00000000000000004000000000000126000100000041000000210000000F0000000000000000000602FFFB8D331E6EEE37053DE023AA9B6CDE134387D3C04FCEA2A8E117D074D4D8CEA26D48C27158890FC767093FFFAC",
+            33,
+            15,
+            272,
+            "AB51181DF97DFBA6833CCE060A37468D9EDEB95EE1E57966D46E40F52A903C3A"),
+        ["text-global-dictionary"] = new(
+            "000000003000010000001300000078000000500000000000000000400000000000020620010100000027000000780000005000000000000000000000100000000C9EACFF7F466D493EEE7EEA2385BFFFAC0000FFFF31000100000000",
+            "0000000100000000000056000003FFFDFF02FEFEFE00000008000000084A8A1DEAB5C3422640EB920183FF2E2041E300BD37A389EEB32B71A8F76D6755503C936188E76DD57C1722C3B60579CBFCF9A4B718C7D848B49BA2F356E422340E2FFFAC",
+            120,
+            80,
+            351,
+            "A89B991B1CD5D21EB509255AB8A16B345CB8D8B2DDD895833D2B9EFA09D5663A"),
+        ["refine-region-page-t0"] = new(
+            "00000000300001000000130000003C00000028000000000000000040000000000001260001000001000000003C000000280000000000000000000003FFFDFF02FEFEFEF60ADF3E9EB9FF30AC06EAFED9C51E9BEB039F8A481C6E620E1A99E2E2AD924FE8013DAE64CC2730595366FBF43E657CC8D1AD83EAA7503CF5C153204FE09ADD956D525878EFF1DC7B470911441E96DFB960880AABC18D28C4979D61E4F9AE0479443971AAF85AE6633FAA542025F12A6519DAA82E77E830657FF9730215A7DBD14D1EA1CCF9EBC93038EA195ED54AE682228B0212FD557F1B741534416BD038AAE83F19AE8B52CF4719CE2AA9AF7DEB94B9D3599C61983FE42BD258711CC1C5EC09E16A4CF401797C6DCD1D027CCE1699781C0DADC00C53AB80040195B4D11891C8D2DFFFAC000000022A000100000044000000200000001400000008000000050400FFFFFFFFB6434C315BF92BE01FA0A893E1B281656D8E63708F502AF9372FBB96234A2A22E096F68D020C8D8CE0B173B3FFAC0000FFFF31000100000000",
+            null,
+            60,
+            40,
+            1249,
+            "3EFC097113B01908D1B8E55BA429EF7B2B62D371720EC166C5BF6A33D561EF6F")
+    };
+
+    /// <summary>
+    ///     Assembles a one-page PDF holding one black-and-white JBIG2 image: a known-answer vector of
+    ///     <see cref="Jbig2Vectors"/>, with its global segments in a <c>/JBIG2Globals</c> stream when it
+    ///     has any.
+    /// </summary>
+    /// <param name="name">The name of the vector, a key of <see cref="Jbig2Vectors"/>.</param>
+    /// <returns>The bytes of the built document.</returns>
+    /// <exception cref="KeyNotFoundException">Thrown when <paramref name="name"/> names no vector.</exception>
+    /// <remarks>
+    ///     The image is declared 1-bit DeviceGray at the vector's page size, as a JBIG2 image must be,
+    ///     and the globals stream is a separate object the image's <c>/DecodeParms</c> names, as a PDF
+    ///     shares it among its images. Assembled in code; nothing binary is committed.
+    /// </remarks>
+    public static byte[] WithJbig2Vector(string name)
+    {
+        var vector = Jbig2Vectors[name];
+        var stream = Convert.FromHexString(vector.StreamHex);
+        var entries = string.Create(
+            CultureInfo.InvariantCulture,
+            $"/Width {vector.Width} /Height {vector.Height} /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode ");
+        if (vector.GlobalsHex is not { } globalsHex)
+        {
+            return SingleImageDocument(stream, entries);
+        }
+
+        var globals = Convert.FromHexString(globalsHex);
+        return SingleImageDocument(
+            stream,
+            entries + "/DecodeParms << /JBIG2Globals 6 0 R >> ",
+            ($"6 0 obj\n<< /Length {globals.Length.ToString(CultureInfo.InvariantCulture)} >>\nstream\n", globals));
+    }
+
+    /// <summary>
+    ///     Describes a decoded black-and-white PNG the way <see cref="Jbig2Vector"/> records an expected
+    ///     page: its size, its number of black pixels, and the digest of its packed rows.
+    /// </summary>
+    /// <param name="png">The PNG file bytes. Must not be null.</param>
+    /// <returns>
+    ///     The width and height in pixels, the number of pixels darker than mid-gray, and the SHA-256
+    ///     digest, as uppercase hexadecimal, of the rows packed one bit per pixel (a set bit for such a
+    ///     dark pixel), each row padded with zero bits to a byte.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="png"/> is <see langword="null"/>.</exception>
+    /// <remarks>Pure apart from decoding the PNG.</remarks>
+    public static (int Width, int Height, int BlackPixels, string PackedRowsSha256) DescribeBlackAndWhitePng(byte[] png)
+    {
+        ArgumentNullException.ThrowIfNull(png);
+        using var surface = PngCodec.Load(new MemoryStream(png));
+        var stride = (surface.Width + 7) / 8;
+        var rows = new byte[stride * surface.Height];
+        var black = 0;
+        for (var y = 0; y < surface.Height; y++)
+        {
+            for (var x = 0; x < surface.Width; x++)
+            {
+                if (surface[x, y].R < 128)
+                {
+                    rows[(y * stride) + (x / 8)] |= (byte)(0x80 >> (x % 8));
+                    black++;
+                }
+            }
+        }
+
+        return (surface.Width, surface.Height, black, Convert.ToHexString(SHA256.HashData(rows)));
     }
 
     /// <summary>
@@ -2114,4 +2272,21 @@ public static class PdfFixtures
         document.Info.Author = "DocDown Test Suite";
         return document;
     }
+
+    /// <summary>
+    ///     One JBIG2 known-answer vector (see <see cref="Jbig2Vectors"/>): its stream, its global
+    ///     segments, and the page it decodes to.
+    /// </summary>
+    /// <param name="StreamHex">The image's own JBIG2 segments, as hexadecimal.</param>
+    /// <param name="GlobalsHex">The <c>/JBIG2Globals</c> segments, as hexadecimal, or <see langword="null"/> for none.</param>
+    /// <param name="Width">The width of the decoded page, in pixels.</param>
+    /// <param name="Height">The height of the decoded page, in pixels.</param>
+    /// <param name="BlackPixels">The number of black pixels of the decoded page.</param>
+    /// <param name="PackedRowsSha256">
+    ///     The SHA-256 digest, as uppercase hexadecimal, of the decoded page's rows packed one bit per
+    ///     pixel, a set bit black, each row padded with zero bits to a byte.
+    /// </param>
+    /// <remarks>Immutable.</remarks>
+    public sealed record Jbig2Vector(
+        string StreamHex, string? GlobalsHex, int Width, int Height, int BlackPixels, string PackedRowsSha256);
 }

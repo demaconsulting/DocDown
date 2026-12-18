@@ -42,6 +42,10 @@
 # written as markdown tables and lists rather than as paragraphs (DocDownPdf-Tables,
 # DocDownPdf-Lists).
 #
+# FIDELITY CHANGE: an untagged PDF, which earlier releases wrote as paragraphs only, now gets the
+# markdown headings its font statistics set apart from the body text; a tagged PDF keeps only the
+# headings its structure declares (DocDownPdf-Headings).
+#
 # SUPERSEDED REQUIREMENT: DocDownPdf-EmptyDocument
 # required an explicit empty-document gap. It is superseded, not satisfied, because DocDown now
 # reports what it extracted and where and makes no acceptability judgment; a zero-page PDF is
@@ -87,7 +91,8 @@
 # reported as undecodable rather than written (DocDownPdf-UndecodableImagesUseNotes); an image whose
 # Flate data uses a PNG predictor is written losslessly as a PNG carrying that data unchanged and
 # labeled rewrapped rather than decoded (DocDownPdf-LosslessPngImages); headings come from the heading
-# levels PdfKit derives from tagged structure (DocDownPdf-PdfTextExtractor-RendersTaggedHeadings);
+# levels PdfKit derives from tagged structure, and on an untagged page from the levels PdfKit infers
+# from its font statistics (DocDownPdf-Headings);
 # a damaged PDF that PdfKit repairs with at least one page recovered is extracted with a note
 # rather than reported unreadable (DocDownPdf-RepairedDocumentUsesNote); a damaged PDF that PdfKit
 # repairs and that declares no pages is extracted with zero counts and a note rather than reported
@@ -136,14 +141,43 @@ sections:
           - DocDownPdf-PdfTextExtractor-ReadingOrder
           - DocDownPdf-PdfTextExtractor-AvoidsRawPageText
           - DocDownPdf-PdfTextExtractor-MarksPageBoundaries
-          - DocDownPdf-PdfTextExtractor-RendersTaggedHeadings
           - DocDown-OTS-PdfKitCore
           - DocDown-OTS-PdfKitLayout-ReadingOrder
-          - DocDown-OTS-PdfKitLayout-TaggedHeadings
         tests:
           - DocDownPdf_Extract_SimpleTextPdf_ProducesContractLayout
           - DocDownPdf_Extract_MultiPagePdf_ReportsPageCountAndAllText
           - DocDownPdf_Extract_TwoColumnPdfDrawnOutOfOrder_WritesColumnsInReadingOrder
+
+      - id: DocDownPdf-Headings
+        title: >-
+          The system shall write the headings of a PDF as markdown headings: at the level the tagged
+          structure declares on a tagged page, at a level ranked by font size and weight on a page
+          without tagged structure, clamped to levels one to six, and without promoting body text to
+          a heading, whatever hidden text the page carries; and shall count the headings in the
+          content inventory.
+        tags: [system]
+        justification: |
+          Headings give a consumer the document's outline, which is how it navigates and cites a
+          long document. A tagged PDF declares its headings, and that declaration is authoritative.
+          Most PDFs carry no tags, and for them a short line set clearly larger than the body text,
+          or a bold body-sized line introducing regular text, is how a reader of the page sees a
+          heading; inferring it conservatively recovers the outline, while a body paragraph written
+          as a heading would assert structure the document does not have. Text a reader cannot see
+          must not shape that outline either, so hidden text that would make visible body text look
+          small cannot promote it.
+        children:
+          - DocDownPdf-PdfTextExtractor-RendersTaggedHeadings
+          - DocDownPdf-PdfTextExtractor-RendersInferredHeadings
+          - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
+          - DocDown-OTS-PdfKitLayout-TaggedHeadings
+          - DocDown-OTS-PdfKitLayout-InferredHeadings
+        tests:
+          - DocDownPdf_Extract_TaggedHeadings_WritesDeclaredLevels
+          - DocDownPdf_Extract_TaggedLargeBoldParagraph_KeepsDeclaredHeadingsOnly
+          - DocDownPdf_Extract_UntaggedHeadings_WritesInferredHeadingsAndKeepsBodyText
+          - DocDownPdf_Extract_BoldBodySizeLine_IsHeadingOnlyOverRegularBody
+          - DocDownPdf_Extract_TaggedHeadingDeeperThanSix_WritesLevelSix
+          - DocDownPdf_Extract_HiddenFillerUnderBodyText_WritesNoHeadingAndQuotesFillerNowhere
 
       - id: DocDownPdf-CjkText
         title: >-
@@ -189,6 +223,7 @@ sections:
           - DocDownPdf-PdfImageExtractor-DecodesNonFaithfulJpegToPng
           - DocDownPdf-PdfImageExtractor-DecodesToPng
           - DocDownPdf-PdfImageExtractor-DecodesJpeg2000ToPng
+          - DocDownPdf-PdfImageExtractor-DecodesJbig2ToPng
           - DocDownPdf-PdfImageExtractor-WritesOnlyPngOrJpeg
           - DocDownPdf-PdfImageExtractor-DecodesLargeImages
           - DocDownPdf-PdfTextExtractor-LinksImages
@@ -206,6 +241,8 @@ sections:
           - DocDownPdf_Extract_DctImage_RoundTripsByteIdenticalAsPassthrough
           - DocDownPdf_Extract_FlateSampleImage_IsLabeledDecodedToPng
           - DocDownPdf_Extract_Jpeg2000Image_IsDecodedToPng
+          - DocDownPdf_Extract_Jbig2Image_IsDecodedToPngWithoutNote
+          - DocDownPdf_Extract_Jbig2ImageWithGlobalsTextOrRefinement_IsDecodedToKnownPage
 
       - id: DocDownPdf-ImageProvenance
         title: >-
@@ -350,23 +387,30 @@ sections:
           captions, and shall count the characters left out by reason in the content inventory.
         tags: [system]
         justification: |
-          Text painted white on white, clipped away, placed in a layer that is off, or drawn
-          invisibly is not what the page says to a reader, and it is a known way to plant
+          Text painted white on white (also inside a stroked box or a ruled table cell, and in any
+          color space, Lab and spot colors included), too faint against its background, clipped
+          away, placed in a layer that is off, drawn invisibly, or drawn with glyphs that paint
+          nothing is not what the page says to a reader, and it is a known way to plant
           instructions for a language model that a human never sees. Leaving it out keeps the output
           faithful to the visible page; counting it by reason keeps the deliberate omission
-          observable; never quoting it keeps the hidden text out of every artifact. A tagged
+          observable; never quoting it keeps the hidden text out of every artifact. Light but
+          readable gray text, such as a watermark, is what the page says and is kept. A tagged
           figure's alternate description is the author's description of the image rather than page
           text, and is used as Word uses a picture's description.
         children:
           - DocDownPdf-PdfTextExtractor-OmitsHiddenText
+          - DocDownPdf-PdfTextExtractor-OmitsLowContrastText
           - DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason
           - DocDownPdf-PdfTextExtractor-ProvidesFigureText
           - DocDownPdf-PdfRegionWriter-WritesGfmTables
           - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
           - DocDown-OTS-PdfKitLayout-HiddenText
+          - DocDown-OTS-PdfKitCore-HiddenTextDetection
         tests:
           - DocDownPdf_Extract_WhiteOnWhiteText_OmitsItAndCountsItByReason
           - DocDownPdf_Extract_HiddenText_IsQuotedInNoArtifact
+          - DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact
+          - DocDownPdf_Extract_LightGrayText_IsKept
 
       - id: DocDownPdf-OcrLayerTextKeptAndCounted
         title: >-
@@ -382,10 +426,10 @@ sections:
           and that layer is the page's only text: omitting it would lose the page. Invisible text on
           any other page — beside meaningful visible text, or with no scanned image under it — is the
           shape of a planted instruction and is omitted like any other hidden text. An image a reader
-          cannot see, or can see only a sliver of (clipped to a small area, transparent, or mostly
-          beyond the page edge), is not a scan, so only the part of the image a reader can see
-          counts. Counting the kept pages and characters tells a reader the text is only as accurate
-          as the OCR.
+          cannot see, or can see only a sliver of (clipped to a small area, transparent, mostly
+          beyond the page edge, or partly painted over afterwards), is not a scan, so only the part
+          of the image a reader can see counts. Counting the kept pages and characters tells a reader
+          the text is only as accurate as the OCR.
         children:
           - DocDownPdf-PdfTextExtractor-KeepsOcrLayerText
           - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
@@ -395,6 +439,7 @@ sections:
         tests:
           - DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt
           - DocDownPdf_Extract_HiddenText_IsQuotedInNoArtifact
+          - DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact
 
       - id: DocDownPdf-ReplacementTextNotWritten
         title: >-
@@ -448,14 +493,16 @@ sections:
         justification: |
           Text drawn at one point, or squeezed into a hairline by horizontal scaling while keeping its
           full height, is on the page but cannot be read, so it is a way to plant content no one
-          reads. Three points is well below the smallest text a document sets for a reader, so
-          footnotes and fine print are kept.
+          reads; a moderate squeeze, such as twelve-point text at 10 or 20 percent of its width, is
+          as unreadable. Three points is well below the smallest text a document sets for a reader,
+          so footnotes and fine print are kept.
         children:
           - DocDownPdf-PdfTextExtractor-OmitsTextTooSmallToRead
           - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
           - DocDown-OTS-PdfKitCore-GlyphMetrics
         tests:
           - DocDownPdf_Extract_TextTooSmallToRead_IsQuotedInNoArtifactAndCounted
+          - DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact
 
       - id: DocDownPdf-DecorationsOmittedAndCounted
         title: >-
@@ -590,11 +637,13 @@ sections:
         children:
           - DocDownPdf-PdfTextExtractor-CleansText
           - DocDown-OTS-PdfKitLayout-BlockText
+          - DocDown-OTS-PdfKitLayout-VisibleBlockText
           - DocDown-OTS-PdfKitCore-TextNormalization
         tests:
           - DocDownPdf_Extract_LigatureText_ExpandsLigaturesAndNormalizesToNfc
           - DocDownPdf_Extract_LineEndHyphens_JoinsBrokenWordsAndKeepsCompounds
           - DocDownPdf_Extract_LineEndHyphensWithHiddenWord_CleansTextAndOmitsHiddenWord
+          - DocDownPdf_Extract_LineEndHyphensWithOverlongGlyph_CleansTextAndOmitsGlyph
 
       - id: DocDownPdf-UnreadableGlyphsCountedAndNoted
         title: >-

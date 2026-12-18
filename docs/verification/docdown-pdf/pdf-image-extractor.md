@@ -23,13 +23,14 @@ payloads, so the tests exercise the actual parser output the production code con
   known pixels, a CMYK JPEG (stored plainly and with a soft mask), an arithmetic-coded JPEG, a JPEG with an inverting
   `/Decode` array, a JPEG with a soft mask of known opacity, a JPEG drawn through a tint transform the decoder does not
   support, a JPEG 2000 image that understates its size, CCITT Group 3 (one-dimensional and mixed two-dimensional) and
-  Group 4 images with known pixels, an inline image, a JBIG2 image, a one-row image 9000 pixels wide, an image declaring
-  more pixels than the decoder's default budget, an image declaring more pixels than its hard per-image cap, intact
-  1-bit grayscale PNG-predictor images beyond each of those limits, an 8-by-8 RGB image of known pixels stored as Flate
-  data with a PNG predictor (plainly, with a soft mask, with a stencil mask, with a color-key range, with an inverting
-  `/Decode` array, with its stream cut in half, and with extra bytes after its intact zlib stream), the same pixels as
-  Flate data without a predictor, a PNG embedded
-  by PdfKit's own writer, and a CCITT Group 3 image with end-of-line codes
+  Group 4 images with known pixels, an inline image, a malformed JBIG2 image, an MMR-coded JBIG2 image with known
+  pixels, JBIG2 known-answer images with shared `/JBIG2Globals`, a symbol dictionary and text region, and a refinement
+  region, a one-row image 9000 pixels wide, an image declaring more pixels than the decoder's default budget, an image
+  declaring more pixels than its hard per-image cap, intact 1-bit grayscale PNG-predictor images beyond each of those
+  limits, an 8-by-8 RGB image of known pixels stored as Flate data with a PNG predictor (plainly, with a soft mask, with
+  a stencil mask, with a color-key range, with an inverting `/Decode` array, with its stream cut in half, and with extra
+  bytes after its intact zlib stream), the same pixels as Flate data without a predictor, a PNG embedded by PdfKit's own
+  writer, and a CCITT Group 3 image with end-of-line codes
 - **Assertions on PNG output**: by media type, transform, dimensions, and decoded pixels — never by
   the bytes of a decoded PNG, which may differ between .NET runtimes. A rewrapped PNG's image data is
   compared byte for byte with the stream the fixture stored, because no codec produced it
@@ -321,8 +322,31 @@ note, both with no caller limit and under a 10000-pixel caller limit. Evidence f
 **Test**: `PdfImageExtractor_Extract_UndecodableEncoding_ReportsPlainNoteAndWritesNothingForIt`
 
 Proves an undecodable image is not written silently and instead produces a one-sentence note naming
-the encoding (`JBIG2Decode`), the decoder's reason, the count, and the consequence. Evidence for
-`DocDownPdf-PdfImageExtractor-NotesUndecodableEncodings`.
+the encoding (`JBIG2Decode`, whose data is malformed), the decoder's reason, the count, and the consequence. Evidence
+for `DocDownPdf-PdfImageExtractor-NotesUndecodableEncodings`.
+
+#### A JBIG2 image is decoded to PNG
+
+**Test**: `PdfImageExtractor_Extract_Jbig2Image_DecodesToPng`
+
+Proves an 8-by-8 JBIG2 image, an MMR-coded generic region whose four left columns are black, is written beside the
+document's JPEG as a PNG labeled `DecodedToPng`, with the region's size, black pixels in the four left columns and
+white pixels in the four right ones, and no note. Evidence for `DocDownPdf-PdfImageExtractor-DecodesJbig2ToPng` and
+`DocDown-OTS-CanvasNetPdf-ImageDecoding`.
+
+#### JBIG2 images with shared globals, text regions, and refinement are decoded to their known pages
+
+**Test**: `PdfImageExtractor_Extract_Jbig2ImageWithGlobalsTextOrRefinement_DecodesToKnownPage`
+
+A theory over three known-answer vectors copied from the JBIG2 fixtures of the CanvasNet repository (MIT license,
+the same copyright holder), whose streams that project wrote from synthetic bitmaps and whose expected pages it took
+from independent decoders (pdf.js, poppler, and PDFium): `globals`, a 33-by-15 page of generic regions, one in the
+`/JBIG2Globals` stream the image's `/DecodeParms` names and one in the image's own stream; `text-global-dictionary`, a
+120-by-80 page whose symbol dictionary is in `/JBIG2Globals` and whose text region places its symbols; and
+`refine-region-page-t0`, a 60-by-40 page of a generic region and a refinement region that refines it. Each row proves
+the one image is written as a PNG labeled `DecodedToPng` at the page's size, with exactly the expected page (its
+number of black pixels and the SHA-256 digest of its rows packed one bit per pixel), and no note. Evidence for
+`DocDownPdf-PdfImageExtractor-DecodesJbig2ToPng` and `DocDown-OTS-CanvasNetPdf-ImageDecoding`.
 
 #### Size limits produce their own explanatory note
 

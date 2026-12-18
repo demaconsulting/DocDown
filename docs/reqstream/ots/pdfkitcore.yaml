@@ -232,13 +232,14 @@ sections:
           - id: DocDown-OTS-PdfKitCore-ImageBounds
             title: >-
               PdfKit.Core shall report, for each image a page draws, its bounds on the displayed page,
-              the fraction of those bounds inside the clip and the crop box, and whether a reader can see
-              it.
+              the fraction of those bounds inside the clip and the crop box that no later opaque
+              rectangle or image covers, and whether a reader can see it.
             justification: |
               DemaConsulting.DocDown.Pdf keeps a page's invisible text as an OCR layer only when the
               visible part of one image covers most of the page; a page-sized image is a page background
               rather than a layout figure, so its bounds, visible fraction, and visibility come from the
-              page's image listing.
+              page's image listing. An image partly painted over afterwards shows a reader only the
+              uncovered part, so the visible fraction must leave the covered part out.
             tags: [ots]
             tests:
               - PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt
@@ -246,20 +247,24 @@ sections:
               - PdfTextExtractor_Extract_InvisibleTextOverClippedPageImage_OmitsIt
               - PdfTextExtractor_Extract_InvisibleTextOverTransparentPageImage_OmitsIt
               - PdfTextExtractor_Extract_InvisibleTextOverImageBeyondPageEdge_OmitsIt
+              - PdfTextExtractor_Extract_InvisibleTextOverPartlyCoveredPageImage_OmitsIt
+              - PdfTextExtractor_Extract_InvisibleTextOverImageCoveredPageImage_OmitsIt
               - DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt
+              - DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact
 
           - id: DocDown-OTS-PdfKitCore-TextNormalization
             title: >-
               PdfKit.Core shall expand ligature characters and normalize text to Unicode normalization
               form C on request.
             justification: |
-              DemaConsulting.DocDown.Pdf rebuilds the text of a block whose hidden words it left out and
-              must clean that text exactly as PdfKit cleans a whole block, so the rebuilt paragraph is
-              normalized with PdfKit's own text normalizer.
+              DemaConsulting.DocDown.Pdf rebuilds the text of a block PdfKit cannot read with the right
+              letters left out (one holding a glyph DocDown leaves out itself, such as a glyph whose
+              mapped text is longer than any ligature) and must clean that text exactly as PdfKit cleans
+              a whole block, so the rebuilt paragraph is normalized with PdfKit's own text normalizer.
             tags: [ots]
             tests:
-              - PdfTextExtractor_Extract_LineEndHyphensWithHiddenWord_CleansRebuiltText
-              - DocDownPdf_Extract_LineEndHyphensWithHiddenWord_CleansTextAndOmitsHiddenWord
+              - PdfTextExtractor_Extract_OverlongGlyphWithLigatureAndHyphen_CleansRebuiltText
+              - DocDownPdf_Extract_LineEndHyphensWithOverlongGlyph_CleansTextAndOmitsGlyph
 
           - id: DocDown-OTS-PdfKitCore-GlyphMetrics
             title: >-
@@ -272,10 +277,33 @@ sections:
               ligature, which needs each glyph's own text, and text too small to read, which needs the
               size across the baseline (PdfKit's minimum-size check) and along it: the drawn advance
               divided by the font width at size 1 is the font size as horizontal scaling and the text
-              matrix leave it, which PdfKit's check does not measure.
+              matrix leave it. PdfKit's own check compares the advance itself only with a quarter of the
+              minimum, which lets a moderate squeeze through, so DocDown measures the size along the
+              baseline itself.
             tags: [ots]
             tests:
               - PdfTextExtractor_Extract_GlyphTextLongerThanGlyph_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_ThreeLetterLigatureGlyph_WritesItsLetters
               - PdfTextExtractor_Extract_TextTooSmallToRead_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_ModeratelySqueezedText_OmitsItAndCountsIt
               - DocDownPdf_Extract_TextTooSmallToRead_IsQuotedInNoArtifactAndCounted
+
+          - id: DocDown-OTS-PdfKitCore-HiddenTextDetection
+            title: >-
+              PdfKit.Core shall mark a glyph hidden when its color matches its background, comparing in
+              sRGB the colors of every convertible color space and never taking a stroke as the
+              background; when its contrast ratio with its background is below a requested minimum; and
+              when its glyph in a Type 3 font or an embedded TrueType or CFF font program draws nothing.
+            justification: |
+              DemaConsulting.DocDown.Pdf leaves hidden text out of every output and counts it by reason.
+              White text inside a stroked box or a ruled table cell, white or no ink in a Lab,
+              Separation, DeviceN, or ICC-based color space, text too faint to read against its
+              background, and a glyph of a Type 3 font or an embedded TrueType or CFF font that paints
+              nothing are all on the page but unseen by a reader, so each is a way to plant text for a
+              language model that only this marking reveals.
+            tags: [ots]
+            tests:
+              - PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason
+              - PdfTextExtractor_Extract_LightGrayText_KeepsIt
+              - DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact
+              - DocDownPdf_Extract_LightGrayText_IsKept

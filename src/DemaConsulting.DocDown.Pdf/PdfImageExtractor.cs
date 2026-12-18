@@ -683,7 +683,7 @@ internal static class PdfImageExtractor
         /// <summary>
         ///     Renders the undecodable encodings, their reasons, and their counts as deterministic text.
         /// </summary>
-        /// <returns>A phrase such as <c>JBIG2Decode (JBIG2Decode is not supported): 1</c>.</returns>
+        /// <returns>A phrase such as <c>JBIG2Decode (Invalid JBIG2 data: ...): 1</c>, for malformed JBIG2 data.</returns>
         /// <remarks>
         ///     Sorted so two runs over the same document produce byte-identical note text regardless of
         ///     the order the images happened to be visited. Pure.

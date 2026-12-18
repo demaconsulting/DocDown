@@ -34,7 +34,9 @@ pages on request:
 - Text: Every page in reading order, as Markdown paragraphs in content.md, with ligatures expanded,
   line-end hyphens joined, and a paragraph split by a column break joined. Chinese, Japanese, and
   Korean text is read too.
-- Headings: The headings a tagged PDF declares. An untagged PDF gets no headings.
+- Headings: The headings a tagged PDF declares. In an untagged PDF, short lines set larger than the
+  visible body text, or bold lines that introduce a paragraph, ranked by size; body text is never a
+  heading, whatever hidden text the page carries.
 - Tables: As Markdown tables, tagged or drawn as a grid; the caption goes on the line before.
 - Lists: As Markdown lists, numbered or bulleted, keeping labels such as "a)" without a second number.
 - Embedded images: In images/, linked from the text. A JPEG image is copied unchanged (.jpg) when the
@@ -51,8 +53,10 @@ pages on request:
 
 The "Contains" line of summary.txt counts what was left out on purpose; the text itself is never shown.
 
-- Hidden text: White on white, clipped, in a layer that is off, drawn invisibly, or smaller than 3
-  points (in height, or in width when squeezed), counted as hidden characters omitted, by reason. A
+- Hidden text: White on white (also inside an outlined box or table border, and in Lab or spot
+  colors), too faint against its background (light but readable gray is kept), clipped, in a layer
+  that is off, drawn invisibly, drawn with glyphs that paint nothing, or smaller than 3 points (in
+  height, or in width when squeezed), counted as hidden characters omitted, by reason. A
   glyph whose font maps it to more than four characters (a period that reads as a sentence) is left
   out too, counted as glyph text longer than the glyph. The invisible OCR text of a page that is one
   scanned image with almost no visible text is kept, and counted as pages with OCR-layer text.
@@ -74,12 +78,17 @@ keeps the pages that exist.
 
 Hidden-text detection is a best-effort defense: treat content.md from an
 untrusted PDF as untrusted input. Text a reader cannot see may still be
-written when it has low contrast, is white inside an outlined box or table
-border, uses a Lab, Separation, or DeviceN color, uses a font whose glyphs
-draw nothing or differ from their mapped text, or sits on a scanned page
-whose image is partly covered. A figure's alternate description and the
-declared title are written as declared. These limits are tracked with the
-PDF library.
+written when it sits on a picture, gradient, or pattern rather than a solid
+fill, has a line (a box border, rule, or hairline) drawn through or under
+it, is faint but above the contrast limit, uses a standard, Type 1, or
+non-embedded font whose glyphs draw nothing or a font whose glyphs differ
+from their mapped text, is covered by a shape other than an opaque
+rectangle or picture or only after a page's first 4,096 drawing
+operations, sits inside the outline box of a curved clipping shape but
+outside the shape itself, or is drawn with a blend mode other than Normal
+(such as white text under Multiply). A figure's alternate description and the declared
+title are written as declared. These limits are tracked with the PDF
+library.
 
 There is no OCR. A scanned page without an OCR text layer has no text in
 content.md, and summary.txt counts it as a page without a text layer; render

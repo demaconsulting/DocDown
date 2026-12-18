@@ -206,7 +206,7 @@ The following runtime OTS items, shipped with the packages, are also covered:
   shipped to consumers rather than a build-time tool
 - **PdfKit.Core** — managed PDF parser, a runtime dependency of DemaConsulting.DocDown.Pdf and
   DemaConsulting.DocDown.Pdf.Rendering shipped to consumers rather than a build-time tool
-- **PdfKit.Layout** — managed PDF layout analysis (words, blocks, reading order, tagged headings,
+- **PdfKit.Layout** — managed PDF layout analysis (words, blocks, reading order, tagged and inferred headings,
   hidden-text marks, page content kinds, tables, lists, and nested regions, figures with captions and
   alternate descriptions, page decorations, paragraph continuations, cleaned block text, page
   statistics, and analysis issues), a runtime dependency of DemaConsulting.DocDown.Pdf

@@ -5,7 +5,8 @@
 `DemaConsulting.PdfKit.Layout` is the managed layout analysis `DemaConsulting.DocDown.Pdf`'s text extractor renders
 page text from. It groups a page's positioned letters into words, lines, and blocks and orders the blocks as a reader
 would read them — from the document's tagged structure when that structure is usable, and from the page geometry
-otherwise — and it carries the heading levels a tagged document declares through to the blocks. It also marks hidden
+otherwise — and it carries the heading levels a tagged document declares through to the blocks, and infers heading
+levels from the font statistics of an untagged page. It also marks hidden
 text, classifies each page's content, finds tables, lists, figures, and page decorations, links the parts of a
 broken paragraph, and reports the problems it found. It was chosen because
 it is the layout companion of `PdfKit.Core`, is fully managed with no dependency beyond `PdfKit.Core`, ships real
@@ -17,18 +18,21 @@ it is the layout companion of `PdfKit.Core`, is fully managed with no dependency
 - `PdfLayoutOptions`, every member stated explicitly: `Mode` (`Automatic`), `Reading` (null, PdfKit's default
   structure-coverage threshold), `RegionDetection` (`TaggedThenGeometric`), `StructuredRegions` (`true`),
   `GeometricRegions` (`PdfGeometricRegionOptions.Default` with ruled tables, whitespace tables, and lists detected),
-  `HonorArtifacts` (`true`), `IncludeImages` (`true`), `MaxLettersPerPage` (250 000), `Words`, `Lines`, `Blocks`,
+  `HonorArtifacts` (`true`), `IncludeImages` (`true`), `InferHeadings` (`true`), `MaxLettersPerPage` (250 000),
+  `Words`, `Lines`, `Blocks`,
   `Figures`, `ReadingOrder`, and `HeadersFooters` (each at its `Default`), `PageIndexes`, and `Text`: a
   `PdfTextExtractionOptions` (from `PdfKit.Core`) with `HiddenText = Mark`, `ApplyActualText = false`, and every
   other text option stated
 - `PdfBlockTextOptions` (`LineBreaks = false`, `Dehyphenate = true`, `ExpandLigatures = true`,
-  `UnicodeNormalization = NFC`) through `PdfLayoutBlock.GetText`
+  `UnicodeNormalization = NFC`, and, for a block that mixes hidden and visible words, `ExcludeHiddenText = true`)
+  through `PdfLayoutBlock.GetText`
 - `PdfLayoutDocument.Pages` and `Issues`; `PdfLayoutPage.PageIndex`, `Items`, `Blocks`, `Regions`, `Figures`,
   `Decorations` (with `PdfLayoutDecoration.Block` and its `Letters`), `ContentKind`, `Statistics`, and `IsTruncated`
   (a page whose letters the analysis cut short, which `PdfTextExtractor` names in a plain note)
-- `PdfLayoutItem.ReadingIndex`, `PageIndex`, `HeadingLevel`, and `StructureType`; `PdfLayoutBlock.Lines`,
+- `PdfLayoutItem.ReadingIndex`, `PageIndex`, `HeadingLevel` (declared by the structure, or inferred from the font
+  statistics of a page laid out from geometry), `HeadingSource`, and `StructureType`; `PdfLayoutBlock.Lines`,
   `IsHidden`, `HiddenReasons`, `NextPart`, and `Letters`; `PdfLayoutLine.Text` and `Words`; `PdfLayoutWord.Text`,
-  `IsHidden`, `HiddenReasons`, and `Letters`
+  `IsHidden`, `HiddenReasons`, `IsBold`, and `Letters`
 - `PdfLayoutRegion.FirstItemIndex`, `ContentItems`, and `StructurePath`; `PdfLayoutTable.Rows`, `ColumnCount`, and
   `CaptionBlocks`; `PdfLayoutTableRow.Index`, `IsHeader`, and `Cells`; `PdfLayoutTableCell.Column`, `RowSpan`,
   `ColSpan`, `IsHeader`, `Blocks`, and `Regions`; `PdfLayoutList.ListNumbering` and `ListItems`;
@@ -44,9 +48,18 @@ that are left out, images become figures whose captions and alternate descriptio
 lists come from tags and from ruling lines, aligned columns, and list labels. `ContentKind == OcrLayer` is one of the
 conditions for keeping invisible text, never the only one: it needs only that half of a page's letters be invisible,
 and a page-sized image is set apart as a page background rather than a figure, so the image under an OCR layer is
-measured through `PdfKit.Core`'s image listing instead. Font-statistics
-headings are not used, and the layout analysis exposes no heading level or flag of its own for an untagged page, so
-an untagged page never gains a heading.
+measured through `PdfKit.Core`'s image listing instead. Heading inference is on: a block of a page laid out from
+geometry gets the level PdfKit infers from the font statistics (`HeadingSource = FontStatistics`), conservatively
+and ranked by size and weight across the analyzed pages, while a tagged page keeps only the levels its structure
+declares (`HeadingSource = Structure`), because the structure always wins. PdfKit takes the body size it ranks against
+from every letter of the analyzed pages, hidden letters included, so hidden filler in a small size can make visible
+body text look like headings; `PdfTextExtractor` therefore keeps an inferred level only when the block's visible
+letters stand out from the body size of the visible letters by PdfKit's own two style rules, so body text is never
+promoted. A block whose hidden letters are all left
+out is read with `ExcludeHiddenText = true`, so PdfKit drops them before it joins and cleans the visible words; a
+block holding a glyph DocDown leaves out itself, or mixing kept OCR words with hidden words that are left out, is
+rebuilt by DocDown instead, because the option drops every hidden letter and knows nothing of DocDown's own glyph
+checks.
 
 ### Integration Pattern
 

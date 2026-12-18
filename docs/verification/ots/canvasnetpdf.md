@@ -60,14 +60,23 @@ named outside `PageRenderer.cs`. Evidence for `DocDown-OTS-CanvasNetPdf`.
 `PdfImageExtractor_Extract_CcittGroup3Image_DecodesToPng`,
 `PdfImageExtractor_Extract_CcittGroup3TwoDimensionalImage_DecodesToPng`,
 `PdfImageExtractor_Extract_CcittGroup4Image_DecodesToPng`,
-`DocDownPdf_Extract_CmykJpeg_IsDecodedToPngWithoutNote`
+`PdfImageExtractor_Extract_Jbig2Image_DecodesToPng`,
+`PdfImageExtractor_Extract_Jbig2ImageWithGlobalsTextOrRefinement_DecodesToKnownPage`,
+`DocDownPdf_Extract_CmykJpeg_IsDecodedToPngWithoutNote`,
+`DocDownPdf_Extract_Jbig2Image_IsDecodedToPngWithoutNote`,
+`DocDownPdf_Extract_Jbig2ImageWithGlobalsTextOrRefinement_IsDecodedToKnownPage`
 
 These prove, in order of the list: a Flate sample buffer and a lossless JPEG 2000 codestream are decoded to PNG files of
 the image's size (the JPEG 2000 one checked pixel by pixel, because PNG bytes can differ between .NET runtimes); a JPEG
 with a soft mask is decoded, with masks applied, to a PNG whose alpha channel is the mask; an inline image is decoded
 to its known pixels; a CMYK JPEG is decoded to PNG, also when it carries a soft mask, which becomes the alpha channel;
 a CCITT Group 3 one-dimensional image, a Group 3 image mixing one- and two-dimensional rows (`/K 4`), and a Group 4
-image (`/K -1`), each hand-coded from the same known rows, are decoded to exactly those pixels; and a CMYK JPEG is
+image (`/K -1`), each hand-coded from the same known rows, are decoded to exactly those pixels; an MMR-coded JBIG2
+generic region is decoded to its known pixels, at the unit level and end to end through the engine; JBIG2 images with
+generic regions split between shared `/JBIG2Globals` segments and the image's own stream, with a symbol dictionary in
+`/JBIG2Globals` and a text region, and with a refinement region (known-answer vectors from the CanvasNet repository,
+whose expected pages independent decoders produced) are each decoded to exactly their expected pages, at the unit
+level and end to end through the engine; and a CMYK JPEG is
 decoded end to end through the engine. Within `DemaConsulting.DocDown.Pdf`, no CanvasNet.Pdf type is named outside
 `PdfImageExtractor.cs`. Evidence for `DocDown-OTS-CanvasNetPdf-ImageDecoding`.
 
@@ -106,7 +115,7 @@ refused even under a caller limit whose square exceeds the cap. Evidence for `Do
 `PdfImageExtractor_Extract_FlatePredictorImageWithTruncatedData_ReportsUndecodableNotWritten`
 
 These prove the decoder reports, rather than throws, every image it cannot deliver, with a reason the note quotes: a
-JBIG2 image with a reason stating its filter is not supported, an arithmetic-coded JPEG as unsupported JPEG data, a JPEG
+JBIG2 image whose data is malformed with a reason stating so, an arithmetic-coded JPEG as unsupported JPEG data, a JPEG
 drawn through a tint transform the decoder does not support with a reason naming the transform, an image beyond the
 default pixel budget with a reason stating the budget, and a truncated Flate stream with a reason naming the truncation.
 Evidence for `DocDown-OTS-CanvasNetPdf-UndecodableReasons`.
