@@ -79,5 +79,6 @@ the shipped tool package (`DocDownTool_Package_CarriesNoNativeAssets`), which ca
 
 ### Licensing
 
-`PdfKit.Layout` is MIT, published by DEMA Consulting (<https://github.com/demaconsulting/PdfKit>) — the same license
-and maintainer as `PdfKit.Core`.
+`PdfKit.Layout` is MIT, published by DEMA Consulting (<https://github.com/demaconsulting/PdfKit>) — the same maintainer
+as `PdfKit.Core`. It carries no third-party data of its own; the Adobe data that `PdfKit.Core` embeds makes that
+package `MIT AND BSD-3-Clause AND APAFML` — see *PdfKit.Core*.

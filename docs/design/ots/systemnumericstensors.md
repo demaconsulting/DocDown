@@ -7,7 +7,8 @@ No DocDown project references it directly and no DocDown code names any of its t
 `CanvasNet` and shipped transitively with every DocDown package that references `CanvasNet` —
 `DemaConsulting.DocDown.Pdf`, `DemaConsulting.DocDown.Pdf.Rendering`, `DemaConsulting.DocDown.PowerPoint.Rendering`,
 and `DemaConsulting.DocDown.Visio.Rendering`. It is recorded as its own OTS item because it is part of what those
-packages deliver to consumers. It is MIT licensed, compatible with this repository's MIT license.
+packages deliver to consumers. Its license, `MIT AND BSD-3-Clause` (see *Licensing*), is compatible with this
+repository's MIT license.
 
 ### Features Used
 
@@ -31,4 +32,8 @@ and is checked to carry nothing under `runtimes/`.
 
 ### Licensing
 
-`System.Numerics.Tensors` is MIT, published by Microsoft as part of .NET.
+`System.Numerics.Tensors` is published by Microsoft as part of .NET, and its concluded license is
+`MIT AND BSD-3-Clause`. Its package declares MIT. Part of its vectorized math is based on code from AMD's open source
+optimized math library, which is BSD-3-Clause; the package ships that notice in its `THIRD-PARTY-NOTICES.TXT`. Both
+licenses are permissive and require only that the notices travel with the package. The same conclusion appears in the
+SBOM that `CanvasNet` embeds.

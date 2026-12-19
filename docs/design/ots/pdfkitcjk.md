@@ -42,5 +42,8 @@ no DocDown test verifies it, and DocDown does not rely on it.
 
 ### Licensing
 
-`PdfKit.CJK` is MIT, published by DEMA Consulting (<https://github.com/demaconsulting/PdfKit>). The CMap data it
-carries comes from Adobe's open source CMap resources, which are BSD-3-Clause.
+`PdfKit.CJK` is published by DEMA Consulting (<https://github.com/demaconsulting/PdfKit>), and its concluded license is
+`MIT AND BSD-3-Clause`. Its code is MIT. The CMap and ToUnicode mapping data it embeds comes from Adobe's open source
+CMap and PDF mapping resources, which are BSD-3-Clause (`licenses/thirdparty/adobe-cmap-resources/LICENSE.md` and
+`licenses/thirdparty/adobe-mapping-resources-pdf/LICENSE.txt`). Both licenses are permissive and require only that
+the notices travel with the package.

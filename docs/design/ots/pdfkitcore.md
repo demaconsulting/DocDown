@@ -6,7 +6,8 @@
 `DemaConsulting.DocDown.Pdf.Rendering` opens a document with before handing it to `CanvasNet.Pdf`. It was chosen
 because it is 100% managed with no native asset and no dependency of its own, ships real `net10.0` and `net11.0`
 assets, repairs damaged files where it can, and is the parser `CanvasNet.Pdf` is itself built on, so the two
-views of a file never disagree. It is MIT licensed, compatible with this repository's MIT license.
+views of a file never disagree. Its license, `MIT AND BSD-3-Clause AND APAFML` (see *Licensing*), is compatible with
+this repository's MIT license.
 
 It provides document opening (with the empty-password attempt and repair), page access, the document information
 dictionary, the list of images each page draws, the lossless export of an image's stored data into an image file,
@@ -133,5 +134,8 @@ only managed assemblies and no `runtimes/` folder (see *PdfKit.CJK*).
 
 ### Licensing
 
-`PdfKit.Core` is MIT, published by DEMA Consulting (<https://github.com/demaconsulting/PdfKit>). It has no runtime
-dependency of its own.
+`PdfKit.Core` is published by DEMA Consulting (<https://github.com/demaconsulting/PdfKit>), and its concluded license is
+`MIT AND BSD-3-Clause AND APAFML`. Its code is MIT. It embeds the Adobe Glyph List, which is BSD-3-Clause
+(`licenses/thirdparty/adobe-glyph-list/`), and the Adobe font metrics of the 14 standard PDF fonts, which are under the
+Adobe notice in `licenses/thirdparty/adobe-core14-afm/MustRead.html`, the SPDX `APAFML` license. All three are
+permissive: they require only that the notices travel with the package. It has no runtime dependency of its own.

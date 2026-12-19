@@ -110,8 +110,8 @@
                       License="MIT AND BSD-3-Clause AND APAFML" Reason="nuspec MIT expression; embedded Adobe Glyph List under BSD-3-Clause; embedded Adobe core-14 AFM font metrics under the Adobe notice (licenses/thirdparty/adobe-core14-afm/MustRead.html), which is the SPDX APAFML text reviewed 2026-12-18" />
     <SbomMarkConclude Include="DemaConsulting.PdfKit.Layout" Version="[0.1.0-beta.11, 0.2.0-0)" Declared="MIT"
                       License="MIT" Reason="nuspec MIT expression; no third-party data in the package reviewed 2026-12-18" />
-    <SbomMarkConclude Include="System.Numerics.Tensors" Version="[10.0.0, 11.0.0)" Declared="MIT"
-                      License="MIT" Reason="nuspec MIT expression; THIRD-PARTY-NOTICES.TXT is the repository-wide notice of dotnet/runtime, N/A reviewed 2026-12-18" />
+    <SbomMarkConclude Include="System.Numerics.Tensors" Version="[10.0.0, 11.0.0-0)" Declared="MIT"
+                      License="MIT AND BSD-3-Clause" Reason="nuspec MIT expression; the vectorized math of TensorPrimitives (for example Exp and Cosh) is based on amd/aocl-libm-ose code under BSD-3-Clause, whose notice the package ships in THIRD-PARTY-NOTICES.TXT; matches the conclusion in the CanvasNet embedded SBOM; reviewed 2026-12-18" />
   </ItemGroup>
 
   <!-- Build Tool Dependencies -->

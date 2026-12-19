@@ -36,5 +36,6 @@ inspection of the shipped tool package (`DocDownTool_Package_CarriesNoNativeAsse
 
 ### Licensing
 
-`CanvasNet.Charts` is MIT, published by DEMA Consulting — the same license and maintainer as `CanvasNet.Pptx` and
-`CanvasNet`. No copyleft license appears anywhere in the graph.
+`CanvasNet.Charts` is MIT, published by DEMA Consulting — the same license and maintainer as `CanvasNet.Pptx`. It
+carries no third-party data of its own. Its dependency `CanvasNet` is `MIT AND OFL-1.1-RFN AND OFL-1.1-no-RFN`, because
+it bundles fonts under the SIL Open Font License 1.1 — see *CanvasNet*.

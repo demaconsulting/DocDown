@@ -96,5 +96,8 @@ nothing under `runtimes/`.
 
 ### Licensing
 
-`CanvasNet.Pdf` is MIT, published by DEMA Consulting. Its dependencies `CanvasNet` and `PdfKit.Core` are also MIT from
-the same maintainer — see *CanvasNet* and *PdfKit.Core*. No copyleft license appears anywhere in the graph.
+`CanvasNet.Pdf` is MIT, published by DEMA Consulting. Its dependencies come from the same maintainer: `CanvasNet` is
+`MIT AND OFL-1.1-RFN AND OFL-1.1-no-RFN`, because it bundles fonts under the SIL Open Font License 1.1, and
+`PdfKit.Core` is `MIT AND BSD-3-Clause AND APAFML`, because it embeds Adobe glyph and font-metric data — see *CanvasNet*
+and *PdfKit.Core*. The only copyleft terms in the graph are the font-scoped terms of OFL-1.1, which allow the fonts to
+be redistributed with any software and require only that a modified font stays under OFL-1.1.

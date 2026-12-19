@@ -8,8 +8,9 @@ rasterized page or slide as PNG, and on which `DemaConsulting.DocDown.Pdf`'s emb
 PNGs. It provides a
 mutable, span-based 32-bit RGBA pixel buffer (`Surface`) and codecs for common image formats; these
 packages use only the `Surface` type `CanvasNet.Pdf`/`CanvasNet.Pptx`/`CanvasNet.Vsdx` return and the
-`PngCodec` they save through. It was chosen because it is fully managed with no native asset,
-MIT-licensed and compatible with this repository's MIT license, and is the library `CanvasNet.Pdf`,
+`PngCodec` they save through. It was chosen because it is fully managed with no native asset, its
+license (MIT for its code, SIL Open Font License 1.1 for the fonts it bundles; see *Licensing*) is compatible with this
+repository's MIT license, and it is the library `CanvasNet.Pdf`,
 `CanvasNet.Pptx`, and `CanvasNet.Vsdx`
 themselves rasterize onto, so using it directly for PNG encoding keeps the whole rasterization path
 — decode, draw, and encode — on one dependency rather than introducing a second, unrelated
@@ -85,7 +86,14 @@ checks it carries nothing under `runtimes/`.
 
 ### Licensing
 
-`CanvasNet` is MIT, published by DEMA Consulting — the same license this repository uses, from the
-same maintainer as DocDown itself. Its one dependency, `System.Numerics.Tensors`, is MIT from
-Microsoft. No copyleft license appears anywhere in the graph. See also *CanvasNet.Vsdx*, which
+`CanvasNet` is published by DEMA Consulting, the same maintainer as DocDown itself, and its concluded license is
+`MIT AND OFL-1.1-RFN AND OFL-1.1-no-RFN`. Its code is MIT, the license this repository uses. It also bundles fonts:
+the Liberation fonts under the SIL Open Font License 1.1 with the Reserved Font Name "Liberation"
+(`licenses/LiberationFonts-OFL.txt`), and the Noto fonts under the SIL Open Font License 1.1 without a Reserved Font
+Name (`licenses/NotoFonts-OFL.txt`). OFL-1.1 is a weak copyleft license scoped to the fonts: they may be bundled,
+embedded, and redistributed with any software, including software under another license, provided that their
+copyright notice and license travel with them, that they are not sold on their own, and that a modified font stays
+under OFL-1.1 and does not use a Reserved Font Name. DocDown ships the fonts unmodified, inside `CanvasNet`, so it
+meets these conditions by shipping the package as published. Its one dependency, `System.Numerics.Tensors`, is
+`MIT AND BSD-3-Clause` from Microsoft — see *System.Numerics.Tensors*. See also *CanvasNet.Vsdx*, which
 `DemaConsulting.DocDown.Visio.Rendering` depends on alongside `CanvasNet`.

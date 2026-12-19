@@ -52,7 +52,9 @@ package (`DocDownTool_Package_CarriesNoNativeAssets`) checks it carries nothing 
 
 ### Licensing
 
-`CanvasNet.Pptx` is MIT, published by DEMA Consulting. Its dependencies `CanvasNet`, `CanvasNet.Charts`, and
-`CanvasNet.Svg` are also MIT from the same maintainer — see *CanvasNet*, *CanvasNet.Charts*, and *CanvasNet.Svg* —
-and `System.Numerics.Tensors` is MIT from Microsoft — see *System.Numerics.Tensors*. No copyleft license appears
-anywhere in the graph.
+`CanvasNet.Pptx` is MIT, published by DEMA Consulting. Its dependencies `CanvasNet.Charts` and `CanvasNet.Svg` are also
+MIT from the same maintainer — see *CanvasNet.Charts* and *CanvasNet.Svg*. `CanvasNet`, from the same maintainer, is
+`MIT AND OFL-1.1-RFN AND OFL-1.1-no-RFN`, because it bundles fonts under the SIL Open Font License 1.1 — see
+*CanvasNet* — and `System.Numerics.Tensors` is `MIT AND BSD-3-Clause` from Microsoft — see *System.Numerics.Tensors*.
+The only copyleft terms in the graph are the font-scoped terms of OFL-1.1, which allow the fonts to be redistributed
+with any software and require only that a modified font stays under OFL-1.1.

@@ -160,7 +160,11 @@ sections:
           Consumers of the DocDown packages depend on a software bill of materials (SBOM) to inventory the
           components each package ships and to match them against vulnerability and license data. The SBOMs are
           generated during packing and verified and checked in CI rather than exercised by library callers, so this
-          grouping requirement links the SBOM OTS requirement to the quality root so it participates in orphan
+          grouping requirement links the SBOM OTS requirements to the quality root so they participate in orphan
           detection.
         children:
-          - DocDown-OTS-SbomMark
+          - DocDown-OTS-SbomMark-Generate
+          - DocDown-OTS-SbomMark-Embed
+          - DocDown-OTS-SbomMark-Verify
+          - DocDown-OTS-SbomMark-Check
+          - DocDown-OTS-SbomMark-Report

@@ -99,14 +99,14 @@
                       License="MIT AND OFL-1.1-RFN AND OFL-1.1-no-RFN" Reason="nuspec MIT expression; bundled Liberation fonts under OFL-1.1 with the Reserved Font Name Liberation (licenses/LiberationFonts-OFL.txt) and Noto fonts under OFL-1.1 without a Reserved Font Name (licenses/NotoFonts-OFL.txt), as the package's own embedded SBOM concludes reviewed 2026-12-18" />
     <SbomMarkConclude Include="DemaConsulting.CanvasNet.Vsdx" Version="[0.3.0-beta.5, 0.4.0-0)" Declared="MIT"
                       License="MIT" Reason="nuspec MIT expression; no third-party data in the package reviewed 2026-12-18" />
-    <SbomMarkConclude Include="DocumentFormat.OpenXml" Version="[3.0.0, 4.0.0)" Declared="MIT"
+    <SbomMarkConclude Include="DocumentFormat.OpenXml" Version="[3.0.0, 4.0.0-0)" Declared="MIT"
                       License="MIT" Reason="nuspec MIT expression; upstream LICENSE of the Open XML SDK (MIT text) reviewed 2026-12-18" />
-    <SbomMarkConclude Include="DocumentFormat.OpenXml.Framework" Version="[3.0.0, 4.0.0)" Declared="MIT"
+    <SbomMarkConclude Include="DocumentFormat.OpenXml.Framework" Version="[3.0.0, 4.0.0-0)" Declared="MIT"
                       License="MIT" Reason="nuspec MIT expression; upstream LICENSE of the Open XML SDK (MIT text) reviewed 2026-12-18" />
-    <SbomMarkConclude Include="System.IO.Packaging" Version="[11.0.0, 12.0.0)" Declared="MIT"
-                      License="MIT" Reason="nuspec MIT expression; THIRD-PARTY-NOTICES.TXT is the repository-wide notice of dotnet/runtime, N/A reviewed 2026-12-18" />
-    <SbomMarkConclude Include="System.Numerics.Tensors" Version="[10.0.0, 11.0.0)" Declared="MIT"
-                      License="MIT" Reason="nuspec MIT expression; THIRD-PARTY-NOTICES.TXT is the repository-wide notice of dotnet/runtime, N/A reviewed 2026-12-18" />
+    <SbomMarkConclude Include="System.IO.Packaging" Version="[11.0.0, 12.0.0-0)" Declared="MIT"
+                      License="MIT" Reason="nuspec MIT expression; the shipped THIRD-PARTY-NOTICES.TXT is the repository-wide notice of dotnet/runtime, and none of its entries covers code in System.IO.Packaging; reviewed 2026-12-18" />
+    <SbomMarkConclude Include="System.Numerics.Tensors" Version="[10.0.0, 11.0.0-0)" Declared="MIT"
+                      License="MIT AND BSD-3-Clause" Reason="nuspec MIT expression; the vectorized math of TensorPrimitives (for example Exp and Cosh) is based on amd/aocl-libm-ose code under BSD-3-Clause, whose notice the package ships in THIRD-PARTY-NOTICES.TXT; matches the conclusion in the CanvasNet embedded SBOM; reviewed 2026-12-18" />
   </ItemGroup>
 
   <!-- Build Tool Dependencies -->

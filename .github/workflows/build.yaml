@@ -170,7 +170,7 @@ jobs:
           --validate
           --results artifacts/apimark-self-validation-${{ matrix.os }}.trx
 
-      # SbomMark embeds the package SBOMs during the pack below and checks them after it, so its
+      # SbomMark embeds the package SBOMs during the pack below and verifies and checks them after it, so its
       # self-validation is co-located with the job that exercises it.
       - name: Run SbomMark self-validation
         run: >
@@ -272,9 +272,10 @@ jobs:
           packages
 
       # SbomMark embedded a CycloneDX 1.6 and an SPDX 2.3 SBOM in every package during 'dotnet pack'.
-      # 'verify' checks that they still describe every file of the package, and 'check' evaluates
-      # them against the NTIA 2021 minimum elements; either fails the build on a finding. Symbol
-      # packages (.snupkg) carry no SBOM and are not matched.
+      # 'verify' checks that they still describe every file of the package and that the SPDX and
+      # CycloneDX SBOMs agree, and 'check' evaluates the CycloneDX SBOM against the NTIA 2021 minimum
+      # elements; either fails the build on a finding. Symbol packages (.snupkg) carry no SBOM and
+      # are not matched.
       - name: Verify and check package SBOMs with SbomMark
         shell: bash
         run: |
