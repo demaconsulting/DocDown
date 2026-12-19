@@ -44,9 +44,11 @@ sections:
           - id: DocDown-OTS-SbomMark-Check
             title: SbomMark shall fail the conformance check of a package SBOM that has a finding.
             justification: |
-              The CI build job runs 'sbommark check --profile ntia-2021' on every package it builds. The command
-              evaluates the CycloneDX SBOM of the package and exits non-zero on any finding, so a package whose SBOM
-              lacks an NTIA 2021 minimum element fails the build, while a conforming SBOM passes.
+              The CI build job runs 'sbommark check --profile ntia-2021' on both SBOMs of every package it builds:
+              on the package itself, which evaluates its CycloneDX SBOM, and on the SPDX SBOM that 'sbommark extract'
+              writes from the package as a standalone file. The command exits non-zero on any finding, so a package
+              whose CycloneDX or SPDX SBOM lacks an NTIA 2021 minimum element fails the build, while a conforming
+              SBOM passes.
             tags: [ots]
             tests:
               - SbomMarkTool_CheckFailsOnFinding

@@ -6,8 +6,8 @@ are defined in the SbomMark OTS Software Requirements document.
 ### Required Functionality
 
 SbomMark embeds a CycloneDX 1.6 and an SPDX 2.3 SBOM in every DocDown package during `dotnet pack`. Its `sbommark`
-command verifies that the SBOMs describe the files of each package and agree with each other, checks the CycloneDX SBOM
-of each package against a conformance profile, and reports the components that the tool package ships.
+command verifies that the SBOMs describe the files of each package and agree with each other, checks the CycloneDX and
+the SPDX SBOM of each package against a conformance profile, and reports the components that the tool package ships.
 
 ### Verification Approach
 
@@ -18,8 +18,11 @@ self-validation suite and recording the results for ReqStream.
 Second, after `dotnet pack` the CI build job loops over the packages in `packages/*.nupkg` and, for each package it
 just built, runs `dotnet sbommark verify <package>` and `dotnet sbommark check <package> --profile ntia-2021`. `verify`
 compares the files of the package with the files its SBOMs list and ensures that the SPDX and the CycloneDX SBOM agree.
-`check` evaluates the CycloneDX SBOM of the package against the profile. Either command exits with an error on any
-finding, so a package whose SBOMs do not match its files or each other, or whose SBOM lacks an NTIA 2021 minimum
+`check` evaluates the CycloneDX SBOM of the package against the profile. The job also runs
+`dotnet sbommark extract <package> --format spdx`, which writes the SPDX SBOM of the package as a standalone file,
+asserts that there is one such file per package, and runs `dotnet sbommark check <file> --profile ntia-2021` on each,
+so the SPDX SBOM is checked against the profile on its own. Every command exits with an error on any finding, so a
+package whose SBOMs do not match its files or each other, or whose CycloneDX or SPDX SBOM lacks an NTIA 2021 minimum
 element, fails the build. An informational step also runs `dotnet sbommark check <package> --profile bsi-tr-03183-2`
 for each package; it reports the BSI TR-03183-2 status and never fails the job.
 

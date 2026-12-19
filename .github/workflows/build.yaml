@@ -273,9 +273,11 @@ jobs:
 
       # SbomMark embedded a CycloneDX 1.6 and an SPDX 2.3 SBOM in every package during 'dotnet pack'.
       # 'verify' checks that they still describe every file of the package and that the SPDX and
-      # CycloneDX SBOMs agree, and 'check' evaluates the CycloneDX SBOM against the NTIA 2021 minimum
-      # elements; either fails the build on a finding. Symbol packages (.snupkg) carry no SBOM and
-      # are not matched.
+      # CycloneDX SBOMs agree. 'check' evaluates both SBOMs against the NTIA 2021 minimum elements:
+      # the CycloneDX SBOM directly from the package, and the SPDX SBOM after 'extract' writes it as a
+      # standalone file (adding only the package hash and a new document namespace). Any of them fails
+      # the build on a finding. Symbol packages (.snupkg) carry no SBOM and are not matched. On Windows,
+      # RUNNER_TEMP is converted to forward slashes (cygpath -m) for the glob and the tool arguments.
       - name: Verify and check package SBOMs with SbomMark
         shell: bash
         run: |
@@ -284,9 +286,24 @@ jobs:
           if [ "${#packages[@]}" -eq 0 ]; then
             echo "No .nupkg found in packages/"; exit 1
           fi
+          temp_dir="${RUNNER_TEMP}"
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            temp_dir="$(cygpath -m "${RUNNER_TEMP}")"
+          fi
+          spdx_dir="${temp_dir}/sbommark-spdx"
+          rm -rf "$spdx_dir"
+          mkdir -p "$spdx_dir"
           for package in "${packages[@]}"; do
             dotnet sbommark verify "$package"
             dotnet sbommark check "$package" --profile ntia-2021
+            dotnet sbommark extract "$package" --output "$spdx_dir" --format spdx
+          done
+          spdx_files=("$spdx_dir"/*.spdx.json)
+          if [ "${#spdx_files[@]}" -ne "${#packages[@]}" ]; then
+            echo "Expected ${#packages[@]} SPDX SBOMs, found ${#spdx_files[@]}"; exit 1
+          fi
+          for sbom in "${spdx_files[@]}"; do
+            dotnet sbommark check "$sbom" --profile ntia-2021
           done
 
       # Informational: BSI TR-03183-2 status of the package SBOMs; never fails the job.

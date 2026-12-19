@@ -17,8 +17,10 @@ against vulnerability and license data.
 - Published bundled projects (`SbomMarkPublishedProjects`) for the tool package
 - Package verification (`sbommark verify`), which compares every file of a package with the files its SBOMs list and
   ensures that the SPDX and the CycloneDX SBOM agree
-- Conformance checking of the CycloneDX SBOM of a package (`sbommark check --profile ntia-2021`, and `bsi-tr-03183-2`
-  for information)
+- Conformance checking of the CycloneDX and the SPDX SBOM of a package (`sbommark check --profile ntia-2021`, and
+  `bsi-tr-03183-2` for information)
+- Extraction of the SPDX SBOM of a package as a standalone file (`sbommark extract --format spdx`) for its
+  conformance check
 - The dependency report (`sbommark report`) included in the build notes
 - Built-in self-validation suite (`--validate`)
 
@@ -46,11 +48,15 @@ each keeps its NuGet package identity and its own license in the tool's SBOM.
 
 The `sbommark` command is also consumed as a dotnet tool restored from `.config/dotnet-tools.json`. The CI build job
 runs `dotnet sbommark --validate --results artifacts/sbommark-self-validation-{os}.trx` before the build. After
-`dotnet pack` it loops over the packages in `packages/*.nupkg` and, for each one, runs `dotnet sbommark verify
-<package>`, which compares the package with its SBOMs and ensures that the SPDX and the CycloneDX SBOM agree, and
-`dotnet sbommark check <package> --profile ntia-2021`, which evaluates the CycloneDX SBOM of the package; both fail the
-build on any finding. A further informational step runs `dotnet sbommark check <package> --profile bsi-tr-03183-2` for
-each package and never fails the job. The build job then runs
+`dotnet pack` it loops over the packages in `packages/*.nupkg` and, for each one, runs three commands:
+`dotnet sbommark verify <package>`, which compares the package with its SBOMs and ensures that the SPDX and the
+CycloneDX SBOM agree; `dotnet sbommark check <package> --profile ntia-2021`, which evaluates the CycloneDX SBOM of the
+package; and `dotnet sbommark extract <package> --format spdx`, which writes the SPDX SBOM of the package as a
+standalone file in a temporary folder (adding only the package hash and a new document namespace). After the loop it
+asserts that there is one SPDX file per package and runs `dotnet sbommark check <file> --profile ntia-2021` on each,
+which evaluates the SPDX SBOM. Every one of these commands fails the build on any finding. A further informational
+step runs `dotnet sbommark check <package> --profile bsi-tr-03183-2` for each package and never fails the job. The
+build job then runs
 `dotnet fileassert --results artifacts/fileassert-sbommark-{os}.trx sbommark`, which asserts that every package
 contains both SBOMs. The build-docs job downloads the packages of the Windows build and runs `dotnet sbommark report` on
 the tool package, grouped by license and including transitive dependencies, writing `docs/build_notes/generated/sbom.md`
