@@ -1,0 +1,64 @@
+---
+# SbomMark OTS Software Requirements
+#
+# Requirements for the SbomMark tool that embeds a software bill of materials (SBOM) in every DocDown package.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: SbomMark Requirements
+        requirements:
+          - id: DocDown-OTS-SbomMark-Generate
+            title: SbomMark shall generate both a CycloneDX and an SPDX SBOM for a package.
+            justification: |
+              DemaConsulting.SbomMark.MSBuild runs during 'dotnet pack' and writes a CycloneDX 1.6 and an SPDX 2.3
+              SBOM for the package, naming every shipped file under the component that brought it and carrying the
+              reviewed concluded license of each shipped third-party package. Consumers use either format to
+              inventory the components of a package and to match them against vulnerability and license data.
+            tags: [ots]
+            tests:
+              - SbomMarkTool_GenerateBothFormats
+
+          - id: DocDown-OTS-SbomMark-Embed
+            title: Every DocDown package built by CI shall contain both SBOMs at their standard paths.
+            justification: |
+              The SBOMs are useful to consumers only if they ship inside the package. FileAssert checks after
+              'dotnet pack' that every package the release publishes is present and carries exactly one CycloneDX
+              and one SPDX SBOM at the standard paths.
+            tags: [ots]
+            tests:
+              - SbomMark_PackageSboms
+
+          - id: DocDown-OTS-SbomMark-Verify
+            title: SbomMark shall fail the verification of a package whose files differ from the files its SBOMs list.
+            justification: |
+              The CI build job runs 'sbommark verify' on every package it builds. The command compares every file
+              of the package with the files its SBOMs list and checks that the SPDX and the CycloneDX SBOM agree, so
+              a package changed after its SBOMs were generated fails the build.
+            tags: [ots]
+            tests:
+              - SbomMarkTool_VerifyPackage
+              - SbomMarkTool_VerifyDetectsModifiedFile
+              - SbomMarkTool_VerifyDetectsRemovedFile
+
+          - id: DocDown-OTS-SbomMark-Check
+            title: SbomMark shall fail the conformance check of a package SBOM that has a finding.
+            justification: |
+              The CI build job runs 'sbommark check --profile ntia-2021' on both SBOMs of every package it builds:
+              on the package itself, which evaluates its CycloneDX SBOM, and on the SPDX SBOM that 'sbommark extract'
+              writes from the package as a standalone file. The command exits non-zero on any finding, so a package
+              whose CycloneDX or SPDX SBOM lacks an NTIA 2021 minimum element fails the build, while a conforming
+              SBOM passes.
+            tags: [ots]
+            tests:
+              - SbomMarkTool_CheckFailsOnFinding
+              - SbomMarkTool_CheckPassesCleanDocument
+
+          - id: DocDown-OTS-SbomMark-Report
+            title: SbomMark shall report the dependencies that a package ships.
+            justification: |
+              The build-docs job runs 'sbommark report' on the tool package to list the components it ships, grouped
+              by license, in the build notes.
+            tags: [ots]
+            tests:
+              - SbomMarkTool_ReportDependencies

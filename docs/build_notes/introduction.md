@@ -16,6 +16,9 @@ This build notes report covers:
 - Version information and commit details
 - Changes and new features implemented
 - Bugs fixed in this release
+- The software bill of materials (SBOM) of the `DemaConsulting.DocDown.Tool` package, which bundles every
+  library: the components it ships, grouped by license. Every package embeds CycloneDX and SPDX SBOMs that
+  conform to the NTIA 2021 minimum elements
 
 ## Generation Source
 

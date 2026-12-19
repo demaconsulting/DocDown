@@ -148,7 +148,7 @@ jobs:
           JOB_ID="build-${OS_SHORT}"
           dotnet versionmark --capture --job-id "${JOB_ID}" \
             --output "artifacts/versionmark-${JOB_ID}.json" -- \
-            dotnet git dotnet-sonarscanner versionmark apimark
+            dotnet git dotnet-sonarscanner versionmark apimark sbommark
           echo "✓ Tool versions captured"
 
       # === CAPTURE OTS SELF-VALIDATION RESULTS ===
@@ -169,6 +169,14 @@ jobs:
           dotnet apimark
           --validate
           --results artifacts/apimark-self-validation-${{ matrix.os }}.trx
+
+      # SbomMark embeds the package SBOMs during the pack below and verifies and checks them after it, so its
+      # self-validation is co-located with the job that exercises it.
+      - name: Run SbomMark self-validation
+        run: >
+          dotnet sbommark
+          --validate
+          --results artifacts/sbommark-self-validation-${{ matrix.os }}.trx
 
       # === BUILD AND TEST ===
       # This section builds and tests the project.
@@ -262,6 +270,57 @@ jobs:
           dotnet fileassert
           --results artifacts/fileassert-packages-${{ matrix.os }}.trx
           packages
+
+      # SbomMark embedded a CycloneDX 1.6 and an SPDX 2.3 SBOM in every package during 'dotnet pack'.
+      # 'verify' checks that they still describe every file of the package and that the SPDX and
+      # CycloneDX SBOMs agree. 'check' evaluates both SBOMs against the NTIA 2021 minimum elements:
+      # the CycloneDX SBOM directly from the package, and the SPDX SBOM after 'extract' writes it as a
+      # standalone file (adding only the package hash and a new document namespace). Any of them fails
+      # the build on a finding. Symbol packages (.snupkg) carry no SBOM and are not matched. On Windows,
+      # RUNNER_TEMP is converted to forward slashes (cygpath -m) for the glob and the tool arguments.
+      - name: Verify and check package SBOMs with SbomMark
+        shell: bash
+        run: |
+          shopt -s nullglob
+          packages=(packages/*.nupkg)
+          if [ "${#packages[@]}" -eq 0 ]; then
+            echo "No .nupkg found in packages/"; exit 1
+          fi
+          temp_dir="${RUNNER_TEMP}"
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            temp_dir="$(cygpath -m "${RUNNER_TEMP}")"
+          fi
+          spdx_dir="${temp_dir}/sbommark-spdx"
+          rm -rf "$spdx_dir"
+          mkdir -p "$spdx_dir"
+          for package in "${packages[@]}"; do
+            dotnet sbommark verify "$package"
+            dotnet sbommark check "$package" --profile ntia-2021
+            dotnet sbommark extract "$package" --output "$spdx_dir" --format spdx
+          done
+          spdx_files=("$spdx_dir"/*.spdx.json)
+          if [ "${#spdx_files[@]}" -ne "${#packages[@]}" ]; then
+            echo "Expected ${#packages[@]} SPDX SBOMs, found ${#spdx_files[@]}"; exit 1
+          fi
+          for sbom in "${spdx_files[@]}"; do
+            dotnet sbommark check "$sbom" --profile ntia-2021
+          done
+
+      # Informational: BSI TR-03183-2 status of the package SBOMs; never fails the job.
+      - name: Report BSI TR-03183-2 status of package SBOMs with SbomMark
+        shell: bash
+        continue-on-error: true
+        run: |
+          for package in packages/*.nupkg; do
+            dotnet sbommark check "$package" --profile bsi-tr-03183-2 || true
+          done
+
+      # FileAssert asserts that every package carries both SBOM formats (OTS evidence for SbomMark).
+      - name: Assert package SBOMs with FileAssert
+        run: >
+          dotnet fileassert
+          --results artifacts/fileassert-sbommark-${{ matrix.os }}.trx
+          sbommark
 
       # === UPLOAD ARTIFACTS ===
       # This section uploads all generated artifacts for use by downstream jobs.
@@ -568,7 +627,7 @@ jobs:
           dotnet versionmark --capture --job-id "build-docs" \
             --output "artifacts/versionmark-build-docs.json" -- \
             dotnet git pandoc weasyprint sarifmark sonarmark reqstream \
-            buildmark versionmark reviewmark fileassert sysml2tools canvasnet
+            buildmark versionmark reviewmark fileassert sysml2tools canvasnet sbommark
           echo "✓ Tool versions captured"
 
       # === PREPARE DOCUMENT OUTPUT ===
@@ -629,6 +688,32 @@ jobs:
         run: |
           echo "=== Build Notes Report ==="
           cat docs/build_notes/generated/build_notes.md
+
+      # SbomMark reports the SBOM embedded in this run's tool package (the windows build, matching this
+      # job's OS). The tool package bundles all six libraries, so its SBOM lists every shipped component.
+      - name: Download packages for SBOM report
+        uses: actions/download-artifact@v8
+        with:
+          name: packages-windows-latest
+          path: sbom-packages
+
+      - name: Generate SBOM Report with SbomMark
+        shell: bash
+        run: |
+          shopt -s nullglob
+          packages=(sbom-packages/DemaConsulting.DocDown.Tool.*.nupkg)
+          if [ "${#packages[@]}" -ne 1 ]; then
+            echo "Expected exactly one DemaConsulting.DocDown.Tool .nupkg, found ${#packages[@]}"; exit 1
+          fi
+          dotnet sbommark report "${packages[0]}" \
+            --depth 1 --dependencies all --group license \
+            --output docs/build_notes/generated/sbom.md
+
+      - name: Display SBOM Report
+        shell: bash
+        run: |
+          echo "=== SBOM Report ==="
+          cat docs/build_notes/generated/sbom.md
 
       - name: Publish Tool Versions
         shell: bash

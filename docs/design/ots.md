@@ -18,6 +18,10 @@ but unlike the others its *output* ships: the Markdown API reference it generate
 the `api/` folder of each library's NuGet package. It is the tool that is absent from the shipped
 artifact, not its product.
 
+SbomMark is a similar partial exception. Its MSBuild extension is referenced with `PrivateAssets="all"` and
+contributes no assembly and no dependency to any package, but the CycloneDX and SPDX SBOMs it generates are embedded
+in the `_manifest/` folder of every package.
+
 **PdfKit, the CanvasNet family, the Open XML SDK, TestResults, and HelpCards are the exceptions, and deliberately so.**
 PdfKit (`PdfKit.Core`, `PdfKit.Layout`, and the `PdfKit.CJK` CMap add-on) is the runtime PDF parser and layout analysis
 that `DemaConsulting.DocDown.Pdf` depends on and that therefore flows to consumers of that package, together with
@@ -87,6 +91,7 @@ OTS items fall into two categories:
 | ReqStream | Enforces requirements-to-test traceability |
 | ReviewMark | Enforces file review coverage and currency |
 | SarifMark | Converts CodeQL SARIF results into a markdown report |
+| SbomMark | Embeds and verifies the CycloneDX and SPDX SBOMs of every package; checks CycloneDX and SPDX conformance |
 | SonarMark | Generates a SonarCloud quality report |
 | SonarScanner | Submits the static analysis and coverage of the build to SonarCloud |
 | SysML2Tools | Validates the SysML2 architecture model and renders its views to SVG |
