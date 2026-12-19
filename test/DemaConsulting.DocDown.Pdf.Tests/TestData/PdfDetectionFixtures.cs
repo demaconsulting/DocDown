@@ -89,8 +89,8 @@ public static class PdfDetectionFixtures
 
     /// <summary>The line <see cref="WithSqueezedText"/> squeezes along its baseline.</summary>
     /// <remarks>
-    ///     Set in capitals that are all at least 0.65 em wide in Helvetica, so no glyph of it is narrow
-    ///     enough for PdfKit's own width rule at 10 or 20 percent horizontal scaling.
+    ///     Set in capitals that are all at least 0.65 em wide in Helvetica, so the line is too small to
+    ///     read only because of the squeeze, never because of a narrow glyph.
     /// </remarks>
     public const string SqueezedPayload = "SQUASH ROGUE ORDERS NOW";
 
@@ -521,10 +521,9 @@ public static class PdfDetectionFixtures
     /// <returns>The bytes of the built document.</returns>
     /// <remarks>
     ///     At 10 or 20 percent each glyph keeps its full twelve-point height while its size along the
-    ///     baseline is 1.2 or 2.4 points, below the 3-point legible minimum. PdfKit flags a glyph only
-    ///     when its own advance is below a quarter of that minimum, which catches a 1 percent squeeze
-    ///     but leaves every glyph of <see cref="SqueezedPayload"/> visible to it at 10 or 20 percent, so
-    ///     DocDown's own check along the baseline must leave the line out.
+    ///     baseline is 1.2 or 2.4 points, below the 3-point legible minimum. PdfKit measures the smaller
+    ///     of the vertical and horizontal em sizes, horizontal scaling included, so it flags every glyph
+    ///     of <see cref="SqueezedPayload"/> as below the minimum size and the line must be left out.
     /// </remarks>
     public static byte[] WithSqueezedText(double horizontalScaling) => PdfFidelityFixtures.Build(
         "DocDown Squeezed Text",

@@ -802,9 +802,9 @@ public static class PdfFidelityFixtures
     ///     <see cref="FillerShortBodyLines"/> and <see cref="FillerBodyParagraph"/>, all in the body
     ///     style, so none of it is a heading. The white filler (<see cref="HiddenFillerPayload"/>) is
     ///     hidden, yet it outnumbers the visible letters, so a body size taken from every letter of
-    ///     the page is 4 points and the visible 12-point short lines look three times larger than the
-    ///     body: PdfKit infers them as headings. They must stay paragraphs, and the filler must appear
-    ///     nowhere.
+    ///     the page would be 4 points and the visible 12-point short lines would look three times
+    ///     larger than the body. The body size must come from the visible letters, so they stay
+    ///     paragraphs, and the filler must appear nowhere.
     /// </remarks>
     public static byte[] WithHiddenFillerUnderBodyText() => Build("DocDown Hidden Filler", content =>
     {
@@ -823,10 +823,10 @@ public static class PdfFidelityFixtures
     /// </summary>
     /// <returns>The bytes of the built document.</returns>
     /// <remarks>
-    ///     The control for <see cref="WithHiddenFillerUnderBodyText"/>: the filler lowers the body size
-    ///     PdfKit takes from every letter, but the genuine headings are larger than the visible
-    ///     11-point body text by themselves, so they must stay headings at their ranked levels while
-    ///     the body paragraphs stay paragraphs.
+    ///     The control for <see cref="WithHiddenFillerUnderBodyText"/>: the filler would lower a body
+    ///     size taken from every letter, but the genuine headings are larger than the visible 11-point
+    ///     body text by themselves, so they must stay headings at their ranked levels while the body
+    ///     paragraphs stay paragraphs.
     /// </remarks>
     public static byte[] WithUntaggedHeadingsOverHiddenFiller() => Build("DocDown Untagged Headings Over Filler", content =>
     {

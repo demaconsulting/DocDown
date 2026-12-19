@@ -38,7 +38,7 @@ painted interleaved are emitted column by column; when a page cut short by a tex
 and is named in a note, while an ordinary page records no note; when text-free or empty inputs yield zero heading and
 paragraph counts; when only the headings a tagged PDF declares are written at their declared level; when an untagged PDF
 gets the headings PdfKit infers from its font statistics at their ranked levels while its body text, a bold run-in label
-included, stays paragraphs, also when hidden filler lowers the body size PdfKit infers against; when hidden text (white
+included, stays paragraphs, also over hidden filler that outnumbers the visible letters; when hidden text (white
 on white, also inside a stroked box or a ruled cell and in Lab or spot colors, too faint against its background, drawn
 with glyphs that paint nothing, clipped, in a layer that is off, or drawn invisibly on an ordinary page) is left out
 word by word and counted by reason and page in the `hidden characters omitted` count, with no note, while light but
@@ -161,11 +161,12 @@ without closing punctuation, that no heading is written or counted. Evidence for
 
 **Test**: `PdfTextExtractor_Extract_HiddenFillerUnderBodyText_EmitsNoHeading`
 
-Proves, on an untagged page whose visible text is three short 12-point lines and a 12-point paragraph over forty
-lines of white 4-point filler, first that PdfKit infers a heading level (`HeadingSource = FontStatistics`) for the
-visible short lines, and then that every visible line is written as a plain paragraph with no heading written or
-counted, and that the filler is left out, counted as the same color as the background, and never quoted. Evidence for
-`DocDownPdf-PdfTextExtractor-RendersInferredHeadings` and `DocDown-OTS-PdfKitLayout-InferredHeadings`.
+Proves, on an untagged page whose visible text is three short 12-point lines and a 12-point paragraph over forty lines
+of white 4-point filler, first that PdfKit, taking the body size from the visible letters, infers no heading level
+(`HeadingSource = FontStatistics`) for the visible short lines, and then that every visible line is written as a plain
+paragraph with no heading written or counted, and that the filler is left out, counted as the same color as the
+background, and never quoted. Evidence for `DocDownPdf-PdfTextExtractor-RendersInferredHeadings` and
+`DocDown-OTS-PdfKitLayout-InferredHeadings`.
 
 #### Genuine untagged headings survive hidden filler
 
@@ -395,10 +396,11 @@ and `DocDown-OTS-PdfKitLayout-HiddenText`.
 
 **Test**: `PdfTextExtractor_Extract_ModeratelySqueezedText_OmitsItAndCountsIt`
 
-The regression test for DocDown's own size check along the baseline. A theory over twelve-point capitals
+The regression test for the size check along the baseline. A theory over twelve-point capitals
 (`SQUASH ROGUE ORDERS NOW`) squeezed by horizontal scaling to 10 and 20 percent of their width, a font size along the
-baseline of 1.2 and 2.4 points. Each row first confirms that PdfKit alone, with the 3-point minimum, leaves the line
-visible (its advance stays above a quarter of the minimum), then proves `ROGUE` is not written, the visible line is,
+baseline of 1.2 and 2.4 points. Each row first confirms that PdfKit alone, with the 3-point minimum, flags the line as
+hidden (it measures the smaller of the vertical and horizontal em sizes, horizontal scaling included), then proves
+`ROGUE` is not written, the visible line is,
 the `hidden characters omitted` detail is only `too small to read: N; page 1`, and no note is recorded. Evidence for
 `DocDownPdf-PdfTextExtractor-OmitsTextTooSmallToRead` and `DocDown-OTS-PdfKitCore-GlyphMetrics`.
 

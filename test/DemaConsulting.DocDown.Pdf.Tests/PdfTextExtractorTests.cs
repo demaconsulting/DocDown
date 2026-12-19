@@ -295,19 +295,20 @@ public class PdfTextExtractorTests
     ///     outnumbers its visible letters.
     /// </summary>
     /// <remarks>
-    ///     The filler lowers the body size PdfKit takes from every letter of the page, so PdfKit infers
-    ///     the visible 12-point short lines as headings; the arrange step confirms that, so the plain
-    ///     paragraphs in the output can only come from DocDown measuring the body size from the
-    ///     visible letters alone. The filler itself must not be written.
+    ///     The filler outnumbers the visible letters, so a body size taken from every letter of the
+    ///     page would be the filler's and the visible 12-point short lines would look like headings.
+    ///     The arrange step confirms PdfKit takes the body size from the visible letters and infers no
+    ///     heading from those lines, so the plain paragraphs in the output show the filler has no say
+    ///     in heading inference. The filler itself must not be written.
     /// </remarks>
     [Fact]
     public void PdfTextExtractor_Extract_HiddenFillerUnderBodyText_EmitsNoHeading()
     {
-        // Arrange: the filler page, confirmed to make PdfKit infer headings from the visible body lines
+        // Arrange: the filler page, confirmed not to make PdfKit infer headings from the visible body lines
         using var document = PdfFixtures.Open(PdfFidelityFixtures.WithHiddenFillerUnderBodyText());
         var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
         Assert.NotNull(layout);
-        Assert.Contains(
+        Assert.DoesNotContain(
             layout.Pages[0].Blocks,
             block => block.HeadingSource == PdfLayoutHeadingSource.FontStatistics
                      && PdfFidelityFixtures.FillerShortBodyLines.Contains(block.Text));
@@ -1249,20 +1250,20 @@ public class PdfTextExtractorTests
 
     /// <summary>
     ///     Proves twelve-point text squeezed by horizontal scaling to 10 or 20 percent of its width,
-    ///     which PdfKit's own size check lets through, is left out and counted as too small to read.
+    ///     which PdfKit's own size check flags, is left out and counted as too small to read.
     /// </summary>
     /// <param name="horizontalScaling">The horizontal scaling (<c>Tz</c>) of the payload, in percent.</param>
     /// <remarks>
-    ///     The regression test for DocDown's own check along the baseline: PdfKit flags a glyph only
-    ///     when its advance is below a quarter of the minimum size, so the payload's wide capitals are
-    ///     first confirmed to pass PdfKit's check at the 3-point minimum.
+    ///     The regression test for text squeezed along the baseline: PdfKit measures the smaller of
+    ///     the vertical and horizontal em sizes, horizontal scaling included, against the 3-point
+    ///     minimum, so the payload is first confirmed to be flagged by PdfKit's own check.
     /// </remarks>
     [Theory]
     [InlineData(10)]
     [InlineData(20)]
     public void PdfTextExtractor_Extract_ModeratelySqueezedText_OmitsItAndCountsIt(double horizontalScaling)
     {
-        // Arrange: a twelve-point line squeezed along its baseline, confirmed to be visible to PdfKit's own check
+        // Arrange: a twelve-point line squeezed along its baseline, confirmed to be flagged by PdfKit's own check
         using var document = PdfFixtures.Open(PdfDetectionFixtures.WithSqueezedText(horizontalScaling));
         var pdfKitOnly = PdfLayoutAnalyzer.Analyze(
             document,
@@ -1276,7 +1277,7 @@ public class PdfTextExtractorTests
             },
             Ct);
         var visibleToPdfKit = pdfKitOnly.Pages[0].GetText(new PdfBlockTextOptions { ExcludeHiddenText = true });
-        Assert.Contains(PdfDetectionFixtures.SqueezedToken, visibleToPdfKit.Replace(" ", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.DoesNotContain(PdfDetectionFixtures.SqueezedToken, visibleToPdfKit.Replace(" ", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
         var sink = new RecordingSink();
 
         // Act: render the page

@@ -207,9 +207,9 @@ two headings counted. Evidence for `DocDownPdf-Headings`.
 **Test**: `DocDownPdf_Extract_HiddenFillerUnderBodyText_WritesNoHeadingAndQuotesFillerNowhere`
 
 Proves an untagged page whose visible text is three short 12-point lines and a 12-point paragraph, over forty lines of
-white 4-point filler that lower the body size PdfKit infers headings against, is written with every visible line as
-a plain paragraph, the document title as the only heading line, and zero headings counted, and that the filler's
-token appears in no file content, file name, or note, page images requested. Evidence for `DocDownPdf-Headings`.
+white 4-point filler that outnumber the visible letters, is written with every visible line as a plain paragraph, the
+document title as the only heading line, and zero headings counted, and that the filler's token appears in no file
+content, file name, or note, page images requested. Evidence for `DocDownPdf-Headings`.
 
 ### CJK text of a predefined-CMap font without a ToUnicode map is extracted
 

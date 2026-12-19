@@ -292,10 +292,10 @@ A font whose ToUnicode map gives the period a sentence and one glyph the letters
 the periods are left out and counted, and the ligature glyph reads `office`, so the mapped text is reported per
 glyph. Text drawn at one point is marked hidden as below the requested minimum size, while an eight-point footnote is
 not. Text squeezed by horizontal scaling to one percent keeps its full size across the baseline and is left out as too
-small to read. Twelve-point capitals squeezed to 10 and 20 percent are first confirmed to pass PdfKit's own size check
-(their advance is above a quarter of the minimum); they are left out only because each glyph box's advance, divided by
-the font's width at size 1, gives the squeezed size along the baseline, while the footnote's ratio gives its own font
-size. Evidence for `DocDown-OTS-PdfKitCore-GlyphMetrics`.
+small to read. Twelve-point capitals squeezed to 10 and 20 percent are first confirmed to be marked hidden by PdfKit's
+own size check, which measures the smaller of the vertical and horizontal em sizes with horizontal scaling included;
+each glyph box's advance, divided by the font's width at size 1, also gives the squeezed size along the baseline,
+while the footnote's ratio gives its own font size. Evidence for `DocDown-OTS-PdfKitCore-GlyphMetrics`.
 
 #### Hidden-text detection
 

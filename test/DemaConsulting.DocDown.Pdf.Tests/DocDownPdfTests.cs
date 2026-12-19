@@ -345,9 +345,9 @@ public class DocDownPdfTests
     ///     heading, and the filler is quoted in no artifact or file name.
     /// </summary>
     /// <remarks>
-    ///     The filler lowers the body size PdfKit infers headings against, which would make the short
-    ///     12-point body lines headings; DocDown confirms an inferred heading against the body size of
-    ///     the visible letters, so they stay paragraphs.
+    ///     The filler outnumbers the visible letters, so a body size taken from every letter would make
+    ///     the short 12-point body lines headings; the body size is taken from the visible letters, so
+    ///     they stay paragraphs.
     /// </remarks>
     [Fact]
     public async Task DocDownPdf_Extract_HiddenFillerUnderBodyText_WritesNoHeadingAndQuotesFillerNowhere()
