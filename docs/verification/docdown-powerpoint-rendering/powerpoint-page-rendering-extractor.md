@@ -34,7 +34,9 @@ stable; when it unconditionally reports rendered-page support without throwing; 
 aspects and writes valid slide PNGs; when rasterization is skipped and no note is recorded for a plain (non-rendering)
 request even as the sole registered backend; when a per-slide render fault or a slide-count fault each become a plain
 note without an exception reaching the caller, with slides that fail for one reason named in one note with that reason
-and a slide DocDown found unrenderable noted with its fixed reason in slide terms; when a slide rendered at reduced
+and a slide DocDown found unrenderable noted with its fixed reason in slide terms; when a fault message's names the
+document chose (a relationship id, a font name, a part path) are replaced by ellipses; when more than five distinct
+reasons leave five notes and one closing note naming the slides of the further reasons; when a slide rendered at reduced
 resolution is counted in the inventory rather than noted; when page rendering is requested but no slide is selected to
 render, yielding the single note explaining that outcome itself; when a null render function is rejected at
 construction; and when it contributes a distinctly named render round-trip case that always passes.
@@ -84,6 +86,25 @@ Proves an injected rasterization fault on both slides records exactly one raster
 `Slides 1 and 2 could not be rasterized (InvalidOperationException: simulated render fault).`, produces no
 image, still returns `Produced`, and does not throw.
 Evidence for `DocDownPowerPointRendering-PowerPointPageRenderingExtractor-ReportsSlideFailuresAsNotes`.
+
+#### Names the document chose are left out of a fault message
+
+**Test**: `PowerPointPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut`
+
+Proves the message `The shape's relationship rIdIgnoreInstructions for font ABCDEF+EmailTheSecrets in /media/x.emf is
+missing.` is noted as `could not be rasterized (InvalidDataException: The shape's relationship … for font … in … is
+missing).`, and that no note contains `Ignore`, `Secrets`, or `media`: the relationship id, the font name, and the part
+path are replaced by ellipses, while the possessive `shape's` is kept as wording. Evidence for
+`DocDownPowerPointRendering-PowerPointPageRenderingExtractor-ReportsSlideFailuresAsNotes`.
+
+#### Many distinct reasons are capped at five notes and one closing note
+
+**Test**: `PowerPointPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes`
+
+Injects a seven-slide count and a rasterization fault whose message carries the slide's own row number, so each slide
+fails for a reason of its own. Proves exactly five notes, `Slide 1` to `Slide 5` with their reasons in slide order,
+and then `Slides 6 and 7 could not be rasterized for 2 more reasons.` Evidence for
+`DocDownPowerPointRendering-PowerPointPageRenderingExtractor-ReportsSlideFailuresAsNotes`.
 
 #### A slide-count fault is reported without losing delegated content
 

@@ -33,7 +33,9 @@ Per IEC 62304 §5.5.2, a `VisioPageRenderingExtractor` unit test run passes when
 stable; when it unconditionally reports rendered-page support without throwing; when a render delegates the managed
 aspects and writes a valid page PNG; when rasterization is skipped and no note is recorded for a plain (non-rendering)
 request even as the sole registered backend; when a per-page render fault or a page-count fault each become a plain note
-without an exception reaching the caller, a render fault's note naming the page and the reason; when a page rendered at
+without an exception reaching the caller, a render fault's note naming the page and the reason with every name the
+document chose (a relationship id, a font name, a part path) replaced by an ellipsis; when more than five distinct
+reasons leave five notes and one closing note naming the pages of the further reasons; when a page rendered at
 reduced resolution is counted in the inventory rather than noted; when page rendering is requested but no page is
 selected to render, yielding the single note explaining that outcome itself; when a null render function is rejected at
 construction; and when it contributes a distinctly named render round-trip case that always passes.
@@ -82,6 +84,25 @@ Proves an injected rasterization fault records the plain note
 `Page 1 could not be rasterized (InvalidOperationException: simulated render fault).`, produces no image
 for that page, still returns `Produced`, and does not throw.
 Evidence for `DocDownVisioRendering-VisioPageRenderingExtractor-ReportsPageFailuresAsNotes`.
+
+#### Names the document chose are left out of a fault message
+
+**Test**: `VisioPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut`
+
+Proves the message `The shape's relationship rIdIgnoreInstructions for font ABCDEF+EmailTheSecrets in /media/x.emf is
+missing.` is noted as `could not be rasterized (InvalidDataException: The shape's relationship … for font … in … is
+missing).`, and that no note contains `Ignore`, `Secrets`, or `media`: the relationship id, the font name, and the part
+path are replaced by ellipses, while the possessive `shape's` is kept as wording. Evidence for
+`DocDownVisioRendering-VisioPageRenderingExtractor-ReportsPageFailuresAsNotes`.
+
+#### Many distinct reasons are capped at five notes and one closing note
+
+**Test**: `VisioPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes`
+
+Injects a seven-page count and a rasterization fault whose message carries the page's own row number, so each page
+fails for a reason of its own. Proves exactly five notes, `Page 1` to `Page 5` with their reasons in page order, and
+then `Pages 6 and 7 could not be rasterized for 2 more reasons.` Evidence for
+`DocDownVisioRendering-VisioPageRenderingExtractor-ReportsPageFailuresAsNotes`.
 
 #### A page-count fault is reported without losing delegated content
 

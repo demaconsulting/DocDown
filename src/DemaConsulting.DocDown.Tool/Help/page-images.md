@@ -81,3 +81,7 @@ written. Pages that fail for one reason share one note, for example:
 Slides 4 and 7 could not be rasterized (PptxUnsupportedFeatureException:
 pptx-preset-geometry).
 ```
+
+The reason never repeats a quoted value, name, or identifier from the
+document; each is shown as an ellipsis (…). At most five reasons get a
+note of their own; the pages of any further reasons share one last note.

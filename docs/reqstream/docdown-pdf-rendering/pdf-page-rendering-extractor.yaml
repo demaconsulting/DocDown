@@ -82,22 +82,31 @@ sections:
           - id: DocDownPdfRendering-PdfPageRenderingExtractor-ReportsPageFailuresAsNotes
             title: >-
               PdfPageRenderingExtractor shall report per-page rasterization failures as plain notes of
-              the form `Page N could not be rasterized (reason).`, one note per reason naming at most
-              20 pages and then the number of further pages, with the renderer's stable token as the
-              reason when it has one and otherwise the fault's type and its message with every quoted
-              span removed, continue with the remaining pages, and not throw to the caller.
+              the form `Page N could not be rasterized (reason).`, one note per reason for at most five
+              reasons, each naming at most 20 pages and then the number of further pages, and one
+              closing note naming the pages that failed for any further reason and counting those
+              reasons, with the renderer's stable token as the reason when it has one and otherwise the
+              fault's type and its message with every quoted span, PDF name, and identifier the document
+              could have chosen replaced by an ellipsis (an apostrophe inside a word is not a quote),
+              continue with the remaining pages, and not throw to the caller.
             justification: |
               One unrenderable page must not abort a whole extraction or reach the caller as an
               exception. Catching each page's fault, naming the page in a short factual note, and
               continuing is what keeps the run honest and alive without adding any extra judgment.
               The reason tells a reader why the page is missing; grouping by reason keeps one cause
-              that fails many pages to one note; and removing quoted spans keeps document-derived
-              values, which the rasterizer quotes in its messages, out of a note a model will read.
+              that fails many pages to one note; replacing quoted spans, PDF names, and identifiers
+              keeps document-derived values, which the rasterizer quotes or names in its messages, out
+              of a note a model will read; and capping the reasons keeps a document that fails every
+              page for a reason of its own to a short list.
             tests:
               - PdfPageRenderingExtractor_ExtractAsync_PageRenderFault_NoteNamesPageAndReason
               - PdfPageRenderingExtractor_ExtractAsync_SameFaultOnManyPages_ReportsOneNoteNamingTwentyPages
               - PdfPageRenderingExtractor_ExtractAsync_DifferentFaults_ReportsOneNotePerReason
               - PdfPageRenderingExtractor_ExtractAsync_FaultMessageQuotingDocumentText_LeavesQuotedTextOut
+              - PdfPageRenderingExtractor_ExtractAsync_FaultMessageWithApostrophes_KeepsWording
+              - PdfPageRenderingExtractor_ExtractAsync_FaultMessageWithUnclosedQuote_LeavesTheRestOut
+              - PdfPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut
+              - PdfPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes
 
           - id: DocDownPdfRendering-PdfPageRenderingExtractor-ChoosesFittingDpi
             title: >-

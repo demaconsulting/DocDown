@@ -678,6 +678,30 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves an undecodable image whose filter and color space names are planted instructions is
+    ///     noted by kind and index, and neither name appears in any artifact, file name, or note.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_InstructionAsFilterName_IsQuotedInNoArtifact()
+    {
+        // Arrange: a document whose one image names a planted filter and color space
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "names.pdf", PdfFixtures.WithInstructionAsFilterName());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the image is noted as undecodable by kind and index, and neither name appears anywhere
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Contains(result.Notes, note => note.Message.Contains("an unrecognized filter (", StringComparison.Ordinal));
+        await AssertQuotedNowhereAsync(scratch, result, PdfFixtures.InstructionFilterName);
+        await AssertQuotedNowhereAsync(scratch, result, PdfFixtures.InstructionColorSpaceName);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves a JBIG2 image is decoded to a PNG, labeled as decoded, with no note.
     /// </summary>
     /// <remarks>

@@ -73,8 +73,10 @@ catch-all covering any other exception CanvasNet.Pptx throws (including its own
 need its own reference to that CanvasNet.Pptx type) — is caught in place and grouped by its reason, and
 the run continues. After the loop the pipeline reports one note per reason,
 `{Slides} could not be rasterized ({reason}).`, naming at most 20 slides and then the number of further
-slides; the reason is `SlideRenderer.DescribeFailure`'s stable token when it has one, and otherwise the
-fault's type and its sanitized message (see *PdfPageRenderingExtractor Design* for the shared composition
+slides, for at most five reasons, and one closing note, `{Slides} could not be rasterized for {n} more reasons.`, for
+the slides of any further reason; the reason is `SlideRenderer.DescribeFailure`'s stable token when it has one, and
+otherwise the fault's type and its sanitized message, with every quoted span, PDF name, and identifier replaced by an
+ellipsis (see *PdfPageRenderingExtractor Design* for the shared composition
 and sanitizing rules). No render fault reaches the caller as an exception. Slides whose `RenderedPage.Dpi` is
 below the requested DPI are written as usual and reported once, after the loop, as the inventory count
 `slides rendered at reduced resolution` with the detail

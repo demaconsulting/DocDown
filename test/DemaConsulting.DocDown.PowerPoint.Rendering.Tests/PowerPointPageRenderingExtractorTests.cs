@@ -119,6 +119,80 @@ public class PowerPointPageRenderingExtractorTests
     }
 
     /// <summary>
+    ///     Proves PDF names and identifiers the document chose reach no note, while the renderer's
+    ///     wording, apostrophes included, stays.
+    /// </summary>
+    /// <remarks>
+    ///     A renderer names the item that failed by the name the document gave it, unquoted, so a name
+    ///     is a channel for planted text unless it is replaced; the note then describes the item by its
+    ///     kind, in the renderer's own words.
+    /// </remarks>
+    [Fact]
+    public async Task PowerPointPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut()
+    {
+        // Arrange: a fault whose message names a relationship, a font, and a part the document chose
+        using var temp = new TempScratch();
+        var engine = new DocDownBuilder()
+            .AddExtractor(() => new PowerPointPageRenderingExtractor(
+                (_, _, _) => throw new InvalidDataException(
+                    "The shape's relationship rIdIgnoreInstructions for font ABCDEF+EmailTheSecrets in /media/x.emf is missing.")))
+            .Build();
+        var input = WriteFixture(temp, "probe.Pptx", PptxRenderingFixtures.Probe());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, RenderOptions(), Ct);
+
+        // Assert: the wording is kept with each name replaced, and no name appears in any note
+        Assert.Contains(
+            result.Notes,
+            note => note.Message.EndsWith(
+                "could not be rasterized (InvalidDataException: The shape's relationship … for font … in … is missing).",
+                StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Notes, note => note.Message.Contains("Ignore", StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Notes, note => note.Message.Contains("Secrets", StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Notes, note => note.Message.Contains("media", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Proves at most five distinct failure reasons get notes of their own, and the Slides of every
+    ///     further reason are named in one closing note that counts those reasons.
+    /// </summary>
+    /// <remarks>A message can carry a per-Slide value, so a damaged document could otherwise give every Slide a note.</remarks>
+    [Fact]
+    public async Task PowerPointPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes()
+    {
+        // Arrange: seven Slides, each failing for a reason of its own
+        using var temp = new TempScratch();
+        var engine = new DocDownBuilder()
+            .AddExtractor(() => new PowerPointPageRenderingExtractor(
+                (_, index, _) => throw new InvalidDataException($"Damaged image data at row {index + 1}."),
+                _ => 7))
+            .Build();
+        var input = WriteFixture(temp, "probe.Pptx", PptxRenderingFixtures.Probe());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, RenderOptions(), Ct);
+
+        // Assert: five notes with their reasons, then one note for the two further reasons
+        var notes = result.Notes
+            .Where(note => note.Message.Contains("could not be rasterized", StringComparison.Ordinal))
+            .Select(note => note.Message)
+            .ToList();
+        Assert.Equal(
+            [
+                "Slide 1 could not be rasterized (InvalidDataException: Damaged image data at row 1).",
+                "Slide 2 could not be rasterized (InvalidDataException: Damaged image data at row 2).",
+                "Slide 3 could not be rasterized (InvalidDataException: Damaged image data at row 3).",
+                "Slide 4 could not be rasterized (InvalidDataException: Damaged image data at row 4).",
+                "Slide 5 could not be rasterized (InvalidDataException: Damaged image data at row 5).",
+                "Slides 6 and 7 could not be rasterized for 2 more reasons."
+            ],
+            notes);
+    }
+
+    /// <summary>
     ///     Proves two slides that fail for one reason become one recorded note naming both slides and
     ///     the reason, not an exception.
     /// </summary>

@@ -10,7 +10,9 @@ single-image decoder `DemaConsulting.DocDown.Pdf` decodes embedded images with. 
 area to an in-memory surface at a requested DPI through a fully managed API, with no native asset and no
 runtime-identifier-specific resolution, and it must decode one embedded image listed by PdfKit to a PNG, pass a JPEG
 through unchanged only when its stored file is faithful to the drawn image, limit a decode by its pixel count rather
-than by its width or height, and report a stable reason for an image it cannot deliver.
+than by its width or height, and report a stable reason code for an image it cannot deliver. The same decoder gives
+`DemaConsulting.DocDown.Pdf`'s text extractor the pixels of a candidate scanned-page image, so it must also decode
+such an image faithfully enough to judge whether it shows a page's content.
 
 ### Verification Approach
 
@@ -62,6 +64,7 @@ named outside `PageRenderer.cs`. Evidence for `DocDown-OTS-CanvasNetPdf`.
 `PdfImageExtractor_Extract_CcittGroup4Image_DecodesToPng`,
 `PdfImageExtractor_Extract_Jbig2Image_DecodesToPng`,
 `PdfImageExtractor_Extract_Jbig2ImageWithGlobalsTextOrRefinement_DecodesToKnownPage`,
+`PdfTextExtractor_Extract_TextUnderDecodedScan_KeepsItAsOcrLayer`,
 `DocDownPdf_Extract_CmykJpeg_IsDecodedToPngWithoutNote`,
 `DocDownPdf_Extract_Jbig2Image_IsDecodedToPngWithoutNote`,
 `DocDownPdf_Extract_Jbig2ImageWithGlobalsTextOrRefinement_IsDecodedToKnownPage`
@@ -76,9 +79,11 @@ generic region is decoded to its known pixels, at the unit level and end to end 
 generic regions split between shared `/JBIG2Globals` segments and the image's own stream, with a symbol dictionary in
 `/JBIG2Globals` and a text region, and with a refinement region (known-answer vectors from the CanvasNet repository,
 whose expected pages independent decoders produced) are each decoded to exactly their expected pages, at the unit
-level and end to end through the engine; and a CMYK JPEG is
+level and end to end through the engine; a 1-bit scanned-page image is decoded to a PNG, and a JPEG scanned-page
+image is passed through, for the text extractor, which reads each back to pixels, finds a page's content, and keeps
+the OCR text under it; and a CMYK JPEG is
 decoded end to end through the engine. Within `DemaConsulting.DocDown.Pdf`, no CanvasNet.Pdf type is named outside
-`PdfImageExtractor.cs`. Evidence for `DocDown-OTS-CanvasNetPdf-ImageDecoding`.
+`PdfImageExtractor.cs` and `PdfTextExtractor.cs`. Evidence for `DocDown-OTS-CanvasNetPdf-ImageDecoding`.
 
 #### JPEG passthrough only when faithful
 
@@ -114,10 +119,12 @@ refused even under a caller limit whose square exceeds the cap. Evidence for `Do
 `PdfImageExtractor_Extract_ImageBeyondDecoderPixelBudgetWithoutLimit_ReportsUndecodableWithReason`,
 `PdfImageExtractor_Extract_FlatePredictorImageWithTruncatedData_ReportsUndecodableNotWritten`
 
-These prove the decoder reports, rather than throws, every image it cannot deliver, with a reason the note quotes: a
-JBIG2 image whose data is malformed with a reason stating so, an arithmetic-coded JPEG as unsupported JPEG data, a JPEG
-drawn through a tint transform the decoder does not support with a reason naming the transform, an image beyond the
-default pixel budget with a reason stating the budget, and a truncated Flate stream with a reason naming the truncation.
+These prove the decoder reports, rather than throws, every image it cannot deliver, with a stable reason code the note
+states in DocDown's own words (never quoting the decoder's reason text, which can name values the document chose): a
+JBIG2 image whose data is malformed with a code stating so, an arithmetic-coded JPEG as unsupported JPEG data, a JPEG
+drawn through a tint transform the decoder does not support as an unsupported image feature (the note contains no
+`FunctionType`), an image beyond the default pixel budget as too large (the note naming the budget), and a truncated
+Flate stream with a code whose phrase names the truncation.
 Evidence for `DocDown-OTS-CanvasNetPdf-UndecodableReasons`.
 
 #### The shipped package carries no native asset

@@ -29,12 +29,17 @@ whose page count is zero.
 In `DemaConsulting.DocDown.Pdf`:
 
 - `PdfImageDecoder.Decode(PdfKit.PdfDocument, PdfKit.PdfPageImage, PdfImageDecodeOptions?, CancellationToken)`
-  — decodes one image `PdfKit.Core` listed into a PNG, or returns a faithful JPEG's own bytes
+  — decodes one image `PdfKit.Core` listed into a PNG, or returns a faithful JPEG's own bytes; called by
+  `PdfImageExtractor` for every image it does not export losslessly, and by `PdfTextExtractor` for a candidate
+  scanned-page image whose samples are not plain 8-bit gray or RGB, to judge whether it shows a page's content
 - `PdfImageDecodeOptions` (`AllowJpegPassthrough`, `ApplyMasks`, `MaxPixels`) and `PdfImageDecodeResult`
-  (`Status`, `Data`, `MediaType`, `Width`, `Height`, `ReasonCode`, `Reason`)
+  (`Status`, `Data`, `MediaType`, `Width`, `Height`, `ReasonCode`, `Reason`), with `PdfImageDecodeStatus.Passthrough`
+  telling `PdfTextExtractor` that the data is a JPEG rather than a PNG. `PdfTextExtractor` decodes with JPEG
+  passthrough allowed, masks not applied (an image with a mask never reaches the decode), and the default pixel
+  budget, and reads only `Status` and `Data`; an image without data does not qualify as a scan
 
-No other `CanvasNet.Pdf` surface is used, and no type from it is named anywhere outside `PageRenderer.cs`
-and `PdfImageExtractor.cs`.
+No other `CanvasNet.Pdf` surface is used, and no type from it is named anywhere outside `PageRenderer.cs`,
+`PdfImageExtractor.cs`, and `PdfTextExtractor.cs`.
 
 ### Integration Pattern
 
@@ -43,7 +48,8 @@ of the `DemaConsulting.DocDown.Pdf` package, and flows to consumers, like `PdfKi
 its usage is confined to `PageRenderer`: a stateless, per-call open-render-dispose sequence (open with
 `PdfKit.Core`, wrap, render, dispose both) with no retained configuration and no process-level state of
 this package's own. In the base package its usage is confined to `PdfImageExtractor`, one decode call per
-listed image against the document the extraction already opened.
+listed image against the document the extraction already opened, and `PdfTextExtractor`, at most one decode call per
+candidate scanned-page image that passed every cheaper check, against the same document.
 
 **Behavior relied on.** `CanvasNet.Pdf` sizes a page by its crop box clipped to its media box,
 parses damaged files leniently, and fails closed — throws — for a document it cannot open, a wrong or
@@ -53,8 +59,10 @@ current fill color, draws inline images, and converts CMYK to RGB the same way t
 
 The image decoder never throws for content; every image it cannot deliver is reported with a stable
 reason code (for example `unsupported-filter`, `unsupported-jpeg`, `invalid-image-data`,
-`invalid-compressed-data`, or `image-too-large`) and a plain-language reason that always ends with a
-period, which `PdfImageExtractor` quotes mid-sentence in its note without that period. The decoder
+`invalid-compressed-data`, or `image-too-large`) and a plain-language reason. `PdfImageExtractor` states the stable
+code in its note in DocDown's own words (its `ReasonPhrases` table, or the decoding budget for `image-too-large`) and
+never quotes the plain-language reason, which can name values the document chose, such as a color space, a filter,
+or a function. The decoder
 passes a JPEG through only when it judges the stored file faithful to the drawn image, and decodes
 any other JPEG it can to PNG — for example one with a `/Decode` inversion, one with a soft,
 explicit, or color-key mask (which becomes the PNG's alpha channel), and CMYK, YCCK, or
@@ -85,8 +93,9 @@ callers using distinct instances. The one accepted residual risk — `CanvasNet`
 system font catalog, used when rasterizing text with a non-embedded font — is recorded as a risk
 control measure in the system design document rather than mitigated here.
 
-**Containment as a risk control.** `CanvasNet.Pdf` types appear in exactly two source files — `PageRenderer.cs` and
-`PdfImageExtractor.cs` — and in no public signature of either package. A reflection test over the package's exported
+**Containment as a risk control.** `CanvasNet.Pdf` types appear in exactly three source files — `PageRenderer.cs`,
+`PdfImageExtractor.cs`, and `PdfTextExtractor.cs` — and in no public signature of either package. A reflection test
+over the package's exported
 types fails the build if any `CanvasNet.Pdf` type reaches the public surface, so a host can reference the registration
 seam without those types entering its own compilation.
 

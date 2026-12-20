@@ -142,8 +142,9 @@ sections:
       - id: DocDownPdfRendering-PerPageFailureReportedAsNote
         title: >-
           The system shall report per-page rasterization failures as plain notes, one note per
-          reason, each naming the failed pages (at most 20, then the number of further pages) and the
-          renderer's reason without quoting document text, continue with the remaining pages, and
+          reason for at most five reasons and one closing note for the rest, each naming the failed
+          pages (at most 20, then the number of further pages) and the renderer's reason without
+          repeating any text or name the document chose, continue with the remaining pages, and
           still complete normally.
         tags: [system]
         justification: |
@@ -163,6 +164,8 @@ sections:
           - PdfPageRenderingExtractor_ExtractAsync_PageRenderFault_NoteNamesPageAndReason
           - PdfPageRenderingExtractor_ExtractAsync_SameFaultOnManyPages_ReportsOneNoteNamingTwentyPages
           - PdfPageRenderingExtractor_ExtractAsync_FaultMessageQuotingDocumentText_LeavesQuotedTextOut
+          - PdfPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut
+          - PdfPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes
 
       - id: DocDownPdfRendering-PageCountFailureReportedAsNote
         title: >-

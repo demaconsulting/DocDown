@@ -71,10 +71,12 @@ managed backend may already have recorded during its earlier content phase, so t
 note from its own selected-page count instead. During rendering, cancellation propagates; every
 other per-page rasterization fault is caught in place and grouped by its reason, and the run continues.
 After the loop the pipeline reports one note per reason, `{Pages} could not be rasterized ({reason}).`,
-naming at most 20 pages and then the number of further pages; the reason is
+naming at most 20 pages and then the number of further pages, for at most five reasons, and one closing note,
+`{Pages} could not be rasterized for {n} more reasons.`, for the pages of any further reason; the reason is
 `PageRenderer.DescribeFailure`'s stable token when it has one, and otherwise the fault's type and its
-sanitized message (see *PdfPageRenderingExtractor Design* for the shared composition and sanitizing
-rules). No render fault reaches the caller as an exception. Pages whose `RenderedPage.Dpi` is below the
+sanitized message, with every quoted span, PDF name, and identifier replaced by an ellipsis (see
+*PdfPageRenderingExtractor Design* for the shared composition and sanitizing rules). No render fault reaches the
+caller as an exception. Pages whose `RenderedPage.Dpi` is below the
 requested DPI are written as usual and reported once, after the loop, as the inventory count
 `pages rendered at reduced resolution` with the detail
 `{pages}; lowered from {requested} dpi to fit the 8,192-pixel image limit, down to {lowest} dpi` — an inventory

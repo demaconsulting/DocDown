@@ -54,6 +54,7 @@ sections:
               - PdfImageExtractor_Extract_CcittGroup3TwoDimensionalImage_DecodesToPng
               - PdfImageExtractor_Extract_CcittGroup4Image_DecodesToPng
               - PdfImageExtractor_Extract_Jbig2Image_DecodesToPng
+              - PdfTextExtractor_Extract_TextUnderDecodedScan_KeepsItAsOcrLayer
               - PdfImageExtractor_Extract_Jbig2ImageWithGlobalsTextOrRefinement_DecodesToKnownPage
               - DocDownPdf_Extract_CmykJpeg_IsDecodedToPngWithoutNote
               - DocDownPdf_Extract_Jbig2Image_IsDecodedToPngWithoutNote
@@ -100,9 +101,10 @@ sections:
               CanvasNet.Pdf shall report, without throwing, a stable reason code and a plain-language
               reason for every embedded image it cannot deliver.
             justification: |
-              DemaConsulting.DocDown.Pdf explains every image it does not write in a note that quotes
-              the decoder's reason, and tells a caller-limit skip apart from a decoding failure by the
-              decoder's reason code. An exception, or a missing or unstable reason, would turn one
+              DemaConsulting.DocDown.Pdf explains every image it does not write in a note that states, in
+              its own words, the decoder's stable reason code (never the decoder's reason text, which can
+              name values the document chose), and tells a caller-limit skip apart from a decoding failure
+              by that code. An exception, or a missing or unstable reason, would turn one
               undecodable image into a lost extraction or an unexplained gap.
             tags: [ots]
             tests:

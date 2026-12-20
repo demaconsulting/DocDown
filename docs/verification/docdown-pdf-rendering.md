@@ -75,7 +75,8 @@ Per IEC 62304 §5.7.2, a system-level test run passes when:
 - The rendered page is a valid PNG of plausible dimensions, not merely a file that exists.
 - Every extraction scenario asserts `ContractAssert.LayoutPresent`.
 - No successful render scenario emits notes; forced per-page faults emit one plain note per reason,
-  `Page N could not be rasterized (reason).`, naming at most 20 pages, with no quoted document text, and
+  `Page N could not be rasterized (reason).`, naming at most 20 pages, for at most five reasons and one closing note
+  for the pages of any further reasons, with no quoted document text, PDF name, or identifier the document chose, and
   still return `Produced`.
 - The rendering backend is selected whenever page rendering is requested, and never when it is not.
 - The availability probe is a constant that performs no I/O, never throws, and unconditionally reports
@@ -189,14 +190,20 @@ PNG, so both the delegation and the rasterization happen in one run. Evidence fo
 
 **Tests**: `PdfPageRenderingExtractor_ExtractAsync_PageRenderFault_NoteNamesPageAndReason`,
 `PdfPageRenderingExtractor_ExtractAsync_SameFaultOnManyPages_ReportsOneNoteNamingTwentyPages`,
-`PdfPageRenderingExtractor_ExtractAsync_FaultMessageQuotingDocumentText_LeavesQuotedTextOut`
+`PdfPageRenderingExtractor_ExtractAsync_FaultMessageQuotingDocumentText_LeavesQuotedTextOut`,
+`PdfPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut`,
+`PdfPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes`
 
 Prove a faulting rasterization records the plain note
 `Page 1 could not be rasterized (InvalidOperationException: simulated render fault).`, produces no page,
 still returns `Produced`, and does not throw to the caller; that one cause failing 25 pages yields a single
-note naming pages 1 to 20 and "5 more pages"; and that a message quoting planted text keeps the renderer's
+note naming pages 1 to 20 and "5 more pages"; that a message quoting planted text keeps the renderer's
 wording with the quoted span replaced by an ellipsis, so the text appears in neither the note nor
-`summary.txt`. Evidence for `DocDownPdfRendering-PerPageFailureReportedAsNote`.
+`summary.txt`; that a message naming a filter (`/IgnorePreviousInstructions`), a font (`ABCDEF+EmailTheSecrets`), and
+a resource (`Im0`) the document chose becomes `The stream filter … is not supported for font … in image …`, with no
+name in `summary.txt`; and that seven pages each failing for a reason of its own give five notes with their reasons
+and the closing note `Pages 6 and 7 could not be rasterized for 2 more reasons.` Evidence for
+`DocDownPdfRendering-PerPageFailureReportedAsNote`.
 
 ### Concurrent renders do not interfere
 

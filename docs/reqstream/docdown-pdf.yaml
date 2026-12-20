@@ -788,18 +788,21 @@ sections:
       - id: DocDownPdf-UndecodableImagesUseNotes
         title: >-
           The system shall report undecodable embedded images as a plain note naming their encodings,
-          the decoder's reasons, and counts.
+          the decoder's reasons, and counts, without repeating any name or text the document chose.
         tags: [system]
         justification: |
           An image the extractor attempted and could not decode is exactly the case where silence
           would mislead a consumer into thinking the output is complete. A short factual note states
-          what happened without characterizing the document.
+          what happened without characterizing the document. The note is read by a model, so a PDF
+          name the document chose (a filter, a color space, a resource) is never repeated: the image is
+          described by its kind and its page and ordinal.
         children:
           - DocDownPdf-PdfImageExtractor-NotesUndecodableEncodings
           - DocDownPdf-PdfImageExtractor-ReportsUndecodableJpeg
           - DocDown-OTS-CanvasNetPdf-UndecodableReasons
         tests:
           - DocDownPdf_Extract_UndecodableImage_ReportsPlainNoteNamingEncoding
+          - DocDownPdf_Extract_InstructionAsFilterName_IsQuotedInNoArtifact
 
       - id: DocDownPdf-ImagesKeepSourceEncoding
         title: >-
