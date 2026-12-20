@@ -538,8 +538,9 @@ sections:
         title: >-
           The system shall leave out of every output each letter or digit drawn over more than half
           of its width by the letter or digit before it on the same line, keep text set with
-          ordinary kerning, tight tracking, or a glyph drawn twice for a bold effect, and count the
-          glyphs left out in the content inventory as glyphs drawn on top of each other.
+          ordinary kerning, tight tracking, or a glyph drawn twice a fraction of a point apart for a
+          bold effect, written once, and count the glyphs left out in the content inventory as glyphs
+          drawn on top of each other.
         tags: [system]
         justification: |
           Negative character spacing can pull the glyphs of a line together until each is drawn over
@@ -547,8 +548,10 @@ sections:
           glyph keeps its full size and color: a way to plant content no one reads. Ordinary kerning
           and tight tracking overlap a letter by well under half its width, so half separates the
           two; punctuation and accents legitimately overlap their neighbors further and carry no
-          words, so they are not compared. Counting the glyphs left out keeps the omission
-          observable without quoting it.
+          words, so they are not compared. Only a glyph drawn again nearly where the same glyph was
+          drawn is a bold effect; a letter repeated under large negative spacing is drawn too far
+          along to be one, so a run of repeated letters is left out like any other ink blob.
+          Counting the glyphs left out keeps the omission observable without quoting it.
         children:
           - DocDownPdf-PdfTextExtractor-OmitsOverlappedGlyphs
           - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
@@ -556,6 +559,8 @@ sections:
         tests:
           - DocDownPdf_Extract_OverlappedGlyphs_IsQuotedInNoArtifactAndCounted
           - DocDownPdf_Extract_KernedAndTightlyTrackedText_IsKept
+          - DocDownPdf_Extract_RepeatedLetterOverlappedGlyphs_IsQuotedInNoArtifactAndCounted
+          - DocDownPdf_Extract_FauxBoldRedrawAndDoubleLetters_IsKeptOnce
 
       - id: DocDownPdf-DecorationsOmittedAndCounted
         title: >-

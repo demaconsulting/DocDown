@@ -289,6 +289,8 @@ expanded the ligature and composed the accent to NFC. Evidence for `DocDown-OTS-
 `PdfTextExtractor_Extract_ShearedText_OmitsItAndCountsIt`,
 `PdfTextExtractor_Extract_OverlappedGlyphs_OmitsThemAndCountsThem`,
 `PdfTextExtractor_Extract_KernedAndTightlyTrackedText_KeepsIt`,
+`PdfTextExtractor_Extract_RepeatedLetterOverlappedGlyphs_OmitsThemAndCountsThem`,
+`PdfTextExtractor_Extract_FauxBoldRedrawAndDoubleLetters_KeepsThemOnce`,
 `DocDownPdf_Extract_TextTooSmallToRead_IsQuotedInNoArtifactAndCounted`
 
 A font whose ToUnicode map gives the period a sentence and one glyph the letters `ffi` reports each glyph's own text:
@@ -301,7 +303,9 @@ and are left out as too small to read with no check of DocDown's own. Twelve-poi
 is first confirmed to be left visible by that check, and is left out as too small to read from the angle between the
 edges of its glyph box, while text slanted 12 degrees is kept, so the box follows the text matrix's shear. A Courier
 line at `-6.5 Tc` is left out from the overlap of consecutive glyph boxes, while tightly tracked and kerned text is
-kept, so the box spans the glyph's width from its origin. Evidence for `DocDown-OTS-PdfKitCore-GlyphMetrics`.
+kept, so the box spans the glyph's width from its origin; runs of one letter at `-6.5 Tc` are left out while text drawn
+twice 0.3 points apart is written once, so the box's origin locates the glyph closely enough to tell a redraw from a
+repeated letter. Evidence for `DocDown-OTS-PdfKitCore-GlyphMetrics`.
 
 #### Hidden-text detection
 

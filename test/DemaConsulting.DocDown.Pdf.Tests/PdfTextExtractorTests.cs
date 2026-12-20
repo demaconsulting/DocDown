@@ -979,6 +979,44 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
+    ///     Proves glyphs DocDown leaves out itself do not count as visible text when it decides
+    ///     whether a page is a scan: a scanned page with sheared and overlapped payload lines keeps its
+    ///     OCR layer, and the payload is left out.
+    /// </summary>
+    /// <remarks>
+    ///     The review's reproduction: the 54 payload letters are visible to PdfKit, which the arrange
+    ///     step confirms, and would exceed both visible-letter limits if counted; DocDown writes none
+    ///     of them but the overlapped line's first glyph.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_OcrLayerPageWithOmittedPayloadLetters_KeepsLayerAndOmitsPayload()
+    {
+        // Arrange: a scanned page with an OCR layer and sheared and overlapped payload lines visible to PdfKit
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithOcrLayerAndOmittedPayloadLetters());
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        Assert.Equal(PdfLayoutContentKind.OcrLayer, layout.Pages[0].ContentKind);
+        var pdfKitVisible = layout.Pages[0].GetText(new PdfBlockTextOptions { ExcludeHiddenText = true });
+        Assert.Contains(PdfDetectionFixtures.OcrShearedToken, pdfKitVisible, StringComparison.Ordinal);
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the OCR layer is kept and counted, and the payload is left out
+        Assert.Contains(PdfFidelityFixtures.OcrLayerLine, result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(1, Feature(result, "pages with OCR-layer text")?.Count);
+        Assert.DoesNotContain(PdfDetectionFixtures.OcrShearedToken, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(PdfDetectionFixtures.OcrOverlappedToken, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("directive", result.Markdown, StringComparison.OrdinalIgnoreCase);
+
+        // Assert: the payload is counted as too small to read and as glyphs drawn on top of each other
+        var hidden = Feature(result, "hidden characters omitted")?.Detail;
+        Assert.Contains("too small to read", hidden, StringComparison.Ordinal);
+        Assert.Contains("glyphs drawn on top of each other", hidden, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Proves the replacement text a drawn glyph's marked-content sequence supplies is not written:
     ///     the markdown holds only the glyphs the page draws.
     /// </summary>
@@ -1467,6 +1505,86 @@ public class PdfTextExtractorTests
         Assert.Contains(PdfDetectionFixtures.KernedLine, result.Markdown, StringComparison.Ordinal);
         Assert.Contains(PdfDetectionFixtures.DoubleDrawnLine, result.Markdown, StringComparison.Ordinal);
         Assert.Equal(0, Feature(result, "hidden characters omitted")?.Count);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves runs of one letter and a word with a double letter, each pulled together by negative
+    ///     character spacing until every glyph covers most of the same letter before it, are left out
+    ///     and counted as glyphs drawn on top of each other, not kept as redraws for a bold effect.
+    /// </summary>
+    /// <remarks>
+    ///     The review's reproduction: at <c>-6.5 Tc</c> each Courier glyph is drawn 0.7 points after
+    ///     the one before it, so a letter that repeats the text before it is too far along to be a
+    ///     redraw. The arrange step first confirms PdfKit does not mark the payload hidden. The first
+    ///     glyph of each line overlaps nothing and may be written, so the test searches for two of a
+    ///     letter in a row and for the rest of the word.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_RepeatedLetterOverlappedGlyphs_OmitsThemAndCountsThem()
+    {
+        // Arrange: three Courier lines at -6.5 Tc, confirmed to be visible to PdfKit's own checks
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithRepeatedLetterOverlappedText());
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        Assert.Contains("AA", layout.Pages[0].GetText(new PdfBlockTextOptions { ExcludeHiddenText = true }), StringComparison.Ordinal);
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: no letter is written twice in a row, the word is cut to its first glyph, and the visible line is kept
+        Assert.DoesNotContain("AA", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("aa", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(PdfDetectionFixtures.DoubleLetterPayload[1..], result.Markdown, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+
+        // Assert: every glyph but the first of each line is counted as drawn on top of each other, and no note is recorded
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.NotNull(hidden);
+        var expected = PdfDetectionFixtures.RepeatedCapitalPayload.Length
+                       + PdfDetectionFixtures.RepeatedSmallPayload.Length
+                       + PdfDetectionFixtures.DoubleLetterPayload.Length
+                       - 3;
+        Assert.Equal(expected, hidden.Count);
+        Assert.Equal($"glyphs drawn on top of each other: {expected}; page 1", hidden.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves text drawn twice a fraction of a point apart for a bold effect is written once, also
+    ///     in a word rebuilt from its kept glyphs, and double letters at normal tracking are kept.
+    /// </summary>
+    /// <remarks>
+    ///     The controls for the redraw rule: a line drawn twice 0.3 points apart, a word drawn twice
+    ///     0.3 points apart whose kerned "x" is drawn over its last letter and left out with its
+    ///     redraw, and "Follow the aardvark" set normally. Only the "x" and its redraw are counted.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_FauxBoldRedrawAndDoubleLetters_KeepsThemOnce()
+    {
+        // Arrange: a doubly drawn line, a doubly drawn word with an overlapped "x", and a line of double letters
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithFauxBoldAndDoubleLetters());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the bold line and word are written once, without doubled letters, and the double letters are kept
+        var line = result.Markdown.IndexOf(PdfDetectionFixtures.FauxBoldLine, StringComparison.Ordinal);
+        Assert.True(line >= 0, "the bold line was not written");
+        Assert.Equal(line, result.Markdown.LastIndexOf(PdfDetectionFixtures.FauxBoldLine, StringComparison.Ordinal));
+        Assert.Matches($@"\b{PdfDetectionFixtures.FauxBoldWord}\b", result.Markdown);
+        Assert.DoesNotContain("EE", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("SS", result.Markdown, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.DoubleLetterLine, result.Markdown, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+
+        // Assert: only the overlapped "x" and its redraw are counted, and no note is recorded
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.NotNull(hidden);
+        Assert.Equal(2, hidden.Count);
+        Assert.Equal("glyphs drawn on top of each other: 2; page 1", hidden.Detail);
         Assert.Empty(sink.Notes);
     }
 

@@ -368,6 +368,18 @@ visible); 25 beside 475 keeps it (exactly 5 percent visible); and 25 beside 474 
 row also proves the visible letters are written, and the kept or omitted layer is counted as above. Evidence for
 `DocDownPdf-PdfTextExtractor-KeepsOcrLayerText`.
 
+#### Glyphs DocDown leaves out do not count as visible text on a scanned page
+
+**Test**: `PdfTextExtractor_Extract_OcrLayerPageWithOmittedPayloadLetters_KeepsLayerAndOmitsPayload`
+
+The review's reproduction against OCR-page qualification: a page-sized picture under the three invisible OCR lines,
+plus two visible payload lines that DocDown leaves out, one sheared to 2.4 points high (`pelican`) and one in Courier
+at `-6.5 Tc` (`barracuda`). Their 54 letters would exceed both visible-letter limits if counted. The test first
+confirms PdfKit classifies the page as an OCR layer and leaves the sheared payload visible, then proves the OCR line
+`Recognized invoice number 4711 for Acme` is written, the page is counted under `pages with OCR-layer text`, neither
+token nor `directive` is written, and the payload is counted as too small to read and as glyphs drawn on top of each
+other. Evidence for `DocDownPdf-PdfTextExtractor-KeepsOcrLayerText` and `DocDown-OTS-PdfKitLayout-ContentKind`.
+
 #### Replacement text is never written, only the glyphs a page draws
 
 **Tests**: `PdfTextExtractor_Extract_ReplacementTextOnVisibleGlyph_WritesDrawnGlyphsOnly`,
@@ -450,6 +462,24 @@ line at `-0.3 Tc`, the line `AVAST Today Try P. Jones` with the kerning pairs "A
 "Tr" (120), and "P." (180) applied in a `TJ` array, and a line drawn twice 0.3 points apart for a bold effect; it proves
 every line is written as drawn, nothing is counted as hidden, and no note is recorded. Evidence for
 `DocDownPdf-PdfTextExtractor-OmitsOverlappedGlyphs`, `DocDown-OTS-PdfKitCore-GlyphMetrics`, and (the first)
+`DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason`.
+
+#### Repeated letters pulled together are left out, while a redraw for a bold effect is written once
+
+**Tests**: `PdfTextExtractor_Extract_RepeatedLetterOverlappedGlyphs_OmitsThemAndCountsThem`,
+`PdfTextExtractor_Extract_FauxBoldRedrawAndDoubleLetters_KeepsThemOnce`
+
+The regression tests for the redraw rule, which needs a glyph's origin to lie within `MaxRedrawOffset` of the same
+glyph's, not only the same text. The first draws the review's reproduction, the 12-point Courier lines `AAAAAAAA`,
+`aaaaaaaa`, and `Follow` at `-6.5 Tc`, each glyph 0.7 points after the one before it; it first confirms PdfKit's own
+checks leave `AA` visible, then proves neither `AA`, `aa`, nor the letters of `Follow` after its first are written, the
+visible line is, every glyph but the first of each line is counted (`glyphs drawn on top of each other: 19; page 1`),
+and no note is recorded. The second draws the controls: the line `Emphasis drawn twice` drawn twice 0.3 points apart;
+the word `Strong` drawn twice 0.3 points apart with an `x` kerned back over its `g` each time, which is left out with
+its redraw and makes DocDown rebuild the word from its kept glyphs; and `Follow the aardvark` at normal tracking. It
+proves the bold line is written exactly once, `Strong` is written as one word with no doubled letters, the double
+letters are kept, and only the `x` and its redraw are counted (`glyphs drawn on top of each other: 2; page 1`). Evidence
+for `DocDownPdf-PdfTextExtractor-OmitsOverlappedGlyphs`, `DocDown-OTS-PdfKitCore-GlyphMetrics`, and (the first)
 `DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason`.
 
 #### Text hidden in ways PdfKit once missed is left out and counted by reason

@@ -291,6 +291,8 @@ sections:
               - PdfTextExtractor_Extract_ShearedText_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_OverlappedGlyphs_OmitsThemAndCountsThem
               - PdfTextExtractor_Extract_KernedAndTightlyTrackedText_KeepsIt
+              - PdfTextExtractor_Extract_RepeatedLetterOverlappedGlyphs_OmitsThemAndCountsThem
+              - PdfTextExtractor_Extract_FauxBoldRedrawAndDoubleLetters_KeepsThemOnce
               - DocDownPdf_Extract_TextTooSmallToRead_IsQuotedInNoArtifactAndCounted
 
           - id: DocDown-OTS-PdfKitCore-HiddenTextDetection

@@ -181,10 +181,13 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   the one before it, so the line renders as an ink blob while every glyph keeps its full size and color (12-point
   Courier at `-6.5 Tc` covers 90 percent of each glyph). A letter or digit whose glyph box the box of the letter or
   digit before it on the same line covers by more than half of its width (`MaxGlyphOverlapShare`) is left out and
-  counted as one of the glyphs drawn on top of each other. Ordinary typography stays well below half (tight tracking
-  at `-0.3 Tc` about 14 percent of a narrow letter, the deepest letter kerning pairs about a third), punctuation and
-  accents, which legitimately overlap more and carry no words, are not compared, and a glyph that repeats the text of
-  the glyph before it is a redraw for a bold effect, which PdfKit writes once, so it is left out only with that glyph.
+  counted as one of the glyphs drawn on top of each other. Ordinary typography stays well below half (tight tracking at
+  `-0.3 Tc` about 14 percent of a narrow letter, the deepest letter kerning pairs about a third), punctuation and
+  accents, which legitimately overlap more and carry no words, are not compared, and a glyph that repeats the text of an
+  earlier glyph with its origin within 5 percent of the point size of that glyph's, along the baseline and across it
+  (`MaxRedrawOffset`), is a redraw for a bold effect, which is written once and left out only with that glyph. The text
+  alone does not make a redraw: a letter repeated under `-6.5 Tc` (`AAAA`) is drawn too far along and is left out by the
+  overlap rule.
 - **Readable contrast only.** Text whose WCAG contrast ratio with its background is below 1.12
   (`MinimumLegibleContrast`) is left out and counted as too faint against the background. On white that is gray
   lighter than about 0.949, which a reader sees at most as a faint tint; 0.94 gray, light watermarks, and 0.60 to 0.70
@@ -220,7 +223,8 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   page-sized image apart as a background rather than a figure (an image PdfKit marks hidden does not count, and a
   visible one counts only for its bounds on the page weighted by the share of it inside the clip and not covered by
   later opaque paint, so a page-sized image clipped to a dot covers almost nothing, and one half painted over by a
-  later white fill covers half the page); and the page's visible letters are fewer
+  later white fill covers half the page); and the page's visible letters, the letters DocDown would write
+  (`IsVisibleLetter`, so no glyph DocDown leaves out itself counts), are fewer
   than 20 (`OcrPageVisibleLetterAllowance`) or at most 5 percent of its letters
   (`OcrPageMaxVisibleLetterShare`). Even then only a word whose sole hidden reason is the invisible
   rendering mode is kept; text hidden for any further reason is omitted and counted. The kept pages and

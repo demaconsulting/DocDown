@@ -127,11 +127,13 @@ fixture holds any part of a replacement, and the drawn text is written. Evidence
 #### Page content kinds
 
 **Tests**: `PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt`,
+`PdfTextExtractor_Extract_OcrLayerPageWithOmittedPayloadLetters_KeepsLayerAndOmitsPayload`,
 `PdfTextExtractor_Extract_ScannedPageWithoutTextLayer_CountsPageWithoutTextLayer`,
 `DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt`
 
-A full-page image with an invisible text layer is classified as an OCR layer, and a full-page image without text as
-an image with no text. Evidence for `DocDown-OTS-PdfKitLayout-ContentKind`.
+A full-page image with an invisible text layer is classified as an OCR layer, and a full-page image without text as an
+image with no text; a scanned page that also carries visible payload lines DocDown leaves out is still classified as an
+OCR layer. Evidence for `DocDown-OTS-PdfKitLayout-ContentKind`.
 
 #### Tagged tables
 

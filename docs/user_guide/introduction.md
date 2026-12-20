@@ -535,13 +535,15 @@ out. Leaving it out is a choice, not a failure, so it is counted in the content 
   even when you can read it, and counted as `possibly hidden by a blend mode`; if that count appears, check the
   inventory and render the page images (`--pages`) to see the page as it is drawn. Letters squeezed together until
   each is drawn over most of the one before it, so that the line prints as a smudge, are left out the same way and
-  counted as `glyphs drawn on top of each other`; ordinary kerning and tight letter spacing are kept. A drawn glyph
+  counted as `glyphs drawn on top of each other`, also when it is one letter repeated; ordinary kerning, tight letter
+  spacing, and text drawn twice a fraction of a point apart to look bold (written once) are kept. A drawn glyph
   whose font says it stands for more than four characters, such as a period that reads as a whole sentence, is left
   out the same way and counted as `glyph text longer than the glyph`; a real ligature such as "ffi" is kept. The one
   exception is the invisible OCR text of a scanned page, which is that page's only text. It is kept only when the page
   is one image whose visible part covers at least 80 percent of the page (an image that is hidden, clipped to a small
   area, mostly off the page, or partly painted over does not count, or counts only for the part you can see) with
-  almost no visible text (fewer than 20 visible letters, or at most 5 percent of the page's letters), and only where
+  almost no visible text (fewer than 20 visible letters, or at most 5 percent of the page's letters; letters DocDown
+  leaves out itself, such as squeezed or flattened ones, are not visible text), and only where
   being drawn invisibly is its only hidden reason; such pages are counted as `pages with OCR-layer text`, with the
   number of characters kept. Invisible text on any other page, such as invisible instructions beside a visible
   paragraph, is left out and counted like any other hidden text.

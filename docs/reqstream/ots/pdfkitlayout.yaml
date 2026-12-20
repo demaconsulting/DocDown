@@ -136,6 +136,7 @@ sections:
             tags: [ots]
             tests:
               - PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt
+              - PdfTextExtractor_Extract_OcrLayerPageWithOmittedPayloadLetters_KeepsLayerAndOmitsPayload
               - PdfTextExtractor_Extract_ScannedPageWithoutTextLayer_CountsPageWithoutTextLayer
               - DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt
 

@@ -498,6 +498,26 @@ Draws a 10-point line at `-0.3 Tc`, a line with the kerning pairs "AV", "To", "T
 0.3 points apart for a bold effect, and proves each is in `content.md` as drawn and `summary.txt` carries
 `0 hidden characters omitted`. Evidence for `DocDownPdf-OverlappedGlyphsOmittedAndCounted`.
 
+### Repeated letters pulled together are quoted nowhere and counted
+
+**Test**: `DocDownPdf_Extract_RepeatedLetterOverlappedGlyphs_IsQuotedInNoArtifactAndCounted`
+
+Draws a visible line and the 12-point Courier lines `AAAAAAAA`, `aaaaaaaa`, and `Follow` at `-6.5 Tc`, where each glyph
+repeats the text of the one before it but is drawn 0.7 points along, too far to be a redraw for a bold effect. With page
+images requested, proves the visible line is in `content.md`, neither `aaaa` nor the letters of `Follow` after its first
+appear in any file, file name, or note (compared ignoring case), and `summary.txt` counts the characters left out as
+`glyphs drawn on top of each other`. Evidence for `DocDownPdf-OverlappedGlyphsOmittedAndCounted`.
+
+### A redraw for a bold effect is written once
+
+**Test**: `DocDownPdf_Extract_FauxBoldRedrawAndDoubleLetters_IsKeptOnce`
+
+Draws a line twice 0.3 points apart, a word twice 0.3 points apart with an `x` kerned back over its last letter each
+time, and `Follow the aardvark` at normal tracking. Proves the bold line appears in `content.md` exactly once, the word
+is written without doubled letters although it is rebuilt from its kept glyphs, the double letters are kept, and
+`summary.txt` counts only the `x` and its redraw as glyphs drawn on top of each other. Evidence for
+`DocDownPdf-OverlappedGlyphsOmittedAndCounted`.
+
 ### An OCR layer is kept and counted
 
 **Test**: `DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt`

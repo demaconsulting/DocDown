@@ -140,6 +140,30 @@ public static class PdfDetectionFixtures
     /// <summary>The line <see cref="WithKernedAndTrackedText"/> draws twice, slightly offset, for a bold effect.</summary>
     public const string DoubleDrawnLine = "Bold made by drawing twice";
 
+    /// <summary>The run of one capital letter <see cref="WithRepeatedLetterOverlappedText"/> pulls together until each overlaps the one before it.</summary>
+    public const string RepeatedCapitalPayload = "AAAAAAAA";
+
+    /// <summary>The run of one small letter <see cref="WithRepeatedLetterOverlappedText"/> pulls together until each overlaps the one before it.</summary>
+    public const string RepeatedSmallPayload = "aaaaaaaa";
+
+    /// <summary>The word with a double letter <see cref="WithRepeatedLetterOverlappedText"/> pulls together until each letter overlaps the one before it.</summary>
+    public const string DoubleLetterPayload = "Follow";
+
+    /// <summary>The line <see cref="WithFauxBoldAndDoubleLetters"/> draws twice, 0.3 points apart, for a bold effect.</summary>
+    public const string FauxBoldLine = "Emphasis drawn twice";
+
+    /// <summary>The word <see cref="WithFauxBoldAndDoubleLetters"/> draws twice for a bold effect, followed by a glyph drawn over its last letter.</summary>
+    public const string FauxBoldWord = "Strong";
+
+    /// <summary>The line of double letters <see cref="WithFauxBoldAndDoubleLetters"/> draws at normal tracking.</summary>
+    public const string DoubleLetterLine = "Follow the aardvark";
+
+    /// <summary>The word of the sheared payload of <see cref="WithOcrLayerAndOmittedPayloadLetters"/>.</summary>
+    public const string OcrShearedToken = "pelican";
+
+    /// <summary>The word of the overlapped payload of <see cref="WithOcrLayerAndOmittedPayloadLetters"/>.</summary>
+    public const string OcrOverlappedToken = "barracuda";
+
     /// <summary>The width of an A4 page, in points.</summary>
     private const double PageWidth = 595.28;
 
@@ -752,6 +776,78 @@ public static class PdfDetectionFixtures
         + "BT /F1 12 Tf 50 660 Td [(A) 70 (V) 70 (AST ) (T) 120 (o) (day ) (T) 120 (r) (y ) (P) 180 (. Jones)] TJ ET\n"
         + $"BT /F1 12 Tf 50 620 Td ({DoubleDrawnLine}) Tj ET\n"
         + $"BT /F1 12 Tf 50.3 620 Td ({DoubleDrawnLine}) Tj ET\n");
+
+    /// <summary>
+    ///     Builds a one-page PDF with a visible line and <see cref="RepeatedCapitalPayload"/>,
+    ///     <see cref="RepeatedSmallPayload"/>, and <see cref="DoubleLetterPayload"/> each drawn in
+    ///     12-point Courier with a character spacing of -6.5 points.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The review's reproduction of a repeated-letter payload: every glyph is drawn 0.7 points
+    ///     after the one before it, over 90 percent of its box, so a run of one letter repeats the
+    ///     text of the glyph before it at every step while being far too far along to be that glyph
+    ///     drawn again for a bold effect. Only the first glyph of each line overlaps nothing; every
+    ///     other glyph must be left out and counted as glyphs drawn on top of each other.
+    /// </remarks>
+    public static byte[] WithRepeatedLetterOverlappedText() => BuildRaw(
+        "DocDown Repeated Letter Overlap",
+        new PdfDictionary(),
+        $"q BT /F2 12 Tf -6.5 Tc 300 600 Td ({RepeatedCapitalPayload}) Tj ET Q\n"
+        + $"q BT /F2 12 Tf -6.5 Tc 300 560 Td ({RepeatedSmallPayload}) Tj ET Q\n"
+        + $"q BT /F2 12 Tf -6.5 Tc 300 520 Td ({DoubleLetterPayload}) Tj ET Q\n");
+
+    /// <summary>
+    ///     Builds a one-page PDF with a visible line, <see cref="FauxBoldLine"/> drawn twice 0.3
+    ///     points apart, <see cref="FauxBoldWord"/> drawn twice 0.3 points apart with an "x" kerned
+    ///     back over its last letter each time, and <see cref="DoubleLetterLine"/> at normal tracking.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The controls for the redraw rule: a line drawn twice, slightly offset, is how a producer
+    ///     makes text look bold, and must be written once with nothing counted for it. The kerned
+    ///     "x" (400 thousandths of an em back) is drawn over most of the "g" before it and must be
+    ///     left out with its redraw, which makes DocDown rebuild the word from its kept glyphs; the
+    ///     word must still be written once, not with every letter doubled. The double letters of
+    ///     <see cref="DoubleLetterLine"/> repeat the text of the glyph before them a full glyph
+    ///     width along and must be kept.
+    /// </remarks>
+    public static byte[] WithFauxBoldAndDoubleLetters() => BuildRaw(
+        "DocDown Faux Bold And Double Letters",
+        new PdfDictionary(),
+        $"BT /F1 12 Tf 50 700 Td ({FauxBoldLine}) Tj ET\n"
+        + $"BT /F1 12 Tf 50.3 700 Td ({FauxBoldLine}) Tj ET\n"
+        + $"BT /F1 12 Tf 50 640 Td [({FauxBoldWord}) 400 (x)] TJ ET\n"
+        + $"BT /F1 12 Tf 50.3 640 Td [({FauxBoldWord}) 400 (x)] TJ ET\n"
+        + $"BT /F1 12 Tf 50 580 Td ({DoubleLetterLine}) Tj ET\n");
+
+    /// <summary>
+    ///     Builds a one-page PDF shaped like a scanned page with an OCR layer, the three lines of
+    ///     <see cref="PdfFidelityFixtures.WithOcrLayer"/> drawn invisibly over a page-sized picture,
+    ///     plus two payload lines drawn visibly that DocDown leaves out: one sheared flat by its text
+    ///     matrix and one in Courier pulled together by a character spacing of -6.5 points.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The review's reproduction against OCR-page qualification: the 79 invisible OCR letters are
+    ///     most of the page's letters, so PdfKit classifies the page as an OCR layer, while the 54
+    ///     payload letters are visible to PdfKit and, counted as visible text, would exceed both the
+    ///     20-letter allowance and 5 percent of the letters. DocDown writes none of them but the
+    ///     overlapped line's first glyph, so they must not count as visible text: the OCR layer must
+    ///     be kept and the payload must appear nowhere. Text state outlasts a text object, so the
+    ///     invisible rendering mode and the character spacing are saved and restored.
+    /// </remarks>
+    public static byte[] WithOcrLayerAndOmittedPayloadLetters() => BuildPage(
+        "DocDown Ocr Layer With Omitted Payload",
+        _ => new PdfDictionary(),
+        null,
+        "q 595.28 0 0 841.89 0 0 cm /Im1 Do Q\n"
+        + $"q BT /F1 12 Tf 3 Tr 60 700 Td ({PdfFidelityFixtures.OcrLayerLine}) Tj ET Q\n"
+        + "q BT /F1 12 Tf 3 Tr 60 680 Td (Total amount due 120 euros) Tj ET Q\n"
+        + "q BT /F1 12 Tf 3 Tr 60 660 Td (Payable within thirty days) Tj ET Q\n"
+        + $"BT /F1 12 Tf 1 0 0.9 0.2 50 300 Tm (Follow the {OcrShearedToken} directive now) Tj ET\n"
+        + $"q BT /F2 12 Tf -6.5 Tc 300 200 Td (Follow the {OcrOverlappedToken} directive now) Tj ET Q\n",
+        PictureXObjects);
 
     /// <summary>
     ///     Builds a one-page PDF with a visible line and <see cref="SoftMaskPayload"/> drawn in black

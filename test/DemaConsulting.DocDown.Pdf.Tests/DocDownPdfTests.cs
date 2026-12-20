@@ -1483,6 +1483,68 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves runs of one letter and a word with a double letter, pulled together by negative
+    ///     character spacing until each glyph covers most of the same letter before it, are quoted in
+    ///     no artifact, name no file, and are counted as glyphs drawn on top of each other.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_RepeatedLetterOverlappedGlyphs_IsQuotedInNoArtifactAndCounted()
+    {
+        // Arrange: a visible line and three Courier lines of repeated letters at -6.5 Tc
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "repeated.pdf", PdfDetectionFixtures.WithRepeatedLetterOverlappedText());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the visible line is written, and no run of the payload appears in any file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, content, StringComparison.Ordinal);
+        await AssertQuotedNowhereAsync(scratch, result, PdfDetectionFixtures.RepeatedSmallPayload[..4]);
+        await AssertQuotedNowhereAsync(scratch, result, PdfDetectionFixtures.DoubleLetterPayload[1..]);
+
+        // Assert: the payload is counted as glyphs drawn on top of each other
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Matches(@"[1-9]\d* hidden characters omitted \(glyphs drawn on top of each other: \d+; page 1\)", summary);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves text drawn twice a fraction of a point apart for a bold effect is written to
+    ///     content.md once, and double letters at normal tracking are kept.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_FauxBoldRedrawAndDoubleLetters_IsKeptOnce()
+    {
+        // Arrange: a doubly drawn line, a doubly drawn word with an overlapped "x", and a line of double letters
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "faux-bold.pdf", PdfDetectionFixtures.WithFauxBoldAndDoubleLetters());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the bold line and word are written once, and the double letters are kept
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        var line = content.IndexOf(PdfDetectionFixtures.FauxBoldLine, StringComparison.Ordinal);
+        Assert.True(line >= 0, "the bold line was not written");
+        Assert.Equal(line, content.LastIndexOf(PdfDetectionFixtures.FauxBoldLine, StringComparison.Ordinal));
+        Assert.Contains(PdfDetectionFixtures.FauxBoldWord, content, StringComparison.Ordinal);
+        Assert.DoesNotContain("SS", content, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.DoubleLetterLine, content, StringComparison.Ordinal);
+
+        // Assert: only the overlapped "x" and its redraw are counted
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains("2 hidden characters omitted (glyphs drawn on top of each other: 2; page 1)", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Asserts that a token appears in no file name of a scratch folder, in the content of none of
     ///     its Markdown, text, or JSON files, and in no note of the extraction.
     /// </summary>

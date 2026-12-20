@@ -250,12 +250,14 @@ sections:
               - PdfTextExtractor_Extract_BlendModeOverPicture_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_ShearedText_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_OverlappedGlyphs_OmitsThemAndCountsThem
+              - PdfTextExtractor_Extract_RepeatedLetterOverlappedGlyphs_OmitsThemAndCountsThem
 
           - id: DocDownPdf-PdfTextExtractor-KeepsOcrLayerText
             title: >-
               PdfTextExtractor shall keep invisible text only on a page that PdfKit classifies as an OCR
               layer, whose displayed area is covered for at least 80 percent by the part of one visible
-              image a reader can see, and whose visible letters are fewer than 20 or at most 5 percent of
+              image a reader can see, and whose visible letters (the letters it would write, so no glyph
+              it leaves out itself counts) are fewer than 20 or at most 5 percent of
               its letters; only a word whose sole hidden reason is the invisible rendering mode is kept,
               and the page and the characters kept are counted for the content inventory.
             justification: |
@@ -265,6 +267,9 @@ sections:
               and no meaningful visible text beside it confines the exception to a scan. An image that
               is hidden, clipped to a small area, mostly beyond the page edge, or partly painted over
               afterwards shows a reader little or nothing of itself, so only its visible part counts.
+              A glyph DocDown leaves out itself (sheared flat, drawn over the glyph before it, of
+              undetermined visibility, or with text longer than the glyph) is not text a reader reads,
+              so counting it as visible would let crafted glyphs take a genuine scan's OCR text away.
               Text hidden for any further reason on such a page is still left out.
             children:
               - DocDown-OTS-PdfKitLayout-ContentKind
@@ -282,6 +287,7 @@ sections:
               - PdfTextExtractor_Extract_InvisibleTextOverImageCoveredPageImage_OmitsIt
               - PdfTextExtractor_Extract_OcrLayerImageCoverageBoundary_KeepsLayerOnlyFromEightyPercent
               - PdfTextExtractor_Extract_OcrLayerVisibleLetterBoundaries_KeepsLayerOnlyWithinLimits
+              - PdfTextExtractor_Extract_OcrLayerPageWithOmittedPayloadLetters_KeepsLayerAndOmitsPayload
 
           - id: DocDownPdf-PdfTextExtractor-WritesDrawnGlyphText
             title: >-
@@ -350,23 +356,29 @@ sections:
             title: >-
               PdfTextExtractor shall leave out each drawn letter or digit whose glyph box the box of the
               letter or digit before it on the same line covers by more than half of its width, except
-              a redraw with that glyph's text when that glyph is written, and shall count it among the
-              hidden characters omitted under the reason "glyphs drawn on top of each other".
+              a redraw of an earlier glyph — the same text with its origin within 5 percent of the larger
+              point size of that glyph's origin, along the baseline and across it — when that glyph is
+              written, writing such a redraw once, and shall count each glyph left out among the hidden
+              characters omitted under the reason "glyphs drawn on top of each other".
             justification: |
               Negative character spacing can draw each glyph of a line over most of the one before it,
               so the line renders as an ink blob while every glyph keeps its full size and color.
               Ordinary kerning and tight tracking cover well under half of a letter's width, so half
               separates the two. Punctuation and accents legitimately overlap their neighbors further and
-              carry no words, so only letters and digits are compared, and a glyph drawn twice with the
-              same text is a bold effect that is written once, so the redraw shares the fate of the
-              glyph it repeats. Counting the glyphs left out keeps the omission observable without
-              quoting it.
+              carry no words, so only letters and digits are compared. A glyph drawn again a fraction of
+              a point to the side is a bold effect that is written once, so the redraw shares the fate
+              of the glyph it repeats; the same text alone does not make a redraw, because a repeated
+              letter under large negative spacing (12-point Courier at -6.5 Tc, drawn 0.7 points along)
+              also repeats the text of the glyph before it and would otherwise leak a payload of repeated
+              letters. Counting the glyphs left out keeps the omission observable without quoting it.
             children:
               - DocDown-OTS-PdfKitCore-GlyphMetrics
               - DocDown-OTS-PdfKitLayout-HiddenText
             tests:
               - PdfTextExtractor_Extract_OverlappedGlyphs_OmitsThemAndCountsThem
               - PdfTextExtractor_Extract_KernedAndTightlyTrackedText_KeepsIt
+              - PdfTextExtractor_Extract_RepeatedLetterOverlappedGlyphs_OmitsThemAndCountsThem
+              - PdfTextExtractor_Extract_FauxBoldRedrawAndDoubleLetters_KeepsThemOnce
 
           - id: DocDownPdf-PdfTextExtractor-CountsPagesWithoutTextLayer
             title: >-
