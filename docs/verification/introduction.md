@@ -232,6 +232,8 @@ The following OTS tools, which build, test, and document the repository but neve
 - **BuildMark** — build-notes documentation tool
 - **CanvasNet Tool** — documentation diagram tool, verified by its self-validation suite
 - **FileAssert** — document assertion tool
+- **LibFuzzer** — coverage-guided fuzzing driver, verified by the corpus replay tests, which replay seeds of the form
+  it saves for a crashing, hanging, or memory-hungry input
 - **LintMark** — Markdown lint and auto-fix tool, verified by its self-validation suite
 - **Pandoc** — Markdown-to-HTML conversion tool
 - **ReqStream** — requirements traceability tool
@@ -239,6 +241,8 @@ The following OTS tools, which build, test, and document the repository but neve
 - **SarifMark** — SARIF report conversion tool
 - **SbomMark** — SBOM generation and checking tool, verified by its self-validation suite and a FileAssert check of
   every package
+- **SharpFuzz** — .NET assembly instrumentation for fuzzing tool, verified by the corpus replay tests, which run the
+  fuzz targets it instruments
 - **SonarMark** — SonarCloud quality report tool
 - **SonarScanner** — SonarCloud analysis submission tool, verified by a FileAssert check of its report-task file
 - **SysML2Tools** — architecture model lint and diagram rendering tool
@@ -282,6 +286,12 @@ OTS tools have parallel artifacts in:
 - Verification: `docs/verification/ots/tools/{tool-name}.md` (kebab-case)
 
 Review-sets: defined in `.reviewmark.yaml`
+
+The fuzz harness (`fuzz/`) is not a software item. Its targets are the test code of the SharpFuzz and LibFuzzer OTS
+tools, and its committed seed corpora (`fuzz/corpus/{target}/*.seed`) are replayed on every build by
+`test/DemaConsulting.DocDown.Tool.Tests/Fuzz/FuzzCorpusReplayTests.cs`. The scheduled fuzz campaign is not a test
+tier of the trace matrix: it has no pass or fail result that a requirement can name, and its logs and crash artifacts
+are supplementary evidence (see `fuzz/README.md`).
 
 ## References
 

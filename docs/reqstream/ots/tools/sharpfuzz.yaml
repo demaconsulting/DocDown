@@ -1,0 +1,46 @@
+---
+# SharpFuzz OTS Software Requirements
+#
+# Requirements for the SharpFuzz instrumentation tool and library used to fuzz the DocDown libraries and the
+# third-party document parsers they use.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: SharpFuzz Requirements
+        requirements:
+          - id: DocDown-OTS-SharpFuzz-Instrumentation
+            title: >-
+              SharpFuzz shall instrument the DocDown and third-party document-parsing assemblies so that a
+              coverage-guided fuzzer can drive the DocDown entry points.
+            justification: |
+              Coverage-guided fuzzing finds the inputs that crash, hang, or exhaust a parser only when the fuzzer
+              can see which branches an input reaches. The SharpFuzz command line tool rewrites the DocDown
+              assemblies and the third-party assemblies that parse documents (PdfKit, CanvasNet, the Open XML SDK,
+              and System.IO.Packaging) to report that coverage, and the SharpFuzz library connects a fuzz target to
+              the fuzzing driver. The tool has no self-validation and runs only in the scheduled fuzz campaign, so
+              the evidence that the build records is that every fuzz target, the code that SharpFuzz instruments,
+              runs over its committed corpus without a defect, that no target is left without a corpus, and that
+              the checks the targets add to DocDown's own containment (path containment, contained resource
+              exhaustion, the neutralized log option) still fire and that the checksum repair of the Office targets lets a
+              mutated entry reach its parser.
+            tags: [ots]
+            # Test IDs below are DocDown's own tests (Tool.Tests Fuzz/FuzzCorpusReplayTests.cs), which compile the
+            # fuzz targets into the test assembly and replay the committed seed corpora. Each ID matches a TestCase
+            # Name in the test TRX output (artifacts/**/*.trx in CI); ReqStream consumes the artifacts/**/*.trx glob.
+            tests:
+              - FuzzCorpus_Replay_Cli_EveryInputIsHandled
+              - FuzzCorpus_Replay_Docx_EveryInputIsHandled
+              - FuzzCorpus_Replay_ImageDimensions_EveryInputIsHandled
+              - FuzzCorpus_Replay_Pdf_EveryInputIsHandled
+              - FuzzCorpus_Replay_Pptx_EveryInputIsHandled
+              - FuzzCorpus_Replay_Sniff_EveryInputIsHandled
+              - FuzzCorpus_Replay_Vsdx_EveryInputIsHandled
+              - FuzzCorpus_Replay_Xlsx_EveryInputIsHandled
+              - FuzzCorpus_Seeds_EveryTarget_HasAtLeastOneSeed
+              - FuzzCorpus_Registry_EveryTarget_IsRegistered
+              - FuzzCorpus_Deadline_HangingTarget_IsReportedAsFailure
+              - FuzzCorpus_Sandbox_FileOutsideScratch_IsReportedAsCrash
+              - FuzzCorpus_ResourceGuard_ContainedOutOfMemory_IsReportedAsCrash
+              - FuzzCorpus_Cli_LogOption_WritesNoFile
+              - FuzzCorpus_ZipCrcRepair_EditedStoredEntry_GetsItsChecksum

@@ -141,3 +141,5 @@ includes:
   - docs/reqstream/ots/tools/textlint.yaml
   - docs/reqstream/ots/tools/yamllint.yaml
   - docs/reqstream/ots/tools/sbommark.yaml
+  - docs/reqstream/ots/tools/sharpfuzz.yaml
+  - docs/reqstream/ots/tools/libfuzzer.yaml

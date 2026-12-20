@@ -225,12 +225,14 @@ The following OTS tools, which build, test, and document the repository but neve
 - **BuildMark** — build-notes documentation tool
 - **CanvasNet Tool** — documentation diagram tool run as the Pandoc filter
 - **FileAssert** — document assertion tool
+- **LibFuzzer** — coverage-guided fuzzing driver
 - **LintMark** — Markdown lint and auto-fix tool
 - **Pandoc** — Markdown-to-HTML conversion tool
 - **ReqStream** — requirements traceability tool
 - **ReviewMark** — file review enforcement tool
 - **SarifMark** — SARIF report conversion tool
 - **SbomMark** — build-time SBOM generator whose CycloneDX and SPDX SBOMs are embedded in every NuGet package
+- **SharpFuzz** — .NET assembly instrumentation for fuzzing tool
 - **SonarMark** — SonarCloud quality report tool
 - **SonarScanner** — SonarCloud static-analysis submission tool
 - **SysML2Tools** — architecture model lint and diagram rendering tool
@@ -507,6 +509,11 @@ Each software item has corresponding artifacts in parallel directory trees:
 - Tests: `test/{System}.Tests/.../{Item}Tests.cs` (PascalCase for C#)
 - SysML2 model: `docs/sysml2/model/{system}/.../{item}.sysml` (kebab-case)
 - Review-sets: defined in `.reviewmark.yaml`
+
+The fuzz harness (`fuzz/`) is not a software item of its own. Its targets and seed corpora are the test evidence of
+the SharpFuzz and LibFuzzer OTS tools and of the robustness of the extraction entry points; its source files are
+reviewed in the `DocDown-FuzzHarness` review-set, and the committed seeds are replayed by
+`test/DemaConsulting.DocDown.Tool.Tests/Fuzz/FuzzCorpusReplayTests.cs`.
 
 ## References
 

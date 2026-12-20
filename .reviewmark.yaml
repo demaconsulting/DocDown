@@ -2121,3 +2121,31 @@ reviews:
       - "docs/reqstream/ots/tools/yamllint.yaml"  # OTS requirements
       - "docs/design/ots/tools/yamllint.md"  # OTS integration design
       - "docs/verification/ots/tools/yamllint.md"  # OTS verification
+
+  # OTS-SharpFuzz Review (one per OTS item)
+  - id: OTS-SharpFuzz
+    title: Review that SharpFuzz Provides Required Functionality
+    paths:
+      - "docs/reqstream/ots/tools/sharpfuzz.yaml"  # OTS requirements
+      - "docs/design/ots/tools/sharpfuzz.md"  # OTS integration design
+      - "docs/verification/ots/tools/sharpfuzz.md"  # OTS verification
+      - "test/**/Fuzz/FuzzCorpusReplayTests.cs"  # OTS verification tests
+
+  # OTS-LibFuzzer Review (one per OTS item)
+  - id: OTS-LibFuzzer
+    title: Review that LibFuzzer Provides Required Functionality
+    paths:
+      - "docs/reqstream/ots/tools/libfuzzer.yaml"  # OTS requirements
+      - "docs/design/ots/tools/libfuzzer.md"  # OTS integration design
+      - "docs/verification/ots/tools/libfuzzer.md"  # OTS verification
+
+  # DocDown-FuzzHarness Review (the fuzz harness is test code outside the solution, so it has its own review-set)
+  - id: DocDown-FuzzHarness
+    title: Review that the Fuzz Harness Drives the Real Code Paths and Treats Contract Violations as Crashes
+    context:
+      - "fuzz/README.md"
+    paths:
+      - "fuzz/**/*.cs"  # fuzz harness: targets, seed generator, entry point
+      - "test/**/Fuzz/FuzzCorpusReplayTests.cs"  # corpus replay tests
+      - "docs/design/ots/tools/sharpfuzz.md"  # integration design
+      - "docs/verification/ots/tools/sharpfuzz.md"  # verification

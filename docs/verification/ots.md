@@ -35,6 +35,13 @@ verification document (`docs/verification/ots/tools/{tool-name}.md`) records the
 test scenarios. OTS tools are verified by the evidence they produce in CI: their self-validation results
 (`--validate --results`), FileAssert checks of their output, or, for xUnit, the test run itself.
 
+SharpFuzz and LibFuzzer have no self-validation and run in the scheduled fuzz campaign, not in the build, so the
+evidence that the build records is the replay of the committed seed corpora through the fuzz targets by the xUnit
+tests in `Fuzz/FuzzCorpusReplayTests.cs` of `DemaConsulting.DocDown.Tool.Tests`. A seed is the same kind of file
+that LibFuzzer saves for a crashing input, and the targets are the code that SharpFuzz instruments, so the replay
+shows on every build that the harness, the targets, and the inputs they share are intact. The campaign itself (the
+logs and crash artifacts of the scheduled fuzz workflow) is supplementary evidence outside the trace matrix.
+
 ## Runtime OTS Items
 
 | OTS Item | Verification Approach |
@@ -62,12 +69,14 @@ test scenarios. OTS tools are verified by the evidence they produce in CI: their
 | BuildMark | Self-validation CLI suite plus pipeline evidence via build-notes document |
 | CanvasNet Tool | Self-validation CLI suite (`canvasnet --validate`) in the build-docs job |
 | FileAssert | Self-validation CLI suite plus transitive evidence from document assertions |
+| LibFuzzer | Corpus replay tests (seeds of the form the driver saves); scheduled campaign as supplementary evidence |
 | LintMark | Self-validation CLI suite (`lintmark --validate`) in the quality-checks job |
 | Pandoc | Pipeline evidence: FileAssert assertions on each generated HTML document |
 | ReqStream | Self-validation CLI suite plus pipeline evidence via --enforce traceability |
 | ReviewMark | Self-validation CLI suite plus pipeline evidence via review plan/report |
 | SarifMark | Self-validation CLI suite plus pipeline evidence via SARIF markdown report |
 | SbomMark | Self-validation CLI suite plus `verify`/`check` gates and a FileAssert SBOM check on every package |
+| SharpFuzz | Corpus replay tests of the fuzz targets it instruments; scheduled campaign as supplementary evidence |
 | SonarMark | Self-validation CLI suite plus pipeline evidence via SonarCloud report |
 | SonarScanner | FileAssert check that `report-task.txt` records the submitted analysis task |
 | SysML2Tools | Self-validation CLI suite plus FileAssert assertions on every rendered view SVG |

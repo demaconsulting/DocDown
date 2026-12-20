@@ -137,3 +137,60 @@ dotnet fuzz/bin/plain/DemaConsulting.DocDown.Fuzz.dll replay pdf fuzz/work/crash
    seeds named `regression-*` and `found-*` are kept). The document seeds are built by the fixture builders of the test
    projects, linked into the harness, and the Office packages are re-packed with stored entries so their XML is
    visible to the mutations and the dictionaries.
+
+## Findings
+
+Every finding is kept: its minimized input is a `regression-*.seed` that the replay tests run, and a named unit test
+asserts the corrected behavior. No issue was filed unless the entry says so.
+
+- **DocDown, `ImageDimensions.TryRead`** (fixed). Found by the `image-dimensions` target within the first hundred
+  executions. The reader is documented to report zero for both dimensions when it returns `false`, but a BMP header
+  with a zero width and a non-zero height returned `false` with the absolute value of the stored height (and a header
+  with a minimum-integer height kept the width it had read). The only production caller ignores the values on
+  failure, so no extraction output changed. Minimized input: `42 4D`, 20 zero bytes, `FE FF FF FF` (26 bytes; width 0,
+  height -2). Repro: `image-dimensions/regression-bmp-zero-width.seed`; test:
+  `ImageDimensions_TryRead_BmpZeroWidth_ReturnsFalseWithZeroSize`.
+- **Harness effectiveness** (not a defect of DocDown). The first runs of the Office targets showed that a mutation of
+  the XML of a stored seed was mostly rejected by the CRC-32 check of the zip reader (the harness rolls forward to the
+  newest installed runtime), so those targets explored the checksum check instead of the parsers. The Office targets
+  now repair the checksums of stored entries first (`Targets/ZipCrcRepair.cs`); the covered feature set of each
+  Office target grew by 8 to 14 percent in the next run.
+
+Third-party libraries (PdfKit, CanvasNet, the Open XML SDK, `System.IO.Packaging`, .NET): no finding. No input made
+an exception escape the engine, wrote outside the scratch folder, hung, ran out of memory, or exhausted the stack.
+
+## Campaign results
+
+The first local campaign ran on a Windows workstation (28 logical processors) with the Windows release of the driver,
+every library under test instrumented by SharpFuzz, four or five targets in parallel as separate processes, from the
+committed seeds. A later run of a target continues from the working corpus of the earlier one. The `cov:` counter of
+libFuzzer is the counter of the driver itself (2 in every run); the size of the covered feature set is `ft:`. A target
+counts as clean when it ran for the whole time without an artifact.
+
+| Target | Run | Executions | Exec/s | ft | Corpus | Result |
+| :----- | :-- | ---: | ---: | ---: | :----- | :----- |
+| image-dimensions | smoke | 77 | n/a | 80 | - | the finding above |
+| image-dimensions | 4 min, after the fix | 2,629,252 | 10,909 | 322 | 122 / 43 KB | clean |
+| sniff | 4 min | 3,066,811 | 12,725 | 115 | 25 / 626 B | clean |
+| cli | 4 min | 2,204,751 | 9,148 | 796 | 170 / 17 KB | clean |
+| pdf | 4 min | 2,762 | 11 | 40,367 | 571 / 660 KB | clean |
+| pdf | 5 min | 4,126 | 13 | 43,036 | 647 / 727 KB | clean |
+| docx | 4 min | 5,494 | 22 | 16,809 | 82 / 357 KB | clean |
+| docx | 5 min | 8,292 | 27 | 17,292 | 106 / 413 KB | clean |
+| docx | 4 min, checksum repair | 6,675 | 27 | 19,401 | 210 / 977 KB | clean |
+| xlsx | 4 min | 5,193 | 21 | 15,548 | 84 / 346 KB | clean |
+| xlsx | 5 min | 7,584 | 25 | 15,964 | 104 / 404 KB | clean |
+| xlsx | 4 min, checksum repair | 6,606 | 27 | 17,213 | 183 / 747 KB | clean |
+| pptx | 4 min | 5,317 | 22 | 15,023 | 106 / 503 KB | clean |
+| pptx | 5 min | 7,447 | 24 | 15,187 | 122 / 622 KB | clean |
+| pptx | 4 min, checksum repair | 6,590 | 27 | 17,240 | 205 / 1,059 KB | clean |
+| vsdx | 4 min | 7,229 | 29 | 5,838 | 97 / 317 KB | clean |
+| vsdx | 5 min | 7,999 | 26 | 6,103 | 102 / 319 KB | clean |
+| vsdx | 4 min, checksum repair | 7,093 | 29 | 6,785 | 165 / 533 KB | clean |
+
+What the numbers say. The small targets (`sniff`, `image-dimensions`, `cli`) run thousands of executions a second
+and saturate within minutes: the code they reach is small. The document targets run the whole engine per execution
+(writing the input, the layout, and for PDF, PowerPoint, and Visio the page images to disk), so they run tens of
+executions a second; their feature sets were still growing at the end of every run, and the weekly workflow, ten
+minutes per target on Linux, adds depth over time. The campaign added no `found-*` seed: the committed seeds already
+reach what the short runs found.
