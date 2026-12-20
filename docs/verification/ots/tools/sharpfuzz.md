@@ -18,10 +18,14 @@ drives, and the corpus replay tests (`Fuzz/FuzzCorpusReplayTests.cs` in `DemaCon
 same target source files into the test project and run every committed seed through its target, on every build and on
 every supported runtime. A seed that exposes a defect, a target that was renamed or removed, a corpus folder that no
 target reads, or a target without a seed fails the build. Each seed runs on a background task with a deadline of 30
-seconds, so a target that hangs fails the test and names the seed instead of hanging the run. Four harness self-tests
-prove that the checks the targets add to DocDown's own containment can fire: a file written beside the scratch folder,
-an out-of-memory exception that the code under test contained, a log file named on a fuzzed command line, and the
-checksum repair that lets a mutated Office part reach its parser. Memory exhaustion is not isolated in the normal test
+seconds, so a target that hangs fails the test and names the seed instead of hanging the run, and a file in a corpus
+folder that is not a seed fails the build instead of being skipped. Eight harness self-tests prove that the checks the
+targets add to DocDown's own containment can fire: a file written beside the scratch folder and a file written in the
+per-process folder of the sandbox, an out-of-memory exception and a stack-exhaustion exception that the code under test
+contained, a defect-class exception that a backend threw and the engine contained (and a malformed-input exception that
+is accepted), the judgment of the exception policy over chains of inner exceptions and throwers, a log file named on a
+fuzzed command line, and the checksum repair that lets a mutated Office part reach its parser. Memory exhaustion is not
+isolated in the normal test
 run: the libFuzzer runs catch it (`run-fuzz.ps1` passes `-rss_limit_mb` and `-timeout` to the driver and caps the .NET
 heap).
 
@@ -53,8 +57,10 @@ extracting the seed written to `input.docx` into a private scratch folder).
 
 **Expected**: The extraction returns `Produced` without a failure or `Unreadable` with an explanation; no exception
 escapes; `summary.txt` and `manifest.json` exist; every path of the result names a file inside the scratch folder;
-nothing is written beside the input file and the input is unchanged; no out-of-memory or stack-exhaustion exception is
-contained.
+nothing is written elsewhere in the per-process folder of the sandbox and the input is unchanged; no out-of-memory or
+stack-exhaustion exception is contained; and an exception that the backend threw and the engine contained is on the
+allow-list of malformed-input exceptions (or the list of known upstream defects), including the regression seeds of the
+corpus.
 
 **Requirement coverage**: `DocDown-OTS-SharpFuzz-Instrumentation`.
 
@@ -120,6 +126,15 @@ its page renderer, page images at 36 DPI for the first four pages).
 
 **Requirement coverage**: `DocDown-OTS-SharpFuzz-Instrumentation`.
 
+#### FuzzCorpus_Seeds_EveryCorpusFile_HasSeedExtension
+
+**Scenario**: Every file under `fuzz/corpus` is listed.
+
+**Expected**: Every file has the extension `.seed` (compared case-sensitively), so a regression input committed under
+another name, such as the `crash-*` name libFuzzer gives it, cannot be skipped by the replay.
+
+**Requirement coverage**: `DocDown-OTS-SharpFuzz-Instrumentation`.
+
 #### FuzzCorpus_Registry_EveryTarget_IsRegistered
 
 **Scenario**: The corpus folders under `fuzz/corpus` are compared with the registered target names.
@@ -147,12 +162,55 @@ beside the scratch folder.
 
 **Requirement coverage**: `DocDown-OTS-SharpFuzz-Instrumentation`.
 
+#### FuzzCorpus_Sandbox_FileInProcessFolder_IsReportedAsCrash
+
+**Scenario**: A PDF seed is extracted into a fuzz sandbox, the containment check passes, and a file is then written in
+the per-process folder, three levels above the scratch folder.
+
+**Expected**: The containment check reports a crash that names the stray file.
+
+**Requirement coverage**: `DocDown-OTS-SharpFuzz-Instrumentation`.
+
 #### FuzzCorpus_ResourceGuard_ContainedOutOfMemory_IsReportedAsCrash
 
 **Scenario**: The resource guard observes an action that catches a real `OutOfMemoryException` (an array longer than
 .NET allows), and an action that catches an ordinary exception.
 
 **Expected**: The first is reported as `OutOfMemoryException`; the second is not reported.
+
+**Requirement coverage**: `DocDown-OTS-SharpFuzz-Instrumentation`.
+
+#### FuzzCorpus_ResourceGuard_ContainedStackExhaustion_IsReportedAsCrash
+
+**Scenario**: The resource guard observes an action that throws and catches an `InsufficientExecutionStackException`,
+the exception a recursion guard raises close to a stack overflow, thrown directly so the test process never comes near
+a real overflow.
+
+**Expected**: The exception is reported as `InsufficientExecutionStackException`, and it is classified as fatal to a
+replay.
+
+**Requirement coverage**: `DocDown-OTS-SharpFuzz-Instrumentation`.
+
+#### FuzzCorpus_ExceptionPolicy_ContainedDefectException_IsReportedAsCrash
+
+**Scenario**: Two document targets for plain text run on the real engine with a test backend that throws a
+`NullReferenceException` and an `InvalidDataException`; the engine contains both as unreadable results.
+
+**Expected**: The first target reports a crash that carries the `NullReferenceException` and names its type; the second
+returns normally, because the malformed-input exception is on the allow-list.
+
+**Requirement coverage**: `DocDown-OTS-SharpFuzz-Instrumentation`.
+
+#### FuzzCorpus_ExceptionPolicy_InnerExceptionsAndThrower_AreJudged
+
+**Scenario**: The exception policy judges an allowed chain (`InvalidDataException` over `XmlException`), a defect
+wrapped in an allowed exception, an `AggregateException` that holds a defect, an `ArgumentException` raised by
+`System.IO.Packaging`'s part-name check and one raised by the test, an `InvalidOperationException` raised by
+`System.IO.Packaging`, and a cancellation with and without a request.
+
+**Expected**: Only the allowed chain, the packaging part-name exception, and the requested cancellation are documented
+outcomes; a defect anywhere in a chain, an exception from a thrower the list does not name, and an unrequested
+cancellation are crashes.
 
 **Requirement coverage**: `DocDown-OTS-SharpFuzz-Instrumentation`.
 
@@ -181,14 +239,18 @@ so a mutation of the XML reaches the Open XML or Visio parser instead of failing
   FuzzCorpus_Replay_Pdf_EveryInputIsHandled, FuzzCorpus_Replay_Pptx_EveryInputIsHandled,
   FuzzCorpus_Replay_Sniff_EveryInputIsHandled, FuzzCorpus_Replay_Vsdx_EveryInputIsHandled,
   FuzzCorpus_Replay_Xlsx_EveryInputIsHandled, FuzzCorpus_Seeds_EveryTarget_HasAtLeastOneSeed,
-  FuzzCorpus_Registry_EveryTarget_IsRegistered, FuzzCorpus_Deadline_HangingTarget_IsReportedAsFailure,
-  FuzzCorpus_Sandbox_FileOutsideScratch_IsReportedAsCrash,
-  FuzzCorpus_ResourceGuard_ContainedOutOfMemory_IsReportedAsCrash, FuzzCorpus_Cli_LogOption_WritesNoFile,
+  FuzzCorpus_Seeds_EveryCorpusFile_HasSeedExtension, FuzzCorpus_Registry_EveryTarget_IsRegistered,
+  FuzzCorpus_Deadline_HangingTarget_IsReportedAsFailure, FuzzCorpus_Sandbox_FileOutsideScratch_IsReportedAsCrash,
+  FuzzCorpus_Sandbox_FileInProcessFolder_IsReportedAsCrash,
+  FuzzCorpus_ResourceGuard_ContainedOutOfMemory_IsReportedAsCrash,
+  FuzzCorpus_ResourceGuard_ContainedStackExhaustion_IsReportedAsCrash,
+  FuzzCorpus_ExceptionPolicy_ContainedDefectException_IsReportedAsCrash,
+  FuzzCorpus_ExceptionPolicy_InnerExceptionsAndThrower_AreJudged, FuzzCorpus_Cli_LogOption_WritesNoFile,
   FuzzCorpus_ZipCrcRepair_EditedStoredEntry_GetsItsChecksum
 
 ### Acceptance Criteria
 
-- The fifteen scenarios above pass on every supported runtime, and the requirement
+- The twenty scenarios above pass on every supported runtime, and the requirement
   `DocDown-OTS-SharpFuzz-Instrumentation` is linked to them in the ReqStream trace matrix.
 - `pwsh ./fuzz/run-fuzz.ps1 -Mode Build` publishes and instruments the harness without error, and a campaign run of
   every target shows coverage features that grow (the supplementary evidence above).

@@ -22,8 +22,9 @@ sections:
               the evidence that the build records is that every fuzz target, the code that SharpFuzz instruments,
               runs over its committed corpus without a defect, that no target is left without a corpus, and that
               the checks the targets add to DocDown's own containment (path containment, contained resource
-              exhaustion, the neutralized log option) still fire and that the checksum repair of the Office targets lets a
-              mutated entry reach its parser.
+              exhaustion, a contained backend exception that is not a malformed-input exception, the neutralized log
+              option) still fire and that the checksum repair of the Office targets lets a mutated entry reach its
+              parser.
             tags: [ots]
             # Test IDs below are DocDown's own tests (Tool.Tests Fuzz/FuzzCorpusReplayTests.cs), which compile the
             # fuzz targets into the test assembly and replay the committed seed corpora. Each ID matches a TestCase
@@ -38,9 +39,14 @@ sections:
               - FuzzCorpus_Replay_Vsdx_EveryInputIsHandled
               - FuzzCorpus_Replay_Xlsx_EveryInputIsHandled
               - FuzzCorpus_Seeds_EveryTarget_HasAtLeastOneSeed
+              - FuzzCorpus_Seeds_EveryCorpusFile_HasSeedExtension
               - FuzzCorpus_Registry_EveryTarget_IsRegistered
               - FuzzCorpus_Deadline_HangingTarget_IsReportedAsFailure
               - FuzzCorpus_Sandbox_FileOutsideScratch_IsReportedAsCrash
+              - FuzzCorpus_Sandbox_FileInProcessFolder_IsReportedAsCrash
               - FuzzCorpus_ResourceGuard_ContainedOutOfMemory_IsReportedAsCrash
+              - FuzzCorpus_ResourceGuard_ContainedStackExhaustion_IsReportedAsCrash
+              - FuzzCorpus_ExceptionPolicy_ContainedDefectException_IsReportedAsCrash
+              - FuzzCorpus_ExceptionPolicy_InnerExceptionsAndThrower_AreJudged
               - FuzzCorpus_Cli_LogOption_WritesNoFile
               - FuzzCorpus_ZipCrcRepair_EditedStoredEntry_GetsItsChecksum

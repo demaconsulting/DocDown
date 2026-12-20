@@ -1,13 +1,13 @@
 using System.Collections.Concurrent;
 using DemaConsulting.DocDown.Core;
-using DemaConsulting.DocDown.Excel;
+using DemaConsulting.DocDown.Excel.OpenXml;
 using DemaConsulting.DocDown.Pdf;
 using DemaConsulting.DocDown.Pdf.Rendering;
-using DemaConsulting.DocDown.PowerPoint;
+using DemaConsulting.DocDown.PowerPoint.OpenXml;
 using DemaConsulting.DocDown.PowerPoint.Rendering;
-using DemaConsulting.DocDown.Visio;
+using DemaConsulting.DocDown.Visio.OpenXml;
 using DemaConsulting.DocDown.Visio.Rendering;
-using DemaConsulting.DocDown.Word;
+using DemaConsulting.DocDown.Word.OpenXml;
 
 namespace DemaConsulting.DocDown.Fuzz.Targets;
 
@@ -18,7 +18,9 @@ namespace DemaConsulting.DocDown.Fuzz.Targets;
 /// <remarks>
 ///     <para>
 ///         Each format registers only its own backend, plus its page-rendering backend where rendering is cheap enough
-///         to run per execution (PDF, PowerPoint, Visio), exactly as the tool registers them. Rendering targets
+///         to run per execution (PDF, PowerPoint, Visio), constructed as the tool's builder extensions construct them
+///         (<c>AddPdf()</c> is <c>AddExtractor(() =&gt; new PdfDocumentExtractor())</c>, and so on) and each wrapped
+///         in an <see cref="ObservedExtractor"/>, which records the exception a backend throws. Rendering targets
 ///         request page images at the lowest resolution the tool accepts and for the first pages only; the page range
 ///         restricts the extraction too, which bounds the cost of an execution without leaving out a code path. The
 ///         Office targets repair the checksums of the stored zip entries of the input first
@@ -29,10 +31,12 @@ namespace DemaConsulting.DocDown.Fuzz.Targets;
 ///         surface as exceptions, and every adverse condition is a <c>Produced</c> result with notes or an
 ///         <c>Unreadable</c> result with an explanation. A target therefore lets every exception escape (a crash) and
 ///         throws <see cref="FuzzCrashException"/> for a result that breaks the contract, for any output outside the
-///         scratch folder (<see cref="FuzzSandbox.AssertContained"/>), and for resource exhaustion that the engine
-///         contained (<see cref="ResourceGuard"/>). With the environment variable <c>FUZZ_REPORT_CONTAINED=1</c> it
-///         also writes, once per distinct first line, what a backend threw for an <c>Unreadable</c> input, to feed the
-///         triage of third-party findings; the report never changes the verdict.
+///         scratch folder (<see cref="FuzzSandbox.AssertContained"/>), for resource exhaustion that the engine
+///         contained (<see cref="ResourceGuard"/>), and for a backend exception that the engine contained but that is
+///         not on the allow-list of malformed-input exceptions (<see cref="ExceptionPolicy"/>): a defect such as a
+///         <see cref="NullReferenceException"/> in a backend must not pass as an unreadable document. With the
+///         environment variable <c>FUZZ_REPORT_CONTAINED=1</c> it also writes, once per distinct exception type and
+///         first message line, what a backend threw, to feed the triage; the report never changes the verdict.
 ///     </para>
 ///     <para>
 ///         The engine and options are immutable after construction and shared by every execution, so an instance is
@@ -71,29 +75,37 @@ internal sealed class DocumentTarget
     /// <param name="extension">The extension of the input file, without the dot.</param>
     /// <param name="renderPages">Whether to request page images.</param>
     /// <param name="repairZip">Whether the input is a zip package whose stored entries get their checksums repaired.</param>
-    /// <param name="register">Registers the format's backends on a builder.</param>
-    private DocumentTarget(string extension, bool renderPages, bool repairZip, Func<DocDownBuilder, DocDownBuilder> register)
+    /// <param name="backends">Creates the format's backends; each is wrapped in an <see cref="ObservedExtractor"/>.</param>
+    /// <remarks>Internal, not private, so the harness self-tests can build a target around a backend of their own.</remarks>
+    internal DocumentTarget(string extension, bool renderPages, bool repairZip, params Func<IDocumentExtractor>[] backends)
     {
         _extension = extension;
         _renderPages = renderPages;
         _repairZip = repairZip;
-        _engine = register(new DocDownBuilder()).Build();
+
+        var builder = new DocDownBuilder();
+        foreach (var create in backends)
+        {
+            builder.AddExtractor(() => new ObservedExtractor(create()));
+        }
+
+        _engine = builder.Build();
     }
 
     /// <summary>Gets the PDF target: the managed PDF backend and its page renderer.</summary>
-    public static DocumentTarget Pdf { get; } = new("pdf", true, false, builder => builder.AddPdf().AddPdfRendering());
+    public static DocumentTarget Pdf { get; } = new("pdf", true, false, () => new PdfDocumentExtractor(), () => new PdfPageRenderingExtractor());
 
     /// <summary>Gets the Word target: the Word backend.</summary>
-    public static DocumentTarget Docx { get; } = new("docx", false, true, builder => builder.AddWord());
+    public static DocumentTarget Docx { get; } = new("docx", false, true, () => new WordOpenXmlExtractor());
 
     /// <summary>Gets the Excel target: the Excel backend.</summary>
-    public static DocumentTarget Xlsx { get; } = new("xlsx", false, true, builder => builder.AddExcel());
+    public static DocumentTarget Xlsx { get; } = new("xlsx", false, true, () => new ExcelOpenXmlExtractor());
 
     /// <summary>Gets the PowerPoint target: the PowerPoint backend and its slide renderer.</summary>
-    public static DocumentTarget Pptx { get; } = new("pptx", true, true, builder => builder.AddPowerPoint().AddPowerPointRendering());
+    public static DocumentTarget Pptx { get; } = new("pptx", true, true, () => new PowerPointOpenXmlExtractor(), () => new PowerPointPageRenderingExtractor());
 
     /// <summary>Gets the Visio target: the Visio backend and its page renderer.</summary>
-    public static DocumentTarget Vsdx { get; } = new("vsdx", true, true, builder => builder.AddVisio().AddVisioRendering());
+    public static DocumentTarget Vsdx { get; } = new("vsdx", true, true, () => new VisioOpenXmlExtractor(), () => new VisioPageRenderingExtractor());
 
     /// <summary>
     ///     Runs the target.
@@ -101,25 +113,38 @@ internal sealed class DocumentTarget
     /// <param name="data">The bytes of the document.</param>
     /// <exception cref="FuzzCrashException">
     ///     Thrown when the result breaks the documented contract, when output was written outside the scratch folder,
-    ///     or when the extraction raised resource exhaustion that the engine contained.
+    ///     when the extraction raised resource exhaustion that the engine contained, or when the engine contained a
+    ///     backend exception that is not on the allow-list of malformed-input exceptions.
     /// </exception>
     public void Run(ReadOnlySpan<byte> data)
     {
         using var sandbox = FuzzSandbox.Create(_extension, _repairZip ? ZipCrcRepair.Repair(data) : data);
         ExtractionResult? result = null;
+        ObservedExtractor.Fault? fault = null;
 
-        // Extract with the resource guard watching for contained memory or stack exhaustion
-        var exhaustion = ResourceGuard.Observe(() =>
-            result = _engine.ExtractAsync(sandbox.InputPath, sandbox.ScratchPath, CreateOptions()).AsTask().GetAwaiter().GetResult());
+        // Extract with the resource guard watching for contained memory or stack exhaustion, and the backends observed
+        var exhaustion = ResourceGuard.Observe(() => fault = ObservedExtractor.Observe(() =>
+            result = _engine.ExtractAsync(sandbox.InputPath, sandbox.ScratchPath, CreateOptions()).AsTask().GetAwaiter().GetResult()));
         if (exhaustion is not null)
         {
             throw new FuzzCrashException($"The extraction contained resource exhaustion: {exhaustion}");
         }
 
+        // A contained backend exception is a documented outcome only when it is on the allow-list
+        if (fault is not null)
+        {
+            ReportContained(fault.Exception);
+            if (!ExceptionPolicy.IsDocumentedOutcome(fault.Exception, fault.CancellationRequested))
+            {
+                throw new FuzzCrashException(
+                    $"The engine contained {fault.Exception.GetType().FullName} from a backend, which is not a documented malformed-input exception: {fault.Exception.Message}",
+                    fault.Exception);
+            }
+        }
+
         // Check the documented contract of the result, then where it was written
         AssertContract(result!);
         sandbox.AssertContained(result!);
-        ReportContained(result!);
     }
 
     /// <summary>
@@ -160,20 +185,20 @@ internal sealed class DocumentTarget
     }
 
     /// <summary>
-    ///     Writes what a backend threw for an unreadable input, once per distinct first line, when the report is enabled.
+    ///     Writes what a backend threw, once per distinct exception type and first message line, when the report is
+    ///     enabled.
     /// </summary>
-    /// <param name="result">The result.</param>
-    private static void ReportContained(ExtractionResult result)
+    /// <param name="exception">The exception the backend threw.</param>
+    /// <remarks>A triage aid only: the message is printed, never used to decide the verdict.</remarks>
+    private static void ReportContained(Exception exception)
     {
-        if (result.Outcome != ExtractionOutcome.Unreadable
-            || Environment.GetEnvironmentVariable(ReportVariable) != "1"
-            || result.Failure is null)
+        if (Environment.GetEnvironmentVariable(ReportVariable) != "1")
         {
             return;
         }
 
-        var lines = result.Failure.Explanation.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        var key = lines.LastOrDefault(line => line.Contains("threw", StringComparison.Ordinal)) ?? result.Failure.Summary;
+        var firstLine = exception.Message.Split('\n', 2)[0].Trim();
+        var key = $"{exception.GetType().FullName} (thrown by {ExceptionPolicy.DescribeThrower(exception)}): {firstLine}";
         if (Reported.TryAdd(key, true))
         {
             Console.Error.WriteLine($"contained: {key}");

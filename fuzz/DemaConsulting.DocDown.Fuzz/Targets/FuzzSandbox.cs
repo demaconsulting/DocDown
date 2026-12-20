@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Globalization;
 using DemaConsulting.DocDown.Core;
 
 namespace DemaConsulting.DocDown.Fuzz.Targets;
@@ -9,22 +11,49 @@ namespace DemaConsulting.DocDown.Fuzz.Targets;
 /// <remarks>
 ///     <para>
 ///         The layout is <c>{temp}/docdown-fuzz/{process id}/{execution}/box/input.{extension}</c> and
-///         <c>.../box/scratch/</c>, the scratch folder not yet existing when the extraction starts. The two levels
-///         above the scratch folder belong to the execution, so an output written through <c>..</c> up to two levels
-///         out of the scratch folder lands in a folder the containment check lists.
+///         <c>.../box/scratch/</c>, the scratch folder not yet existing when the extraction starts. The whole
+///         per-process folder belongs to the harness, so the containment check lists all of it: an output written
+///         through <c>..</c> up to three levels out of the scratch folder, or into any folder of the process other than
+///         a live execution, is found. A write further out (for example to an absolute path elsewhere) is not listed;
+///         the paths of the result are checked separately, and the engine writes only through the scratch folder.
 ///     </para>
 ///     <para>
-///         Not thread-safe; one instance per execution. Deletion is best effort (one retry): a file still locked by
-///         the operating system is not a defect of DocDown, and the folder is under the temporary folder.
+///         The per-process folder is removed when the type is first used (a folder left by an earlier process with
+///         the same id) and when the process exits normally. An instance is not thread-safe; one instance per
+///         execution. Several executions may run at once in one process (the replay tests), so the execution
+///         folders of the other live sandboxes are not reported. Deletion is best effort (one retry): a file still
+///         locked by the operating system is not a defect of DocDown, and a folder that cannot be deleted is
+///         remembered and not reported later.
 ///     </para>
 /// </remarks>
 internal sealed class FuzzSandbox : IDisposable
 {
+    /// <summary>The per-process folder, <c>{temp}/docdown-fuzz/{process id}</c>, which holds every execution folder.</summary>
+    private static readonly string ProcessRoot = Path.Join(
+        Path.GetTempPath(), "docdown-fuzz", Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+
+    /// <summary>
+    ///     The execution folders that the containment check of another execution must not report: those of live
+    ///     sandboxes, and those that could not be deleted.
+    /// </summary>
+    private static readonly ConcurrentDictionary<string, bool> KnownRoots = new(PathComparer);
+
     /// <summary>The number of executions of this process, used to name each execution folder.</summary>
     private static long _executions;
 
     /// <summary>The input bytes, kept to prove the extraction did not modify the input file.</summary>
     private readonly byte[] _input;
+
+    /// <summary>
+    ///     Removes a per-process folder left by an earlier process with the same id, and arranges for the folder to
+    ///     be removed when this process exits normally.
+    /// </summary>
+    /// <remarks>Side effect: deletes a folder under the temporary folder, best effort.</remarks>
+    static FuzzSandbox()
+    {
+        DeleteBestEffort(ProcessRoot);
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => DeleteBestEffort(ProcessRoot);
+    }
 
     /// <summary>
     ///     Initializes a new instance of the <see cref="FuzzSandbox"/> class.
@@ -63,18 +92,10 @@ internal sealed class FuzzSandbox : IDisposable
     public static FuzzSandbox Create(string extension, ReadOnlySpan<byte> data)
     {
         var execution = Interlocked.Increment(ref _executions);
-        var root = Path.Join(
-            Path.GetTempPath(),
-            "docdown-fuzz",
-            Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            execution.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var root = Path.Join(ProcessRoot, execution.ToString(CultureInfo.InvariantCulture));
 
-        // A folder left by an earlier process with the same id is removed so the containment check starts clean
-        if (Directory.Exists(root))
-        {
-            Directory.Delete(root, recursive: true);
-        }
-
+        // The folder is registered before it exists, so a concurrent containment check never reports it
+        KnownRoots[root] = true;
         var sandbox = new FuzzSandbox(root, extension, data.ToArray());
         Directory.CreateDirectory(sandbox.Box);
         File.WriteAllBytes(sandbox.InputPath, sandbox._input);
@@ -87,8 +108,8 @@ internal sealed class FuzzSandbox : IDisposable
     /// <param name="result">The result the extraction returned; must not be null.</param>
     /// <exception cref="FuzzCrashException">
     ///     Thrown when a path of the result resolves outside the scratch folder or names no file, when a file or folder
-    ///     exists in the execution folder other than the input file and the scratch folder, when the scratch folder holds
-    ///     a reparse point, or when the input file changed.
+    ///     exists in the per-process folder other than the input file, the scratch folder, and the folders of other live
+    ///     executions, when the scratch folder holds a reparse point, or when the input file changed.
     /// </exception>
     public void AssertContained(ExtractionResult result)
     {
@@ -111,6 +132,16 @@ internal sealed class FuzzSandbox : IDisposable
         foreach (var path in relative)
         {
             AssertInsideScratch("artifact", Path.Join(ScratchPath, path));
+        }
+
+        // Nothing else exists in the per-process folder: every entry is this execution's folder or a known one
+        foreach (var entry in new DirectoryInfo(ProcessRoot).EnumerateFileSystemInfos())
+        {
+            var isOther = !SamePath(entry.FullName, Root) && KnownRoots.ContainsKey(entry.FullName) && entry is DirectoryInfo;
+            if (!SamePath(entry.FullName, Root) && !isOther)
+            {
+                throw new FuzzCrashException($"The extraction wrote '{entry.FullName}' outside the scratch folder '{ScratchPath}'");
+            }
         }
 
         // Nothing else exists in the execution folder, and nothing in the scratch folder is a link
@@ -141,11 +172,25 @@ internal sealed class FuzzSandbox : IDisposable
     /// </summary>
     public void Dispose()
     {
-        for (var attempt = 0; attempt < 2 && Directory.Exists(Root); attempt++)
+        // A folder that cannot be deleted stays known, so a later containment check does not report it
+        if (DeleteBestEffort(Root))
+        {
+            KnownRoots.TryRemove(Root, out _);
+        }
+    }
+
+    /// <summary>
+    ///     Deletes a folder, retrying once.
+    /// </summary>
+    /// <param name="folder">The folder.</param>
+    /// <returns>True when the folder no longer exists.</returns>
+    private static bool DeleteBestEffort(string folder)
+    {
+        for (var attempt = 0; attempt < 2 && Directory.Exists(folder); attempt++)
         {
             try
             {
-                Directory.Delete(Root, recursive: true);
+                Directory.Delete(folder, recursive: true);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -154,6 +199,8 @@ internal sealed class FuzzSandbox : IDisposable
                 Thread.Sleep(50);
             }
         }
+
+        return !Directory.Exists(folder);
     }
 
     /// <summary>
@@ -203,4 +250,8 @@ internal sealed class FuzzSandbox : IDisposable
     /// <summary>Gets the comparison of paths on this platform: case-insensitive on Windows, ordinal elsewhere.</summary>
     private static StringComparison PathComparison =>
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    /// <summary>Gets the comparer of paths on this platform, matching <see cref="PathComparison"/>.</summary>
+    private static StringComparer PathComparer =>
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 }

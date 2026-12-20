@@ -98,6 +98,28 @@ public class FuzzCorpusReplayTests
     }
 
     /// <summary>
+    ///     Verifies that every file of the corpus folders is a seed (<c>*.seed</c>), so a regression input committed
+    ///     under another name (for example the <c>crash-*</c> name libFuzzer gives it) cannot be skipped by the replay.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Seeds_EveryCorpusFile_HasSeedExtension()
+    {
+        // Arrange: the corpus folder of the repository
+        var corpusRoot = CorpusRoot();
+        Assert.True(Directory.Exists(corpusRoot), $"The corpus folder '{corpusRoot}' does not exist");
+
+        // Act: find every file whose extension is not exactly .seed
+        var misnamed = Directory.EnumerateFiles(corpusRoot, "*", SearchOption.AllDirectories)
+            .Where(file => !string.Equals(Path.GetExtension(file), ".seed", StringComparison.Ordinal))
+            .Select(file => Path.GetRelativePath(corpusRoot, file))
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        // Assert: there is none
+        Assert.True(misnamed.Count == 0, $"Corpus files that are not *.seed and would not be replayed: {string.Join(", ", misnamed)}");
+    }
+
+    /// <summary>
     ///     Verifies that every corpus folder belongs to a registered target and every target has a corpus folder, so
     ///     a renamed target cannot silently leave its seeds out of the replay.
     /// </summary>
@@ -173,6 +195,37 @@ public class FuzzCorpusReplayTests
     }
 
     /// <summary>
+    ///     Verifies that the containment check of the document targets covers the whole per-process folder, so a file
+    ///     written three levels above the scratch folder is reported as a crash too.
+    /// </summary>
+    [Fact]
+    public async Task FuzzCorpus_Sandbox_FileInProcessFolder_IsReportedAsCrash()
+    {
+        // Arrange: a real extraction of a PDF seed into a sandbox, then a stray file in the per-process folder
+        var engine = new DocDownBuilder().AddPdf().Build();
+        var ct = TestContext.Current.CancellationToken;
+        using var sandbox = FuzzSandbox.Create("pdf", await File.ReadAllBytesAsync(Seeds("pdf")[0], ct));
+        var result = await engine.ExtractAsync(sandbox.InputPath, sandbox.ScratchPath, null, ct);
+        sandbox.AssertContained(result);
+        var stray = Path.Join(Path.GetDirectoryName(sandbox.Root)!, $"escaped-{Guid.NewGuid():N}.txt");
+        await File.WriteAllTextAsync(stray, "outside", ct);
+
+        try
+        {
+            // Act: check the containment again
+            var crash = Assert.Throws<FuzzCrashException>(() => sandbox.AssertContained(result));
+
+            // Assert: the stray file is named
+            Assert.Contains(Path.GetFileName(stray), crash.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            // Remove the stray file so no other execution of this process reports it
+            File.Delete(stray);
+        }
+    }
+
+    /// <summary>
     ///     Verifies that the resource guard reports an out-of-memory exception that the code under test caught, and
     ///     reports nothing for an ordinary contained exception.
     /// </summary>
@@ -213,6 +266,100 @@ public class FuzzCorpusReplayTests
         Assert.NotNull(exhaustion);
         Assert.StartsWith(nameof(OutOfMemoryException), exhaustion, StringComparison.Ordinal);
         Assert.Null(ordinary);
+    }
+
+    /// <summary>
+    ///     Verifies that the resource guard reports a stack-exhaustion exception that the code under test caught,
+    ///     without exhausting the stack of the test process.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_ResourceGuard_ContainedStackExhaustion_IsReportedAsCrash()
+    {
+        // Arrange: an action that contains the exception a recursion guard raises close to a stack overflow, thrown
+        // directly so the test never comes near a real overflow (which would end the process)
+        static void ContainedStackExhaustion()
+        {
+            try
+            {
+                throw new InsufficientExecutionStackException("deep");
+            }
+            catch (InsufficientExecutionStackException)
+            {
+                // Contained, as the engine contains a backend exception
+            }
+        }
+
+        // Act: observe the action
+        var exhaustion = ResourceGuard.Observe(ContainedStackExhaustion);
+
+        // Assert: the stack exhaustion is reported by its type, and it is fatal to a replay
+        Assert.NotNull(exhaustion);
+        Assert.StartsWith(nameof(InsufficientExecutionStackException), exhaustion, StringComparison.Ordinal);
+        Assert.True(TargetSupport.IsResourceFatal(new InsufficientExecutionStackException()));
+    }
+
+    /// <summary>
+    ///     Verifies that a document target reports a defect-class exception that a backend threw, and the engine
+    ///     contained as an unreadable result, as a crash, and accepts a malformed-input exception as a documented
+    ///     outcome.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_ExceptionPolicy_ContainedDefectException_IsReportedAsCrash()
+    {
+        // Arrange: two text targets on the real engine, whose backend throws a defect and a malformed-input exception
+        var defect = new DocumentTarget("txt", false, false, () => new ThrowingExtractor(() => new NullReferenceException("bug")));
+        var malformed = new DocumentTarget("txt", false, false, () => new ThrowingExtractor(() => new InvalidDataException("damaged")));
+        var input = Encoding.UTF8.GetBytes("plain text");
+
+        // Act: run both targets
+        var crash = Assert.Throws<FuzzCrashException>(() => defect.Run(input));
+        var accepted = Record.Exception(() => malformed.Run(input));
+
+        // Assert: the defect is a crash that carries the backend's exception; the malformed input is not
+        Assert.IsType<NullReferenceException>(crash.InnerException);
+        Assert.Contains(typeof(NullReferenceException).FullName!, crash.Message, StringComparison.Ordinal);
+        Assert.Null(accepted);
+    }
+
+    /// <summary>
+    ///     Verifies that the exception policy judges the whole chain of inner exceptions by type and thrower, not only
+    ///     the outer exception, and accepts a cancellation only when it was requested.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_ExceptionPolicy_InnerExceptionsAndThrower_AreJudged()
+    {
+        // Arrange: exceptions raised by real code, so each carries the stack trace the policy reads
+        using var package = System.IO.Packaging.Package.Open(new MemoryStream(), FileMode.Create, FileAccess.ReadWrite);
+        var packagingGrammar = Capture(() => package.GetPart(new Uri("no-leading-slash.xml", UriKind.Relative)));
+        var packageMissingPart = Capture(() => package.GetPart(new Uri("/missing.xml", UriKind.Relative)));
+        var ownArgument = Capture(() => throw new ArgumentException("raised by the code under test"));
+
+        // Act: judge allowed and defect chains
+        var allowedChain = ExceptionPolicy.IsDocumentedOutcome(
+            new InvalidDataException("damaged", new System.Xml.XmlException("bad")), false);
+        var wrappedDefect = ExceptionPolicy.IsDocumentedOutcome(
+            new DemaConsulting.DocDown.Word.OpenXml.WordExtractionException("unreadable", new NullReferenceException()), false);
+        var aggregateDefect = ExceptionPolicy.IsDocumentedOutcome(
+            new AggregateException(new InvalidDataException("damaged"), new IndexOutOfRangeException()), false);
+        var listedThrower = ExceptionPolicy.IsDocumentedOutcome(packagingGrammar, false);
+        var unlistedThrower = ExceptionPolicy.IsDocumentedOutcome(packageMissingPart, false);
+        var ownThrower = ExceptionPolicy.IsDocumentedOutcome(ownArgument, false);
+        var unrequestedCancel = ExceptionPolicy.IsDocumentedOutcome(new OperationCanceledException(), false);
+        var requestedCancel = ExceptionPolicy.IsDocumentedOutcome(new OperationCanceledException(), true);
+
+        // Assert: a defect anywhere in the chain is a crash; a type listed for a named thrower passes only from that
+        // thrower; a cancellation passes only when it was requested
+        Assert.True(allowedChain);
+        Assert.False(wrappedDefect);
+        Assert.False(aggregateDefect);
+        Assert.IsType<ArgumentException>(packagingGrammar);
+        Assert.True(listedThrower);
+        Assert.IsType<InvalidOperationException>(packageMissingPart);
+        Assert.False(unlistedThrower);
+        Assert.IsType<ArgumentException>(ownArgument);
+        Assert.False(ownThrower);
+        Assert.False(unrequestedCancel);
+        Assert.True(requestedCancel);
     }
 
     /// <summary>
@@ -265,6 +412,14 @@ public class FuzzCorpusReplayTests
             Assert.Equal(ExpectedCrc32(content.ToArray()), entry.Crc32);
         }
     }
+
+    /// <summary>
+    ///     Runs an action that throws and returns its exception, with the stack trace of the throw.
+    /// </summary>
+    /// <param name="action">The action; it must throw.</param>
+    /// <returns>The exception the action threw.</returns>
+    private static Exception Capture(Action action) =>
+        Record.Exception(action) ?? throw new InvalidOperationException("The action did not throw.");
 
     /// <summary>
     ///     Gets the CRC-32 the .NET zip writer records for some content, as an oracle independent of the repair.
@@ -365,5 +520,32 @@ public class FuzzCorpusReplayTests
             var inner = ex.GetBaseException();
             return $"{name}: {inner.GetType().Name}: {inner.Message}";
         }
+    }
+
+    /// <summary>
+    ///     A backend for the plain-text format that throws a given exception, standing in for a defective or a
+    ///     rejecting backend in the harness self-tests.
+    /// </summary>
+    /// <param name="create">Creates the exception to throw.</param>
+    private sealed class ThrowingExtractor(Func<Exception> create) : IDocumentExtractor
+    {
+        /// <inheritdoc />
+        public string Id => "fuzz.selftest.throwing";
+
+        /// <inheritdoc />
+        public string DisplayName => "Fuzz self-test throwing backend";
+
+        /// <inheritdoc />
+        public IReadOnlyCollection<Core.DocumentFormat> SupportedFormats { get; } = [Core.DocumentFormat.Text];
+
+        /// <inheritdoc />
+        public int Priority => 0;
+
+        /// <inheritdoc />
+        public ExtractorAvailability ProbeAvailability() => ExtractorAvailability.Available();
+
+        /// <inheritdoc />
+        public ValueTask<ExtractionOutcome> ExtractAsync(DocumentSource source, IExtractionContext context) =>
+            throw create();
     }
 }
