@@ -19,10 +19,12 @@ rendering without introducing a native, runtime-identifier-specific dependency o
 - `VsdxDocument.Render(int pageIndex, int dpi, VsdxRenderOptions?)` — rasterizes one page directly at
   a requested DPI, reading the page's size in EMUs and scaling by `dpi / 96`, returning a
   `DemaConsulting.CanvasNet.Canvas.Surface`
-- `VsdxUnsupportedFeatureException.Feature` — the short, stable token (for example `vsdx-group-recursion`)
-  that `PageRenderer.DescribeFailure` names as the reason a page could not be rasterized, in place of the
-  exception's message. CanvasNet.Vsdx throws this exception only when a caller opts in to strict rendering,
-  which DocDown does not, so in practice the token is a safeguard rather than a common reason
+- `VsdxUnsupportedFeatureException` — the exception type `PageRenderer.DescribeFailure` recognizes by type alone and
+  maps to the fixed reason `the renderer does not support an element on the page` when a page could not be
+  rasterized. Neither its `Feature` token nor its message is ever read, because either can repeat a value the drawing
+  chose (for example the arrowhead number in `vsdx-arrowhead-13`). CanvasNet.Vsdx throws this exception only when a
+  caller opts in to strict rendering, which DocDown does not, so in practice the mapping is a safeguard rather than a
+  common reason
 
 **Notable deviation: `dpi` is an `int`, not a `float`.** Unlike `CanvasNet.Pptx.PptxDocument.Render`,
 which `DemaConsulting.DocDown.PowerPoint.Rendering` calls with a `float` DPI, CanvasNet.Vsdx's

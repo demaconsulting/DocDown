@@ -287,14 +287,42 @@ internal static class PdfTextExtractor
     /// </remarks>
     internal const double CoverUnclippedTolerance = 0.0001;
 
+    /// <summary>
+    ///     The most pixels a candidate page image may have and still be decoded to judge its content: 8,192 by 8,192.
+    /// </summary>
+    /// <remarks>
+    ///     The pixels of the largest surface CanvasNet can draw into, and the budget its PDF image decoder
+    ///     applies by default, named here so the raw-sample path and the decoder path share one budget.
+    ///     A 600 dpi scan of a Letter, A4, or Legal page has under 43 million pixels, well inside it. An
+    ///     image over it is never decoded and never qualifies (see <see cref="HasPageContent"/>).
+    /// </remarks>
+    internal const long CoverMaxPixels = 8192L * 8192;
+
+    /// <summary>
+    ///     The most bytes of raw samples a candidate page image's general-purpose filters may decode to: 64 MiB.
+    /// </summary>
+    /// <remarks>
+    ///     PdfKit's own limit on a stream's decoded output (<c>PdfStream.DefaultMaxDecodedBytes</c>),
+    ///     checked here from the image's dictionary (width × height × components × bits per component)
+    ///     before anything is decompressed, so an image whose samples could not be decoded within it is
+    ///     refused without inflating any of its data. A 600 dpi grayscale scan of a Letter or A4 page is
+    ///     about 35 MB of samples.
+    /// </remarks>
+    internal const long CoverMaxSampleBytes = 64L * 1024 * 1024;
+
     /// <summary>The decoder options a candidate page image is decoded with to judge its content (see <see cref="HasPageContent"/>).</summary>
     /// <remarks>
     ///     A JPEG that is faithful on its own is returned as itself and decoded once by CanvasNet's JPEG
     ///     codec, rather than decoded and re-encoded as a PNG first. Masks are left out, because an image
-    ///     with any mask never gets this far. The default pixel budget applies, so an image too large to
-    ///     decode does not qualify.
+    ///     with any mask never gets this far. The pixel budget is <see cref="CoverMaxPixels"/>, the same one
+    ///     the raw-sample path checks, so an image too large to decode does not qualify on either path.
     /// </remarks>
-    private static readonly PdfImageDecodeOptions CoverDecodeOptions = new() { AllowJpegPassthrough = true, ApplyMasks = false };
+    private static readonly PdfImageDecodeOptions CoverDecodeOptions = new()
+    {
+        AllowJpegPassthrough = true,
+        ApplyMasks = false,
+        MaxPixels = CoverMaxPixels
+    };
 
     /// <summary>
     ///     The largest share of the page's letters that may be visible on a page whose invisible
@@ -1408,6 +1436,14 @@ internal static class PdfTextExtractor
     ///         image's own JPEG, and CanvasNet decodes that file to pixels.
     ///     </para>
     ///     <para>
+    ///         Both paths share one budget, checked from the image's dictionary before any data is
+    ///         decompressed: an image of more than <see cref="CoverMaxPixels"/> pixels, or whose raw
+    ///         samples would exceed <see cref="CoverMaxSampleBytes"/>, never qualifies, so a small,
+    ///         highly compressed stream cannot make the check inflate a huge image. Data that decodes to
+    ///         more than its dictionary declares is still stopped by PdfKit's own decode limit, which is
+    ///         the same number.
+    ///     </para>
+    ///     <para>
     ///         An image that cannot be decoded (an unsupported filter or color space, damaged data, or
     ///         more pixels than the decoder or a surface allows) shows a reader nothing DocDown can
     ///         judge, so it never qualifies: a scan whose OCR layer is lost that way is the safe
@@ -1416,11 +1452,24 @@ internal static class PdfTextExtractor
     /// </remarks>
     private static bool HasPageContent(PdfDocument document, PdfPageImage image, CancellationToken cancellationToken)
     {
+        // One pixel budget for both paths, checked from the dictionary before anything is decompressed
+        if ((long)image.Width * image.Height > CoverMaxPixels)
+        {
+            return false;
+        }
+
         // Raw 8-bit gray or RGB samples are the drawn colors once the general-purpose filters are undone
         var family = image.ColorSpace?.Family;
         if (image.BitsPerComponent == 8 && image.DecodeArray is null
             && family is PdfColorSpaceFamily.DeviceGray or PdfColorSpaceFamily.DeviceRgb)
         {
+            // The samples must fit the decode budget before any of them is inflated
+            var components = family == PdfColorSpaceFamily.DeviceRgb ? 3 : 1;
+            if ((long)image.Width * image.Height * components * image.BitsPerComponent / 8 > CoverMaxSampleBytes)
+            {
+                return false;
+            }
+
             PdfStreamDecodeResult raw;
             try
             {
@@ -1434,8 +1483,7 @@ internal static class PdfTextExtractor
 
             if (raw.IsComplete)
             {
-                return LumaSpread.OfSamples(raw.Data.Span, image.Width, image.Height, family == PdfColorSpaceFamily.DeviceRgb ? 3 : 1)
-                    ?.IsPageContent ?? false;
+                return LumaSpread.OfSamples(raw.Data.Span, image.Width, image.Height, components)?.IsPageContent ?? false;
             }
         }
 

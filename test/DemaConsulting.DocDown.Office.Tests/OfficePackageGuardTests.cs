@@ -390,6 +390,160 @@ public class OfficePackageGuardTests
     }
 
     /// <summary>
+    ///     Proves a part whose first element does not begin within the prolog bound refuses the package,
+    ///     whether it starts with whitespace (which a guess would take for non-XML, escaping the size
+    ///     caps and the depth measurement) or with a comment hiding a DTD beyond the bound.
+    /// </summary>
+    /// <param name="prolog">What runs on past the bound: <c>whitespace</c> or <c>comment</c>.</param>
+    [Theory]
+    [InlineData("whitespace")]
+    [InlineData("comment")]
+    public void OfficePackageGuard_Prepare_PrologUndecidedAtBound_ThrowsUndecidedPrologRefusal(string prolog)
+    {
+        // Arrange: a header nested past the depth limit, after whitespace or a comment and DTD longer than the bound
+        var lead = prolog == "whitespace"
+            ? new string(' ', OfficePackageGuard.MaxPrologBytes)
+            : $"<!--{new string('c', OfficePackageGuard.MaxPrologBytes)}--><!DOCTYPE w:hdr [<!ENTITY e \"x\">]>";
+        var package = DocumentWithHeaderXml(lead + NestedHeaderXml(OfficePackageGuard.MaxElementDepth + 1));
+
+        // Act: prepare it
+        var exception = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.Prepare(package, "document"));
+
+        // Assert: the package is refused with the fail-closed explanation, and no parser ran
+        Assert.Equal(OfficePackageGuard.UndecidedPrologMessage("document"), exception.Message);
+        Assert.Null(exception.InnerException);
+    }
+
+    /// <summary>
+    ///     Proves the DTD refusal a Visio drawing uses also fails closed on an entry whose comment runs past
+    ///     the prolog bound before a DTD.
+    /// </summary>
+    [Fact]
+    public void OfficePackageGuard_ThrowIfDtd_DtdAfterCommentPastBound_ThrowsUndecidedPrologRefusal()
+    {
+        // Arrange: an entry whose DTD follows a comment longer than the prolog bound
+        var package = ZipWithEntry(
+            "visio/pages/page1.xml",
+            Encoding.UTF8.GetBytes($"<!--{new string('c', OfficePackageGuard.MaxPrologBytes)}--><!DOCTYPE p []><p/>"));
+
+        // Act: check it
+        var exception = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.ThrowIfDtd(package, "drawing"));
+
+        // Assert: it is refused with the fail-closed explanation
+        Assert.Equal(OfficePackageGuard.UndecidedPrologMessage("drawing"), exception.Message);
+    }
+
+    /// <summary>
+    ///     Proves a part that starts with more whitespace than one read buffer, but within the prolog
+    ///     bound, is still measured for depth: a deep secondary part is set aside and a deep main part
+    ///     refuses the package.
+    /// </summary>
+    [Fact]
+    public void OfficePackageGuard_Prepare_DeepPartAfterLongWhitespace_IsMeasured()
+    {
+        // Arrange: a header and, separately, a main part that nest past the limit after 20 KB of whitespace
+        var whitespace = new string(' ', 20_000);
+        var deepHeader = DocumentWithHeaderXml(whitespace + NestedHeaderXml(OfficePackageGuard.MaxElementDepth + 1));
+        var deepBody = OfficePackageEditor.ReplaceFirstPart(
+            DocxFixtures.CleanDocument(),
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+            whitespace + $"<w:document xmlns:w=\"{WordNamespace}\"><w:body>"
+            + string.Concat(Enumerable.Repeat("<w:x>", OfficePackageGuard.MaxElementDepth))
+            + string.Concat(Enumerable.Repeat("</w:x>", OfficePackageGuard.MaxElementDepth))
+            + "</w:body></w:document>");
+
+        // Act: prepare both
+        var prepared = OfficePackageGuard.Prepare(deepHeader, "document");
+        var exception = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.Prepare(deepBody, "document"));
+
+        // Assert: the header is set aside by depth, and the main part refuses the document
+        Assert.Equal(
+            "1 header part was not read because its XML nests more than 256 levels deep, beyond what DocDown reads safely.",
+            Assert.Single(prepared.Notes));
+        Assert.StartsWith("The document's main part nests its XML more than 256 levels deep", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves an oversized secondary part is refused rather than handed on unchanged when its root
+    ///     cannot be read safely: a comment running past the prolog bound before a DTD, a DTD after a
+    ///     shorter comment, or a root start tag longer than the root probe's bound.
+    /// </summary>
+    /// <param name="shape">How the oversized header begins.</param>
+    /// <param name="expected">The start of the expected explanation.</param>
+    [Theory]
+    [InlineData("comment past bound then DTD", "The document has a part that starts with more than 1 MiB of whitespace")]
+    [InlineData("comment then DTD", "The document contains a DTD")]
+    [InlineData("root tag past probe", "The document has a part whose XML decompresses to more than 16,384 bytes and whose root element")]
+    public void OfficePackageGuard_Prepare_OversizedPartWithUnsafeRoot_ThrowsInvalidDataException(string shape, string expected)
+    {
+        // Arrange: a header larger than the 16 KiB cap whose root cannot be read safely
+        var body = $"<w:p><w:r><w:t>{new string('h', 20_000)}</w:t></w:r></w:p></w:hdr>";
+        var root = $"<w:hdr xmlns:w=\"{WordNamespace}\">";
+        var xml = shape switch
+        {
+            "comment past bound then DTD" =>
+                $"<!--{new string('c', OfficePackageGuard.MaxPrologBytes)}--><!DOCTYPE w:hdr [<!ENTITY e \"x\">]>{root}{body}",
+            "comment then DTD" => $"<!--{new string('c', 100_000)}--><!DOCTYPE w:hdr [<!ENTITY e \"x\">]>{root}{body}",
+            _ => $"<w:hdr xmlns:w=\"{WordNamespace}\" a=\"{new string('a', OfficePackageGuard.MaxRootProbeBytes)}\">{body}"
+        };
+        var package = DocumentWithHeaderXml(xml);
+
+        // Act: prepare it with a 16 KiB per-part cap
+        var exception = Assert.Throws<InvalidDataException>(
+            () => OfficePackageGuard.Prepare(package, "document", 16_384L, long.MaxValue));
+
+        // Assert: the package is refused with the explanation for what made the root unsafe
+        Assert.StartsWith(expected, exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves an oversized secondary part with a comment before its root, within the bounds, is still
+    ///     set aside, so the bounded root probe refuses only what it cannot read.
+    /// </summary>
+    [Fact]
+    public void OfficePackageGuard_Prepare_OversizedPartWithShortCommentBeforeRoot_BlanksPart()
+    {
+        // Arrange: a header larger than the 16 KiB cap with a 100 KB comment before its root
+        var package = DocumentWithHeaderXml(
+            $"<!--{new string('c', 100_000)}--><w:hdr xmlns:w=\"{WordNamespace}\"><w:p><w:r><w:t>Large header</w:t></w:r></w:p></w:hdr>");
+
+        // Act: prepare it with a 16 KiB per-part cap
+        var prepared = OfficePackageGuard.Prepare(package, "document", 16_384L, long.MaxValue);
+
+        // Assert: the header is emptied and reported by role
+        Assert.Equal(
+            "1 header part was not read because its XML decompresses to more than 16,384 bytes, beyond what DocDown reads safely.",
+            Assert.Single(prepared.Notes));
+        Assert.Equal("<w:hdr", ReadHeaderXml(prepared.Bytes)[..6]);
+    }
+
+    /// <summary>
+    ///     Proves the package buffer a reader is handed is reused, not copied, when the stream is a
+    ///     read-only stream exposing its whole buffer, and copied otherwise.
+    /// </summary>
+    [Fact]
+    public void OfficePackageGuard_ReadAllBytes_ExposedReadOnlyStream_ReusesBufferElseCopies()
+    {
+        // Arrange: the same bytes behind an exposed read-only stream, a hidden one, and a writable one
+        var bytes = DocxFixtures.CleanDocument();
+        using var exposed = new MemoryStream(bytes, 0, bytes.Length, writable: false, publiclyVisible: true);
+        using var hidden = new MemoryStream(bytes, writable: false);
+        using var writable = new MemoryStream(bytes, 0, bytes.Length, writable: true, publiclyVisible: true);
+
+        // Act: read each
+        var fromExposed = OfficePackageGuard.ReadAllBytes(exposed);
+        var fromHidden = OfficePackageGuard.ReadAllBytes(hidden);
+        var fromWritable = OfficePackageGuard.ReadAllBytes(writable);
+
+        // Assert: only the exposed read-only stream's array is reused; the others are equal copies
+        Assert.Same(bytes, fromExposed);
+        Assert.NotSame(bytes, fromHidden);
+        Assert.Equal(bytes, fromHidden);
+        Assert.NotSame(bytes, fromWritable);
+        Assert.Equal(bytes, fromWritable);
+    }
+
+    /// <summary>
     ///     Builds a single-entry Zip container, which is all the DTD check needs.
     /// </summary>
     /// <param name="name">The entry name.</param>
@@ -406,6 +560,27 @@ public class OfficePackageGuardTests
 
         return output.ToArray();
     }
+
+    /// <summary>
+    ///     Builds a document whose single header part holds the given XML text exactly.
+    /// </summary>
+    /// <param name="xml">The header part's content.</param>
+    /// <returns>The document bytes.</returns>
+    private static byte[] DocumentWithHeaderXml(string xml) => OfficePackageEditor.ReplaceFirstPart(
+        DocxFixtures.DocumentWithHeaderDepth(2),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml",
+        xml);
+
+    /// <summary>
+    ///     Builds a header root whose elements nest to the given depth, counting the root as level 1.
+    /// </summary>
+    /// <param name="depth">The nesting depth; at least 1.</param>
+    /// <returns>The header XML text, with no declaration.</returns>
+    private static string NestedHeaderXml(int depth) =>
+        $"<w:hdr xmlns:w=\"{WordNamespace}\">"
+        + string.Concat(Enumerable.Repeat("<w:x>", depth - 1))
+        + string.Concat(Enumerable.Repeat("</w:x>", depth - 1))
+        + "</w:hdr>";
 
     /// <summary>
     ///     Builds a document whose single header holds about 20 KB of text, more than any other XML entry.

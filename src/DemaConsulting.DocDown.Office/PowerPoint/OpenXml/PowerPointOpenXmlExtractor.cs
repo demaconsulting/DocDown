@@ -87,7 +87,8 @@ public sealed class PowerPointOpenXmlExtractor : IDocumentExtractor, ISelfValida
         var bytes = await ReadSourceAsync(source, cancellationToken).ConfigureAwait(false);
 
         // Any fault from here propagates to Core, which converts it into a structured failure
-        using var stream = new MemoryStream(bytes, writable: false);
+        // The stream exposes the buffer so the reader inspects these bytes rather than a second copy
+        using var stream = new MemoryStream(bytes, 0, bytes.Length, writable: false, publiclyVisible: true);
         var model = PowerPointOpenXmlReader.Read(stream);
 
         await PowerPointContentEmitter.EmitAsync(sink, context.Options, model, cancellationToken)

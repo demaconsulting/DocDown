@@ -39,18 +39,19 @@ sections:
 
           - id: DocDown-OTS-CanvasNetVsdx-UnsupportedFeatureToken
             title: >-
-              CanvasNet.Vsdx shall identify a drawing construct it refuses to draw by a short, stable,
-              machine-matchable feature token on its unsupported-feature exception.
+              CanvasNet.Vsdx shall refuse a drawing construct it does not draw with a distinct
+              unsupported-feature exception type, so the refusal can be recognized by its type alone.
             justification: |
-              DemaConsulting.DocDown.Visio.Rendering names the reason a page could not be rasterized
-              in its note, and prefers a stable token to a message that may quote document values.
-              `VsdxUnsupportedFeatureException.Feature` carries that token (for example
-              `vsdx-group-recursion`). CanvasNet.Vsdx renders tolerantly by default and throws this
-              exception only when a caller opts in, which DocDown does not, so the evidence is the
-              exception's own contract rather than a refused drawing.
+              DemaConsulting.DocDown.Visio.Rendering states the reason a page could not be rasterized
+              in its note. CanvasNet.Vsdx's messages and feature tokens can repeat values the drawing
+              chose (for example an arrowhead number in `vsdx-arrowhead-13`), so neither may reach a
+              note; DocDown recognizes `VsdxUnsupportedFeatureException` by type and maps it to a fixed
+              reason. CanvasNet.Vsdx renders tolerantly by default and throws this exception only when
+              a caller opts in, which DocDown does not, so the evidence is the exception's own contract
+              rather than a refused drawing.
             tags: [ots]
             tests:
-              - PageRenderer_DescribeFailure_UnsupportedFeature_UsesFeatureToken
+              - PageRenderer_DescribeFailure_UnsupportedFeature_UsesFixedPhrase
 
           - id: DocDown-OTS-CanvasNetVsdx-PageSize
             title: >-

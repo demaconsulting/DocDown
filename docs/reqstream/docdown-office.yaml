@@ -115,6 +115,7 @@ sections:
           and only when a DTD was actually found, never for an unrelated failure.
         children:
           - DocDownOffice-OfficePackageGuard-RefusesDtd
+          - DocDownOffice-OfficePackageGuard-RefusesUndecidedProlog
           - DocDownWord-DtdRefusalExplained
           - DocDownExcel-DtdRefusalExplained
           - DocDownPowerPoint-DtdRefusalExplained

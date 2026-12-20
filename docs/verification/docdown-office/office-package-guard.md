@@ -51,9 +51,19 @@ Per IEC 62304 §5.5.2, an `OfficePackageGuard` test run passes when:
   explanation and no inner parser error, and `ThrowIfDtd` refuses a drawing with a DTD in its relationships entry
   and passes an ordinary drawing;
 - a part exactly at the per-part size cap is kept unchanged, and one byte over it is emptied and reported in one
-  note by role naming the cap; and
+  note by role naming the cap;
 - a main part, a worksheet, or the content types entry over the per-part cap, or XML over the package cap,
-  raises `InvalidDataException` with an explanation naming what was too large and the cap.
+  raises `InvalidDataException` with an explanation naming what was too large and the cap;
+- an entry still undecided after the 1 MiB prolog bound, whether it starts with whitespace or with a comment
+  hiding a DTD, refuses the package through both `Prepare` and `ThrowIfDtd` with exactly the undecided-prolog
+  explanation and no inner parser error;
+- a part whose first element follows 20 KB of whitespace is still measured for depth: a deep header is emptied
+  and a deep main part refuses the package;
+- an oversized secondary part whose root cannot be read safely (a comment past the prolog bound before a DTD, a
+  DTD after a shorter comment, or a root start tag longer than the root probe's bound) refuses the package,
+  while one with a 100 KB comment before its root is still emptied and reported; and
+- `ReadAllBytes` returns the very array behind a read-only stream that exposes its whole buffer, and an equal copy
+  for a hidden or writable stream.
 
 ### Test Scenarios
 
@@ -185,3 +195,55 @@ reads safely.". This is the boundary value on both sides. Evidence for
 Proves a main part and a worksheet over a 16,384-byte cap, the content types entry over a 64-byte cap, and XML over
 a 1,024-byte package cap each raise `InvalidDataException` with the explanation for what was too large, naming the
 cap. Evidence for `DocDownOffice-OfficePackageGuard-LimitsDecompressedSize`.
+
+#### A prolog still undecided at the bound refuses the package
+
+**Test**: `OfficePackageGuard_Prepare_PrologUndecidedAtBound_ThrowsUndecidedPrologRefusal`
+
+Proves a header that starts with 1 MiB of whitespace, and one that starts with a comment longer than 1 MiB followed
+by a DTD, each make `Prepare` raise `InvalidDataException` with exactly `UndecidedPrologMessage("document")` and no
+inner exception, even though the header also nests past the depth limit. Whitespace would otherwise have been taken
+for a non-XML entry, escaping the size caps and the depth measurement. Evidence for
+`DocDownOffice-OfficePackageGuard-RefusesUndecidedProlog`.
+
+#### The Visio refusal also fails closed on an undecided prolog
+
+**Test**: `OfficePackageGuard_ThrowIfDtd_DtdAfterCommentPastBound_ThrowsUndecidedPrologRefusal`
+
+Proves `ThrowIfDtd` raises `InvalidDataException` with `UndecidedPrologMessage("drawing")` for an entry whose DTD
+follows a comment longer than the prolog bound. Evidence for `DocDownOffice-OfficePackageGuard-RefusesUndecidedProlog`.
+
+#### Long leading whitespace does not hide a part from the depth measurement
+
+**Test**: `OfficePackageGuard_Prepare_DeepPartAfterLongWhitespace_IsMeasured`
+
+Proves a header and a main part that each start with 20 KB of whitespace, more than one read buffer, and nest past
+the limit are measured: the header is emptied with the depth note and the main part refuses the document. Evidence
+for `DocDownOffice-OfficePackageGuard-LimitsNestingDepth`.
+
+#### An oversized part whose root cannot be read safely refuses the package
+
+**Test**: `OfficePackageGuard_Prepare_OversizedPartWithUnsafeRoot_ThrowsInvalidDataException`
+
+Proves a header over a 16,384-byte cap raises `InvalidDataException` when it starts with a comment past the prolog
+bound followed by a DTD (the undecided-prolog explanation), when a DTD follows a 100 KB comment (the DTD
+explanation), and when its root start tag is longer than the root probe's bound (the explanation that the root
+cannot be read), so an oversized part is never handed on unchanged. Evidence for
+`DocDownOffice-OfficePackageGuard-LimitsDecompressedSize`.
+
+#### An oversized part with a comment before its root is still emptied
+
+**Test**: `OfficePackageGuard_Prepare_OversizedPartWithShortCommentBeforeRoot_BlanksPart`
+
+Proves a header over a 16,384-byte cap with a 100 KB comment before its root is emptied to its `w:hdr` root and
+reported in one note naming the cap, so the bounded root probe refuses only what it cannot read. Evidence for
+`DocDownOffice-OfficePackageGuard-LimitsDecompressedSize`.
+
+#### The package buffer is reused rather than copied
+
+**Test**: `OfficePackageGuard_ReadAllBytes_ExposedReadOnlyStream_ReusesBufferElseCopies`
+
+Proves `ReadAllBytes` returns the same array a read-only, publicly visible stream wraps, and an equal but distinct
+array for a stream that hides its buffer and for a writable one, so only one full copy of a package is alive while
+a reader inspects it and a caller's later write cannot change what is read. A design property with no requirement
+of its own.

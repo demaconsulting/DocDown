@@ -148,8 +148,8 @@ public class SlideRendererTests
     }
 
     /// <summary>
-    ///     Proves a slide CanvasNet.Pptx refuses for an unsupported feature is described by the
-    ///     feature's stable token rather than by its message.
+    ///     Proves a slide CanvasNet.Pptx refuses for an unsupported feature is described by the fixed
+    ///     phrase for its exception type, never by its message or feature token.
     /// </summary>
     /// <remarks>
     ///     Renders a real slide carrying a preset geometry the rasterizer does not draw, so the
@@ -157,7 +157,7 @@ public class SlideRendererTests
     ///     preset name, which the description must not repeat.
     /// </remarks>
     [Fact]
-    public void SlideRenderer_DescribeFailure_UnsupportedFeature_UsesFeatureToken()
+    public void SlideRenderer_DescribeFailure_UnsupportedFeature_UsesFixedPhrase()
     {
         // Arrange: a fault from rasterizing the slide with an unsupported preset geometry
         var pptx = PptxRenderingFixtures.ProbeWithUnsupportedPresetGeometry();
@@ -167,23 +167,23 @@ public class SlideRendererTests
         // Act
         var description = SlideRenderer.DescribeFailure(exception);
 
-        // Assert: the exception type and CanvasNet's stable token, and not the quoted preset name
-        Assert.Equal("PptxUnsupportedFeatureException: pptx-preset-geometry", description);
+        // Assert: the fixed phrase and the exception type, and neither the quoted preset name nor the token
+        Assert.Equal("the renderer does not support an element on the slide (PptxUnsupportedFeatureException)", description);
     }
 
     /// <summary>
-    ///     Proves a fault that carries no CanvasNet token is left to the pipeline's generic reason.
+    ///     Proves a fault of a type this renderer does not own is left to the pipeline's shared and generic reasons.
     /// </summary>
     [Fact]
-    public void SlideRenderer_DescribeFailure_ExceptionWithoutToken_ReturnsNull()
+    public void SlideRenderer_DescribeFailure_ExceptionOfOtherType_ReturnsNull()
     {
-        // Arrange: an ordinary fault with a message but no stable token
+        // Arrange: an ordinary fault with a message
         var exception = new InvalidDataException("Unexpected trailing data after the GIF trailer.");
 
         // Act
         var description = SlideRenderer.DescribeFailure(exception);
 
-        // Assert: no description, so the pipeline falls back to the type and sanitized message
+        // Assert: no description, so the pipeline chooses the reason
         Assert.Null(description);
     }
 

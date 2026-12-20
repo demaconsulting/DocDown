@@ -119,13 +119,13 @@ public class PowerPointPageRenderingExtractorTests
     }
 
     /// <summary>
-    ///     Proves PDF names and identifiers the document chose reach no note, while the renderer's
-    ///     wording, apostrophes included, stays.
+    ///     Proves names and identifiers the document chose, and every other word of the renderer's
+    ///     message, possessives included, reach no note.
     /// </summary>
     /// <remarks>
-    ///     A renderer names the item that failed by the name the document gave it, unquoted, so a name
-    ///     is a channel for planted text unless it is replaced; the note then describes the item by its
-    ///     kind, in the renderer's own words.
+    ///     A renderer names the item that failed by the name the document gave it, unquoted, so its
+    ///     message is a channel for planted text; the note states a fixed reason for the exception's
+    ///     type instead.
     /// </remarks>
     [Fact]
     public async Task PowerPointPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut()
@@ -143,12 +143,13 @@ public class PowerPointPageRenderingExtractorTests
         // Act
         var result = await engine.ExtractAsync(input, scratch, RenderOptions(), Ct);
 
-        // Assert: the wording is kept with each name replaced, and no name appears in any note
+        // Assert: the note is the fixed reason for the type, and no word of the message appears in any note
         Assert.Contains(
             result.Notes,
             note => note.Message.EndsWith(
-                "could not be rasterized (InvalidDataException: The shape's relationship … for font … in … is missing).",
+                "could not be rasterized: the renderer could not read the slide's data (InvalidDataException).",
                 StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Notes, note => note.Message.Contains("relationship", StringComparison.Ordinal));
         Assert.DoesNotContain(result.Notes, note => note.Message.Contains("Ignore", StringComparison.Ordinal));
         Assert.DoesNotContain(result.Notes, note => note.Message.Contains("Secrets", StringComparison.Ordinal));
         Assert.DoesNotContain(result.Notes, note => note.Message.Contains("media", StringComparison.Ordinal));
@@ -158,15 +159,15 @@ public class PowerPointPageRenderingExtractorTests
     ///     Proves at most five distinct failure reasons get notes of their own, and the Slides of every
     ///     further reason are named in one closing note that counts those reasons.
     /// </summary>
-    /// <remarks>A message can carry a per-Slide value, so a damaged document could otherwise give every Slide a note.</remarks>
+    /// <remarks>Each slide fails with a different exception type, so each has a reason of its own.</remarks>
     [Fact]
     public async Task PowerPointPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes()
     {
-        // Arrange: seven Slides, each failing for a reason of its own
+        // Arrange: seven Slides, each failing with an exception type of its own
         using var temp = new TempScratch();
         var engine = new DocDownBuilder()
             .AddExtractor(() => new PowerPointPageRenderingExtractor(
-                (_, index, _) => throw new InvalidDataException($"Damaged image data at row {index + 1}."),
+                (_, index, _) => throw DistinctFault(index),
                 _ => 7))
             .Build();
         var input = WriteFixture(temp, "probe.Pptx", PptxRenderingFixtures.Probe());
@@ -182,11 +183,11 @@ public class PowerPointPageRenderingExtractorTests
             .ToList();
         Assert.Equal(
             [
-                "Slide 1 could not be rasterized (InvalidDataException: Damaged image data at row 1).",
-                "Slide 2 could not be rasterized (InvalidDataException: Damaged image data at row 2).",
-                "Slide 3 could not be rasterized (InvalidDataException: Damaged image data at row 3).",
-                "Slide 4 could not be rasterized (InvalidDataException: Damaged image data at row 4).",
-                "Slide 5 could not be rasterized (InvalidDataException: Damaged image data at row 5).",
+                "Slide 1 could not be rasterized: the renderer could not read the slide's data (InvalidDataException).",
+                "Slide 2 could not be rasterized: the renderer does not support an element on the slide (NotSupportedException).",
+                "Slide 3 could not be rasterized: the renderer failed (InvalidOperationException).",
+                "Slide 4 could not be rasterized: the renderer ran out of its resource budget (InsufficientExecutionStackException).",
+                "Slide 5 could not be rasterized: the renderer failed (KeyNotFoundException).",
                 "Slides 6 and 7 could not be rasterized for 2 more reasons."
             ],
             notes);
@@ -216,7 +217,7 @@ public class PowerPointPageRenderingExtractorTests
         Assert.Equal("powerpoint-rendering", result.SelectedExtractor?.Id);
         var note = Assert.Single(result.Notes, note => note.Message.Contains("could not be rasterized", StringComparison.Ordinal));
         Assert.Equal(
-            "Slides 1 and 2 could not be rasterized (InvalidOperationException: simulated render fault).",
+            "Slides 1 and 2 could not be rasterized: the renderer failed (InvalidOperationException).",
             note.Message);
         Assert.Empty(result.PagePaths);
         ContractAssert.LayoutPresent(scratch);
@@ -245,7 +246,7 @@ public class PowerPointPageRenderingExtractorTests
         Assert.Contains(
             result.Notes,
             note => string.Equals(
-                "Slides 1 and 2 could not be rasterized (the slide has zero width or height).",
+                "Slides 1 and 2 could not be rasterized: the slide has zero width or height.",
                 note.Message,
                 StringComparison.Ordinal));
     }
@@ -385,6 +386,28 @@ public class PowerPointPageRenderingExtractorTests
     /// <returns>An options instance with rendering enabled.</returns>
     /// <remarks>Keeps the render request in one place for the delegation and fault scenarios.</remarks>
     private static ExtractionOptions RenderOptions() => new() { RenderPages = true };
+
+    /// <summary>
+    ///     Creates a render fault of a different exception type for each of seven slide indexes.
+    /// </summary>
+    /// <param name="index">The zero-based slide index.</param>
+    /// <returns>
+    ///     An <see cref="InvalidDataException"/>, <see cref="NotSupportedException"/>,
+    ///     <see cref="InvalidOperationException"/>, <see cref="InsufficientExecutionStackException"/>,
+    ///     <see cref="KeyNotFoundException"/>, <see cref="TimeoutException"/>, or
+    ///     <see cref="UnauthorizedAccessException"/>, each with a message naming its slide.
+    /// </returns>
+    /// <remarks>Reasons depend on the type alone, so distinct types are what give distinct reasons. Pure.</remarks>
+    private static Exception DistinctFault(int index) => index switch
+    {
+        0 => new InvalidDataException("fault on slide 1"),
+        1 => new NotSupportedException("fault on slide 2"),
+        2 => new InvalidOperationException("fault on slide 3"),
+        3 => new InsufficientExecutionStackException("fault on slide 4"),
+        4 => new KeyNotFoundException("fault on slide 5"),
+        5 => new TimeoutException("fault on slide 6"),
+        _ => new UnauthorizedAccessException("fault on slide 7")
+    };
 
     /// <summary>
     ///     Materializes a fixture as a file on disk.

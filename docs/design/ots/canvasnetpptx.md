@@ -18,9 +18,10 @@ introducing a native, runtime-identifier-specific dependency of its own.
 - `PptxDocument.Render(int slideIndex, float dpi)` — rasterizes one slide directly at a requested
   DPI, reading the slide's size in EMUs and scaling by `dpi / 96`, returning a
   `DemaConsulting.CanvasNet.Canvas.Surface`
-- `PptxUnsupportedFeatureException.Feature` — the short, stable token (for example `pptx-preset-geometry`)
-  that `SlideRenderer.DescribeFailure` names as the reason a slide could not be rasterized, in place of the
-  exception's message, which quotes document values
+- `PptxUnsupportedFeatureException` — the exception type `SlideRenderer.DescribeFailure` recognizes by type alone
+  and maps to the fixed reason `the renderer does not support an element on the slide` when a slide could not be
+  rasterized. Neither its `Feature` token (for example `pptx-preset-geometry`) nor its message, which quotes document
+  values, is ever read, because either can repeat a value the deck chose
 
 Through `Render`, DocDown also relies on the slide's graphics being drawn: a picture that carries an SVG
 is drawn from that SVG through `CanvasNet.Svg`, even when its `a:blip` also names a raster fallback (as

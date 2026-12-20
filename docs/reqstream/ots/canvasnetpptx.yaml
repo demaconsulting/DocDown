@@ -32,18 +32,19 @@ sections:
 
           - id: DocDown-OTS-CanvasNetPptx-UnsupportedFeatureToken
             title: >-
-              CanvasNet.Pptx shall refuse a slide construct it does not draw with an exception that
-              carries a short, stable, machine-matchable feature token.
+              CanvasNet.Pptx shall refuse a slide construct it does not draw with a distinct
+              unsupported-feature exception type, so the refusal can be recognized by its type alone.
             justification: |
-              DemaConsulting.DocDown.PowerPoint.Rendering names the reason a slide could not be
+              DemaConsulting.DocDown.PowerPoint.Rendering states the reason a slide could not be
               rasterized in its note. CanvasNet.Pptx's messages quote document values (a preset name,
-              a graphic-frame URI), which must not reach a note, so the reason is the stable token on
-              `PptxUnsupportedFeatureException.Feature` (for example `pptx-preset-geometry`). The
-              reason is only as useful as that token is stable and free of document text.
+              a graphic-frame URI), and its feature tokens can repeat them too, so neither may reach a
+              note; DocDown recognizes `PptxUnsupportedFeatureException` (and CanvasNet.Charts'
+              `ChartUnsupportedFeatureException`) by type and maps it to a fixed reason. The reason is
+              only as accurate as CanvasNet.Pptx throwing that type for a construct it does not draw.
             tags: [ots]
             tests:
-              - SlideRenderer_DescribeFailure_UnsupportedFeature_UsesFeatureToken
-              - DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteNamesFeatureToken
+              - SlideRenderer_DescribeFailure_UnsupportedFeature_UsesFixedPhrase
+              - DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteStatesFixedReason
 
           - id: DocDown-OTS-CanvasNetPptx-SlideSize
             title: >-

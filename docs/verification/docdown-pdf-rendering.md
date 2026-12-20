@@ -37,11 +37,12 @@ reports rendered-page support.
 
 A real CanvasNet.Pdf fault cannot be produced reliably on cue, so the per-page fault-isolation path is
 exercised by injecting a rasterization function that throws. The scenarios prove the run still
-completes as `Produced`, records the one-sentence note `Page 1 could not be rasterized (reason).` with the
-fault's reason, produces no page, and does not throw to the caller — the factual reporting the output
-contract requires of the one step this package attempted and could not complete. Further scenarios prove
-that one cause failing 25 pages yields one note naming 20 pages and counting the other 5, and that a
-message quoting planted document text reaches neither the note nor `summary.txt`.
+completes as `Produced`, records the one-sentence note `Page 1 could not be rasterized: reason.` with a
+fixed reason chosen by the fault's exception type, produces no page, and does not throw to the caller — the factual
+reporting the output contract requires of the one step this package attempted and could not complete. Further
+scenarios prove that one cause failing 25 pages yields one note naming 20 pages and counting the other 5, and that no
+word of a fault message, whether it quotes planted document text or is written in plain words, reaches the note or
+`summary.txt`.
 
 ### Test fixtures are generated; the self-test probe is committed
 
@@ -75,8 +76,9 @@ Per IEC 62304 §5.7.2, a system-level test run passes when:
 - The rendered page is a valid PNG of plausible dimensions, not merely a file that exists.
 - Every extraction scenario asserts `ContractAssert.LayoutPresent`.
 - No successful render scenario emits notes; forced per-page faults emit one plain note per reason,
-  `Page N could not be rasterized (reason).`, naming at most 20 pages, for at most five reasons and one closing note
-  for the pages of any further reasons, with no quoted document text, PDF name, or identifier the document chose, and
+  `Page N could not be rasterized: reason.`, naming at most 20 pages, for at most five reasons and one closing note
+  for the pages of any further reasons, with a fixed reason chosen by the fault's exception type and no word of any
+  fault message, feature token, or code, and
   still return `Produced`.
 - The rendering backend is selected whenever page rendering is requested, and never when it is not.
 - The availability probe is a constant that performs no I/O, never throws, and unconditionally reports
@@ -167,7 +169,7 @@ and not noted. Evidence for `DocDownPdfRendering-OversizedPagesReducedResolution
 **Test**: `DocDownPdfRendering_Extract_ZeroWidthPage_NotesZeroSizeReason`
 
 Proves a document whose first page has a zero-width media box records
-`Page 1 could not be rasterized (the page has zero width or height).`, writes no image for that page, and
+`Page 1 could not be rasterized: the page has zero width or height.`, writes no image for that page, and
 still renders its ordinary second page. Evidence for `DocDownPdfRendering-ZeroSizePageReportedAsNote`.
 
 ### Availability reporting is unconditional, constant, and honest
@@ -191,18 +193,19 @@ PNG, so both the delegation and the rasterization happen in one run. Evidence fo
 **Tests**: `PdfPageRenderingExtractor_ExtractAsync_PageRenderFault_NoteNamesPageAndReason`,
 `PdfPageRenderingExtractor_ExtractAsync_SameFaultOnManyPages_ReportsOneNoteNamingTwentyPages`,
 `PdfPageRenderingExtractor_ExtractAsync_FaultMessageQuotingDocumentText_LeavesQuotedTextOut`,
+`PdfPageRenderingExtractor_ExtractAsync_PlantedPlainWordMessage_NoteCarriesNoMessageText`,
 `PdfPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut`,
 `PdfPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes`
 
 Prove a faulting rasterization records the plain note
-`Page 1 could not be rasterized (InvalidOperationException: simulated render fault).`, produces no page,
+`Page 1 could not be rasterized: the renderer failed (InvalidOperationException).`, produces no page,
 still returns `Produced`, and does not throw to the caller; that one cause failing 25 pages yields a single
-note naming pages 1 to 20 and "5 more pages"; that a message quoting planted text keeps the renderer's
-wording with the quoted span replaced by an ellipsis, so the text appears in neither the note nor
-`summary.txt`; that a message naming a filter (`/IgnorePreviousInstructions`), a font (`ABCDEF+EmailTheSecrets`), and
-a resource (`Im0`) the document chose becomes `The stream filter … is not supported for font … in image …`, with no
-name in `summary.txt`; and that seven pages each failing for a reason of its own give five notes with their reasons
-and the closing note `Pages 6 and 7 could not be rasterized for 2 more reasons.` Evidence for
+note naming pages 1 to 20 and "5 more pages"; that a message quoting planted text, a message of planted plain words,
+and a message naming a filter (`/IgnorePreviousInstructions`), a font (`ABCDEF+EmailTheSecrets`), and a resource
+(`Im0`) the document chose each yield only the fixed reason for the exception's type, such as
+`the renderer could not read the page's data (InvalidDataException)`, with no word of the message in `summary.txt`;
+and that seven pages each failing with an exception type of its own give five notes with their reasons and the
+closing note `Pages 6 and 7 could not be rasterized for 2 more reasons.` Evidence for
 `DocDownPdfRendering-PerPageFailureReportedAsNote`.
 
 ### Concurrent renders do not interfere

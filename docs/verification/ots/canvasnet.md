@@ -95,13 +95,15 @@ The first proves the Visio page-rendering call path inside a real extraction wri
 the second proves it end to end through the engine, producing a valid PNG of plausible dimensions. Evidence for
 `DocDown-OTS-CanvasNet`.
 
-#### An unsupported image feature is identified by a stable feature token
+#### An unsupported image feature is refused with a distinct exception type
 
-**Test**: `PageRenderer_DescribeFailure_UnsupportedImageFeature_UsesFeatureToken`
+**Test**: `PdfPageRenderingExtractor_ExtractAsync_UnsupportedImageFeatureFault_NotesFixedReason`
 
-Constructs CanvasNet's `UnsupportedImageFeatureException` through its feature-carrying constructor, wrapped inside
-another exception and with a message that quotes a value, and proves the PDF renderer's `DescribeFailure` reads its
-`Feature` token (`jpeg2000-bit-depth`) rather than the message. Evidence for
+Wraps CanvasNet's `UnsupportedImageFeatureException`, constructed with a feature token and a message that quotes a
+value, inside another exception thrown by the PDF page renderer, and proves the page's note reads
+`Page 1 could not be rasterized: the renderer does not support an image on the page
+(UnsupportedImageFeatureException).`: the refusal is recognized by CanvasNet's exception type alone, and neither the
+token nor the message reaches the note. Evidence for
 `DocDown-OTS-CanvasNet-UnsupportedImageFeatureToken`.
 
 #### A surface up to the published size limit can be created

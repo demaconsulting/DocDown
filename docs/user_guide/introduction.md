@@ -710,12 +710,13 @@ A few things are worth knowing:
   pages as `pages rendered at reduced resolution`, naming them and the DPI used; this is not a note,
   because the page was still rendered.
 - **Notes stay factual.** If a page cannot be rasterized, extraction still produces the layout and
-  records a short note naming the page and the renderer's reason, such as `Page 4 could not be rasterized
-  (the page has zero width or height).` Pages that fail for the same reason share one note, which names at most
+  records a short note naming the page and the reason, such as `Page 4 could not be rasterized: the page has
+  zero width or height.` Pages that fail for the same reason share one note, which names at most
   20 pages and then says how many more; at most five reasons get notes of their own, and the pages of any further
-  reasons share one closing note. The reason is the renderer's stable feature code where it has one, otherwise its
-  message with any quoted text, PDF name, or identifier-like value replaced by `…`, so no text or name from the
-  document is repeated in a note.
+  reasons share one closing note. The reason is a fixed phrase DocDown chooses by the kind of failure, followed by the
+  failure's type name when the renderer itself failed, such as `the renderer could not read the page's data
+  (InvalidDataException)`. The renderer's message, feature token, or code is never included, so no text or name from
+  the document is repeated in a note.
 - **A page image shows the visible page.** A rendered page covers the page's crop box (the area a
   PDF viewer shows), limited to its media box, so printer's marks or bleed outside it are not drawn.
 - **Fully managed, like the rest of the library.** `DemaConsulting.DocDown.Pdf.Rendering` depends on the
@@ -1004,11 +1005,12 @@ Three practical limits are still worth stating plainly:
 - **A workbook's text is bounded at 16,000,000 characters.** A workbook stores text once in a shared table that any
   number of cells can refer to, so a small file can stand for gigabytes of text. DocDown takes at most 16,000,000
   characters of cell text from one workbook (the same limit it applies to the text of a PDF), counting every
-  reference to a shared string at its full length, and loads at most 1,048,576 shared strings (Excel's row limit
-  for one worksheet). The cells that fit are extracted in full, in sheet order; the rest are left out and one note
-  gives their count, for example "11,985 cell values were not extracted because the workbook's text exceeds what
-  DocDown reads from one workbook (16,000,000 characters of cell text or 1,048,576 shared strings)." No value is
-  ever cut short. Ordinary workbooks are far below both limits.
+  reference to a shared string at its full length, and decodes at most 16,000,000 characters and 1,048,576 items
+  (Excel's row limit for one worksheet) from the shared-string table, so a value can also be left out because the
+  table stopped loading first. The cells that fit are extracted in full, in sheet order; the rest are left out and
+  one note gives their count, for example "11,985 cell values were not extracted because the workbook's text exceeds
+  what DocDown reads from one workbook (16,000,000 characters of cell text, 16,000,000 characters of shared-string
+  text, or 1,048,576 shared strings)." No value is ever cut short. Ordinary workbooks are far below these limits.
 
 An encrypted, malformed, or truncated workbook becomes `Unreadable`, and the failure explanation
 says the workbook could not be opened.
@@ -1101,12 +1103,13 @@ A few things are worth knowing:
   the largest DPI that fits instead of failing, and the inventory counts it as one of the
   `slides rendered at reduced resolution`.
 - **Notes stay factual.** If a slide cannot be rasterized, extraction still produces the layout and
-  records a short note naming the slide and the renderer's reason, such as `Slides 4 and 7 could not be
-  rasterized (PptxUnsupportedFeatureException: pptx-preset-geometry).` Slides that fail for the same
-  reason share one note, which names at most 20 slides and then says how many more; at most five reasons get
-  notes of their own, and the slides of any further reasons share one closing note. No quoted text, name, or
-  identifier from the deck is repeated in a note. A failed slide count is recorded the same way and leaves the managed
-  content untouched.
+  records a short note naming the slide and the reason, such as `Slides 4 and 7 could not be
+  rasterized: the renderer does not support an element on the slide (PptxUnsupportedFeatureException).` Slides that
+  fail for the same reason share one note, which names at most 20 slides and then says how many more; at most five
+  reasons get notes of their own, and the slides of any further reasons share one closing note. The reason is a fixed
+  phrase DocDown chooses by the kind of failure; the renderer's message, feature token, or code is never included, so
+  no text or name from the deck is repeated in a note. A failed slide count is recorded the same way and leaves the
+  managed content untouched.
 - **Fully managed, like the rest of the library.** `DemaConsulting.DocDown.PowerPoint.Rendering` depends on the
   `DemaConsulting.CanvasNet.Pptx`/`DemaConsulting.CanvasNet`/`DemaConsulting.CanvasNet.Charts`
   and `DemaConsulting.CanvasNet.Svg`
@@ -1201,10 +1204,10 @@ A few things are worth knowing:
   pages as `pages rendered at reduced resolution`, naming them and the DPI used; this is not a note,
   because the page was still rendered.
 - **A failed page is not fatal to the whole extraction.** Other pages still render, and a note
-  identifies the page that could not be rasterized and the renderer's reason, leaving the managed
+  identifies the page that could not be rasterized and the reason, leaving the managed
   content untouched. Pages that fail for the same reason share one note; at most five reasons get notes of their
-  own, and the pages of any further reasons share one closing note. As for PDF pages, the reason never repeats a
-  quoted value, a name, or an identifier from the drawing.
+  own, and the pages of any further reasons share one closing note. As for PDF pages, the reason is a fixed phrase
+  DocDown chooses by the kind of failure and never repeats a value, a name, or an identifier from the drawing.
 - **Fully managed, like the rest of the library.** `DemaConsulting.DocDown.Visio.Rendering` depends
   on the `DemaConsulting.CanvasNet.Vsdx`/`DemaConsulting.CanvasNet` packages, which carry no native
   assets, so a reference works the same way on every supported platform and there is no

@@ -70,13 +70,15 @@ infer it: Core cannot tell this unit's own explanation apart from an unrelated n
 managed backend may already have recorded during its earlier content phase, so this unit records the
 note from its own selected-page count instead. During rendering, cancellation propagates; every
 other per-page rasterization fault is caught in place and grouped by its reason, and the run continues.
-After the loop the pipeline reports one note per reason, `{Pages} could not be rasterized ({reason}).`,
+After the loop the pipeline reports one note per reason, `{Pages} could not be rasterized: {reason}.`,
 naming at most 20 pages and then the number of further pages, for at most five reasons, and one closing note,
-`{Pages} could not be rasterized for {n} more reasons.`, for the pages of any further reason; the reason is
-`PageRenderer.DescribeFailure`'s stable token when it has one, and otherwise the fault's type and its
-sanitized message, with every quoted span, PDF name, and identifier replaced by an ellipsis (see
-*PdfPageRenderingExtractor Design* for the shared composition and sanitizing rules). No render fault reaches the
-caller as an exception. Pages whose `RenderedPage.Dpi` is below the
+`{Pages} could not be rasterized for {n} more reasons.`, for the pages of any further reason. The reason is a fixed
+DocDown-authored phrase: `the page {predicate}` for a page DocDown found unrenderable; otherwise, followed by the
+fault's type name, `PageRenderer.DescribeFailure`'s phrase for a CanvasNet.Vsdx exception type, the pipeline's shared
+phrase for the types every renderer meets (such as `the renderer could not read the page's data
+(InvalidDataException)`), or `the renderer failed ({ExceptionTypeName})`; no message, token, or code the fault
+carries is ever included (see *PdfPageRenderingExtractor Design* for the shared order and phrases). No render fault
+reaches the caller as an exception. Pages whose `RenderedPage.Dpi` is below the
 requested DPI are written as usual and reported once, after the loop, as the inventory count
 `pages rendered at reduced resolution` with the detail
 `{pages}; lowered from {requested} dpi to fit the 8,192-pixel image limit, down to {lowest} dpi` — an inventory
@@ -86,8 +88,8 @@ count rather than a note, because a reduced resolution is a deliberate choice th
 
 - **DemaConsulting.DocDown.Core** — the extractor contract, the sink, the options, and the self-test types.
 - **DemaConsulting.DocDown.Office** — `VisioOpenXmlExtractor`, delegated to for the managed aspects.
-- **PageRenderer** — the rasterization seam, which also counts pages and describes a render fault by
-  CanvasNet's stable token (`DescribeFailure`). See *PageRenderer Design*.
+- **PageRenderer** — the rasterization seam, which also counts pages and describes a render fault of its
+  rasterizer's own exception type by a fixed phrase (`DescribeFailure`). See *PageRenderer Design*.
 
 ### Callers
 

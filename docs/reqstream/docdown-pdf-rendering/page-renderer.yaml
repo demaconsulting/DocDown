@@ -94,22 +94,21 @@ sections:
 
           - id: DocDownPdfRendering-PageRenderer-DescribesFailures
             title: >-
-              PageRenderer shall describe a rasterization failure by the exception type and the
-              rasterizer's stable feature or code token when the failure carries a token that is a
-              short lower-case identifier, and otherwise give no description.
+              PageRenderer shall describe a rasterization failure of one of the rasterizer's own failure
+              kinds by a fixed reason for that kind followed by the exception type name, never including
+              the failure's message or any token or code it carries, and otherwise give no description.
             justification: |
-              A failure note needs a reason, and the rasterizer's stable token names the cause exactly
-              without repeating anything from the document, whereas its messages quote document
-              values. This unit is the only place that knows the rasterizer's exception types, so it
-              supplies the token; giving no description otherwise lets the caller apply its sanitized
-              fallback. A token that is not a short identifier is not trusted, even from a
-              token-carrying type.
-            children:
-              - DocDown-OTS-CanvasNet-UnsupportedImageFeatureToken
+              A failure note needs a reason, and notes reach a consuming model through summary.txt. The
+              rasterizer's messages, feature tokens, and codes can all repeat values the document chose,
+              and plain words in a message look exactly like the rasterizer's own wording, so none of them
+              can be trusted; a fixed reason chosen by the failure's kind, and the type name fixed by the
+              rasterizer's code, cannot carry document text. This unit is the only place that knows the
+              rasterizer's own failure kinds, so it supplies their reasons; giving no description
+              otherwise lets the caller apply the reasons shared by every renderer.
             tests:
-              - PageRenderer_DescribeFailure_ExceptionWithoutToken_ReturnsNull
-              - PageRenderer_DescribeFailure_UnsupportedImageFeature_UsesFeatureToken
-              - PageRenderer_DescribeFailure_TokenThatIsNotIdentifier_ReturnsNull
+              - PageRenderer_DescribeFailure_ExceptionOfOtherType_ReturnsNull
+              - PageRenderer_DescribeFailure_PdfUnsupportedFeature_UsesFixedPhrase
+              - PageRenderer_DescribeFailure_PdfFormatFaultWithPlantedMessage_LeavesMessageOut
 
           - id: DocDownPdfRendering-PageRenderer-FitsSurfaceLimit
             title: >-

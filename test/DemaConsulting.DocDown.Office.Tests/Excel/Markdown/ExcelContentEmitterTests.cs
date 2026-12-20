@@ -654,7 +654,7 @@ public class ExcelContentEmitterTests
         var note = Assert.Single(sink.Notes);
         Assert.Equal(
             "11,985 cell values were not extracted because the workbook's text exceeds what DocDown reads from one "
-            + "workbook (16,000,000 characters of cell text or 1,048,576 shared strings).",
+            + "workbook (16,000,000 characters of cell text, 16,000,000 characters of shared-string text, or 1,048,576 shared strings).",
             note.Message);
     }
 

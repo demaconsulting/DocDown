@@ -266,7 +266,9 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   every event to PdfKit's image extractor, so the listing is unchanged, and pairs each paint with the listed image by
   content order and drawing location. The checks run cheapest first, so only an image that passes all the others is
   decoded: 8-bit gray or RGB samples without a decode array are read as PdfKit decodes the stream, and every other image
-  is decoded by CanvasNet.Pdf's image decoder and CanvasNet's PNG or JPEG codec. An image that cannot be decoded does
+  is decoded by CanvasNet.Pdf's image decoder and CanvasNet's PNG or JPEG codec. Both paths share one decode budget,
+  checked from the image's dictionary before anything is decompressed (8,192 by 8,192 pixels, and 64 MiB of raw
+  samples). An image that cannot be decoded within it does
   not qualify. Each condition shuts out a crafted page that passed planted text as OCR text: a 1×1 white image stretched
   over the page (also inside a form, or beside a visible decoy), a large blank image, a soft-masked or nearly
   transparent image over a white fill, and an image clipped to a strip or around a hole over a white fill. Residual

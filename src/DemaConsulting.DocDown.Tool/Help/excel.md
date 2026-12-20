@@ -47,8 +47,9 @@ apply. Values are what the file last saved, so a workbook that was never
 recalculated can hold stale results. A worksheet that nests its XML more
 than 256 levels deep is skipped, and a note says so. An item that links to
 a part missing from the file, such as a data connection, is skipped with a
-note. At most 16,000,000 characters of cell text and 1,048,576 shared
-strings are read from one workbook; cells beyond that are left out whole,
-and a note gives their count. A workbook whose worksheet is larger than
+note. At most 16,000,000 characters of cell text are read from one
+workbook, and at most 16,000,000 characters and 1,048,576 items from its
+shared-string table; cells beyond either are left out whole, and a note
+gives their count. A workbook whose worksheet is larger than
 256 MiB of XML is not read; another part that large, such as a comments
 part or a chart, is skipped with a note.

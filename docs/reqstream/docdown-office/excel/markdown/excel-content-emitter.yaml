@@ -273,8 +273,9 @@ sections:
               - id: DocDownExcel-Markdown-ExcelContentEmitter-ReportsTextBudgetNote
                 title: >-
                   ExcelContentEmitter shall, when the reader counted cell values it did not extract because
-                  the workbook's text exceeds its limits, report one note stating that count and both
-                  limits.
+                  the workbook's text exceeds its limits, report one note stating that count and all three
+                  limits: the characters of cell text, the characters of shared-string text, and the number of
+                  shared strings.
                 justification: |
                   Values left out at a limit are an attempted step that could not complete. One note for
                   the workbook tells a consumer how much is missing and why, without repeating the fact

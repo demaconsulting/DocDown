@@ -108,9 +108,9 @@ sections:
         title: >-
           The system shall report per-page rasterization failures as plain notes, one note per
           reason for at most five reasons and one closing note for the rest, each naming the failed
-          pages (at most 20, then the number of further pages) and the renderer's reason without
-          repeating any text or name the document chose, continue with the remaining pages, and
-          still complete normally.
+          pages (at most 20, then the number of further pages) and a fixed reason chosen by the kind
+          of failure, never any message, token, or code the failure carries, continue with the
+          remaining pages, and still complete normally.
         tags: [system]
         justification: |
           Rendering can fail on one page — an unsupported drawing feature or an out-of-memory at a
@@ -118,10 +118,11 @@ sections:
           could not be rasterized keeps the run alive and keeps the report aligned with DocDown's
           reduced output model: report what was attempted and what was produced, without adding an
           acceptability judgment. A note without a reason leaves a reader unable to tell why the
-          page is missing, so the note names the renderer's reason; one note per reason, with a
-          bounded page list, keeps one cause from flooding the summary; and a reason never quotes
-          the drawing, because notes are read by a model and quoted document text would be a
-          channel for planted instructions.
+          page is missing, so the note states a reason; one note per reason, with a bounded page
+          list, keeps one cause from flooding the summary; and because notes are read by a model and
+          a renderer's message, token, or code can repeat drawing text (an arrowhead number, a
+          resource name), which would be a channel for planted instructions, the reason is a fixed
+          phrase that no drawing can change.
         children:
           - DocDownVisioRendering-VisioPageRenderingExtractor-ReportsPageFailuresAsNotes
           - DocDownVisioRendering-PageRenderer-DescribesFailures

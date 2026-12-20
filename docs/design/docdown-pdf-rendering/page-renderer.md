@@ -38,14 +38,17 @@ all of them before returning.
   comes from PdfKit rather than from CanvasNet.Pdf because CanvasNet.Pdf refuses a document with no usable page (its
   stable `pdf-no-pages` code), whereas a valid zero-page document is an ordinary input whose page count is zero. Rejects
   a null document up front.
-- **`DescribeFailure(Exception exception)`** — describes a fault `Render` threw by the stable token CanvasNet
-  attaches to it: `UnsupportedImageFeatureException.Feature` (an image feature the codecs do not decode) or
-  `ImageSourceRefusedException.Code` (a refused image link), anywhere in the exception chain, outermost first.
-  Returns `{ExceptionTypeName}: {token}`, or `null` when no exception carries a token that is a short
-  lower-case identifier; the shared pipeline then uses its sanitized-message fallback. CanvasNet.Pdf's own
-  render-limit exception type is not public and its image-size exception carries no token, so both take the
-  fallback. The chain walk and token check are the shared pipeline's `DescribeStableToken`, so the three
-  renderers apply one rule; this unit supplies only the knowledge of which CanvasNet types carry a token.
+- **`DescribeFailure(Exception exception)`** — describes a fault `Render` threw by a fixed phrase for one of the
+  rasterizer's own exception types, anywhere in the exception chain, outermost first: PdfKit's
+  `PdfUnsupportedFeatureException` reads `the renderer does not support an element on the page`; PdfKit's
+  `PdfFormatException` reads `the renderer could not read the page's data`; CanvasNet.Pdf's render-limit exception,
+  which is not public and so is matched by its type name `PdfRenderLimitException`, reads `the page exceeds the
+  renderer's resource budget`; and its `PdfImageTooLargeException`, matched the same way, reads `an image on the page
+  exceeds the renderer's size limit`. Returns `{phrase} ({ExceptionTypeName})`, such as `the renderer could not read
+  the page's data (PdfFormatException)`, or `null` for any other type, including CanvasNet's shared image exceptions,
+  which the shared pipeline describes itself. No message, `Feature` token, or `Code` the exception carries is ever
+  read, because each can repeat a value the document chose. The chain walk is the shared pipeline's `DescribeByType`,
+  so the three renderers apply one rule; this unit supplies only the phrases for its rasterizer's types.
 
 The renderer still opens the document once per call rather than sharing the document the delegated
 `DemaConsulting.DocDown.Pdf` extraction opened: the shared page-rendering pipeline (the
@@ -62,17 +65,17 @@ password, an exhausted resource limit, or a document with no usable page.
 
 ### Dependencies
 
-- **PdfKit.Core** (OTS) — `PdfDocument.Open(byte[], string?)` and `PageCount`. See *PdfKit.Core*
+- **PdfKit.Core** (OTS) — `PdfDocument.Open(byte[], string?)` and `PageCount`, and the `PdfUnsupportedFeatureException`
+  and `PdfFormatException` types `DescribeFailure` recognizes. See *PdfKit.Core*
   under the OTS integration design.
 - **CanvasNet.Pdf** (OTS) — `PdfDocument.Open(PdfKit.PdfDocument)`, `GetPageInfo` (the page's displayed size in points,
   used to fit the DPI), and `Render`, which rasterize the page into a `Surface`. See *CanvasNet.Pdf* under the OTS
   integration design.
-- **CanvasNet** (OTS) — `PngCodec.Save`, which encodes the rendered `Surface` to PNG bytes, the
-  `UnsupportedImageFeatureException.Feature` and `ImageSourceRefusedException.Code` tokens, and
+- **CanvasNet** (OTS) — `PngCodec.Save`, which encodes the rendered `Surface` to PNG bytes, and
   `Surface.MaxDimension`, the surface limit the DPI is fitted to. See
   *CanvasNet* under the OTS integration design.
 - **PageRenderingPipeline** (linked source, `src/Shared/PageRendering/PageRenderingPipeline.cs`) —
-  `DescribeStableToken`, the shared exception-chain walk and token check `DescribeFailure` delegates to, and
+  `DescribeByType`, the shared exception-chain walk `DescribeFailure` delegates to, and
   `FitDpi`, `RenderedPage`, and `UnrenderablePageException`, which `Render` uses to fit the DPI. See
   *PdfPageRenderingExtractor Design*, which describes the pipeline.
 - **System.Numerics.Tensors** (OTS, transitive) — used internally by CanvasNet's pixel processing and

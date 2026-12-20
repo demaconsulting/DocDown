@@ -55,20 +55,13 @@ The pipeline's own limits are constants of the linked file:
 
 - **`ImageLimitPixels`** — `DemaConsulting.CanvasNet.Canvas.Surface.MaxDimension` (8,192), CanvasNet's public
   surface limit, named rather than restated so the inventory detail cannot drift from the limit the renderers fit
-  to. Every assembly the linked file is compiled into references CanvasNet; this constant is the only CanvasNet member
-  the file names.
+  to. Every assembly the linked file is compiled into references CanvasNet; besides this constant, the file names only
+  the CanvasNet exception types its shared failure reasons recognize (see *Error Handling*).
 - **`MaxNamedUnits`** (20) — the most pages or slides one note or count names before it counts the rest.
-- **`MaxDistinctReasons`** (5) — the most distinct failure reasons reported as notes of their own. A renderer
-  message can carry a per-page value (a size, an offset), so a damaged document can fail every page for a reason of
-  its own. Five causes already tell a reader the renderer could not handle the document; the pages that failed for any
-  further reason are named in one closing note that counts those reasons, under the same 20-page bound, so the notes
-  stay a short, bounded list.
-- **`MaxReasonLength`** (100) — the longest sanitized message, cut on a word boundary.
-- **`MaxTokenLength`** (64) — the longest renderer token accepted as a reason.
-- **`MaxAcronymLength`** (5) — the longest word in capitals a sanitized message keeps. Renderer wording uses short
-  acronyms (JPEG, PNG, GIF, ICC, CMYK); a longer word in capitals is as likely a value the document chose.
-- **`Redacted`** (`…`) — the ellipsis that stands in for a quoted span, a PDF name, or an identifier removed from a
-  message, saying something was there without repeating any of it.
+- **`MaxDistinctReasons`** (5) — the most distinct failure reasons reported as notes of their own. Reasons are fixed
+  phrases, so a document fails its pages for only a handful of distinct reasons; five already tell a reader the
+  renderer could not handle the document. The pages that failed for any further reason are named in one closing note
+  that counts those reasons, under the same 20-page bound, so the notes stay a short, bounded list.
 
 ### Key Methods
 
@@ -106,42 +99,41 @@ content phase, so this unit records the note from its own selected-page count in
 propagates; every other per-page rasterization fault (including an `OutOfMemoryException`, which the general exception
 clause catches) is caught in place and grouped by its reason, and the run continues. A page whose `RenderedPage.Dpi` is
 below the requested DPI is written as usual and recorded as reduced. After the loop the pipeline reports one note per
-reason, `{Pages} could not be rasterized ({reason}).`, ordered by the first page each names, for at most
+reason, `{Pages} could not be rasterized: {reason}.`, ordered by the first page each names, for at most
 `MaxDistinctReasons` (five) reasons; the pages that failed for any further reason are named in one closing note,
 `{Pages} could not be rasterized for {n} more reasons.` (`1 more reason` for one), such as `Pages 6 and 7 could not be
 rasterized for 2 more reasons.` The page list follows the
 PDF backend's wording rule: `Page 3`, `Pages 1 and 2`, `Pages 1, 2, and 4`, and past 20 pages
-`Pages 1, 2, …, 20, and 7 more pages`. The reason is composed in this order: an `UnrenderablePageException`'s fixed
-predicate, as `the page {predicate}`; the renderer's description (`PageRenderer.DescribeFailure`, a stable CanvasNet
-token); otherwise `{ExceptionTypeName}: {message}`, where the message is sanitized (`SanitizeMessage`) in these steps:
+`Pages 1, 2, …, 20, and 7 more pages`. The reason (`DescribeReason`) is chosen in this order:
 
-1. Keep the first line only, and cut the framework's trailing `(Parameter '…')` suffix.
-2. Replace every quoted span, quotes included, with an ellipsis (`RemoveQuotedSpans`). Straight double, typographic,
-   and angle quotes always open a span (`OpensQuote`). A straight single quote opens one only at the start of a word
-   (not after a letter or digit, and not before whitespace) and closes it only where it is not followed by a letter or
-   digit (`FindClosingQuote`), so an apostrophe inside a word — a possessive such as `shape's` or a contraction such
-   as `can't` — is ordinary text, outside a quote and inside one. A span opened and never closed may hold document text
-   up to the end, so it removes the rest of the message.
-3. Turn every character outside printable ASCII into a space, except the ellipses of step 2; a typographic apostrophe
-   reads as a straight one.
-4. Replace every word that is not plain wording with an ellipsis (`SanitizeWord`), keeping its surrounding brackets
-   and trailing punctuation. A PDF name (`/Name`, which also covers a part path starting with `/`) is never plain
-   wording. Otherwise a word is plain (`IsPlainWord`) when it is a number (digits with an optional sign, separators,
-   and percent sign), or letters, optionally joined by hyphens or apostrophes, that are all lower case, capitalized (one
-   capital, then lower case), or all capitals up to `MaxAcronymLength` letters; a word with no letter or digit is
-   kept too. Identifier-shaped words — letters mixed with digits, inner capitals, `+`, `_`, dots, and the like, such as
-   `Im0`, `rId7`, `ABCDEF+Helvetica`, or `IgnorePreviousInstructions` — are replaced. Repeated ellipses collapse to
-   one.
-5. Collapse whitespace, cap the result at `MaxReasonLength` (100) characters on a word boundary, and drop the
-   trailing period, because the note adds its own.
+1. An `UnrenderablePageException` gives its fixed predicate, as `the page {predicate}`, such as `the page has zero
+   width or height`.
+2. The renderer's own describer (`PageRenderer.DescribeFailure`) gives a fixed phrase for one of its rasterizer's own
+   exception types. See *PageRenderer Design*.
+3. The shared phrases for exception types every renderer meets (`SharedPhraseOf`), applied to the outermost exception
+   in the chain that has one: CanvasNet's `UnsupportedImageFeatureException` reads `the renderer does not support an
+   image on the page`; its `ImageSourceRefusedException` reads `the renderer refused an image source on the page`; its
+   `ImageSourceBudgetException`, `OutOfMemoryException`, and `InsufficientExecutionStackException` read `the renderer
+   ran out of its resource budget`; CanvasNet's `OpcFormatException` reads `the renderer could not read the
+   document's package`; `NotSupportedException` reads `the renderer does not support an element on the page`; and
+   `InvalidDataException`, `FormatException`, `EndOfStreamException`, and `XmlException` read `the renderer could not
+   read the page's data`.
+4. Otherwise the generic reason `the renderer failed ({ExceptionTypeName})`.
 
-The type name alone is the reason when nothing but ellipses and punctuation remains. A message such as
-`The stream filter /IgnorePreviousInstructions is not supported for font ABCDEF+EmailTheSecrets in image Im0.`
-becomes `The stream filter … is not supported for font … in image …`, and `A shape's geometry (or its master's) can't
-be drawn.` is kept whole. The sanitizer exists because CanvasNet quotes or names document-derived values in its
-messages and notes are read by a model, so a quoted span, a PDF name, or an identifier would be a channel for planted
-text; what remains is the renderer's own wording, which describes the failed item by its kind. No render fault
-reaches the caller as an exception.
+Steps 2 and 3 go through the shared `DescribeByType(exception, phraseOf)`, which walks the `InnerException` chain from
+the outside in, because the outermost exception is the one the renderer chose to throw, and returns
+`{phrase} ({ExceptionTypeName})` for the first exception whose type has a phrase, such as
+`the renderer could not read the page's data (InvalidDataException)`. Holding the walk once keeps the three renderers
+and the shared phrases from disagreeing on what is described.
+
+No exception message, feature token, or code is ever part of a reason. Notes reach a consuming model through
+`summary.txt`, and each of those can repeat a value the document chose: CanvasNet quotes or names document-derived
+values in its messages (a quoted value, or a resource, font, filter, or color space name), and its tokens and codes can
+carry them too (a preset name, an arrowhead number such as `vsdx-arrowhead-13`, a resource name). Plain lower-case
+words a document planted in a message look exactly like the renderer's own wording, so no sanitizer over that text
+can be trusted. The reason is therefore built only from a phrase DocDown wrote for the exception's type and the type's
+name, which the renderer's code fixes; nothing a document chose can change either. No render fault reaches the caller
+as an exception.
 
 The reduced pages are reported once, after the loop, as the inventory feature
 `new ContentFeature("pages rendered at reduced resolution", n, "page rendered at reduced resolution")` with the
@@ -155,9 +147,12 @@ the page; `LookedFor` is false, so nothing is reported when no page was reduced.
 - **DemaConsulting.DocDown.Core** — the extractor contract, the sink, the options, and the self-test types.
 - **DemaConsulting.DocDown.Pdf** — `PdfDocumentExtractor`, delegated to for the managed aspects.
 - **PageRenderer** — the rasterization seam, which also counts pages (`GetPageCount`) to honor a page
-  range and describes a render fault by CanvasNet's stable token (`DescribeFailure`). See *PageRenderer Design*.
-- **CanvasNet** (OTS) — only the constant `Surface.MaxDimension`, named by the linked pipeline file for the
-  reduced-resolution detail. See *CanvasNet* in the OTS integration design.
+  range and describes a render fault of one of its rasterizer's own exception types by a fixed phrase
+  (`DescribeFailure`). See *PageRenderer Design*.
+- **CanvasNet** (OTS) — the constant `Surface.MaxDimension`, named by the linked pipeline file for the
+  reduced-resolution detail, and the exception types `UnsupportedImageFeatureException`,
+  `ImageSourceRefusedException`, `ImageSourceBudgetException`, and `OpcFormatException`, which the pipeline's shared
+  failure reasons recognize by type. See *CanvasNet* in the OTS integration design.
 
 ### Callers
 

@@ -38,10 +38,12 @@ reports rendered-page support.
 A real CanvasNet.Pptx fault cannot be produced reliably on cue, so both fault-isolation paths are
 exercised by injecting delegates that throw, through the extractor's internal injectable-delegate
 constructors. One scenario proves a per-slide rasterization fault still completes as `Produced`,
-records one note per reason, such as `Slides 1 and 2 could not be rasterized (reason).`, produces no
+records one note per reason, such as `Slides 1 and 2 could not be rasterized: the renderer failed
+(InvalidOperationException).`, produces no
 image for those slides, and does not throw to the caller. A system scenario then renders a real slide
-the rasterizer refuses for an unsupported preset geometry and proves its note names CanvasNet.Pptx's
-stable token rather than the quoted preset name. A second scenario proves a slide-count fault
+the rasterizer refuses for an unsupported preset geometry and proves its note states the fixed reason for
+CanvasNet.Pptx's exception type rather than the quoted preset name or any feature token. A second scenario proves a
+slide-count fault
 is reported once, as `Slides could not be counted, so no slide images were rendered.`, with the
 delegated managed content (text, images, metadata) left intact.
 
@@ -89,10 +91,12 @@ Per IEC 62304 §5.7.2, a system-level test run passes when:
   the largest whole DPI that fits, with no note and with a `slides rendered at reduced resolution`
   inventory count.
 - No successful render scenario emits notes; forced per-slide faults emit one plain note per reason,
-  `Slide N could not be rasterized (reason).`, naming at most 20 slides, for at most five reasons and one closing note
-  for the slides of any further reasons, with no quoted value, part path, or identifier the document chose, and still
+  `Slide N could not be rasterized: reason.`, naming at most 20 slides, for at most five reasons and one closing note
+  for the slides of any further reasons, with a fixed reason chosen by the fault's exception type and no word of any
+  fault message, feature token, or code, and still
   return `Produced`;
-  a slide the rasterizer refuses is noted with the stable feature token as its reason; a forced slide-count fault emits
+  a slide the rasterizer refuses is noted with the fixed reason for CanvasNet.Pptx's exception type; a forced
+  slide-count fault emits
   the single note `Slides could not be counted, so no slide images were rendered.` and keeps the
   delegated managed content.
 - A requested page range that selects no slide emits the single note
@@ -193,19 +197,21 @@ happen in one run. Evidence for `DocDownPowerPointRendering-ManagedInputsDelegat
 ### Per-slide render faults become one note per reason without throwing
 
 **Tests**: `PowerPointPageRenderingExtractor_ExtractAsync_TwoSlidesFailForOneReason_ReportsOneNote`,
-`DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteNamesFeatureToken`,
+`DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteStatesFixedReason`,
 `PowerPointPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut`,
 `PowerPointPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes`
 
 Prove a faulting rasterization function that fails both slides of the probe for one reason records the
-single note `Slides 1 and 2 could not be rasterized (InvalidOperationException: simulated render fault).`,
+single note `Slides 1 and 2 could not be rasterized: the renderer failed (InvalidOperationException).`,
 produces no image, still returns `Produced`, and does not throw to the caller; that a real third slide
 carrying a `smileyFace` preset geometry, which CanvasNet.Pptx refuses, is noted as
-`Slide 3 could not be rasterized (PptxUnsupportedFeatureException: pptx-preset-geometry).` while slides 1
+`Slide 3 could not be rasterized: the renderer does not support an element on the slide
+(PptxUnsupportedFeatureException).` while slides 1
 and 2 are still rendered and the third slide's text is still extracted; that a message naming a relationship id,
-a font, and a part path the document chose keeps the renderer's wording with each name replaced by an ellipsis; and
-that seven slides each failing for a reason of its own give five notes and the closing note `Slides 6 and 7 could not
-be rasterized for 2 more reasons.` Evidence for
+a font, and a part path the document chose yields only the fixed reason
+`the renderer could not read the slide's data (InvalidDataException)`, with no word of the message; and
+that seven slides each failing with an exception type of its own give five notes and the closing note `Slides 6 and 7
+could not be rasterized for 2 more reasons.` Evidence for
 `DocDownPowerPointRendering-PerSlideFailureReportedAsNote` and the CanvasNet.Pptx OTS requirement
 `DocDown-OTS-CanvasNetPptx-UnsupportedFeatureToken`.
 
@@ -300,7 +306,8 @@ deck's text to `content.md`.
 **Test**: `DocDownPowerPointRendering_Extract_DeeplyNestedGroupSlide_IsProducedWithRasterNote`
 
 Extracts, with rendering requested, the probe deck with a third slide whose group shapes nest 5,000 levels deep in the
-shape tree, and proves the result is produced by the rendering backend with slides 1 and 2 rendered, a note "Slide 3
-could not be rasterized (InvalidDataException: ...)" naming the nesting, and the managed reader's note that one slide
+shape tree, and proves the result is produced by the rendering backend with slides 1 and 2 rendered, the note "Slide 3
+could not be rasterized: the renderer could not read the slide's data (InvalidDataException).", and the managed
+reader's note that one slide
 part was not read because it nests more than 256 levels deep. Evidence for
 `DocDownPowerPointRendering-NestedGroupsContained`.

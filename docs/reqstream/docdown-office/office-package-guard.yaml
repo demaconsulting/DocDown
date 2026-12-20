@@ -15,7 +15,8 @@ sections:
           - id: DocDownOffice-OfficePackageGuard-LimitsNestingDepth
             title: >-
               OfficePackageGuard shall measure the element nesting of every part of a package whose
-              content is XML, without loading it, refuse the package when its main part nests more than
+              content is XML, including one whose first element follows long leading whitespace, without loading it,
+              refuse the package when its main part nests more than
               256 levels deep, replace any other part that does with an empty part of the same root
               element, report each kind of replaced part by role in one note, and return every other
               package unchanged.
@@ -36,6 +37,7 @@ sections:
               - OfficePackageGuard_Prepare_SecondaryPartBeyondDepthLimit_BlanksPartAndReturnsRoleNote
               - OfficePackageGuard_Prepare_MainPartBeyondDepthLimit_ThrowsInvalidDataException
               - OfficePackageGuard_Prepare_NonPackageBytes_ReturnsPackageUnchanged
+              - OfficePackageGuard_Prepare_DeepPartAfterLongWhitespace_IsMeasured
 
           - id: DocDownOffice-OfficePackageGuard-RemovesDanglingRelationships
             title: >-
@@ -83,6 +85,24 @@ sections:
               - OfficePackageGuard_Prepare_DtdInAnyPart_ThrowsDtdRefusal
               - OfficePackageGuard_ThrowIfDtd_DtdInEntry_ThrowsDtdRefusalElsePasses
 
+          - id: DocDownOffice-OfficePackageGuard-RefusesUndecidedProlog
+            title: >-
+              OfficePackageGuard shall read at most 1 MiB of each Zip entry to decide whether it is XML
+              and declares a DTD, and shall refuse the package, before anything parses it, with a plain
+              explanation when any entry is still undecided after that much (whitespace, comments, or
+              declarations running on without reaching a first element), for the Word, Excel,
+              PowerPoint, and Visio readers alike.
+            justification: |
+              An entry crafted to keep the scan undecided, with megabytes of leading whitespace or a
+              comment that runs on before a DTD, must neither be taken for non-XML, which would let it
+              escape the size caps and the depth measurement, nor make the scan read without bound
+              looking for a DTD. Failing closed at a fixed bound keeps the scan bounded and leaves no
+              entry unclassified. Office writes a declaration of under a hundred bytes before the
+              first element, so refusing a longer prolog loses nothing a reader would have extracted.
+            tests:
+              - OfficePackageGuard_Prepare_PrologUndecidedAtBound_ThrowsUndecidedPrologRefusal
+              - OfficePackageGuard_ThrowIfDtd_DtdAfterCommentPastBound_ThrowsUndecidedPrologRefusal
+
           - id: DocDownOffice-OfficePackageGuard-LimitsDecompressedSize
             title: >-
               OfficePackageGuard shall count, while streaming each Zip entry that is XML by its content,
@@ -90,7 +110,8 @@ sections:
               1 GiB, or when its main part, a worksheet, the content types entry, or a relationship
               entry exceeds 256 MiB, and shall replace any other part over 256 MiB with an empty part of
               the same root element, without decompressing it again, reporting each kind of replaced
-              part by role in one note.
+              part by role in one note, refusing the package instead when that root element cannot be
+              read within the part's first 1 MiB plus 64 KiB.
             justification: |
               The SDK materializes a part whole, so a highly compressed part is a memory bomb that no
               later text limit can stop; only a size measured before the SDK sees the part bounds it.
@@ -100,9 +121,14 @@ sections:
               would load the whole oversized entry into memory to replace it. The structure entries
               cannot be set aside and the main part and worksheets carry the content, so those are
               refused; any other part is set aside like a too-deep part. Binary entries are not
-              parsed as XML, so they do not count.
+              parsed as XML, so they do not count. Reading an oversized part's root is bounded too, so
+              a long comment before it cannot make the probe decompress the part; a root that cannot
+              be read within the bound refuses the package, because such a part can neither be
+              emptied nor be handed to the SDK.
             children:
               - DocDown-OTS-SystemIoPackaging-PartRewrite
             tests:
               - OfficePackageGuard_Prepare_SecondaryPartAroundSizeCap_KeptAtCapBlankedAbove
               - OfficePackageGuard_Prepare_EssentialXmlBeyondSizeCap_ThrowsInvalidDataException
+              - OfficePackageGuard_Prepare_OversizedPartWithUnsafeRoot_ThrowsInvalidDataException
+              - OfficePackageGuard_Prepare_OversizedPartWithShortCommentBeforeRoot_BlanksPart

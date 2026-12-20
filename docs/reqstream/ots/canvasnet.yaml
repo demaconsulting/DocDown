@@ -64,16 +64,19 @@ sections:
               - PdfTextExtractor_Extract_TextUnderImageThatIsNotAScan_OmitsIt
           - id: DocDown-OTS-CanvasNet-UnsupportedImageFeatureToken
             title: >-
-              CanvasNet shall identify an image feature its codecs refuse to decode by a short,
-              stable, machine-matchable feature token on its unsupported-image exception.
+              CanvasNet shall refuse an image feature its codecs do not decode with a distinct
+              unsupported-image exception type, so the refusal can be recognized by its type alone.
             justification: |
-              The page-rendering packages name the reason a page or slide could not be rasterized in
-              their notes, and prefer a stable token to a message that may quote document values.
-              `UnsupportedImageFeatureException.Feature` carries that token for an image a page draws
-              that the codecs do not implement.
+              The page-rendering packages state the reason a page or slide could not be rasterized in
+              their notes, and notes reach a consuming model, so the reason must never carry document
+              text. A feature token or message can repeat values the document chose, so DocDown uses
+              neither: it recognizes CanvasNet's `UnsupportedImageFeatureException` (and its
+              `ImageSourceRefusedException` for a refused image source) by type and maps it to a fixed
+              reason. The reason is only as accurate as CanvasNet throwing that type for an image a
+              page draws that its codecs do not implement.
             tags: [ots]
             tests:
-              - PageRenderer_DescribeFailure_UnsupportedImageFeature_UsesFeatureToken
+              - PdfPageRenderingExtractor_ExtractAsync_UnsupportedImageFeatureFault_NotesFixedReason
 
           - id: DocDown-OTS-CanvasNet-SurfaceLimit
             title: >-

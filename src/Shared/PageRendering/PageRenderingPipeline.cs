@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Reflection;
-using System.Text;
 using DemaConsulting.DocDown.Core;
 
 namespace DemaConsulting.DocDown.Rendering.Shared;
@@ -34,38 +33,15 @@ internal sealed class PageRenderingPipeline
     /// </remarks>
     private const int MaxNamedUnits = 20;
 
-    /// <summary>The largest number of characters a sanitized renderer message keeps.</summary>
-    /// <remarks>
-    ///     Long enough for every renderer message seen in practice ("Width must not exceed 8192"),
-    ///     short enough that a note stays one readable line and a message cannot carry a paragraph of
-    ///     anything into the summary.
-    /// </remarks>
-    private const int MaxReasonLength = 100;
-
-    /// <summary>The longest stable token a renderer's failure description may carry.</summary>
-    /// <remarks>Renderer feature and code tokens are short identifiers such as <c>pptx-preset-geometry</c>.</remarks>
-    private const int MaxTokenLength = 64;
-
     /// <summary>The largest number of distinct failure reasons reported as notes of their own.</summary>
     /// <remarks>
-    ///     A renderer message can carry a per-page value (a size, an offset), so a damaged document can
-    ///     fail every page for a reason of its own. Five causes already tell a reader the renderer
-    ///     could not handle the document; the pages that failed for any further reason are named in
-    ///     one closing note that counts those reasons, under the same 20-page bound
-    ///     (<see cref="MaxNamedUnits"/>), so the notes stay a short, bounded list.
+    ///     Reasons are fixed phrases, so a document fails its pages for only a handful of distinct
+    ///     reasons; five already tell a reader the renderer could not handle the document. The pages
+    ///     that failed for any further reason are named in one closing note that counts those reasons,
+    ///     under the same 20-page bound (<see cref="MaxNamedUnits"/>), so the notes stay a short,
+    ///     bounded list.
     /// </remarks>
     private const int MaxDistinctReasons = 5;
-
-    /// <summary>The text that stands in for a quoted span, a PDF name, or an identifier removed from a renderer message.</summary>
-    /// <remarks>An ellipsis says something was there without repeating any of it.</remarks>
-    private const string Redacted = "…";
-
-    /// <summary>The longest word, in letters, written in capitals that a sanitized renderer message keeps.</summary>
-    /// <remarks>
-    ///     Renderer wording uses short acronyms (JPEG, PNG, GIF, ICC, CMYK); a longer word in capitals is
-    ///     as likely a value the document chose, so it is removed.
-    /// </remarks>
-    private const int MaxAcronymLength = 5;
 
     /// <summary>The largest width or height, in pixels, a rendered page image can have.</summary>
     /// <remarks>
@@ -87,10 +63,11 @@ internal sealed class PageRenderingPipeline
     /// <remarks>Keeps each backend's notes phrased in its document's own vocabulary.</remarks>
     private readonly string _unitName;
 
-    /// <summary>The renderer-specific failure describer, returning a stable reason or <see langword="null"/>.</summary>
+    /// <summary>The renderer-specific failure describer, returning a fixed reason or <see langword="null"/>.</summary>
     /// <remarks>
-    ///     Supplied by each backend's renderer, the only code that knows its rasterizer's exception
-    ///     types; a <see langword="null"/> result selects the shared sanitized-message fallback.
+    ///     Supplied by each backend's renderer, the only code that knows its rasterizer's own exception
+    ///     types; a <see langword="null"/> result selects the shared reasons for the exception types every
+    ///     renderer meets, and then the fixed generic reason (see <see cref="DescribeReason"/>).
     /// </remarks>
     private readonly Func<Exception, string?> _describeFailure;
 
@@ -104,7 +81,8 @@ internal sealed class PageRenderingPipeline
     /// <param name="pageCount">The function that reports how many pages the source has. Must not be null.</param>
     /// <param name="unitName">The lower-case name of one rendered unit, such as <c>"page"</c> or <c>"slide"</c>.</param>
     /// <param name="describeFailure">
-    ///     The function that describes a render fault by a stable renderer reason, returning
+    ///     The function that describes a render fault by a fixed, DocDown-authored reason for the
+    ///     renderer's own exception types (see <see cref="DescribeByType"/>), returning
     ///     <see langword="null"/> when it has none. Must not be null.
     /// </param>
     /// <exception cref="ArgumentNullException">
@@ -433,39 +411,45 @@ internal sealed class PageRenderingPipeline
     }
 
     /// <summary>
-    ///     Describes a render fault by its renderer's stable token, for a renderer's failure describer.
+    ///     Describes a render fault by a fixed reason for its exception type, for a renderer's failure
+    ///     describer and for the reasons every renderer shares.
     /// </summary>
     /// <param name="exception">The fault to describe. Must not be null.</param>
-    /// <param name="tokenOf">
-    ///     Returns the stable feature or code token one exception carries, or <see langword="null"/>
-    ///     when that exception type carries none. Must not be null.
+    /// <param name="phraseOf">
+    ///     Returns the fixed, DocDown-authored phrase for one exception, chosen by its type alone, or
+    ///     <see langword="null"/> when that type has none. Must not be null, and must never build a phrase
+    ///     from anything the exception carries.
     /// </param>
     /// <returns>
-    ///     <c>{ExceptionTypeName}: {token}</c> for the outermost exception in the chain whose token is a
-    ///     short lower-case identifier (letters, digits, and hyphens, at most 64 characters, starting
-    ///     with a letter or digit); otherwise <see langword="null"/>, which selects the sanitized-message
-    ///     fallback.
+    ///     <c>{phrase} ({ExceptionTypeName})</c> for the outermost exception in the chain that has a
+    ///     phrase, such as <c>the renderer does not support an element on the slide
+    ///     (PptxUnsupportedFeatureException)</c>; otherwise <see langword="null"/>.
     /// </returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="exception"/> or <paramref name="tokenOf"/> is null.</exception>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="exception"/> or <paramref name="phraseOf"/> is null.</exception>
     /// <remarks>
-    ///     Each renderer knows which of its rasterizer's exception types carry a stable token; this
-    ///     method holds the shared chain walk and token check once so the three renderers cannot
-    ///     disagree on what counts as stable. The token check is what keeps document text out: a
-    ///     token that is not a short identifier is not trusted, even from a token-carrying type.
-    ///     Walks the chain from the outside in, because the outermost exception is the one the
-    ///     renderer chose to throw. Pure and thread-safe.
+    ///     <para>
+    ///         Notes reach a consuming model through summary.txt, so a reason must never carry text the
+    ///         document controls. Renderer messages, feature tokens, and codes can all repeat document
+    ///         values (a preset name, an arrowhead number, a resource name), so none of them is used:
+    ///         the reason is a phrase DocDown wrote for the exception's type, and the type's name, which
+    ///         is fixed by the renderer's code. Nothing a document chose can change either.
+    ///     </para>
+    ///     <para>
+    ///         Walks the chain from the outside in, because the outermost exception is the one the
+    ///         renderer chose to throw. Holding the walk once keeps the three renderers and the shared
+    ///         reasons from disagreeing on what is described. Pure and thread-safe.
+    ///     </para>
     /// </remarks>
-    internal static string? DescribeStableToken(Exception exception, Func<Exception, string?> tokenOf)
+    internal static string? DescribeByType(Exception exception, Func<Exception, string?> phraseOf)
     {
         ArgumentNullException.ThrowIfNull(exception);
-        ArgumentNullException.ThrowIfNull(tokenOf);
+        ArgumentNullException.ThrowIfNull(phraseOf);
 
         for (var current = exception; current is not null; current = current.InnerException)
         {
-            var token = tokenOf(current);
-            if (token is not null && IsStableToken(token))
+            if (phraseOf(current) is { } phrase)
             {
-                return $"{current.GetType().Name}: {token}";
+                return $"{phrase} ({current.GetType().Name})";
             }
         }
 
@@ -473,32 +457,17 @@ internal sealed class PageRenderingPipeline
     }
 
     /// <summary>
-    ///     Tests whether a renderer token is a short lower-case identifier safe to put in a note.
-    /// </summary>
-    /// <param name="token">The token to test.</param>
-    /// <returns><see langword="true"/> when the token matches <c>^[a-z0-9][a-z0-9-]{0,63}$</c>; otherwise <see langword="false"/>.</returns>
-    /// <remarks>Written as a character check rather than a regular expression so the linked file needs no generator. Pure.</remarks>
-    private static bool IsStableToken(string token)
-    {
-        if (token.Length is 0 or > MaxTokenLength || token[0] == '-')
-        {
-            return false;
-        }
-
-        return token.All(character => character is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-');
-    }
-
-    /// <summary>
-    ///     Composes the short reason a page failed for, as it appears in parentheses in the note.
+    ///     Composes the short reason a page failed for, as it appears after the colon in the note.
     /// </summary>
     /// <param name="exception">The fault the renderer threw.</param>
-    /// <returns>A short, single-line reason that quotes no document text.</returns>
+    /// <returns>A short, single-line reason built only from fixed phrases and an exception type name.</returns>
     /// <remarks>
-    ///     A page DocDown itself found unrenderable (no area, or too large for any DPI) states that
-    ///     fixed reason. Otherwise the renderer's own stable description wins, because a feature or code token identifies the
-    ///     cause exactly and never carries document text. Otherwise the exception's type name and a
-    ///     sanitized form of its message are used, since the type alone ("InvalidDataException") rarely
-    ///     says enough. Pure apart from invoking the injected describer.
+    ///     The reason is chosen in order: a page DocDown itself found unrenderable (no area, or too large
+    ///     for any DPI) states that fixed reason; otherwise the renderer's own describer names its
+    ///     rasterizer's exception types; otherwise the reasons every renderer shares
+    ///     (<see cref="SharedPhraseOf"/>) apply; otherwise the fixed generic reason <c>the renderer
+    ///     failed ({ExceptionTypeName})</c>. No exception message, token, or code is ever included (see
+    ///     <see cref="DescribeByType"/>). Pure apart from invoking the injected describer.
     /// </remarks>
     private string DescribeReason(Exception exception)
     {
@@ -508,255 +477,42 @@ internal sealed class PageRenderingPipeline
             return $"the {_unitName} {unrenderable.Predicate}";
         }
 
+        // The renderer's own exception types, then those every renderer meets, then the generic reason
         var described = _describeFailure(exception);
         if (!string.IsNullOrWhiteSpace(described))
         {
             return described;
         }
 
-        var typeName = exception.GetType().Name;
-        var message = SanitizeMessage(exception.Message);
-        return message.Length == 0 ? typeName : $"{typeName}: {message}";
+        return DescribeByType(exception, SharedPhraseOf)
+            ?? $"the renderer failed ({exception.GetType().Name})";
     }
 
     /// <summary>
-    ///     Reduces a renderer's exception message to a short line that carries no text the document chose.
+    ///     Chooses the fixed phrase for an exception type every renderer can meet.
     /// </summary>
-    /// <param name="message">The raw exception message; may be null or empty.</param>
-    /// <returns>The sanitized message, with no trailing period; empty when nothing but ellipses and punctuation remain.</returns>
+    /// <param name="exception">One exception of the fault's chain.</param>
+    /// <returns>The phrase for its type, or <see langword="null"/> when the type has none.</returns>
     /// <remarks>
-    ///     <para>
-    ///         Notes reach a consuming model through summary.txt, so a message must never become a
-    ///         channel for text the document controls. The renderers name document-derived values in
-    ///         their messages — quoted (a preset name, an attribute value), as a PDF name (a resource,
-    ///         font, XObject, filter, or color space name, written <c>/Name</c>), or bare (a
-    ///         relationship id, a font name) — so every such value is replaced by an ellipsis, and
-    ///         what remains is the renderer's own wording, which says what kind of item failed.
-    ///     </para>
-    ///     <para>
-    ///         The steps, in order: keep the first line; cut a trailing <c>(Parameter '…')</c>; replace
-    ///         every quoted span (<see cref="RemoveQuotedSpans"/>) with an ellipsis, an unclosed quote
-    ///         taking the rest of the message; turn any character outside printable ASCII into a
-    ///         space; replace every word that is not plain wording (<see cref="SanitizeWord"/>) with an
-    ///         ellipsis; collapse whitespace and repeated ellipses; cap the length on a word boundary;
-    ///         and drop a trailing period, because the note adds its own. Pure.
-    ///     </para>
+    ///     Covers CanvasNet's shared image and packaging exceptions, which every rendering assembly this
+    ///     file is compiled into references, and the framework's exceptions for exhausted resources,
+    ///     unsupported content, and unreadable data. More specific types come first. Pure.
     /// </remarks>
-    private static string SanitizeMessage(string? message)
+    private string? SharedPhraseOf(Exception exception) => exception switch
     {
-        if (string.IsNullOrEmpty(message))
-        {
-            return string.Empty;
-        }
-
-        // Keep only the first line and drop the framework's parameter-name suffix
-        var lineEnd = message.AsSpan().IndexOfAny('\r', '\n');
-        var text = lineEnd >= 0 ? message[..lineEnd] : message;
-        var parameter = text.IndexOf(" (Parameter", StringComparison.Ordinal);
-        if (parameter >= 0)
-        {
-            text = text[..parameter];
-        }
-
-        // Remove every quoted span, then keep printable ASCII and the ellipses that replaced the spans,
-        // a typographic apostrophe read as a straight one
-        var printable = new StringBuilder(text.Length);
-        foreach (var character in RemoveQuotedSpans(text))
-        {
-            printable.Append(character switch
-            {
-                '\u2019' => '\'',
-                >= ' ' and <= '~' => character,
-                '\u2026' => character,
-                _ => ' '
-            });
-        }
-
-        // Replace every word that is not plain wording, then collapse repeated ellipses
-        var words = new List<string>();
-        foreach (var word in printable.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(SanitizeWord))
-        {
-            if (word != Redacted || words.Count == 0 || words[^1] != Redacted)
-            {
-                words.Add(word);
-            }
-        }
-
-        // Cap the length on a word boundary
-        var collapsed = string.Join(' ', words);
-        if (collapsed.Length > MaxReasonLength)
-        {
-            var cut = collapsed.LastIndexOf(' ', MaxReasonLength);
-            collapsed = string.Concat(collapsed.AsSpan(0, cut > 0 ? cut : MaxReasonLength), Redacted);
-        }
-
-        return collapsed.Any(char.IsAsciiLetterOrDigit) ? collapsed.TrimEnd('.', ' ') : string.Empty;
-    }
-
-    /// <summary>
-    ///     Replaces every quoted span of a message with an ellipsis.
-    /// </summary>
-    /// <param name="text">The message's first line.</param>
-    /// <returns>The text with each quoted span, quotes included, replaced by <see cref="Redacted"/>.</returns>
-    /// <remarks>
-    ///     <para>
-    ///         Straight double, typographic, and angle quotes always open a span. A straight single
-    ///         quote opens one only at the start of a word (not after a letter or digit, and before
-    ///         something other than a space), and closes it only at the end of one (not before a letter
-    ///         or digit), so an apostrophe inside a word — a possessive such as <c>shape's</c> or a
-    ///         contraction such as <c>can't</c> — is ordinary text, both outside a quote and inside one.
-    ///     </para>
-    ///     <para>
-    ///         A span that is opened and never closed may hold document text up to the end, so it
-    ///         takes the rest of the message with it. Pure.
-    ///     </para>
-    /// </remarks>
-    private static string RemoveQuotedSpans(string text)
-    {
-        var builder = new StringBuilder(text.Length);
-        var index = 0;
-        while (index < text.Length)
-        {
-            var character = text[index];
-            if (OpensQuote(text, index) is not { } close)
-            {
-                builder.Append(character);
-                index++;
-                continue;
-            }
-
-            // Replace the span; an unclosed span takes the rest of the message
-            builder.Append(Redacted);
-            var end = FindClosingQuote(text, index + 1, close);
-            if (end < 0)
-            {
-                break;
-            }
-
-            index = end + 1;
-        }
-
-        return builder.ToString();
-    }
-
-    /// <summary>
-    ///     Decides whether the character at a position opens a quoted span, and which character closes it.
-    /// </summary>
-    /// <param name="text">The text.</param>
-    /// <param name="index">The position of the character.</param>
-    /// <returns>The closing character, or <see langword="null"/> when the character opens no span here.</returns>
-    /// <remarks>
-    ///     Covers straight, typographic, and angle quotes, since any of them can wrap a document value; a
-    ///     straight single quote opens a span only at the start of a word (see <see cref="RemoveQuotedSpans"/>). Pure.
-    /// </remarks>
-    private static char? OpensQuote(string text, int index) => text[index] switch
-    {
-        '\'' when (index == 0 || !char.IsLetterOrDigit(text[index - 1]))
-                  && index + 1 < text.Length && !char.IsWhiteSpace(text[index + 1]) => '\'',
-        '"' => '"',
-        '\u2018' => '\u2019',
-        '\u201C' => '\u201D',
-        '\u00AB' => '\u00BB',
+        DemaConsulting.CanvasNet.Codecs.UnsupportedImageFeatureException =>
+            $"the renderer does not support an image on the {_unitName}",
+        DemaConsulting.CanvasNet.ImageSources.ImageSourceRefusedException =>
+            $"the renderer refused an image source on the {_unitName}",
+        DemaConsulting.CanvasNet.ImageSources.ImageSourceBudgetException
+            or OutOfMemoryException
+            or InsufficientExecutionStackException => "the renderer ran out of its resource budget",
+        DemaConsulting.CanvasNet.Packaging.OpcFormatException => "the renderer could not read the document's package",
+        NotSupportedException => $"the renderer does not support an element on the {_unitName}",
+        InvalidDataException or FormatException or EndOfStreamException or System.Xml.XmlException =>
+            $"the renderer could not read the {_unitName}'s data",
         _ => null
     };
-
-    /// <summary>
-    ///     Finds the character that closes a quoted span.
-    /// </summary>
-    /// <param name="text">The text.</param>
-    /// <param name="start">The position just after the opening quote.</param>
-    /// <param name="close">The closing character.</param>
-    /// <returns>The position of the closing character, or -1 when the span is never closed.</returns>
-    /// <remarks>
-    ///     A straight single quote closes a span only where it is not followed by a letter or digit, so
-    ///     an apostrophe inside a quoted word does not end the span early. Pure.
-    /// </remarks>
-    private static int FindClosingQuote(string text, int start, char close)
-    {
-        for (var index = start; index < text.Length; index++)
-        {
-            if (text[index] == close
-                && (close != '\'' || index + 1 == text.Length || !char.IsLetterOrDigit(text[index + 1])))
-            {
-                return index;
-            }
-        }
-
-        return -1;
-    }
-
-    /// <summary>
-    ///     Keeps a word of a renderer message that is plain wording, and replaces anything else with an ellipsis.
-    /// </summary>
-    /// <param name="word">One space-separated word, already printable ASCII.</param>
-    /// <returns>
-    ///     The word itself when, without its surrounding brackets and trailing punctuation, it is a number
-    ///     or a plain word (<see cref="IsPlainWord"/>) or only punctuation; otherwise the same brackets and
-    ///     punctuation around <see cref="Redacted"/>.
-    /// </returns>
-    /// <remarks>
-    ///     A PDF name (<c>/Im0</c>, <c>/F1</c>, a filter or color space name) starts with a slash; a
-    ///     resource name, font name, relationship id, or part name mixes letters with digits, inner
-    ///     capitals, or punctuation (<c>Im0</c>, <c>ABCDEF+Helvetica</c>, <c>rId7</c>,
-    ///     <c>IgnorePreviousInstructions</c>). The renderer's own wording is plain words, numbers, and
-    ///     short acronyms, so only those are kept. Pure.
-    /// </remarks>
-    private static string SanitizeWord(string word)
-    {
-        var start = 0;
-        while (start < word.Length && word[start] is '(' or '[' or '{')
-        {
-            start++;
-        }
-
-        var end = word.Length;
-        while (end > start && word[end - 1] is ')' or ']' or '}' or '.' or ',' or ';' or ':' or '!' or '?')
-        {
-            end--;
-        }
-
-        var core = word[start..end];
-        if (core.Length == 0 || core == Redacted || !core.Any(char.IsAsciiLetterOrDigit) || (core[0] != '/' && IsPlainWord(core)))
-        {
-            return word;
-        }
-
-        return string.Concat(word.AsSpan(0, start), Redacted, word.AsSpan(end));
-    }
-
-    /// <summary>
-    ///     Decides whether a word is plain wording rather than a value a document could name.
-    /// </summary>
-    /// <param name="core">The word without surrounding brackets and trailing punctuation; not empty.</param>
-    /// <returns>
-    ///     <see langword="true"/> for a number (digits with optional sign, separators, and percent sign), or
-    ///     for letters, optionally joined by hyphens or apostrophes, that are all lower case, lower case
-    ///     after one capital, or all capitals up to <see cref="MaxAcronymLength"/> letters; otherwise
-    ///     <see langword="false"/>.
-    /// </returns>
-    /// <remarks>Pure.</remarks>
-    private static bool IsPlainWord(string core)
-    {
-        // A number: an optional sign, digits with separators, and an optional percent sign
-        var number = core.TrimStart('-', '+').TrimEnd('%');
-        if (number.Length > 0 && char.IsAsciiDigit(number[0]) && number.All(character => char.IsAsciiDigit(character) || character is '.' or ','))
-        {
-            return true;
-        }
-
-        // Letters, optionally joined by hyphens or apostrophes
-        var parts = core.Split(['-', '\''], StringSplitOptions.None);
-        if (parts.Any(part => part.Length == 0 || !part.All(char.IsAsciiLetter)))
-        {
-            return false;
-        }
-
-        var letters = string.Concat(parts);
-        var lower = letters.All(char.IsAsciiLetterLower);
-        var capitalized = char.IsAsciiLetterUpper(letters[0]) && letters.Skip(1).All(char.IsAsciiLetterLower);
-        var acronym = letters.Length <= MaxAcronymLength && letters.All(char.IsAsciiLetterUpper);
-        return lower || capitalized || acronym;
-    }
 
     /// <summary>
     ///     Reports the page failures as plain notes, one per reason, for at most <see cref="MaxDistinctReasons"/> reasons.
@@ -776,7 +532,7 @@ internal sealed class PageRenderingPipeline
         var ordered = failures.OrderBy(failure => failure.Value.Min).ToList();
         foreach (var (reason, pages) in ordered.Take(MaxDistinctReasons))
         {
-            sink.ReportNote(new ExtractionNote($"{DescribeUnits(pages, sentenceStart: true)} could not be rasterized ({reason})."));
+            sink.ReportNote(new ExtractionNote($"{DescribeUnits(pages, sentenceStart: true)} could not be rasterized: {reason}."));
         }
 
         // The pages of every further reason share one note that counts those reasons

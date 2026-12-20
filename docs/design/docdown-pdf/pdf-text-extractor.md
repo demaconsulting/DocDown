@@ -75,6 +75,13 @@ document tally live only for the duration of one call.
   has hundreds or thousands of pixels a side. An image of a few pixels stretched over the page (a 1×1 white image is
   the classic) shows no page at all, only a flat color that hides what is under it. Sixteen leaves a wide margin below
   any real scan while ruling out every flat-color stretch.
+- **`CoverMaxPixels`** (`internal const long`, 67,108,864) and **`CoverMaxSampleBytes`** (`internal const long`,
+  64 MiB) - the decode budget of the content check, shared by both decode paths and checked from the image's dictionary
+  before any data is decompressed. `CoverMaxPixels` is 8,192 by 8,192, the largest surface CanvasNet draws into and its
+  PDF decoder's default budget; `CoverMaxSampleBytes` is PdfKit's own limit on a stream's decoded output, applied to
+  width × height × components × bits per component of an image read as raw samples. A 600 dpi scan of a Letter, A4, or
+  Legal page fits both. An image over either is never decoded and does not qualify, so a small, highly compressed stream
+  cannot make the check inflate a huge image.
 - **`CoverMinLumaStandardDeviation`** (`internal const double`, 8) - the smallest standard deviation, in 8-bit luma
   levels (0 to 255), of the grid-cell luma of a scanned page's image (see `CoverLumaGridSize`). A scan of a page with
   text on it mixes paper and ink, so its luma spreads widely; a blank white, gray, or colored image that only hides what
@@ -110,7 +117,8 @@ document tally live only for the duration of one call.
   page image is decoded with to judge its content: JPEG passthrough allowed (`AllowJpegPassthrough = true`), so a JPEG
   that is faithful on its own is returned as itself and decoded once by CanvasNet's JPEG codec rather than decoded and
   re-encoded as a PNG first; masks not applied (`ApplyMasks = false`), because an image with any mask never gets this
-  far; and the decoder's default pixel budget, so an image too large to decode does not qualify.
+  far; and `MaxPixels = CoverMaxPixels`, the budget the raw-sample path checks as well, so an image too large to decode
+  does not qualify on either path.
 - **`OcrPageMaxVisibleLetterShare`** (`internal const double`, 0.05) and **`OcrPageVisibleLetterAllowance`**
   (`internal const int`, 20) - a page keeps its invisible text only when its visible letters (whitespace excluded,
   body, figures, and decorations alike) are fewer than 20 or at most 5 percent of all its letters. A stamp or a page
@@ -352,8 +360,10 @@ document tally live only for the duration of one call.
   its bounds, so its bounds take in area the image or clip does not.
 - **`HasPageContent`** (private) - decides whether an image's decoded samples show a page's content rather than a
   near-uniform color, from what a reader sees rather than from the image's dictionary, because a tint transform, a
-  palette, or a decode array can turn varied stored data into a flat color. An 8-bit `DeviceGray` or `DeviceRGB`
-  image with no decode array is already the colors drawn once PdfKit undoes the general-purpose filters, so its
+  palette, or a decode array can turn varied stored data into a flat color. It first refuses, from the dictionary
+  alone and before anything is decompressed, an image of more than `CoverMaxPixels` pixels. An 8-bit `DeviceGray` or
+  `DeviceRGB` image with no decode array is already the colors drawn once PdfKit undoes the general-purpose filters,
+  so, once its samples (width × height × components) are within `CoverMaxSampleBytes`, its
   samples are read from `PdfPageImage.Decode()` and measured with `LumaSpread.OfSamples`; a `PdfException` from the
   decode means it is not judged and does not qualify, and an incomplete decode falls through to the decoder. Every
   other image is decoded by CanvasNet.Pdf's `PdfImageDecoder.Decode` with `CoverDecodeOptions`, which returns a PNG or

@@ -335,10 +335,12 @@ internal static class ExcelContentEmitter
     /// <param name="count">The number of cell values not extracted; greater than zero.</param>
     /// <returns>The note text.</returns>
     /// <remarks>
-    ///     Names both limits, because either can be the one reached: the characters of cell text
-    ///     (<see cref="ExcelOpenXmlReader.MaxWorkbookTextCharacters"/>) or the shared-string items
-    ///     (<see cref="ExcelOpenXmlReader.MaxSharedStringItems"/>). States the fact only, with no advice
-    ///     or grading language. Pure.
+    ///     Names all three limits, because any of them can be the one reached: the characters of resolved
+    ///     cell text (<see cref="ExcelOpenXmlReader.MaxWorkbookTextCharacters"/>), the characters decoded
+    ///     from the shared-string table (the same number, applied to the table on its own, so a value can be
+    ///     omitted because the table stopped loading before the cell text reached its budget), and the
+    ///     shared-string items (<see cref="ExcelOpenXmlReader.MaxSharedStringItems"/>). States the fact
+    ///     only, with no advice or grading language. Pure.
     /// </remarks>
     private static string BuildTextLimitNote(int count)
     {
@@ -347,7 +349,8 @@ internal static class ExcelContentEmitter
         var characters = ExcelOpenXmlReader.MaxWorkbookTextCharacters.ToString("N0", CultureInfo.InvariantCulture);
         var items = ExcelOpenXmlReader.MaxSharedStringItems.ToString("N0", CultureInfo.InvariantCulture);
         return $"{subject} not extracted because the workbook's text exceeds what DocDown reads from one "
-            + $"workbook ({characters} characters of cell text or {items} shared strings).";
+            + $"workbook ({characters} characters of cell text, {characters} characters of shared-string text, "
+            + $"or {items} shared strings).";
     }
 
     /// <summary>

@@ -1,6 +1,5 @@
 using DemaConsulting.CanvasNet.Canvas;
 using DemaConsulting.CanvasNet.Codecs;
-using DemaConsulting.CanvasNet.ImageSources;
 using DemaConsulting.CanvasNet.Vsdx;
 using DemaConsulting.DocDown.Rendering.Shared;
 
@@ -83,30 +82,26 @@ internal static class PageRenderer
     }
 
     /// <summary>
-    ///     Describes a rasterization fault by the stable token CanvasNet attaches to it, when it has one.
+    ///     Describes a rasterization fault by a fixed reason for the drawing renderer's own exception types.
     /// </summary>
     /// <param name="exception">The fault <see cref="Render"/> threw. Must not be null.</param>
     /// <returns>
-    ///     <c>{ExceptionTypeName}: {token}</c> for an unsupported drawing feature
-    ///     (<c>VsdxUnsupportedFeatureException.Feature</c>), an unsupported image feature
-    ///     (<c>UnsupportedImageFeatureException.Feature</c>), or a refused image source
-    ///     (<c>ImageSourceRefusedException.Code</c>) anywhere in the exception chain; otherwise
-    ///     <see langword="null"/>.
+    ///     <c>the renderer does not support an element on the page (VsdxUnsupportedFeatureException)</c>
+    ///     for an unsupported drawing feature anywhere in the exception chain; otherwise
+    ///     <see langword="null"/>, which selects the pipeline's shared reasons and then its generic one.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="exception"/> is null.</exception>
     /// <remarks>
-    ///     Lives here because this unit is the package's only CanvasNet seam, so it alone knows which
-    ///     CanvasNet exception types carry a stable, machine-matchable token. A token names the cause
-    ///     exactly and never carries document text. For every other fault this returns
-    ///     <see langword="null"/> and the pipeline falls back to the exception type and a sanitized
-    ///     message. Pure and thread-safe.
+    ///     Lives here because this unit is the package's only CanvasNet.Vsdx seam, so it alone knows its
+    ///     exception types. The phrase is fixed DocDown wording chosen by the exception's type (see
+    ///     <see cref="PageRenderingPipeline.DescribeByType"/>); neither the message nor the feature token
+    ///     is used, because both can repeat document values (a shape name, an arrowhead number).
+    ///     CanvasNet's shared image exceptions are described by the pipeline. Pure and thread-safe.
     /// </remarks>
     public static string? DescribeFailure(Exception exception) =>
-        PageRenderingPipeline.DescribeStableToken(exception, static candidate => candidate switch
+        PageRenderingPipeline.DescribeByType(exception, static candidate => candidate switch
         {
-            VsdxUnsupportedFeatureException drawing => drawing.Feature,
-            UnsupportedImageFeatureException image => image.Feature,
-            ImageSourceRefusedException refused => refused.Code,
+            VsdxUnsupportedFeatureException => "the renderer does not support an element on the page",
             _ => null
         });
 

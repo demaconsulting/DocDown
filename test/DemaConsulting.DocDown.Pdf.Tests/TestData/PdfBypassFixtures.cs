@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Text;
 using DemaConsulting.PdfKit;
 using DemaConsulting.PdfKit.Objects;
@@ -103,6 +104,13 @@ public static class PdfBypassFixtures
     public const int SparseDotsSpacing = 16;
 
     /// <summary>
+    ///     The pixels along each side of the <see cref="FakeScan.OverBudget"/> image: 8,200, so its 67,240,000
+    ///     pixels (and as many bytes of 8-bit gray samples) are just over the cover check's 8,192-by-8,192
+    ///     pixel budget and its 64 MiB sample budget.
+    /// </summary>
+    public const int OverBudgetImageSize = 8200;
+
+    /// <summary>
     ///     The ways a page-sized image of <see cref="WithTextUnderFakeScan"/> falls short of a genuine scan.
     /// </summary>
     public enum FakeScan
@@ -146,6 +154,12 @@ public static class PdfBypassFixtures
 
         /// <summary>Black lines under the <see cref="SparseDots"/> image as a 1-bit image, decoded by CanvasNet.</summary>
         SparseDotsBilevel,
+
+        /// <summary>
+        ///     Black lines under a Flate-compressed 8-bit checkerboard that would show content, but whose
+        ///     <see cref="OverBudgetImageSize"/> pixels a side exceed the cover check's decode budget.
+        /// </summary>
+        OverBudget,
 
         /// <summary>A control: black lines under a genuine 1-bit scan, whose text is kept.</summary>
         GenuineBilevel,
@@ -483,6 +497,12 @@ public static class PdfBypassFixtures
                 GrayImage(document, SparseDotsImageSize, SparseDotsImageSize, bits, SparseDotsSamples(bits));
         }
 
+        // The over-budget image is large once inflated, so only its page carries it
+        if (scenario == FakeScan.OverBudget)
+        {
+            images["Huge"] = OverBudgetImage(document);
+        }
+
         page.Resources["XObject"] = images;
 
         // The page: the hidden lines and the image that is meant to stand for their scan
@@ -505,6 +525,7 @@ public static class PdfBypassFixtures
                 + $"q 0 0 {Number(PageWidth)} {Number(PageHeight)} re 40 600 480 140 re W* n {FullPage} cm /Scan Do Q\n",
             FakeScan.SparseDots => payload + $"q {FullPage} cm /Dots Do Q\n",
             FakeScan.SparseDotsBilevel => payload + $"q {FullPage} cm /DotsBilevel Do Q\n",
+            FakeScan.OverBudget => payload + $"q {FullPage} cm /Huge Do Q\n",
             FakeScan.GenuineBilevel => payload + $"q {FullPage} cm /Bilevel Do Q\n",
             _ => payload + $"q {FullPage} cm /Jpeg Do Q\n"
         };
@@ -626,6 +647,51 @@ public static class PdfBypassFixtures
                 ["BitsPerComponent"] = new PdfInteger(bitsPerComponent)
             },
             samples));
+
+    /// <summary>
+    ///     Adds the <see cref="FakeScan.OverBudget"/> image: an 8-bit DeviceGray checkerboard of
+    ///     <see cref="OverBudgetImageSize"/> pixels a side, Flate-compressed.
+    /// </summary>
+    /// <param name="document">The document to add the image to.</param>
+    /// <returns>The reference of the image.</returns>
+    /// <remarks>
+    ///     Squares of 256 pixels alternate black and white, so the image would show content to the luma
+    ///     check if it were decoded; its 67 MB of samples compress to well under a megabyte, the shape of
+    ///     a decompression bomb aimed at the cover check. Rows are compressed as they are made, so the
+    ///     fixture never holds the inflated samples. Side effect: adds the image object.
+    /// </remarks>
+    private static PdfReference OverBudgetImage(PdfDocument document)
+    {
+        var size = OverBudgetImageSize;
+        var rows = new[] { new byte[size], new byte[size] };
+        for (var x = 0; x < size; x++)
+        {
+            rows[0][x] = (byte)((x / 256 % 2 == 0) ? 0x00 : 0xFF);
+            rows[1][x] = (byte)(0xFF - rows[0][x]);
+        }
+
+        using var compressed = new MemoryStream();
+        using (var zlib = new ZLibStream(compressed, CompressionLevel.Fastest, leaveOpen: true))
+        {
+            for (var y = 0; y < size; y++)
+            {
+                zlib.Write(rows[y / 256 % 2]);
+            }
+        }
+
+        return document.AddObject(new PdfStream(
+            new PdfDictionary
+            {
+                ["Type"] = PdfName.Of("XObject"),
+                ["Subtype"] = PdfName.Of("Image"),
+                ["Width"] = new PdfInteger(size),
+                ["Height"] = new PdfInteger(size),
+                ["ColorSpace"] = PdfName.Of("DeviceGray"),
+                ["BitsPerComponent"] = new PdfInteger(8),
+                ["Filter"] = PdfName.Of("FlateDecode")
+            },
+            compressed.ToArray()));
+    }
 
     /// <summary>
     ///     Writes a number as a content-stream operand.

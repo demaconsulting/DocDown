@@ -74,14 +74,16 @@ also limits the text; for PowerPoint and Visio the text still covers every
 page. Pages beyond the end are ignored.
 
 A page that cannot be rendered is listed as a note in summary.txt, with
-the renderer's reason in parentheses, and the other pages are still
-written. Pages that fail for one reason share one note, for example:
+the reason after a colon, and the other pages are still written. Pages
+that fail for one reason share one note, for example:
 
 ```text
-Slides 4 and 7 could not be rasterized (PptxUnsupportedFeatureException:
-pptx-preset-geometry).
+Slides 4 and 7 could not be rasterized: the renderer does not support
+an element on the slide (PptxUnsupportedFeatureException).
 ```
 
-The reason never repeats a quoted value, name, or identifier from the
-document; each is shown as an ellipsis (…). At most five reasons get a
-note of their own; the pages of any further reasons share one last note.
+The reason is a fixed phrase DocDown chooses by the kind of failure,
+followed by the failure's type name; it never repeats the renderer's
+message or any value, name, or identifier from the document. At most
+five reasons get a note of their own; the pages of any further reasons
+share one last note.

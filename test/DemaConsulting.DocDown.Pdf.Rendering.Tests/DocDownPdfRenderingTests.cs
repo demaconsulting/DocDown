@@ -317,7 +317,7 @@ public class DocDownPdfRenderingTests
         Assert.Contains(
             result.Notes,
             note => string.Equals(
-                "Page 1 could not be rasterized (the page has zero width or height).",
+                "Page 1 could not be rasterized: the page has zero width or height.",
                 note.Message,
                 StringComparison.Ordinal));
         Assert.True(File.Exists(Path.Join(scratch, "pages", "page0002.png")));

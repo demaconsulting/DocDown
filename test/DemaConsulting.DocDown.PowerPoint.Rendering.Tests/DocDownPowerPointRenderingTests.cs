@@ -368,8 +368,10 @@ public class DocDownPowerPointRenderingTests
         Assert.Equal(2, result.PagePaths.Count);
         Assert.Contains(
             result.Notes,
-            note => note.Message.StartsWith("Slide 3 could not be rasterized (InvalidDataException: ", StringComparison.Ordinal)
-                && note.Message.Contains("nested beyond", StringComparison.Ordinal));
+            note => string.Equals(
+                "Slide 3 could not be rasterized: the renderer could not read the slide's data (InvalidDataException).",
+                note.Message,
+                StringComparison.Ordinal));
 
         // Assert: the managed reader set the too-deep slide aside, as its depth guard requires
         Assert.Contains(
@@ -379,11 +381,12 @@ public class DocDownPowerPointRenderingTests
     }
 
     /// <summary>
-    ///     Proves a slide the rasterizer refuses for an unsupported feature is noted with that
-    ///     feature's stable token, while its text and the other slides are still produced.
+    ///     Proves a slide the rasterizer refuses for an unsupported feature is noted with the fixed
+    ///     reason for that exception type, never the preset name its message quotes, while its text
+    ///     and the other slides are still produced.
     /// </summary>
     [Fact]
-    public async Task DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteNamesFeatureToken()
+    public async Task DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteStatesFixedReason()
     {
         // Arrange: the probe with a third slide carrying a preset geometry the rasterizer does not draw
         using var temp = new TempScratch();
@@ -400,7 +403,7 @@ public class DocDownPowerPointRenderingTests
         Assert.Contains(
             result.Notes,
             note => string.Equals(
-                "Slide 3 could not be rasterized (PptxUnsupportedFeatureException: pptx-preset-geometry).",
+                "Slide 3 could not be rasterized: the renderer does not support an element on the slide (PptxUnsupportedFeatureException).",
                 note.Message,
                 StringComparison.Ordinal));
         var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);

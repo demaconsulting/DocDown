@@ -61,22 +61,24 @@ sections:
           - id: DocDownPowerPointRendering-PowerPointPageRenderingExtractor-ReportsSlideFailuresAsNotes
             title: >-
               PowerPointPageRenderingExtractor shall report per-slide rasterization failures as plain
-              notes of the form `Slide N could not be rasterized (reason).`, one note per reason for at
+              notes of the form `Slide N could not be rasterized: reason.`, one note per reason for at
               most five reasons, each naming at most 20 slides and then the number of further slides,
               and one closing note naming the slides that failed for any further reason and counting
-              those reasons, with the renderer's stable token as the reason when it has one and
-              otherwise the fault's type and its message with every quoted span, PDF name, and
-              identifier the document could have chosen replaced by an ellipsis (an apostrophe inside a
-              word is not a quote), continue with the remaining slides, and not throw to the caller.
+              those reasons, with each reason a fixed DocDown-authored phrase chosen by the kind of
+              failure, followed by the failure's type name when the renderer itself failed, never
+              including any message, token, or code the failure carries, continue with the remaining
+              slides, and not throw to the caller.
             justification: |
               One unrenderable slide must not abort a whole extraction or reach the caller as an
               exception. Catching each slide's fault, naming the slide in a short factual note, and
               continuing is what keeps the run honest and alive without adding any extra judgment.
               The reason tells a reader why the slide is missing; grouping by reason keeps one cause
-              that fails many slides to one note; replacing quoted spans, PDF names, and identifiers
-              keeps document-derived values, which the rasterizer quotes or names in its messages, out
-              of a note a model will read; and capping the reasons keeps a document that fails every
-              slide for a reason of its own to a short list.
+              that fails many slides to one note; and capping the reasons keeps a deck that fails
+              every slide for a reason of its own to a short list. Notes reach a consuming model
+              through summary.txt, and the rasterizer's messages, tokens, and codes can all repeat
+              values the deck chose, while plain words a deck planted look exactly like the
+              rasterizer's own wording, so no filter over that text can be trusted; only fixed phrases
+              and type names, which no deck can change, are used.
             tests:
               - PowerPointPageRenderingExtractor_ExtractAsync_TwoSlidesFailForOneReason_ReportsOneNote
               - PowerPointPageRenderingExtractor_ExtractAsync_UnrenderableSlide_NotesReasonInSlideTerms

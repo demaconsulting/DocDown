@@ -88,10 +88,14 @@ internal static class VisioPackageReader
     /// <exception cref="InvalidDataException">
     ///     Thrown, with the plain explanation of DocDown's DTD refusal as its message, when any XML entry
     ///     of the package (a page, the document properties, the content types, a relationship entry, or
-    ///     any other) declares a DTD.
+    ///     any other) declares a DTD; or, with <see cref="OfficePackageGuard.UndecidedPrologMessage"/>,
+    ///     when an entry's first element does not begin within
+    ///     <see cref="OfficePackageGuard.MaxPrologBytes"/>, so it cannot be shown to be free of one.
     /// </exception>
     /// <remarks>
-    ///     Read-only over the stream. The package is buffered and handed to
+    ///     Read-only over the stream. The package is buffered (a read-only stream that exposes its
+    ///     buffer is reused rather than copied, see <see cref="OfficePackageGuard.ReadAllBytes"/>) and
+    ///     handed to
     ///     <see cref="OfficePackageGuard.ThrowIfDtd"/> before <see cref="System.IO.Packaging"/> or LINQ to
     ///     XML parses any of it, so a DTD is refused up front with DocDown's own explanation rather than
     ///     the package reader's advice to enable DTD processing. No depth guard is needed: every loader

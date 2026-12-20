@@ -99,7 +99,8 @@ public sealed class ExcelOpenXmlExtractor : IDocumentExtractor, ISelfValidating
 
         // Any fault from here — encrypted, malformed, truncated — propagates to Core, which converts
         // it into a structured failure that still writes the layout
-        using var stream = new MemoryStream(bytes, writable: false);
+        // The stream exposes the buffer so the reader inspects these bytes rather than a second copy
+        using var stream = new MemoryStream(bytes, 0, bytes.Length, writable: false, publiclyVisible: true);
         var model = ExcelOpenXmlReader.Read(stream);
 
         await ExcelContentEmitter.EmitAsync(sink, context.Options, model, cancellationToken)

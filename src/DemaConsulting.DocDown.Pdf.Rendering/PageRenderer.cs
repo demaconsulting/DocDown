@@ -1,6 +1,5 @@
 using DemaConsulting.CanvasNet.Canvas;
 using DemaConsulting.CanvasNet.Codecs;
-using DemaConsulting.CanvasNet.ImageSources;
 using DemaConsulting.DocDown.Rendering.Shared;
 using CanvasPdfDocument = DemaConsulting.CanvasNet.Pdf.PdfDocument;
 using KitPdfDocument = DemaConsulting.PdfKit.PdfDocument;
@@ -98,30 +97,35 @@ internal static class PageRenderer
     }
 
     /// <summary>
-    ///     Describes a rasterization fault by the stable token CanvasNet attaches to it, when it has one.
+    ///     Describes a rasterization fault by a fixed reason for the PDF renderer's own exception types.
     /// </summary>
     /// <param name="exception">The fault <see cref="Render"/> threw. Must not be null.</param>
     /// <returns>
-    ///     <c>{ExceptionTypeName}: {token}</c> for an unsupported image feature
-    ///     (<c>UnsupportedImageFeatureException.Feature</c>) or a refused image source
-    ///     (<c>ImageSourceRefusedException.Code</c>) anywhere in the exception chain; otherwise
-    ///     <see langword="null"/>.
+    ///     <c>{phrase} ({ExceptionTypeName})</c> for a PdfKit unsupported-feature or format fault, or
+    ///     CanvasNet.Pdf's render-limit or image-size fault, anywhere in the exception chain; otherwise
+    ///     <see langword="null"/>, which selects the pipeline's shared reasons and then its generic one.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="exception"/> is null.</exception>
     /// <remarks>
-    ///     Lives here because this unit is the package's only CanvasNet seam, so it alone knows which
-    ///     CanvasNet exception types carry a stable, machine-matchable token. A token names the cause
-    ///     exactly and never carries document text, so it is preferred to the message. CanvasNet.Pdf's
-    ///     own render-limit and image-size exceptions carry no token (the limit exception type is not
-    ///     public), so for them, and for every other fault, this returns <see langword="null"/> and
-    ///     the pipeline falls back to the exception type and a sanitized message. Pure and thread-safe.
+    ///     Lives here because this unit is the package's only PdfKit and CanvasNet.Pdf seam, so it alone
+    ///     knows their exception types. Each phrase is fixed DocDown wording chosen by the exception's
+    ///     type (see <see cref="PageRenderingPipeline.DescribeByType"/>); no message is ever used, because
+    ///     PDF messages name resources, fonts, and filters the document chose. CanvasNet.Pdf's
+    ///     render-limit and image-size exception types are not public, so they are recognized by their
+    ///     type names, which are fixed by CanvasNet's code. CanvasNet's shared image exceptions are
+    ///     described by the pipeline. Pure and thread-safe.
     /// </remarks>
     public static string? DescribeFailure(Exception exception) =>
-        PageRenderingPipeline.DescribeStableToken(exception, static candidate => candidate switch
+        PageRenderingPipeline.DescribeByType(exception, static candidate => candidate switch
         {
-            UnsupportedImageFeatureException unsupported => unsupported.Feature,
-            ImageSourceRefusedException refused => refused.Code,
-            _ => null
+            DemaConsulting.PdfKit.PdfUnsupportedFeatureException => "the renderer does not support an element on the page",
+            DemaConsulting.PdfKit.PdfFormatException => "the renderer could not read the page's data",
+            _ => candidate.GetType().Name switch
+            {
+                "PdfRenderLimitException" => "the page exceeds the renderer's resource budget",
+                "PdfImageTooLargeException" => "an image on the page exceeds the renderer's size limit",
+                _ => null
+            }
         });
 
     /// <summary>

@@ -35,8 +35,9 @@ dimensions; when a higher DPI produces a strictly larger image; when a picture t
 the SVG, a picture that carries an SVG and a raster fallback is drawn from the SVG with none of the fallback showing,
 and a native chart is drawn as one column per cached value, rising as the values do; when the reported slide count of
 the probe presentation matches its real slide count; when several parallel renders all produce valid PNGs; when a
-null document is rejected at the call, for both rendering and slide counting; when a fault is described by
-CanvasNet's stable token when it carries one and otherwise not described; and when a slide beyond the surface
+null document is rejected at the call, for both rendering and slide counting; when a fault of one of the rasterizer's
+own exception types is described by its fixed phrase and type name with none of its message or feature token, and a
+fault of any other type is not described; and when a slide beyond the surface
 limit at the requested DPI is rendered at the largest whole DPI that fits.
 
 ### Test Scenarios
@@ -109,15 +110,16 @@ Prove a null document is rejected up front, for both rendering and slide countin
 carried into the rasterization call. Evidence for
 `DocDownPowerPointRendering-SlideRenderer-RejectsNullDocument`.
 
-#### A render fault is described by its stable token, or not at all
+#### A render fault is described by a fixed phrase for its type, or not at all
 
-**Tests**: `SlideRenderer_DescribeFailure_UnsupportedFeature_UsesFeatureToken`,
-`SlideRenderer_DescribeFailure_ExceptionWithoutToken_ReturnsNull`
+**Tests**: `SlideRenderer_DescribeFailure_UnsupportedFeature_UsesFixedPhrase`,
+`SlideRenderer_DescribeFailure_ExceptionOfOtherType_ReturnsNull`
 
 Prove that the exception CanvasNet.Pptx actually throws for a real slide carrying an unsupported preset
-geometry is described as `PptxUnsupportedFeatureException: pptx-preset-geometry`, without the quoted preset
-name its message carries; and that a fault with no token gets no description, so the pipeline's sanitized
-fallback applies. Evidence for `DocDownPowerPointRendering-SlideRenderer-DescribesFailures` and the
+geometry is described as `the renderer does not support an element on the slide (PptxUnsupportedFeatureException)`,
+with neither the quoted preset name its message carries nor its feature token; and that an `InvalidDataException`
+gets no description, so the pipeline's shared and generic reasons apply. Evidence for
+`DocDownPowerPointRendering-SlideRenderer-DescribesFailures` and the
 CanvasNet.Pptx OTS requirement `DocDown-OTS-CanvasNetPptx-UnsupportedFeatureToken`.
 
 #### A slide beyond the surface limit is rendered at the largest DPI that fits

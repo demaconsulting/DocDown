@@ -126,9 +126,9 @@ sections:
         title: >-
           The system shall report per-slide rasterization failures as plain notes, one note per
           reason for at most five reasons and one closing note for the rest, each naming the failed
-          slides (at most 20, then the number of further slides) and the renderer's reason without
-          repeating any text or name the document chose, continue with the remaining slides, and
-          still complete normally.
+          slides (at most 20, then the number of further slides) and a fixed reason chosen by the
+          kind of failure, never any message, token, or code the failure carries, continue with the
+          remaining slides, and still complete normally.
         tags: [system]
         justification: |
           Rendering can fail on one slide — an unsupported slide feature or an out-of-memory at a
@@ -136,16 +136,17 @@ sections:
           could not be rasterized keeps the run alive and keeps the report aligned with DocDown's
           reduced output model: report what was attempted and what was produced, without adding an
           acceptability judgment. A note without a reason leaves a reader unable to tell an
-          unsupported shape from a damaged image, so the note names the renderer's reason. One note
-          per reason, with a bounded slide list, keeps a deck where one unsupported feature fails
-          every slide from flooding the summary, and a reason never quotes the deck, because notes
-          are read by a model and quoted document text would be a channel for planted instructions.
+          unsupported shape from a damaged image, so the note states a reason. One note per reason,
+          with a bounded slide list, keeps a deck where one unsupported feature fails every slide
+          from flooding the summary. Notes are read by a model, and a renderer's message, token, or
+          code can repeat deck text, which would be a channel for planted instructions, so the reason
+          is a fixed phrase that no deck can change.
         children:
           - DocDownPowerPointRendering-PowerPointPageRenderingExtractor-ReportsSlideFailuresAsNotes
           - DocDownPowerPointRendering-SlideRenderer-DescribesFailures
         tests:
           - PowerPointPageRenderingExtractor_ExtractAsync_TwoSlidesFailForOneReason_ReportsOneNote
-          - DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteNamesFeatureToken
+          - DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteStatesFixedReason
           - PowerPointPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut
           - PowerPointPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes
 

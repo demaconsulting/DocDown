@@ -66,11 +66,11 @@ slide carried text. This package supplies the third layer — the facts only a r
 
 Rendering is always available, so this package never reports a selection-time unavailability. If
 rendering begins and specific slides cannot be rasterized, this package reports one short factual note
-per reason — for example `Slides 4 and 7 could not be rasterized (PptxUnsupportedFeatureException:
-pptx-preset-geometry).` — because it attempted that step and could not complete it, and a reader needs
-to know why the image is missing. The reason is the rasterizer's stable token when it has one, and
-otherwise the fault's type and its message with every quoted span, PDF name, and identifier the document could have
-chosen replaced by an ellipsis, so no document text reaches a note; at most five reasons get notes of their own, and
+per reason — for example `Slides 4 and 7 could not be rasterized: the renderer does not support an element on the
+slide (PptxUnsupportedFeatureException).` — because it attempted that step and could not complete it, and a reader
+needs to know why the image is missing. The reason is a fixed phrase DocDown wrote, chosen by the kind of fault,
+followed by the fault's type name; no message, token, or code the fault carries is ever included, so no document text
+reaches a note; at most five reasons get notes of their own, and
 the slides of any further reason share one closing note. Two further cases are reported the same way: if the deck's
 slides cannot be counted, it reports
 `Slides could not be counted, so no slide images were rendered.` and keeps the delegated content; and if
@@ -143,7 +143,8 @@ machine-enforced by a reflection test over the package's exported types.
   against its produced `.nupkg` file, not merely its build output.
 - **Per-slide fault isolation.** Each slide is rasterized independently. An unsupported slide feature
   or an out-of-memory at a high DPI is caught per slide and grouped by its reason; after the loop one
-  plain note per reason, such as `Slide 3 could not be rasterized (reason).`, names the slides (at most
+  plain note per reason, such as `Slide 3 could not be rasterized: the renderer failed (InvalidOperationException).`,
+  names the slides (at most
   20, then the number of further slides), for at most five reasons, and one closing note such as `Slides 6 and 7 could
   not be rasterized for 2 more reasons.` names the slides of every further reason; the run continues with the
   remaining slides. No render
@@ -157,13 +158,13 @@ machine-enforced by a reflection test over the package's exported types.
   a failure. CanvasNet already refuses to open a document whose slide size is zero, so such a document is reported
   through the count-failure note.
 - **No document text in a failure reason.** CanvasNet.Pptx quotes or names document-derived values in its
-  messages (a preset name, a graphic-frame URI, an attribute value, a relationship id, a part path), and notes are
-  read by a model through `summary.txt`. A reason is therefore the rasterizer's stable token where one exists, checked
-  to be a short lower-case identifier; otherwise it is the fault's type and its message cut to the
-  first line, with every quoted span replaced by an ellipsis (an unclosed quote removes the rest; an apostrophe inside
-  a word, as in `shape's`, is not a quote), characters outside printable ASCII turned into spaces, every word that is
-  not plain wording (a name starting with `/`, or an identifier such as `rId7` or `ABCDEF+Helvetica`) replaced by an
-  ellipsis, and the length capped at 100 characters (see *PdfPageRenderingExtractor Design* for the shared rules).
+  messages (a preset name, a graphic-frame URI, an attribute value, a relationship id, a part path), its feature tokens
+  and codes can repeat them too, and notes are read by a model through `summary.txt`. Plain lower-case words a deck
+  planted look exactly like the rasterizer's own wording, so no filter over that text can be trusted. A reason is
+  therefore built only from a fixed DocDown-authored phrase chosen by the fault's exception type and the type's name,
+  as in `the renderer does not support a chart on the slide (ChartUnsupportedFeatureException)`; a fault of a type with
+  no phrase reads `the renderer failed ({ExceptionTypeName})` (see *PdfPageRenderingExtractor Design* for the shared
+  order and phrases, and *SlideRenderer Design* for the phrases specific to CanvasNet.Pptx).
 - **Nested group shapes cost one slide, never the process.** The rasterizer reads the original deck, not the
   copy the Office package guard prepares for the managed reader, and walks the group shapes of each slide's shape
   tree. CanvasNet.Pptx bounds that walk itself and refuses a slide nested too deeply with an exception, which the
@@ -197,7 +198,7 @@ machine-enforced by a reflection test over the package's exported types.
    renderer was available, but no pages were produced.` Otherwise, for each selected slide it renders a
    PNG through `SlideRenderer` and writes it through the sink, named by its slide number. A per-slide
    fault is grouped by its reason and the run continues; after the loop each reason becomes one note,
-   `Slides N and M could not be rasterized (reason).`, for at most five reasons, with one closing note for the slides
+   `Slides N and M could not be rasterized: reason.`, for at most five reasons, with one closing note for the slides
    of any further reasons, and the slides rendered below the requested DPI to fit
    the 8,192-pixel image limit become one inventory count, `slides rendered at reduced resolution`.
 5. It returns `Produced` after the attempted slide loop completes.

@@ -217,5 +217,6 @@ Evidence for `DocDownExcel-Markdown-ExcelContentEmitter-ReportsPackageNotes`.
 **Test**: `ExcelContentEmitter_EmitAsync_CellValuesNotExtracted_ReportsOneNote`
 
 Proves a workbook model whose `CellValuesNotExtracted` is 11,985 reports exactly one note, stating the count and
-both limits: 16,000,000 characters of cell text and 1,048,576 shared strings. Evidence for
+all three limits: 16,000,000 characters of cell text, 16,000,000 characters of shared-string text, and 1,048,576
+shared strings, because values can be left out when the shared-string table reaches its text limit first. Evidence for
 `DocDownExcel-Markdown-ExcelContentEmitter-ReportsTextBudgetNote`.

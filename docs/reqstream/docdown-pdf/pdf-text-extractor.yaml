@@ -319,7 +319,9 @@ sections:
               visible); and whose decoded luma, averaged over the cells of a grid of at most 256 cells a side
               (each cell the mean of every pixel it covers), is not near-uniform (a standard deviation of at
               least 8 of 255 levels, and at least 1 percent of the cells more than 32 levels from the most
-              common cell luma); an image that cannot be decoded shall not qualify.
+              common cell luma); an image that cannot be decoded, or that has more than 8,192 by 8,192
+              pixels or more than 64 MiB of raw samples, which shall be refused from its dictionary before
+              any of its data is decompressed, shall not qualify.
             justification: |
               Hidden text is kept on a scan-shaped page only because a scan's OCR layer is drawn invisibly
               over, or plainly under, the scanned image, so the exception is safe only when the image is
@@ -336,6 +338,9 @@ sections:
               pass point sampling while rendering blank; averaging dilutes each dot into near-paper while a
               page with text keeps its spread, and every pixel counts at a cost bounded by the grid. A page
               image that cannot be judged is not trusted: losing a scan's OCR layer is the safe failure.
+              The decode budget is checked before decompressing, so a small, highly compressed stream
+              cannot make the check inflate a huge image; a 600 dpi scan of a Letter, A4, or Legal page
+              fits within it.
             children:
               - DocDown-OTS-PdfKitCore-ImagePaintState
               - DocDown-OTS-CanvasNetPdf-ImageDecoding

@@ -144,11 +144,11 @@ public class PageRendererTests
     }
 
     /// <summary>
-    ///     Proves an unsupported drawing feature is described by its stable token rather than by its
-    ///     message.
+    ///     Proves an unsupported drawing feature is described by the fixed phrase for its exception
+    ///     type, never by its message or feature token.
     /// </summary>
     [Fact]
-    public void PageRenderer_DescribeFailure_UnsupportedFeature_UsesFeatureToken()
+    public void PageRenderer_DescribeFailure_UnsupportedFeature_UsesFixedPhrase()
     {
         // Arrange: CanvasNet.Vsdx's unsupported-feature exception, whose message quotes a document value
         var exception = new VsdxUnsupportedFeatureException("vsdx-group-recursion", "Group 'Sheet.7' nests too deeply.");
@@ -156,23 +156,23 @@ public class PageRendererTests
         // Act
         var description = PageRenderer.DescribeFailure(exception);
 
-        // Assert: the exception type and the stable token, and none of the message
-        Assert.Equal("VsdxUnsupportedFeatureException: vsdx-group-recursion", description);
+        // Assert: the fixed phrase and the exception type, and neither the message nor the token
+        Assert.Equal("the renderer does not support an element on the page (VsdxUnsupportedFeatureException)", description);
     }
 
     /// <summary>
-    ///     Proves a fault that carries no CanvasNet token is left to the pipeline's generic reason.
+    ///     Proves a fault of a type this renderer does not own is left to the pipeline's shared and generic reasons.
     /// </summary>
     [Fact]
-    public void PageRenderer_DescribeFailure_ExceptionWithoutToken_ReturnsNull()
+    public void PageRenderer_DescribeFailure_ExceptionOfOtherType_ReturnsNull()
     {
-        // Arrange: an ordinary fault with a message but no stable token
+        // Arrange: an ordinary fault with a message
         var exception = new InvalidDataException("Unexpected end of stream.");
 
         // Act
         var description = PageRenderer.DescribeFailure(exception);
 
-        // Assert: no description, so the pipeline falls back to the type and sanitized message
+        // Assert: no description, so the pipeline chooses the reason
         Assert.Null(description);
     }
 

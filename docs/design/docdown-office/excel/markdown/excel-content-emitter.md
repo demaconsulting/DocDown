@@ -55,7 +55,9 @@ its explanatory note.
   when the chart part could not be read.
 - **`BuildTextLimitNote`** (private) — builds the one-sentence note for the workbook, for example "11,985 cell values
   were not extracted because the workbook's text exceeds what DocDown reads from one workbook (16,000,000 characters
-  of cell text or 1,048,576 shared strings)." It names both limits, because either can be the one reached, and takes
+  of cell text, 16,000,000 characters of shared-string text, or 1,048,576 shared strings)." It names all three limits,
+  because any of them can be the one reached (a value is left out when the shared-string table stops loading at its
+  own text limit before the cell text reaches its budget), and takes
   their values from `ExcelOpenXmlReader.MaxWorkbookTextCharacters` and `ExcelOpenXmlReader.MaxSharedStringItems`
   so the note cannot drift from the limits applied.
 

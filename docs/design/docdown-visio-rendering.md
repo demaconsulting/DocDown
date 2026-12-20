@@ -66,10 +66,11 @@ drawing carries. This package supplies the third layer — the facts only a rast
 
 Rendering is always available, so this package never reports a selection-time unavailability. If rendering begins and
 specific pages cannot be rasterized, this package reports one short factual note per reason — of the form
-`Pages 2 and 5 could not be rasterized (reason).` — because it attempted that step and could not complete it, and a
-reader needs to know why the image is missing. The reason is the rasterizer's stable token when it has one, and
-otherwise the fault's type and its message with every quoted span, PDF name, and identifier the document could have
-chosen replaced by an ellipsis, so no document text reaches a note; at most five reasons get notes of their own, and
+`Pages 2 and 5 could not be rasterized: reason.` — because it attempted that step and could not complete it, and a
+reader needs to know why the image is missing. The reason is a fixed phrase DocDown wrote, chosen by the kind of fault,
+followed by the fault's type name, such as `the renderer failed (InvalidOperationException)`; no message, token, or
+code the fault carries is ever included, so no document text reaches a note; at most five reasons get notes of their
+own, and
 the pages of any further reason share one closing note. The note
 stays limited to that extraction fact itself.
 
@@ -131,7 +132,8 @@ machine-enforced by a reflection test over the package's exported types.
   against its produced `.nupkg` file, not merely its build output.
 - **Per-page fault isolation.** Each page is rasterized independently. An unsupported page feature
   or an out-of-memory at a high DPI is caught per page and grouped by its reason; after the loop one
-  plain note per reason, such as `Page 3 could not be rasterized (reason).`, names the pages (at most
+  plain note per reason, such as `Page 3 could not be rasterized: the renderer failed (InvalidOperationException).`,
+  names the pages (at most
   20, then the number of further pages), for at most five reasons, and one closing note such as `Pages 6 and 7 could
   not be rasterized for 2 more reasons.` names the pages of every further reason; the run continues with the
   remaining pages. No render
@@ -145,13 +147,13 @@ machine-enforced by a reflection test over the package's exported types.
   failure. CanvasNet already refuses to open a document whose declared page size is zero, so such a document is reported
   through the count-failure note.
 - **No document text in a failure reason.** A rasterizer message may quote or name document-derived values (an
-  attribute value, a relationship id, a part path), and notes are read by a model through `summary.txt`. A reason is
-  therefore the rasterizer's stable token where one exists, checked to be a short lower-case identifier; otherwise it
-  is the fault's type and its message cut to the first line, with every quoted span replaced by an ellipsis (an
-  unclosed quote removes the rest; an apostrophe inside a word, as in `shape's`, is not a quote), characters outside
-  printable ASCII turned into spaces, every word that is not plain wording (a name starting with `/`, or an identifier
-  such as `rId7` or `ABCDEF+Helvetica`) replaced by an ellipsis, and the length capped at 100 characters (see
-  *PdfPageRenderingExtractor Design* for the shared rules).
+  attribute value, a relationship id, a part path), its feature tokens and codes can repeat them too (an arrowhead
+  number such as `vsdx-arrowhead-13`, a resource name), and notes are read by a model through `summary.txt`. Plain
+  lower-case words a drawing planted look exactly like the rasterizer's own wording, so no filter over that text can be
+  trusted. A reason is therefore built only from a fixed DocDown-authored phrase chosen by the fault's exception type
+  and the type's name, as in `the renderer does not support an element on the page (VsdxUnsupportedFeatureException)`;
+  a fault of a type with no phrase reads `the renderer failed ({ExceptionTypeName})` (see
+  *PdfPageRenderingExtractor Design* for the shared order and phrases).
 - **Nested group shapes cost one page, never the process.** The rasterizer walks the group shapes of the
   original drawing. CanvasNet.Vsdx bounds that walk itself and refuses a page nested too deeply with an exception,
   which the per-page isolation reports as a could-not-be-rasterized note, so a page nested thousands of levels deep
@@ -180,7 +182,7 @@ machine-enforced by a reflection test over the package's exported types.
 4. It selects the pages to render, honoring any requested range, and for each renders a PNG through
    `PageRenderer` and writes it through the sink, named by its page number. A per-page fault
    is grouped by its reason and the run continues; after the loop each reason becomes one note,
-   `Pages N and M could not be rasterized (reason).`, for at most five reasons, with one closing note for the pages
+   `Pages N and M could not be rasterized: reason.`, for at most five reasons, with one closing note for the pages
    of any further reasons, and the pages rendered below the requested DPI to fit
    the 8,192-pixel image limit become one inventory count, `pages rendered at reduced resolution`.
 5. It returns `Produced` after the attempted page loop completes.

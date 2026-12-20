@@ -32,11 +32,11 @@ In `DemaConsulting.DocDown.Pdf`:
   — decodes one image `PdfKit.Core` listed into a PNG, or returns a faithful JPEG's own bytes; called by
   `PdfImageExtractor` for every image it does not export losslessly, and by `PdfTextExtractor` for a candidate
   scanned-page image whose samples are not plain 8-bit gray or RGB, to judge whether it shows a page's content
-- `PdfImageDecodeOptions` (`AllowJpegPassthrough`, `ApplyMasks`, `MaxPixels`) and `PdfImageDecodeResult`
-  (`Status`, `Data`, `MediaType`, `Width`, `Height`, `ReasonCode`, `Reason`), with `PdfImageDecodeStatus.Passthrough`
-  telling `PdfTextExtractor` that the data is a JPEG rather than a PNG. `PdfTextExtractor` decodes with JPEG
-  passthrough allowed, masks not applied (an image with a mask never reaches the decode), and the default pixel
-  budget, and reads only `Status` and `Data`; an image without data does not qualify as a scan
+- `PdfImageDecodeOptions` (`AllowJpegPassthrough`, `ApplyMasks`, `MaxPixels`) and `PdfImageDecodeResult` (`Status`,
+  `Data`, `MediaType`, `Width`, `Height`, `ReasonCode`, `Reason`), with `PdfImageDecodeStatus.Passthrough` telling
+  `PdfTextExtractor` that the data is a JPEG rather than a PNG. `PdfTextExtractor` decodes with JPEG passthrough
+  allowed, masks not applied (an image with a mask never reaches the decode), and an explicit pixel budget equal to the
+  default (8,192 by 8,192), and reads only `Status` and `Data`; an image without data does not qualify as a scan
 
 No other `CanvasNet.Pdf` surface is used, and no type from it is named anywhere outside `PageRenderer.cs`,
 `PdfImageExtractor.cs`, and `PdfTextExtractor.cs`.

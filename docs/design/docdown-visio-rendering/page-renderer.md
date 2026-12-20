@@ -34,13 +34,14 @@ opens its own `VsdxDocument`, renders into its own `Surface`, and disposes both 
   `PageCount`. Rejects a null document up front. Kept here rather than in the caller so this type
   stays the package's single rasterization seam: the count comes from the same component that will
   rasterize the pages.
-- **`DescribeFailure(Exception exception)`** — describes a fault `Render` threw by the stable token CanvasNet
-  attaches to it: `VsdxUnsupportedFeatureException.Feature` (an unsupported drawing construct, thrown only
-  when a caller opts in to strict rendering, which this unit does not), `UnsupportedImageFeatureException.Feature`
-  (an image feature the codecs do not decode), or `ImageSourceRefusedException.Code` (a refused image link),
-  anywhere in the exception chain, outermost first. Returns `{ExceptionTypeName}: {token}`, or `null` when no
-  exception carries a token that is a short lower-case identifier; the shared pipeline then uses its
-  sanitized-message fallback. The chain walk and token check are the shared pipeline's `DescribeStableToken`.
+- **`DescribeFailure(Exception exception)`** — describes a fault `Render` threw by a fixed phrase for the rasterizer's
+  own exception type, anywhere in the exception chain, outermost first: `VsdxUnsupportedFeatureException` (an
+  unsupported drawing construct, thrown only when a caller opts in to strict rendering, which this unit does not)
+  reads `the renderer does not support an element on the page`. Returns `{phrase} ({ExceptionTypeName})`, such as
+  `the renderer does not support an element on the page (VsdxUnsupportedFeatureException)`, or `null` for any other
+  type, including CanvasNet's shared image exceptions, which the shared pipeline describes itself. No message,
+  `Feature` token, or code the exception carries is ever read, because each can repeat a value the drawing chose (for
+  example the arrowhead number in `vsdx-arrowhead-13`). The chain walk is the shared pipeline's `DescribeByType`.
 
 ### Error Handling
 
@@ -52,14 +53,13 @@ stack (see *CanvasNet.Vsdx*), so a pathological page fails as an exception for t
 ### Dependencies
 
 - **CanvasNet.Vsdx** (OTS) — `VsdxDocument.Open`, `PageCount`, and `Render`, which rasterize the page into a `Surface`,
-  `GetPageSize`, used to fit the DPI, and `VsdxUnsupportedFeatureException.Feature`. See *CanvasNet.Vsdx* under the OTS
-  integration design.
-- **CanvasNet** (OTS) — `PngCodec.Save`, which encodes the rendered `Surface` to PNG bytes, and the
-  `UnsupportedImageFeatureException.Feature` and `ImageSourceRefusedException.Code` tokens, and
+  `GetPageSize`, used to fit the DPI, and the `VsdxUnsupportedFeatureException` type. See *CanvasNet.Vsdx* under the
+  OTS integration design.
+- **CanvasNet** (OTS) — `PngCodec.Save`, which encodes the rendered `Surface` to PNG bytes, and
   `Surface.MaxDimension`, the surface limit the DPI is fitted to. See
   *CanvasNet* under the OTS integration design.
 - **PageRenderingPipeline** (linked source, `src/Shared/PageRendering/PageRenderingPipeline.cs`) —
-  `DescribeStableToken`, the shared exception-chain walk and token check `DescribeFailure` delegates to, and
+  `DescribeByType`, the shared exception-chain walk `DescribeFailure` delegates to, and
   `FitDpi` and `RenderedPage`, which `Render` uses to fit the DPI. See
   *PdfPageRenderingExtractor Design*, which describes the pipeline.
 - **System.Numerics.Tensors** (OTS, transitive) — used internally by CanvasNet's pixel processing and

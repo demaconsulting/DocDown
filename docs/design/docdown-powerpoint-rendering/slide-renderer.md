@@ -35,15 +35,16 @@ opens its own `PptxDocument`, renders into its own `Surface`, and disposes both 
   values cached in its chart part, through CanvasNet.Charts.
 - **`GetSlideCount(byte[] pptx)`** — opens a `PptxDocument` over the supplied bytes and returns its
   `SlideCount`. Rejects a null document up front.
-- **`DescribeFailure(Exception exception)`** — describes a fault `Render` threw by the stable token CanvasNet
-  attaches to it: `PptxUnsupportedFeatureException.Feature` (an unsupported slide construct, for example
-  `pptx-preset-geometry`), `ChartUnsupportedFeatureException.Feature` (an unsupported chart),
-  `UnsupportedImageFeatureException.Feature` (an image feature the codecs do not decode), or
-  `ImageSourceRefusedException.Code` (a refused image link), anywhere in the exception chain, outermost first.
-  Returns `{ExceptionTypeName}: {token}`, or `null` when no exception carries a token that is a short
-  lower-case identifier; the shared pipeline then uses its sanitized-message fallback. CanvasNet.Pptx's
-  messages quote document values (a preset name, a graphic-frame URI), which is why the token is preferred.
-  The chain walk and token check are the shared pipeline's `DescribeStableToken`.
+- **`DescribeFailure(Exception exception)`** — describes a fault `Render` threw by a fixed phrase for one of the
+  rasterizer's own exception types, anywhere in the exception chain, outermost first:
+  `PptxUnsupportedFeatureException` (an unsupported slide construct) reads `the renderer does not support an element
+  on the slide`, and `ChartUnsupportedFeatureException` (an unsupported chart) reads `the renderer does not support a
+  chart on the slide`. Returns `{phrase} ({ExceptionTypeName})`, such as
+  `the renderer does not support an element on the slide (PptxUnsupportedFeatureException)`, or `null` for any other
+  type, including CanvasNet's shared image exceptions, which the shared pipeline describes itself. No message,
+  `Feature` token, or code the exception carries is ever read: CanvasNet.Pptx's messages quote document values (a
+  preset name, a graphic-frame URI), and a token can repeat them too. The chain walk is the shared pipeline's
+  `DescribeByType`.
 
 ### Error Handling
 
@@ -55,20 +56,19 @@ the stack (see *CanvasNet.Pptx*), so a pathological slide fails as an exception 
 ### Dependencies
 
 - **CanvasNet.Pptx** (OTS) — `PptxDocument.Open`, `SlideCount`, and `Render`, which rasterize the slide into a
-  `Surface`, `SlideSize`, used to fit the DPI, and `PptxUnsupportedFeatureException.Feature`. See *CanvasNet.Pptx* under
-  the OTS integration design.
+  `Surface`, `SlideSize`, used to fit the DPI, and the `PptxUnsupportedFeatureException` type. See *CanvasNet.Pptx*
+  under the OTS integration design.
 - **CanvasNet.Charts** (OTS) — used internally by CanvasNet.Pptx to draw a slide's native charts from
-  their cached data; this unit names only its `ChartUnsupportedFeatureException`, whose `Feature` token
-  describes a chart the rasterizer refused. See *CanvasNet.Charts* under the OTS integration design.
+  their cached data; this unit names only its `ChartUnsupportedFeatureException` type, which identifies a chart the
+  rasterizer refused. See *CanvasNet.Charts* under the OTS integration design.
 - **CanvasNet.Svg** (OTS) — used internally by CanvasNet.Pptx to draw a picture's SVG, in preference
   to its raster fallback; this unit references it only so the dependency resolves, and names no type
   from it. See *CanvasNet.Svg* under the OTS integration design.
-- **CanvasNet** (OTS) — `PngCodec.Save`, which encodes the rendered `Surface` to PNG bytes, and the
-  `UnsupportedImageFeatureException.Feature` and `ImageSourceRefusedException.Code` tokens, and
+- **CanvasNet** (OTS) — `PngCodec.Save`, which encodes the rendered `Surface` to PNG bytes, and
   `Surface.MaxDimension`, the surface limit the DPI is fitted to. See
   *CanvasNet* under the OTS integration design.
 - **PageRenderingPipeline** (linked source, `src/Shared/PageRendering/PageRenderingPipeline.cs`) —
-  `DescribeStableToken`, the shared exception-chain walk and token check `DescribeFailure` delegates to, and
+  `DescribeByType`, the shared exception-chain walk `DescribeFailure` delegates to, and
   `FitDpi` and `RenderedPage`, which `Render` uses to fit the DPI. See
   *PdfPageRenderingExtractor Design*, which describes the pipeline.
 - **System.Numerics.Tensors** (OTS, transitive) — used internally by CanvasNet's pixel processing and

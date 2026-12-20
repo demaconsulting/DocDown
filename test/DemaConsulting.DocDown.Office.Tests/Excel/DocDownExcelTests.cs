@@ -315,7 +315,7 @@ public class DocDownExcelTests
         var note = Assert.Single(result.Notes);
         Assert.Equal(
             "85 cell values were not extracted because the workbook's text exceeds what DocDown reads from one "
-            + "workbook (16,000,000 characters of cell text or 1,048,576 shared strings).",
+            + "workbook (16,000,000 characters of cell text, 16,000,000 characters of shared-string text, or 1,048,576 shared strings).",
             note.Message);
         var sheetText = string.Concat(
             Directory.GetFiles(Path.Join(scratch, "parts"), "*.md").Select(File.ReadAllText));

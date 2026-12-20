@@ -52,10 +52,12 @@ when they ship from the same maintainer in lockstep.
   (8,192 pixels); the three page-rendering packages' renderers fit each page's or slide's DPI to it before
   rendering, so a large page is rendered at reduced resolution instead of failing, and the shared page-rendering
   pipeline names the same constant (rather than restating its value) in the reduced-resolution inventory detail
-- `DemaConsulting.CanvasNet.Codecs.UnsupportedImageFeatureException.Feature` and
-  `DemaConsulting.CanvasNet.ImageSources.ImageSourceRefusedException.Code` — short, stable tokens the three
-  page-rendering packages' renderers name as the reason a page or slide could not be rasterized, in place of a
-  message that may quote document values
+- `DemaConsulting.CanvasNet.Codecs.UnsupportedImageFeatureException` and
+  `DemaConsulting.CanvasNet.ImageSources.ImageSourceRefusedException`, together with
+  `ImageSourceBudgetException` and `DemaConsulting.CanvasNet.Packaging.OpcFormatException` — exception types the
+  shared page-rendering pipeline recognizes by type alone and maps to fixed DocDown-authored reasons (for example
+  `the renderer does not support an image on the page`) when a page or slide could not be rasterized. The exceptions'
+  `Feature` and `Code` tokens and their messages are never read, because they can repeat values the document chose
 - `DemaConsulting.CanvasNet.Codecs.PngCodec.Load(Stream)` and `JpegCodec.Load(Stream)` — decode, in
   `DemaConsulting.DocDown.Pdf`'s `PdfTextExtractor`, the PNG or passed-through JPEG `CanvasNet.Pdf`'s decoder returns
   for a candidate scanned-page image to a `Surface`, refusing a malformed file with an `InvalidDataException`, after

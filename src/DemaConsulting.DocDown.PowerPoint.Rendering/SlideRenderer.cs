@@ -1,7 +1,6 @@
 using DemaConsulting.CanvasNet.Canvas;
 using DemaConsulting.CanvasNet.Charts.OpenXml;
 using DemaConsulting.CanvasNet.Codecs;
-using DemaConsulting.CanvasNet.ImageSources;
 using DemaConsulting.CanvasNet.Pptx;
 using DemaConsulting.DocDown.Rendering.Shared;
 
@@ -86,32 +85,30 @@ internal static class SlideRenderer
     }
 
     /// <summary>
-    ///     Describes a rasterization fault by the stable token CanvasNet attaches to it, when it has one.
+    ///     Describes a rasterization fault by a fixed reason for the slide renderer's own exception types.
     /// </summary>
     /// <param name="exception">The fault <see cref="Render"/> threw. Must not be null.</param>
     /// <returns>
-    ///     <c>{ExceptionTypeName}: {token}</c> for an unsupported slide feature
-    ///     (<c>PptxUnsupportedFeatureException.Feature</c>, for example <c>pptx-preset-geometry</c>),
-    ///     an unsupported chart (<c>ChartUnsupportedFeatureException.Feature</c>), an unsupported image
-    ///     feature (<c>UnsupportedImageFeatureException.Feature</c>), or a refused image source
-    ///     (<c>ImageSourceRefusedException.Code</c>) anywhere in the exception chain; otherwise
-    ///     <see langword="null"/>.
+    ///     <c>{phrase} ({ExceptionTypeName})</c> for an unsupported slide feature
+    ///     (<c>PptxUnsupportedFeatureException</c>), such as <c>the renderer does not support an element
+    ///     on the slide (PptxUnsupportedFeatureException)</c>, or an unsupported chart
+    ///     (<c>ChartUnsupportedFeatureException</c>) anywhere in the exception chain; otherwise
+    ///     <see langword="null"/>, which selects the pipeline's shared reasons and then its generic one.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="exception"/> is null.</exception>
     /// <remarks>
-    ///     Lives here because this unit is the package's only CanvasNet seam, so it alone knows which
-    ///     CanvasNet exception types carry a stable, machine-matchable token. A token names the cause
-    ///     exactly and never carries document text, whereas CanvasNet.Pptx's messages quote document
-    ///     values such as a preset name. For every other fault this returns <see langword="null"/> and
-    ///     the pipeline falls back to the exception type and a sanitized message. Pure and thread-safe.
+    ///     Lives here because this unit is the package's only CanvasNet.Pptx seam, so it alone knows its
+    ///     exception types. Each phrase is fixed DocDown wording chosen by the exception's type (see
+    ///     <see cref="PageRenderingPipeline.DescribeByType"/>); neither the message nor the feature token
+    ///     is used, because CanvasNet.Pptx's messages quote document values such as a preset name, and a
+    ///     token may embed one too. CanvasNet's shared image exceptions are described by the pipeline.
+    ///     Pure and thread-safe.
     /// </remarks>
     public static string? DescribeFailure(Exception exception) =>
-        PageRenderingPipeline.DescribeStableToken(exception, static candidate => candidate switch
+        PageRenderingPipeline.DescribeByType(exception, static candidate => candidate switch
         {
-            PptxUnsupportedFeatureException slide => slide.Feature,
-            ChartUnsupportedFeatureException chart => chart.Feature,
-            UnsupportedImageFeatureException image => image.Feature,
-            ImageSourceRefusedException refused => refused.Code,
+            PptxUnsupportedFeatureException => "the renderer does not support an element on the slide",
+            ChartUnsupportedFeatureException => "the renderer does not support a chart on the slide",
             _ => null
         });
 

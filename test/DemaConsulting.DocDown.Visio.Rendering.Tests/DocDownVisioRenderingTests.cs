@@ -336,7 +336,7 @@ public class DocDownVisioRenderingTests
         Assert.Empty(result.PagePaths);
         Assert.Contains(
             result.Notes,
-            note => note.Message.StartsWith("Page 1 could not be rasterized (InvalidDataException: ", StringComparison.Ordinal));
+            note => note.Message.StartsWith("Page 1 could not be rasterized: the renderer ", StringComparison.Ordinal));
         var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
         Assert.Contains("Inlet Tank", content, StringComparison.Ordinal);
         ContractAssert.LayoutPresent(scratch);
