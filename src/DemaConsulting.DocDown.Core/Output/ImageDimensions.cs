@@ -52,7 +52,17 @@ public static class ImageDimensions
             return true;
         }
 
-        return TryReadBmp(span, out width, out height);
+        if (TryReadBmp(span, out width, out height))
+        {
+            return true;
+        }
+
+        // A reader that recognized its signature but found a non-positive dimension leaves the other dimension it
+        // read in the out values; the documented contract is zero for both on failure, so a caller can never
+        // mistake a partial header value for a recorded size
+        width = 0;
+        height = 0;
+        return false;
     }
 
     /// <summary>

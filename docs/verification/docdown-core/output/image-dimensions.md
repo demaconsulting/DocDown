@@ -21,8 +21,8 @@ the unit is a pure function with no collaborators.
 
 Per IEC 62304 §5.5.2, an `ImageDimensions` unit test run passes when the width and height are read from PNG,
 JPEG, GIF, and BMP headers; when a BMP height stored as a negative number is read as its absolute value; and
-when a BMP whose height is `int.MinValue`, a non-raster payload, and a truncated payload are each reported as
-unknown with `false` and without an exception.
+when a BMP whose height is `int.MinValue`, a BMP whose width is zero, a non-raster payload, and a truncated
+payload are each reported as unknown with `false`, both dimensions zero, and without an exception.
 
 #### Test Scenarios
 
@@ -44,8 +44,10 @@ Evidence for `DocDownCore-Output-ImageDimensions-ReadsHeaders`.
 ##### Hostile or unknown input is reported unknown
 
 **Tests**: `ImageDimensions_TryRead_BmpMinValueHeight_ReturnsFalseWithoutThrowing`,
-`ImageDimensions_TryRead_NonRaster_ReturnsFalse`, `ImageDimensions_TryRead_Truncated_ReturnsFalse`
+`ImageDimensions_TryRead_BmpZeroWidth_ReturnsFalseWithZeroSize`, `ImageDimensions_TryRead_NonRaster_ReturnsFalse`,
+`ImageDimensions_TryRead_Truncated_ReturnsFalse`
 
-Proves a minimum-integer BMP height returns `false` without an overflow exception, an EMF-like payload returns
-`false` with both values zero, and a truncated PNG signature returns `false`. Evidence for
-`DocDownCore-Output-ImageDimensions-ReadsHeaders`.
+Proves a minimum-integer BMP height returns `false` with both values zero and without an overflow exception, a BMP
+with a zero width and a height of -2 (the fuzz regression) returns `false` with both values zero rather than the
+height it read, an EMF-like payload returns `false` with both values zero, and a truncated PNG signature returns
+`false`. Evidence for `DocDownCore-Output-ImageDimensions-ReadsHeaders`.

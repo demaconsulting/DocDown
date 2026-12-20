@@ -24,5 +24,6 @@ sections:
                   - ImageDimensions_TryRead_Gif_ReadsWidthAndHeight
                   - ImageDimensions_TryRead_Bmp_ReadsWidthAndAbsoluteHeight
                   - ImageDimensions_TryRead_BmpMinValueHeight_ReturnsFalseWithoutThrowing
+                  - ImageDimensions_TryRead_BmpZeroWidth_ReturnsFalseWithZeroSize
                   - ImageDimensions_TryRead_NonRaster_ReturnsFalse
                   - ImageDimensions_TryRead_Truncated_ReturnsFalse
