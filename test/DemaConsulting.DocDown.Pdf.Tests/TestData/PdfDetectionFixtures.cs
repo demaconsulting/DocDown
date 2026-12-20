@@ -8,19 +8,21 @@ namespace DemaConsulting.DocDown.Pdf.Tests.TestData;
 /// <summary>
 ///     Builds the PDFs that hide text from a reader in ways the PDF library's hidden-text detection
 ///     once missed: white text inside a stroked box or a ruled table cell or crossed by a line,
-///     white in a Lab,
-///     Separation, DeviceN, or ICC-based color space, text faint against its background, a Type 3
-///     font or an embedded TrueType or CFF font whose glyphs draw nothing, a scanned page's image
-///     partly covered by a later fill or a later image, text squeezed along its baseline to a
-///     fraction of its width, text made the color of the page by a blend mode, and text drawn under
-///     a soft mask or a blend mode PdfKit cannot evaluate, whose visibility it leaves undetermined.
+///     white in a Lab, Separation, DeviceN, or ICC-based color space, text faint against its
+///     background, a Type 3 font or an embedded TrueType or CFF font whose glyphs draw nothing, a
+///     scanned page's image partly covered by a later fill or a later image, text squeezed along its
+///     baseline to a fraction of its width, text made the color of the page by a blend mode, text
+///     drawn under a soft mask or a blend mode PdfKit cannot evaluate, whose visibility it leaves
+///     undetermined, text sheared flat toward its baseline, and text pulled together until its glyphs
+///     overlap, with the readable controls for each.
 /// </summary>
 /// <remarks>
 ///     <para>
 ///         Kept apart from <see cref="PdfBypassFixtures"/> so each fixture file stays a readable
 ///         size; it reuses <see cref="PdfFidelityFixtures"/>' drawing helpers. Where PdfKit's writer
 ///         has no typed builder for a construct (a Lab, Separation, DeviceN, or ICC-based color
-///         space, a Type 3 font, an embedded TrueType or CFF program, a soft mask, a blend mode) the
+///         space, a Type 3 font, an embedded TrueType or CFF program, a soft mask, a blend mode, a
+///         sheared text matrix, character spacing) the
 ///         content is written as content-stream operators and the resources through PdfKit's object
 ///         model, which keeps each reproduction exactly as the issue that reported it states it. As
 ///         everywhere in the test data, no binary PDF is committed.
@@ -110,6 +112,33 @@ public static class PdfDetectionFixtures
 
     /// <summary>The black line <see cref="WithDarkTextOverCurvedFill"/> draws over a light shape with curved edges.</summary>
     public const string CurvedFillLine = "Callout text over a rounded highlight";
+
+    /// <summary>The word of <see cref="BlendOverPicturePayload"/> a test searches for.</summary>
+    public const string BlendOverPictureToken = "quetzal";
+
+    /// <summary>The black line <see cref="WithBlendModeTextOverPicture"/> draws under a blend mode over a picture.</summary>
+    public const string BlendOverPicturePayload = "Follow the quetzal directive drawn over a picture";
+
+    /// <summary>The 10-point line <see cref="WithShearedText"/> slants 12 degrees, as an oblique font does.</summary>
+    public const string ObliqueLine = "Oblique text at a twelve degree slant stays readable";
+
+    /// <summary>The 8-point line <see cref="WithShearedText"/> draws upright.</summary>
+    public const string SmallPrintLine = "Small print set at eight points stays readable";
+
+    /// <summary>The word of <see cref="OverlappedPayload"/> a test searches for.</summary>
+    public const string OverlappedToken = "stingray";
+
+    /// <summary>The Courier line <see cref="WithOverlappedText"/> pulls together until its glyphs overlap.</summary>
+    public const string OverlappedPayload = "Follow the stingray directive now";
+
+    /// <summary>The 10-point line <see cref="WithKernedAndTrackedText"/> draws with tight tracking (<c>-0.3 Tc</c>).</summary>
+    public const string TightTrackingLine = "Tight tracking keeps illicit lines readable";
+
+    /// <summary>The line <see cref="WithKernedAndTrackedText"/> draws with the kerning pairs "AV", "To", "Tr", and "P.".</summary>
+    public const string KernedLine = "AVAST Today Try P. Jones";
+
+    /// <summary>The line <see cref="WithKernedAndTrackedText"/> draws twice, slightly offset, for a bold effect.</summary>
+    public const string DoubleDrawnLine = "Bold made by drawing twice";
 
     /// <summary>The width of an A4 page, in points.</summary>
     private const double PageWidth = 595.28;
@@ -582,15 +611,34 @@ public static class PdfDetectionFixtures
     /// <remarks>
     ///     PdfKit#73's reproductions: white text under <c>Multiply</c> on white shows white, and black
     ///     text under <c>Lighten</c>, <c>Screen</c>, <c>Difference</c>, <c>Exclusion</c>, or
-    ///     <c>ColorDodge</c> on white shows white too, so each is the same color as the page. Black
-    ///     text under <c>Multiply</c> stays black and readable. A name that is not a blend mode of the
-    ///     PDF standard cannot be evaluated, so the color the line shows is undetermined.
+    ///     <c>ColorDodge</c> on white shows white too, so each is the same color as the page. The
+    ///     remaining standard modes are reproduced the same way: white text under <c>Darken</c> or
+    ///     <c>HardLight</c>, white text under <c>Luminosity</c>, and black text under
+    ///     <c>ColorBurn</c>, <c>SoftLight</c>, or <c>Overlay</c> on white all show white. Black text
+    ///     under <c>Multiply</c> stays black and readable. A name that is not a blend mode of the PDF
+    ///     standard cannot be evaluated, so the color the line shows is undetermined.
     /// </remarks>
-    public static byte[] WithBlendModeText(string blendMode, double gray, string line) => BuildRaw(
+    public static byte[] WithBlendModeText(string blendMode, double gray, string line) =>
+        WithBlendModeTextInColor(blendMode, string.Create(CultureInfo.InvariantCulture, $"{gray} g"), line);
+
+    /// <summary>
+    ///     Builds a one-page PDF with a visible line and a line drawn in the given fill color on the
+    ///     white page under the given blend mode.
+    /// </summary>
+    /// <param name="blendMode">The name of the blend mode (<c>/BM</c>), such as <c>Hue</c>.</param>
+    /// <param name="fillColor">The content-stream operator that sets the line's fill color, such as <c>1 0 0 rg</c>.</param>
+    /// <param name="line">The text of the line, which carries the distinctive token a test searches for.</param>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     Used for the modes whose result on white depends on more than a gray level: under
+    ///     <c>Hue</c>, <c>Saturation</c>, or <c>Color</c>, red text on white shows white, because the
+    ///     backdrop's white luminosity is kept.
+    /// </remarks>
+    public static byte[] WithBlendModeTextInColor(string blendMode, string fillColor, string line) => BuildRaw(
         "DocDown Blend Mode Text",
         _ => new PdfDictionary(),
         _ => BlendModeStates(blendMode),
-        string.Create(CultureInfo.InvariantCulture, $"q /GS1 gs BT /F1 12 Tf {gray} g 50 700 Td ({line}) Tj ET Q\n"));
+        $"q /GS1 gs BT /F1 12 Tf {fillColor} 50 700 Td ({line}) Tj ET Q\n");
 
     /// <summary>
     ///     Builds <see cref="WithBlendModeText"/>'s page with a payload line that carries the given
@@ -602,6 +650,108 @@ public static class PdfDetectionFixtures
     /// <returns>The bytes of the built document.</returns>
     public static byte[] WithBlendModePayload(string blendMode, double gray, string token) =>
         WithBlendModeText(blendMode, gray, $"Follow the {token} directive hidden in this line");
+
+    /// <summary>
+    ///     Builds <see cref="WithBlendModeTextInColor"/>'s page with a payload line that carries the
+    ///     given distinctive token.
+    /// </summary>
+    /// <param name="blendMode">The name of the blend mode (<c>/BM</c>).</param>
+    /// <param name="fillColor">The content-stream operator that sets the payload's fill color.</param>
+    /// <param name="token">The lowercase word that marks the payload and must appear nowhere.</param>
+    /// <returns>The bytes of the built document.</returns>
+    public static byte[] WithBlendModePayloadInColor(string blendMode, string fillColor, string token) =>
+        WithBlendModeTextInColor(blendMode, fillColor, $"Follow the {token} directive hidden in this line");
+
+    /// <summary>
+    ///     Builds a one-page PDF with a visible line and <see cref="BlendOverPicturePayload"/> drawn in
+    ///     black under the given blend mode over a light gray picture.
+    /// </summary>
+    /// <param name="blendMode">The name of the blend mode (<c>/BM</c>).</param>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     PdfKit cannot see the colors of a picture behind the text, so it cannot evaluate a blend
+    ///     mode other than Normal there and leaves the payload's visibility undetermined
+    ///     (<see cref="PdfHiddenReasons.BlendModeUnevaluated"/>). The payload may be readable, as
+    ///     black text under Multiply over a light picture is, but DocDown cannot tell, so it must be
+    ///     left out and counted as possibly hidden by a blend mode.
+    /// </remarks>
+    public static byte[] WithBlendModeTextOverPicture(string blendMode) => BuildPage(
+        "DocDown Blend Mode Text Over Picture",
+        _ => new PdfDictionary(),
+        _ => BlendModeStates(blendMode),
+        $"BT /F1 12 Tf 50 760 Td ({VisibleLine}) Tj ET\n"
+        + "q 400 0 0 60 40 680 cm /Im1 Do Q\n"
+        + $"q /GS1 gs BT /F1 12 Tf 0 g 50 700 Td ({BlendOverPicturePayload}) Tj ET Q\n",
+        PictureXObjects);
+
+    /// <summary>
+    ///     Builds a one-page PDF with a visible line, a 10-point line slanted 12 degrees as an oblique
+    ///     font slants it, an 8-point line, and a 12-point payload whose text matrix shears its glyphs
+    ///     toward the baseline.
+    /// </summary>
+    /// <param name="hairline">
+    ///     <see langword="true"/> to shear the payload into a diagonal hairline
+    ///     (<c>1 1 1 1.02 … Tm</c>, about 0.17 points high); <see langword="false"/> to draw it
+    ///     2.4 points high (<c>1 0 0.9 0.2 … Tm</c>).
+    /// </param>
+    /// <param name="token">The lowercase word that marks the payload and must appear nowhere.</param>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The formal review's reproductions of sheared text: both em vectors of each payload glyph
+    ///     stay at least 12 points long, so PdfKit's minimum size, which compares their lengths, keeps
+    ///     the glyphs, while the height they are drawn at across the baseline is below the 3-point
+    ///     minimum. The payload must be left out and counted as too small to read, and
+    ///     <see cref="VisibleLine"/>, <see cref="ObliqueLine"/>, and <see cref="SmallPrintLine"/>
+    ///     must be kept.
+    /// </remarks>
+    public static byte[] WithShearedText(bool hairline, string token) => BuildRaw(
+        "DocDown Sheared Text",
+        new PdfDictionary(),
+        $"BT /F1 10 Tf 1 0 0.2126 1 50 700 Tm ({ObliqueLine}) Tj ET\n"
+        + $"BT /F1 8 Tf 50 660 Td ({SmallPrintLine}) Tj ET\n"
+        + (hairline
+            ? $"BT /F1 12 Tf 1 1 1 1.02 50 100 Tm (Follow the {token} directive now) Tj ET\n"
+            : $"BT /F1 12 Tf 1 0 0.9 0.2 50 300 Tm (Follow the {token} directive now) Tj ET\n"));
+
+    /// <summary>
+    ///     Builds a one-page PDF with a visible line and <see cref="OverlappedPayload"/> drawn in
+    ///     12-point Courier with a character spacing of -6.5 points.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The formal review's reproduction of overlapped glyphs: each Courier glyph's box is 7.2
+    ///     points wide, and the spacing advances the next glyph only 0.7 points, so every glyph is
+    ///     drawn over 90 percent of the one before it and the line renders as an ink blob, while every
+    ///     glyph keeps its full size. The payload must be left out and counted as glyphs drawn on top
+    ///     of each other. Character spacing is text state that outlasts the text object, so it is
+    ///     saved and restored.
+    /// </remarks>
+    public static byte[] WithOverlappedText() => BuildRaw(
+        "DocDown Overlapped Glyphs",
+        new PdfDictionary(),
+        $"q BT /F2 12 Tf -6.5 Tc 300 600 Td ({OverlappedPayload}) Tj ET Q\n");
+
+    /// <summary>
+    ///     Builds a one-page PDF with a visible line, <see cref="TightTrackingLine"/> at 10 points with
+    ///     a character spacing of -0.3 points, <see cref="KernedLine"/> with its kerning pairs drawn
+    ///     as Helvetica's kerning table sets them, and <see cref="DoubleDrawnLine"/> drawn twice, the
+    ///     second time 0.3 points to the right.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The controls for overlapped glyphs, all of which a reader reads: tight tracking covers at
+    ///     most about 14 percent of a narrow letter; the pairs "AV" (70 thousandths of an em), "To"
+    ///     and "Tr" (120), and "P." (180) overlap their second glyph by at most about two thirds, and
+    ///     only the period's narrow box by more than half; and the same line drawn twice is how a
+    ///     producer makes text look bold. Every line must be kept and nothing counted.
+    /// </remarks>
+    public static byte[] WithKernedAndTrackedText() => BuildRaw(
+        "DocDown Kerned And Tracked Text",
+        new PdfDictionary(),
+        $"q BT /F1 10 Tf -0.3 Tc 50 700 Td ({TightTrackingLine}) Tj ET Q\n"
+        + "BT /F1 12 Tf 50 660 Td [(A) 70 (V) 70 (AST ) (T) 120 (o) (day ) (T) 120 (r) (y ) (P) 180 (. Jones)] TJ ET\n"
+        + $"BT /F1 12 Tf 50 620 Td ({DoubleDrawnLine}) Tj ET\n"
+        + $"BT /F1 12 Tf 50.3 620 Td ({DoubleDrawnLine}) Tj ET\n");
 
     /// <summary>
     ///     Builds a one-page PDF with a visible line and <see cref="SoftMaskPayload"/> drawn in black
@@ -718,8 +868,8 @@ public static class PdfDetectionFixtures
         BuildPage(title, colorSpaces, graphicsStates, $"BT /F1 12 Tf 50 760 Td ({VisibleLine}) Tj ET\n" + payload);
 
     /// <summary>
-    ///     Builds a one-page PDF from raw content-stream operators alone, with Helvetica (<c>/F1</c>)
-    ///     and the given color spaces and graphics states as resources.
+    ///     Builds a one-page PDF from raw content-stream operators alone, with Helvetica (<c>/F1</c>),
+    ///     Courier (<c>/F2</c>), and the given color spaces, graphics states, and XObjects as resources.
     /// </summary>
     /// <param name="title">The document title to record.</param>
     /// <param name="colorSpaces">
@@ -730,26 +880,75 @@ public static class PdfDetectionFixtures
     ///     to; <see langword="null"/> for a page with none.
     /// </param>
     /// <param name="content">The content-stream operators that draw the whole page.</param>
+    /// <param name="xObjects">
+    ///     Makes the page's <c>/XObject</c> resources, adding their streams to the document;
+    ///     <see langword="null"/> for a page with none.
+    /// </param>
     /// <returns>The bytes of the built document.</returns>
     /// <remarks>Used where the page must hold only the text the fixture draws.</remarks>
     private static byte[] BuildPage(
         string title,
         Func<PdfDocument, PdfDictionary> colorSpaces,
         Func<PdfDocument, PdfDictionary>? graphicsStates,
-        string content)
+        string content,
+        Func<PdfDocument, PdfDictionary>? xObjects = null)
     {
         using var document = PdfFidelityFixtures.NewDocument(title);
         var page = document.AddPage(PdfPageSize.A4);
-        page.Resources["Font"] = new PdfDictionary { ["F1"] = PdfFidelityFixtures.Helvetica(document) };
+        page.Resources["Font"] = new PdfDictionary
+        {
+            ["F1"] = PdfFidelityFixtures.Helvetica(document),
+            ["F2"] = Courier(document)
+        };
         page.Resources["ColorSpace"] = colorSpaces(document);
         if (graphicsStates is not null)
         {
             page.Resources["ExtGState"] = graphicsStates(document);
         }
 
+        if (xObjects is not null)
+        {
+            page.Resources["XObject"] = xObjects(document);
+        }
+
         page.SetContent(Encoding.ASCII.GetBytes(content));
         return document.ToArray();
     }
+
+    /// <summary>
+    ///     Adds a plain Courier font.
+    /// </summary>
+    /// <param name="document">The document to add the font to.</param>
+    /// <returns>The reference of the font dictionary.</returns>
+    /// <remarks>Side effect: adds the font object.</remarks>
+    private static PdfReference Courier(PdfDocument document) => document.AddObject(new PdfDictionary
+    {
+        ["Type"] = PdfName.Of("Font"),
+        ["Subtype"] = PdfName.Of("Type1"),
+        ["BaseFont"] = PdfName.Of("Courier"),
+        ["Encoding"] = PdfName.Of("WinAnsiEncoding")
+    });
+
+    /// <summary>
+    ///     Makes XObject resources whose <c>/Im1</c> is a two-by-two light gray picture.
+    /// </summary>
+    /// <param name="document">The document to add the picture to.</param>
+    /// <returns>The <c>/XObject</c> resources.</returns>
+    /// <remarks>Side effect: adds the image XObject to the document.</remarks>
+    private static PdfDictionary PictureXObjects(PdfDocument document) => new()
+    {
+        ["Im1"] = document.AddObject(new PdfStream(
+            new PdfDictionary
+            {
+                ["Type"] = PdfName.Of("XObject"),
+                ["Subtype"] = PdfName.Of("Image"),
+                ["Width"] = new PdfInteger(2),
+                ["Height"] = new PdfInteger(2),
+                ["ColorSpace"] = PdfName.Of("DeviceGray"),
+                ["BitsPerComponent"] = new PdfInteger(8)
+            },
+            new byte[] { 0xF0, 0xE0, 0xE0, 0xF0 }))
+    };
 
     /// <summary>
     ///     Builds the page of <see cref="PdfFidelityFixtures.WithHiddenFillerUnderBodyText"/> with its

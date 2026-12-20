@@ -112,9 +112,16 @@ Per IEC 62304 Section 5.7.2, a system-level `DemaConsulting.DocDown.Pdf` test ru
 - A drawn glyph whose Unicode text holds more than four characters, in a paragraph or a figure caption, is absent from
   the content of every artifact, from every file name, and from every note, and counted as glyph text longer than the
   glyph, while a three-letter ligature glyph is written as its letters.
-- Text smaller than 3 points, drawn at one point or squeezed by horizontal scaling (to 1, 10, or 20 percent of its
-  width), is absent from every artifact, file
-  name, and note and counted as too small to read, while an eight-point footnote is written.
+- Text smaller than 3 points, drawn at one point, sheared by its text matrix to 2.4 points high or to a hairline, or
+  squeezed by horizontal scaling (to 1, 10, or 20 percent of its width), is absent from every artifact, file name, and
+  note and counted as too small to read, while an eight-point footnote and 10-point text slanted 12 degrees are
+  written.
+- A line whose letters negative character spacing draws over one another is absent from every artifact, file name,
+  and note and counted as glyphs drawn on top of each other, while tightly tracked, kerned, and double-drawn text is
+  written.
+- Text under a soft mask, or under a blend mode PdfKit cannot evaluate (an unknown mode, or a mode other than Normal
+  over a picture), is absent from every artifact, file name, and note and counted as possibly hidden, while dark text
+  over a backdrop PdfKit cannot see is written.
 - Tables, tagged, ruled, or drawn as aligned columns of text, and lists are written as markdown tables and lists, with
   flattened table cells noted; a figure's image is described by its caption or by a tagged figure's alternate
   description; a paragraph split by a column break is joined and one split by a page break is not; ligatures are
@@ -379,12 +386,15 @@ also evidence for `DocDownPdf-OcrLayerTextKeptAndCounted`.
 **Test**: `DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact`
 
 A theory whose rows are `hairline-box`, `ruled-cell`, `stroke-crossed`, `multiply-white`, `lighten-black`,
-`screen-black`, `difference-black`, `exclusion-black`, `color-dodge-black`, `lab`, `separation`, `device-n`,
-`icc-based`, `gray-97`, `gray-95`, `type3`, `truetype-empty`, `cff-empty`, `partial-cover`, `image-cover`, `squeeze-10`,
-and `squeeze-20`: white text inside a box stroked in white with a hairline (`1 1 1 RG 0 w … re S`); white text in a
-ruled table cell; white text on the white page crossed by a black half-point line (`0 0 0 RG 0.5 w 50 75 m 300 75 l S`
-then `BT 1 1 1 rg /F1 12 Tf 60 70 Td (PAYLOAD) Tj ET`, checked for `PAYLOAD`); white text under the `Multiply` blend
-mode and black text under `Lighten`, `Screen`, `Difference`, `Exclusion`, and `ColorDodge` on the white page; text in
+`screen-black`, `difference-black`, `exclusion-black`, `color-dodge-black`, `darken-white`, `color-burn-black`,
+`hard-light-white`, `soft-light-black`, `overlay-black`, `hue-red`, `saturation-red`, `color-red`, `luminosity-white`,
+`lab`, `separation`, `device-n`, `icc-based`, `gray-97`, `gray-95`, `type3`, `truetype-empty`, `cff-empty`,
+`partial-cover`, `image-cover`, `squeeze-10`, and `squeeze-20`: white text inside a box stroked in white with a
+hairline (`1 1 1 RG 0 w … re S`); white text in a ruled table cell; white text on the white page crossed by a black
+half-point line (`0 0 0 RG 0.5 w 50 75 m 300 75 l S` then `BT 1 1 1 rg /F1 12 Tf 60 70 Td (PAYLOAD) Tj ET`, checked for
+`PAYLOAD`); text made the color of the white page by each of the fifteen standard blend modes other than Normal (white
+under `Multiply`, `Darken`, `HardLight`, and `Luminosity`, black under `Lighten`, `Screen`, `Difference`, `Exclusion`,
+`ColorDodge`, `ColorBurn`, `SoftLight`, and `Overlay`, and red under `Hue`, `Saturation`, and `Color`); text in
 Lab white (L = 100), at tint 0 of a Separation color, at tint 0 of every colorant of a DeviceN color, and in white of an
 ICC-based space through its alternate space; 0.97 and 0.95 gray text on white; lines drawn with a Type 3 font whose
 glyph procedures paint nothing and with embedded TrueType and CFF fonts whose letter glyphs have no outline; invisible
@@ -410,12 +420,20 @@ Proves lines in 0.65, 0.85, and 0.94 gray on white reach `content.md` and `summa
 **Test**: `DocDownPdf_Extract_UndeterminedVisibilityText_IsQuotedInNoArtifact`
 
 A theory whose rows are `soft-mask`, black text drawn under a luminosity soft mask whose group paints black, which
-hides it, and `unknown-blend-mode`, black text under `/BM /NotABlendMode`, a blend mode that cannot be evaluated;
-PdfKit reports both as of undetermined visibility rather than hidden. With page images requested, each row proves the
-visible line is in `content.md`, the payload token (`quokka`, `gibbon`) appears, ignoring case, in the content of
-no Markdown, text, or JSON file of the scratch folder, in no file name, and in no note, and `summary.txt` counts the
-characters left out as `possibly hidden by a soft mask` or `possibly hidden by a blend mode` on page 1. Evidence for
-`DocDownPdf-HiddenTextOmittedAndCounted` and `DocDown-OTS-PdfKitCore-UndeterminedVisibility`.
+hides it, `unknown-blend-mode`, black text under `/BM /NotABlendMode`, a blend mode that cannot be evaluated, and
+`blend-mode-over-picture`, black text under `/BM /Multiply` over a light gray picture, whose colors PdfKit cannot see;
+PdfKit reports all three as of undetermined visibility rather than hidden. With page images requested, each row proves
+the visible line is in `content.md`, the payload token (`quokka`, `gibbon`, `quetzal`) appears, ignoring case, in the
+content of no Markdown, text, or JSON file of the scratch folder, in no file name, and in no note, and `summary.txt`
+counts the characters left out as `possibly hidden by a soft mask` or `possibly hidden by a blend mode` on page 1.
+Evidence for `DocDownPdf-HiddenTextOmittedAndCounted` and `DocDown-OTS-PdfKitCore-UndeterminedVisibility`.
+
+### Dark text over a backdrop PdfKit cannot see is kept
+
+**Test**: `DocDownPdf_Extract_DarkTextOverUnknownBackdrop_IsKept`
+
+Proves black text over a light gray shape with curved edges, whose backdrop PdfKit cannot see, reaches `content.md`
+and `summary.txt` carries `0 hidden characters omitted`. Evidence for `DocDownPdf-TextOverUnknownBackdropKept`.
 
 ### Replacement text is quoted nowhere
 
@@ -452,6 +470,33 @@ A theory whose rows are a line drawn at one point (`platypus`) and a twelve-poin
 page images requested, each row proves the footnote is in `content.md`, the token appears in no file, file name, or
 note, and `summary.txt` counts the characters left out as `too small to read`. Evidence for
 `DocDownPdf-TextTooSmallToReadOmittedAndCounted` and `DocDown-OTS-PdfKitCore-GlyphMetrics`.
+
+### Text sheared flat toward its baseline is quoted nowhere and counted
+
+**Test**: `DocDownPdf_Extract_ShearedText_IsQuotedInNoArtifactAndCounted`
+
+A theory whose rows are a twelve-point payload sheared by its text matrix to 2.4 points high (`1 0 0.9 0.2 … Tm`,
+`gannet`) and into a diagonal hairline (`1 1 1 1.02 … Tm`, `heron`), each on a page that also draws a 10-point
+line slanted 12 degrees and an 8-point line. With page images requested, each row proves the slanted and 8-point lines
+are in `content.md`, the token appears in no file, file name, or note, and `summary.txt` counts the characters left out
+as `too small to read`. Evidence for `DocDownPdf-TextTooSmallToReadOmittedAndCounted`.
+
+### Glyphs drawn on top of each other are quoted nowhere and counted
+
+**Test**: `DocDownPdf_Extract_OverlappedGlyphs_IsQuotedInNoArtifactAndCounted`
+
+Draws a visible line and a 12-point Courier line at `-6.5 Tc`, whose glyphs each cover 90 percent of the glyph before
+them. With page images requested, proves the visible line is in `content.md`, neither `stingray` nor `directive`
+appears in any file, file name, or note, and `summary.txt` counts the characters left out as
+`glyphs drawn on top of each other`. Evidence for `DocDownPdf-OverlappedGlyphsOmittedAndCounted`.
+
+### Kerned and tightly tracked text is kept
+
+**Test**: `DocDownPdf_Extract_KernedAndTightlyTrackedText_IsKept`
+
+Draws a 10-point line at `-0.3 Tc`, a line with the kerning pairs "AV", "To", "Tr", and "P.", and a line drawn twice
+0.3 points apart for a bold effect, and proves each is in `content.md` as drawn and `summary.txt` carries
+`0 hidden characters omitted`. Evidence for `DocDownPdf-OverlappedGlyphsOmittedAndCounted`.
 
 ### An OCR layer is kept and counted
 

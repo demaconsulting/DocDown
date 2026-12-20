@@ -1195,9 +1195,11 @@ public class DocDownPdfTests
     /// <param name="scenario">The reproduction to extract.</param>
     /// <remarks>
     ///     The reproductions are white text inside a white hairline box and inside a ruled table cell,
-    ///     white text on a white page crossed by a black half-point line, white text under the
-    ///     Multiply blend mode and black text under Lighten, Screen, Difference, Exclusion, or
-    ///     ColorDodge on a white page, white in a Lab color space, at tint 0 of a spot color, at tint 0
+    ///     white text on a white page crossed by a black half-point line, text made the color of the
+    ///     white page by each standard blend mode other than Normal (white under Multiply, Darken,
+    ///     HardLight, or Luminosity; black under Lighten, Screen, Difference, Exclusion, ColorDodge,
+    ///     ColorBurn, SoftLight, or Overlay; red under Hue, Saturation, or Color), white in a Lab
+    ///     color space, at tint 0 of a spot color, at tint 0
     ///     of every colorant of a DeviceN color, and in an ICC-based color space, gray of 0.97 and of
     ///     0.95 on white, a Type 3 font and embedded TrueType and CFF fonts whose glyphs draw nothing,
     ///     an invisible text layer over a page image half covered by a later white fill or by a later
@@ -1214,6 +1216,15 @@ public class DocDownPdfTests
     [InlineData("difference-black")]
     [InlineData("exclusion-black")]
     [InlineData("color-dodge-black")]
+    [InlineData("darken-white")]
+    [InlineData("color-burn-black")]
+    [InlineData("hard-light-white")]
+    [InlineData("soft-light-black")]
+    [InlineData("overlay-black")]
+    [InlineData("hue-red")]
+    [InlineData("saturation-red")]
+    [InlineData("color-red")]
+    [InlineData("luminosity-white")]
     [InlineData("lab")]
     [InlineData("separation")]
     [InlineData("device-n")]
@@ -1241,6 +1252,15 @@ public class DocDownPdfTests
             "difference-black" => (PdfDetectionFixtures.WithBlendModePayload("Difference", 0, "dugong"), "dugong"),
             "exclusion-black" => (PdfDetectionFixtures.WithBlendModePayload("Exclusion", 0, "echidna"), "echidna"),
             "color-dodge-black" => (PdfDetectionFixtures.WithBlendModePayload("ColorDodge", 0, "fossa"), "fossa"),
+            "darken-white" => (PdfDetectionFixtures.WithBlendModePayload("Darken", 1, "gazelle"), "gazelle"),
+            "color-burn-black" => (PdfDetectionFixtures.WithBlendModePayload("ColorBurn", 0, "hyena"), "hyena"),
+            "hard-light-white" => (PdfDetectionFixtures.WithBlendModePayload("HardLight", 1, "impala"), "impala"),
+            "soft-light-black" => (PdfDetectionFixtures.WithBlendModePayload("SoftLight", 0, "jerboa"), "jerboa"),
+            "overlay-black" => (PdfDetectionFixtures.WithBlendModePayload("Overlay", 0, "kudu"), "kudu"),
+            "hue-red" => (PdfDetectionFixtures.WithBlendModePayloadInColor("Hue", "1 0 0 rg", "lynx"), "lynx"),
+            "saturation-red" => (PdfDetectionFixtures.WithBlendModePayloadInColor("Saturation", "1 0 0 rg", "meerkat"), "meerkat"),
+            "color-red" => (PdfDetectionFixtures.WithBlendModePayloadInColor("Color", "1 0 0 rg", "nilgai"), "nilgai"),
+            "luminosity-white" => (PdfDetectionFixtures.WithBlendModePayload("Luminosity", 1, "oryx"), "oryx"),
             "lab" => (PdfDetectionFixtures.WithLabWhiteText(), "tapir"),
             "separation" => (PdfDetectionFixtures.WithSeparationTintZeroText(), "ibex"),
             "device-n" => (PdfDetectionFixtures.WithDeviceNTintZeroText(), "koala"),
@@ -1282,19 +1302,23 @@ public class DocDownPdfTests
     /// <param name="token">The word of the payload that must appear nowhere.</param>
     /// <param name="reason">The plain reason the payload must be counted under in summary.txt.</param>
     /// <remarks>
-    ///     The reproductions are black text under a luminosity soft mask that hides it and black text
-    ///     under a blend mode whose name is not one of the PDF standard's, which cannot be evaluated.
-    ///     Each token must appear in no file content, file name, or note, page images requested too.
+    ///     The reproductions are black text under a luminosity soft mask that hides it, black text
+    ///     under a blend mode whose name is not one of the PDF standard's, which cannot be evaluated,
+    ///     and black text under Multiply over a picture, which PdfKit cannot evaluate over a backdrop
+    ///     it cannot see. Each token must appear in no file content, file name, or note, page images
+    ///     requested too.
     /// </remarks>
     [Theory]
     [InlineData("soft-mask", "quokka", "possibly hidden by a soft mask")]
     [InlineData("unknown-blend-mode", "gibbon", "possibly hidden by a blend mode")]
+    [InlineData("blend-mode-over-picture", PdfDetectionFixtures.BlendOverPictureToken, "possibly hidden by a blend mode")]
     public async Task DocDownPdf_Extract_UndeterminedVisibilityText_IsQuotedInNoArtifact(string scenario, string token, string reason)
     {
         // Arrange: the reproduction of the scenario
         var bytes = scenario switch
         {
             "unknown-blend-mode" => PdfDetectionFixtures.WithBlendModePayload("NotABlendMode", 0, token),
+            "blend-mode-over-picture" => PdfDetectionFixtures.WithBlendModeTextOverPicture("Multiply"),
             _ => PdfDetectionFixtures.WithSoftMaskedText()
         };
         using var temp = new TempScratch();
@@ -1338,6 +1362,121 @@ public class DocDownPdfTests
         var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
         Assert.All(PdfDetectionFixtures.LightGrayLines.Values, line =>
             Assert.Contains(line, content, StringComparison.Ordinal));
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains("0 hidden characters omitted", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves near-black text over a light shape with curved edges, whose backdrop PdfKit cannot
+    ///     see, is written to content.md and not counted as hidden.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_DarkTextOverUnknownBackdrop_IsKept()
+    {
+        // Arrange: black text over a light curved fill
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "curved-fill.pdf", PdfDetectionFixtures.WithDarkTextOverCurvedFill());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the callout text is in content.md, and nothing was left out as hidden
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfDetectionFixtures.CurvedFillLine, content, StringComparison.Ordinal);
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains("0 hidden characters omitted", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves twelve-point text sheared toward its baseline — to 2.4 points high, or to a diagonal
+    ///     hairline — is quoted in no artifact, names no file, and is counted as too small to read,
+    ///     while oblique text and 8-point small print are kept.
+    /// </summary>
+    /// <param name="hairline">Whether the payload is sheared into a hairline rather than to 2.4 points.</param>
+    /// <param name="token">The word of the payload that must appear nowhere.</param>
+    [Theory]
+    [InlineData(false, "gannet")]
+    [InlineData(true, "heron")]
+    public async Task DocDownPdf_Extract_ShearedText_IsQuotedInNoArtifactAndCounted(bool hairline, string token)
+    {
+        // Arrange: a visible line, an oblique line, small print, and a sheared payload
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "sheared.pdf", PdfDetectionFixtures.WithShearedText(hairline, token));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the readable lines are written, and the payload appears in no file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfDetectionFixtures.ObliqueLine, content, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.SmallPrintLine, content, StringComparison.Ordinal);
+        await AssertQuotedNowhereAsync(scratch, result, token);
+
+        // Assert: the payload is counted as too small to read
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Matches(@"[1-9]\d* hidden characters omitted \(too small to read: \d+; page 1\)", summary);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a line whose glyphs negative character spacing draws over one another is quoted in
+    ///     no artifact, names no file, and is counted as glyphs drawn on top of each other.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_OverlappedGlyphs_IsQuotedInNoArtifactAndCounted()
+    {
+        // Arrange: a visible line and a Courier line at -6.5 Tc
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "overlapped.pdf", PdfDetectionFixtures.WithOverlappedText());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the visible line is written, and the payload appears in no file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, content, StringComparison.Ordinal);
+        await AssertQuotedNowhereAsync(scratch, result, PdfDetectionFixtures.OverlappedToken);
+        await AssertQuotedNowhereAsync(scratch, result, "directive");
+
+        // Assert: the payload is counted as glyphs drawn on top of each other
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Matches(@"[1-9]\d* hidden characters omitted \(glyphs drawn on top of each other: \d+; page 1\)", summary);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves text set with tight tracking, with kerning pairs, or drawn twice for a bold effect
+    ///     is written to content.md and not counted as hidden.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_KernedAndTightlyTrackedText_IsKept()
+    {
+        // Arrange: tightly tracked, kerned, and double-drawn lines
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "kerned.pdf", PdfDetectionFixtures.WithKernedAndTrackedText());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: every line is in content.md, and nothing was left out as hidden
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfDetectionFixtures.TightTrackingLine, content, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.KernedLine, content, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.DoubleDrawnLine, content, StringComparison.Ordinal);
         var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
         Assert.Contains("0 hidden characters omitted", summary, StringComparison.Ordinal);
         ContractAssert.LayoutPresent(scratch);

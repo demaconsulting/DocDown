@@ -160,26 +160,53 @@ sections:
               - PdfTextExtractor_Extract_WhiteTextInRuledTableCell_KeepsTheOtherCells
               - PdfTextExtractor_Extract_BlackTextUnderMultiply_KeepsIt
 
-          - id: DocDownPdf-PdfTextExtractor-OmitsUndeterminedVisibilityText
+          - id: DocDownPdf-PdfTextExtractor-OmitsSoftMaskedText
             title: >-
-              PdfTextExtractor shall leave out of the markdown every glyph drawn under a soft mask or under
-              a blend mode that cannot be evaluated, count it among the hidden characters omitted as
-              possibly hidden by a soft mask or by a blend mode, and keep near-black or near-white text
-              whose only uncertainty is a backdrop that cannot be seen.
+              PdfTextExtractor shall leave out of the markdown every glyph drawn under a soft mask and
+              count it among the hidden characters omitted as possibly hidden by a soft mask.
             justification: |
-              A soft mask can hide the text it is in effect for entirely, and a blend mode that cannot be
-              evaluated (an unknown mode, or one over a picture or a curved shape) can turn text into the
-              color of what lies behind it; neither is evaluated without rendering the page, so text
-              drawn under one is suspect: leaving it out keeps planted instructions out of the output, as
-              for any other hidden text, at the cost of rare legitimate text under a mask or a blend
-              mode. Dark or light text over a picture, a shading, or a curved shape is ordinary text on
-              pictures, callouts, and diagrams, which a reader sees, so leaving it out would drop a large
-              share of legitimate text from design-heavy documents.
+              A soft mask can hide the text it is in effect for entirely, and it is not evaluated
+              without rendering the page, so text drawn under one is suspect: leaving it out keeps
+              planted instructions out of the output, as for any other hidden text, at the cost of rare
+              legitimate text under a mask, which the count makes observable.
             children:
               - DocDown-OTS-PdfKitCore-UndeterminedVisibility
               - DocDown-OTS-PdfKitLayout-HiddenText
             tests:
               - PdfTextExtractor_Extract_UndeterminedVisibilityText_OmitsItAndCountsItByReason
+
+          - id: DocDownPdf-PdfTextExtractor-OmitsUnevaluatedBlendModeText
+            title: >-
+              PdfTextExtractor shall leave out of the markdown every glyph drawn under a blend mode that
+              cannot be evaluated, either an unknown mode or a mode other than Normal over a backdrop
+              whose color cannot be determined from the page content, and count it among the hidden
+              characters omitted as possibly hidden by a blend mode.
+            justification: |
+              A blend mode that cannot be evaluated (an unknown mode, or one over a picture, a shading,
+              or a curved shape) can turn text into the color of what lies behind it, and that is not
+              known without rendering the page, so text drawn under one is suspect: leaving it out keeps
+              planted instructions out of the output, at the cost of legitimate text under a blend mode
+              over a picture, which the count makes observable.
+            children:
+              - DocDown-OTS-PdfKitCore-UndeterminedVisibility
+              - DocDown-OTS-PdfKitLayout-HiddenText
+            tests:
+              - PdfTextExtractor_Extract_UndeterminedVisibilityText_OmitsItAndCountsItByReason
+              - PdfTextExtractor_Extract_BlendModeOverPicture_OmitsItAndCountsIt
+
+          - id: DocDownPdf-PdfTextExtractor-KeepsTextOverUnknownBackdrop
+            title: >-
+              PdfTextExtractor shall keep near-black or near-white text drawn in the Normal blend mode
+              whose only uncertainty is a backdrop whose color cannot be determined from the page
+              content, and shall not count it among the hidden characters omitted.
+            justification: |
+              Dark or light text over a picture, a shading, or a curved shape is ordinary text on
+              pictures, callouts, and diagrams, which a reader sees, so leaving it out would drop a
+              large share of legitimate text from design-heavy documents, and counting it would list
+              it as hidden when it was kept.
+            children:
+              - DocDown-OTS-PdfKitCore-UndeterminedVisibility
+            tests:
               - PdfTextExtractor_Extract_DarkTextOverUnknownBackdrop_KeepsIt
 
           - id: DocDownPdf-PdfTextExtractor-OmitsLowContrastText
@@ -207,9 +234,9 @@ sections:
             justification: |
               The omission must be observable without reintroducing the hidden text, so the count
               carries numbers, plain-language reasons (such as "same color as the background", "too
-              faint against the background", "glyph draws nothing", and "possibly hidden by a blend
-              mode"), and page numbers only. Leaving
-              hidden text out is deliberate, so it is a count in the inventory, not a note.
+              faint against the background", "glyph draws nothing", "possibly hidden by a blend mode",
+              and "glyphs drawn on top of each other"), and page numbers only. Leaving hidden text out
+              is deliberate, so it is a count in the inventory, not a note.
             children:
               - DocDown-OTS-PdfKitLayout-HiddenText
               - DocDown-OTS-PdfKitCore-HiddenTextDetection
@@ -220,6 +247,9 @@ sections:
               - PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason
               - PdfTextExtractor_Extract_UndeterminedVisibilityText_OmitsItAndCountsItByReason
+              - PdfTextExtractor_Extract_BlendModeOverPicture_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_ShearedText_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_OverlappedGlyphs_OmitsThemAndCountsThem
 
           - id: DocDownPdf-PdfTextExtractor-KeepsOcrLayerText
             title: >-
@@ -294,22 +324,49 @@ sections:
           - id: DocDownPdf-PdfTextExtractor-OmitsTextTooSmallToRead
             title: >-
               PdfTextExtractor shall leave out each drawn glyph whose size on the page is below 3 points,
-              measured both across the baseline and along it after horizontal scaling and the text
-              matrix, and shall count it among the hidden characters omitted as too small to read.
+              measured both across the baseline, as the glyph's height perpendicular to the baseline,
+              and along it after horizontal scaling and the text matrix, and shall count it among the
+              hidden characters omitted as too small to read.
             justification: |
-              Text drawn at one point, or squeezed by horizontal scaling (Tz) or the text matrix into a
-              hairline while keeping its full height, is drawn but cannot be read, so it is a way to
-              plant content no one reads. Measuring the size along the baseline as well as across it,
-              horizontal scaling and the text matrix included, against the full minimum catches
-              twelve-point text squeezed to 10 or 20 percent of its width as well as a squeeze to a
-              hairline. Three points stays well below the smallest footnote text, so readable text is
-              kept.
+              Text drawn at one point, squeezed by horizontal scaling (Tz) or the text matrix into a
+              hairline while keeping its full height, or sheared by the text matrix until it lies almost
+              flat along its baseline is drawn but cannot be read, so it is a way to plant content no
+              one reads. Measuring the size along the baseline as well as across it, horizontal scaling
+              and the text matrix included, against the full minimum catches twelve-point text squeezed
+              to 10 or 20 percent of its width as well as a squeeze to a hairline. Measuring the height
+              perpendicular to the baseline, rather than the length of the glyph's vertical axis,
+              catches twelve-point text sheared to 2.4 points high or to a diagonal hairline, while
+              10-point text slanted 12 degrees, as an oblique font slants it, keeps its 10-point height.
+              Three points stays well below the smallest footnote text, so readable text is kept.
             children:
               - DocDown-OTS-PdfKitCore-GlyphMetrics
               - DocDown-OTS-PdfKitLayout-HiddenText
             tests:
               - PdfTextExtractor_Extract_TextTooSmallToRead_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_ModeratelySqueezedText_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_ShearedText_OmitsItAndCountsIt
+
+          - id: DocDownPdf-PdfTextExtractor-OmitsOverlappedGlyphs
+            title: >-
+              PdfTextExtractor shall leave out each drawn letter or digit whose glyph box the box of the
+              letter or digit before it on the same line covers by more than half of its width, except
+              a redraw with that glyph's text when that glyph is written, and shall count it among the
+              hidden characters omitted under the reason "glyphs drawn on top of each other".
+            justification: |
+              Negative character spacing can draw each glyph of a line over most of the one before it,
+              so the line renders as an ink blob while every glyph keeps its full size and color.
+              Ordinary kerning and tight tracking cover well under half of a letter's width, so half
+              separates the two. Punctuation and accents legitimately overlap their neighbors further and
+              carry no words, so only letters and digits are compared, and a glyph drawn twice with the
+              same text is a bold effect that is written once, so the redraw shares the fate of the
+              glyph it repeats. Counting the glyphs left out keeps the omission observable without
+              quoting it.
+            children:
+              - DocDown-OTS-PdfKitCore-GlyphMetrics
+              - DocDown-OTS-PdfKitLayout-HiddenText
+            tests:
+              - PdfTextExtractor_Extract_OverlappedGlyphs_OmitsThemAndCountsThem
+              - PdfTextExtractor_Extract_KernedAndTightlyTrackedText_KeepsIt
 
           - id: DocDownPdf-PdfTextExtractor-CountsPagesWithoutTextLayer
             title: >-

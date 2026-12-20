@@ -269,21 +269,28 @@ sections:
           - id: DocDown-OTS-PdfKitCore-GlyphMetrics
             title: >-
               PdfKit.Core shall report, for each glyph a page draws, the Unicode text its font maps it
-              to, and shall mark a glyph hidden when the smaller of its vertical and horizontal em sizes
-              on the page, after horizontal scaling, the text matrix, and the page transformation, is
-              below a requested minimum size.
+              to and its box on the page as a quadrilateral whose bottom edge runs along the baseline
+              for the glyph's width and whose side edge runs along the glyph's vertical axis, and shall
+              mark a glyph hidden when the smaller of its vertical and horizontal em sizes on the page,
+              after horizontal scaling, the text matrix, and the page transformation, is below a
+              requested minimum size.
             justification: |
               DemaConsulting.DocDown.Pdf leaves out a glyph whose mapped text is longer than any
               ligature, which needs each glyph's own text, and text too small to read, which needs the
               size both across the baseline and along it: horizontal scaling and the text matrix can
               squeeze a glyph to a sliver while it keeps its full height, so a check of the height alone
-              would let squeezed text through.
+              would let squeezed text through. The oriented glyph box lets it measure, in addition, the
+              height of a glyph sheared toward its baseline perpendicular to that baseline, and how much
+              of a glyph the glyph before it covers.
             tags: [ots]
             tests:
               - PdfTextExtractor_Extract_GlyphTextLongerThanGlyph_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_ThreeLetterLigatureGlyph_WritesItsLetters
               - PdfTextExtractor_Extract_TextTooSmallToRead_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_ModeratelySqueezedText_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_ShearedText_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_OverlappedGlyphs_OmitsThemAndCountsThem
+              - PdfTextExtractor_Extract_KernedAndTightlyTrackedText_KeepsIt
               - DocDownPdf_Extract_TextTooSmallToRead_IsQuotedInNoArtifactAndCounted
 
           - id: DocDown-OTS-PdfKitCore-HiddenTextDetection
@@ -325,5 +332,6 @@ sections:
             tags: [ots]
             tests:
               - PdfTextExtractor_Extract_UndeterminedVisibilityText_OmitsItAndCountsItByReason
+              - PdfTextExtractor_Extract_BlendModeOverPicture_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_DarkTextOverUnknownBackdrop_KeepsIt
               - DocDownPdf_Extract_UndeterminedVisibilityText_IsQuotedInNoArtifact

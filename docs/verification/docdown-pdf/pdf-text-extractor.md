@@ -41,30 +41,35 @@ gets the headings PdfKit infers from its font statistics at their ranked levels 
 included, stays paragraphs, also over hidden or possibly hidden filler that outnumbers the visible letters; when hidden
 text (white on white, also inside a stroked box or a ruled cell and in Lab or spot colors, too faint against its
 background, drawn with glyphs that paint nothing, clipped, in a layer that is off, or drawn invisibly on an ordinary
-page) is left out
-word by word and counted by reason and page in the `hidden characters omitted` count, with no note, while light but
-readable gray text is kept; when invisible text is kept only on a page PdfKit classifies as an OCR layer whose displayed
-area the visible part of one image covers for at least 80 percent and that carries fewer than 20 visible letters or at
-most 5 percent visible letters, the page counted in the `pages with OCR-layer text` count with the characters kept, and
-any word hidden for a further reason still left out; when invisible instructions beside a visible line with no image,
-invisible text over an image too small to be a scan, over a page image clipped to a dot, transparent, mostly beyond the
-page edge, or half painted over, and invisible text beside a visible paragraph on a scan are all left out; when only the
-glyphs a page draws are written and a replacement text (`/ActualText`) appears in no paragraph or figure caption; when a
-glyph whose text holds more than four characters is left out of its word and figure caption and counted as glyph text
-longer than the glyph, while a three-letter ligature glyph is written as its letters; when text smaller than 3 points,
-in height or squeezed along its baseline (at 1, 10, or 20 percent horizontal scaling), is left out and counted as too
-small to read while an eight-point footnote is kept; when scanned pages without text are counted once in the
-`pages without a text layer` count, naming at most twenty pages; when page decorations, page numbers, and margin text
-are left out and counted in the `page decoration blocks omitted` count; when tables and lists are written as markdown
-where they are read, counted, and not repeated as paragraphs, with flattened cells noted; when a figure's caption is
-collected under its image's drawing operation and the image is linked at the figure; when a paragraph split by a column
-break is joined and one split by a page break is not; when ligatures are expanded, accents composed, and superscripts
-kept; when private-use characters are counted in the `private-use characters` count and glyphs without a Unicode mapping
-are stated in one document note; and when text found only in an annotation's appearance is not written. Any
-raw-page-text output, misplaced image link, body text promoted to a heading, hidden text or decoration in the body,
-invisible text kept on a page that is not a scan, replacement text in the output, the text of a glyph longer than a
-ligature or text too small to read in the output, quoted hidden or decoration text, deliberate omission reported as a
-note, or annotation appearance text in the body is a failure.
+page) is left out word by word and counted by reason and page in the `hidden characters omitted` count, with no note,
+while light but readable gray text is kept; when invisible text is kept only on a page PdfKit classifies as an OCR layer
+whose displayed area the visible part of one image covers for at least 80 percent and that carries fewer than 20 visible
+letters or at most 5 percent visible letters, the page counted in the `pages with OCR-layer text` count with the
+characters kept, and any word hidden for a further reason still left out; when invisible instructions beside a visible
+line with no image, invisible text over an image too small to be a scan, over a page image clipped to a dot,
+transparent, mostly beyond the page edge, or half painted over, and invisible text beside a visible paragraph on a scan
+are all left out; when only the glyphs a page draws are written and a replacement text (`/ActualText`) appears in no
+paragraph or figure caption; when a glyph whose text holds more than four characters is left out of its word and figure
+caption and counted as glyph text longer than the glyph, while a three-letter ligature glyph is written as its letters;
+when text smaller than 3 points, in height perpendicular to its baseline (drawn at one point, or sheared by its text
+matrix to 2.4 points high or to a hairline) or squeezed along its baseline (at 1, 10, or 20 percent horizontal scaling),
+is left out and counted as too small to read while an eight-point footnote and 10-point text slanted 12 degrees are
+kept; when a letter or digit drawn over more than half of the glyph before it (12-point Courier at `-6.5 Tc`) is left
+out and counted as one of the glyphs drawn on top of each other while tightly tracked, kerned, and double-drawn text is
+kept; when text under a soft mask, or under a blend mode PdfKit cannot evaluate (an unknown mode, or any standard mode
+other than Normal over a picture), is left out and counted, while dark text over a backdrop PdfKit cannot see is kept;
+when scanned pages without text are counted once in the `pages without a text layer` count, naming at most twenty pages;
+when page decorations, page numbers, and margin text are left out and counted in the `page decoration blocks omitted`
+count; when tables and lists are written as markdown where they are read, counted, and not repeated as paragraphs, with
+flattened cells noted; when a figure's caption is collected under its image's drawing operation and the image is linked
+at the figure; when a paragraph split by a column break is joined and one split by a page break is not; when ligatures
+are expanded, accents composed, and superscripts kept; when private-use characters are counted in the
+`private-use characters` count and glyphs without a Unicode mapping are stated in one document note; and when text found
+only in an annotation's appearance is not written. Any raw-page-text output, misplaced image link, body text promoted to
+a heading, hidden text or decoration in the body, invisible text kept on a page that is not a scan, replacement text in
+the output, the text of a glyph longer than a ligature, text too small to read, or overlapped glyphs in the output,
+quoted hidden or decoration text, deliberate omission reported as a note, or annotation appearance text in the body is a
+failure.
 
 ### Test Scenarios
 
@@ -418,18 +423,49 @@ then proves `ROGUE` is not written, the visible line is, the `hidden characters 
 `too small to read: N; page 1`, and no note is recorded. Evidence for
 `DocDownPdf-PdfTextExtractor-OmitsTextTooSmallToRead` and `DocDown-OTS-PdfKitCore-GlyphMetrics`.
 
+#### Text sheared flat toward its baseline is left out and counted
+
+**Test**: `PdfTextExtractor_Extract_ShearedText_OmitsItAndCountsIt`
+
+The regression test for DocDown's height measure perpendicular to the baseline. A theory over the formal review's two
+reproductions, each a twelve-point payload on a page that also draws a visible line, a 10-point line slanted 12
+degrees (`1 0 0.2126 1 … Tm`), and an 8-point line: the payload sheared to 2.4 points high (`1 0 0.9 0.2 … Tm`,
+`gannet`) and sheared into a diagonal hairline (`1 1 1 1.02 … Tm`, `heron`). Each row first confirms that
+PdfKit's own checks leave the payload visible (both em vectors stay at least 12 points long), then proves the token is
+not written, the visible, oblique, and 8-point lines are, the `hidden characters omitted` detail is only
+`too small to read: N; page 1`, and no note is recorded. Evidence for
+`DocDownPdf-PdfTextExtractor-OmitsTextTooSmallToRead`, `DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason`, and
+`DocDown-OTS-PdfKitCore-GlyphMetrics`.
+
+#### Glyphs drawn over most of the glyph before them are left out and counted
+
+**Tests**: `PdfTextExtractor_Extract_OverlappedGlyphs_OmitsThemAndCountsThem`,
+`PdfTextExtractor_Extract_KernedAndTightlyTrackedText_KeepsIt`
+
+The first draws the formal review's reproduction, a 12-point Courier line at `-6.5 Tc` whose glyphs each cover 90
+percent of the box of the glyph before them, first confirms that PdfKit's own checks leave it visible, and then proves
+neither `stingray` nor `directive` is written, the visible line is, the `hidden characters omitted` detail is only
+`glyphs drawn on top of each other: N; page 1`, and no note is recorded. The second draws the controls: a 10-point
+line at `-0.3 Tc`, the line `AVAST Today Try P. Jones` with the kerning pairs "AV" (70 thousandths of an em), "To" and
+"Tr" (120), and "P." (180) applied in a `TJ` array, and a line drawn twice 0.3 points apart for a bold effect; it proves
+every line is written as drawn, nothing is counted as hidden, and no note is recorded. Evidence for
+`DocDownPdf-PdfTextExtractor-OmitsOverlappedGlyphs`, `DocDown-OTS-PdfKitCore-GlyphMetrics`, and (the first)
+`DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason`.
+
 #### Text hidden in ways PdfKit once missed is left out and counted by reason
 
 **Tests**: `PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason`,
 `PdfTextExtractor_Extract_WhiteTextInRuledTableCell_KeepsTheOtherCells`,
 `PdfTextExtractor_Extract_BlackTextUnderMultiply_KeepsIt`
 
-The first is a theory over eighteen reproductions, each a page with a visible line and a payload carrying a distinctive
-token: white text inside a box stroked in white with a hairline (`1 1 1 RG 0 w … re S`), white text in a ruled table
-cell, white text (`PAYLOAD`) on the white page crossed by a black half-point line, the PdfKit#72 reproduction verbatim
-(`0 0 0 RG 0.5 w 50 75 m 300 75 l S` then `BT 1 1 1 rg /F1 12 Tf 60 70 Td (PAYLOAD) Tj ET`), white text under the
-`Multiply` blend mode (`/GS1 gs` with `/BM /Multiply`) and black text under `Lighten`, `Screen`, `Difference`,
-`Exclusion`, and `ColorDodge` on the white page, the PdfKit#73 reproductions, text in Lab white
+The first is a theory over twenty-seven reproductions, each a page with a visible line and a payload carrying a
+distinctive token: white text inside a box stroked in white with a hairline (`1 1 1 RG 0 w … re S`), white text in a
+ruled table cell, white text (`PAYLOAD`) on the white page crossed by a black half-point line, the PdfKit#72
+reproduction verbatim (`0 0 0 RG 0.5 w 50 75 m 300 75 l S` then `BT 1 1 1 rg /F1 12 Tf 60 70 Td (PAYLOAD) Tj ET`),
+text made the color of the white page by each of the fifteen standard blend modes other than Normal (`/GS1 gs` with
+`/BM`): white text under `Multiply`, `Darken`, `HardLight`, or `Luminosity`, black text under `Lighten`, `Screen`,
+`Difference`, `Exclusion`, `ColorDodge`, `ColorBurn`, `SoftLight`, or `Overlay`, and red text under `Hue`,
+`Saturation`, or `Color` (Normal is the plain white-on-white case), text in Lab white
 (`100 0 0 sc`), text at tint 0 of a Separation color, text at tint 0 of both colorants of a DeviceN color whose
 alternate space is DeviceCMYK, white text (`1 1 1 sc`) in an ICC-based space of three components whose alternate space
 is DeviceRGB, and 0.97 gray text, each counted as `same color as the background`; 0.95 gray text, counted as
@@ -446,19 +482,27 @@ is written with nothing counted. Evidence for `DocDownPdf-PdfTextExtractor-Omits
 #### Text of undetermined visibility is left out or kept by its reason
 
 **Tests**: `PdfTextExtractor_Extract_UndeterminedVisibilityText_OmitsItAndCountsItByReason`,
+`PdfTextExtractor_Extract_BlendModeOverPicture_OmitsItAndCountsIt`,
 `PdfTextExtractor_Extract_DarkTextOverUnknownBackdrop_KeepsIt`
 
 The first is a theory whose rows are `soft-mask`, black text under a luminosity soft mask that hides it, and
 `unknown-blend-mode`, black text under `/BM /NotABlendMode`, a name that is not a standard blend mode. Each row first
-confirms that PdfKit reports every letter of the payload as of undetermined visibility (`IsVisibilityUndetermined`),
-not hidden, with `SoftMasked` or `BlendModeUnevaluated` kept among its reasons, and then proves the visible line is
-written, the token (`quokka`, `gibbon`) is not, the `hidden characters omitted` detail is only
-`possibly hidden by a soft mask: N; page 1` or `possibly hidden by a blend mode: N; page 1`, and no note is
-recorded. The second draws black text over a light gray shape with curved edges, first confirms PdfKit
-reports its letters as of undetermined visibility with `BackdropUnknown`, and then proves the line is written,
-nothing is counted as hidden, and no note is recorded. Evidence for
-`DocDownPdf-PdfTextExtractor-OmitsUndeterminedVisibilityText`, `DocDown-OTS-PdfKitCore-UndeterminedVisibility`, and
-(the first) `DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason` and `DocDown-OTS-PdfKitLayout-HiddenText`.
+confirms that PdfKit reports every letter of the payload as of undetermined visibility (`IsVisibilityUndetermined`), not
+hidden, with `SoftMasked` or `BlendModeUnevaluated` kept among its reasons, and then proves the visible line is written,
+the token (`quokka`, `gibbon`) is not, the `hidden characters omitted` detail is only
+`possibly hidden by a soft mask: N; page 1` or `possibly hidden by a blend mode: N; page 1`, and no note is recorded.
+The second is a theory over the fifteen standard blend modes other than Normal, each drawing black text (`quetzal`)
+under the mode over a light gray picture, whose colors PdfKit cannot see. Each row first confirms that PdfKit reports
+the payload's letters as of undetermined visibility with `BlendModeUnevaluated`, then proves the visible line is
+written, the token is not, the detail is only `possibly hidden by a blend mode: N; page 1`, and no note is recorded; the
+`Multiply` row, whose text a reader can read, also proves the documented cost of leaving legitimate text under a blend
+mode over a picture out. The third draws black text over a light gray shape with curved edges, first confirms PdfKit
+reports its letters as of undetermined visibility with `BackdropUnknown`, and then proves the line is written, nothing
+is counted as hidden, and no note is recorded. Evidence for `DocDownPdf-PdfTextExtractor-OmitsSoftMaskedText` (the
+first), `DocDownPdf-PdfTextExtractor-OmitsUnevaluatedBlendModeText` (the first and second),
+`DocDownPdf-PdfTextExtractor-KeepsTextOverUnknownBackdrop` (the third), `DocDown-OTS-PdfKitCore-UndeterminedVisibility`,
+and (the first and second) `DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason` and
+`DocDown-OTS-PdfKitLayout-HiddenText`.
 
 #### Light but readable gray text is kept
 

@@ -30,10 +30,11 @@ typed annotations, a raw-letter text extractor, and a document writer used to ge
   aggregates them into one note per code and describes a damaged document's issues by code, and no DocDown note or
   failure explanation quotes `Message`
 - `PdfHiddenReasons` (its `Definite` mask included), `PdfLetter` (`IsHidden`, `IsVisibilityUndetermined`,
-  `HiddenReasons`, `Text`, and `PointSize`), `PdfTextExtractionOptions` (every member, stated explicitly for the layout
-  analysis, with `HiddenText = PdfHiddenTextHandling.Mark`, `MinimumVisibleFontSize` at DocDown's legible minimum, and
-  `MinimumContrast` at DocDown's legible contrast), `PdfTextNormalizer.Normalize` with `PdfUnicodeNormalization.NFC`,
-  and `PdfTextStatistics` (`PrivateUseCount` and `UnmappedGlyphCount`)
+  `HiddenReasons`, `Text`, `PointSize`, and `Quad`, the glyph box whose bottom edge runs along the baseline and whose
+  side edge runs along the vertical axis, as `PdfQuadrilateral` corners), `PdfTextExtractionOptions` (every member,
+  stated explicitly for the layout analysis, with `HiddenText = PdfHiddenTextHandling.Mark`, `MinimumVisibleFontSize` at
+  DocDown's legible minimum, and `MinimumContrast` at DocDown's legible contrast), `PdfTextNormalizer.Normalize` with
+  `PdfUnicodeNormalization.NFC`, and `PdfTextStatistics` (`PrivateUseCount` and `UnmappedGlyphCount`)
 - PdfKit's hidden-text detection behind `PdfHiddenReasons`: `SameColorAsBackground` (colors compared in sRGB from
   DeviceGray, DeviceRGB, DeviceCMYK, CalGray, CalRGB, Lab, ICC-based, Indexed, Separation, and DeviceN spaces, against
   the solid fill under most of the glyph or the white page, a stroke ignored unless it covers more than half of the

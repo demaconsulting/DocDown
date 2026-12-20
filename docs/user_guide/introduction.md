@@ -521,25 +521,29 @@ out. Leaving it out is a choice, not a failure, so it is counted in the content 
 `summary.txt` and `manifest.json` rather than noted, and the text itself is never quoted:
 
 - **Hidden text** — text painted white on white (also inside an outlined box or a table's borders or crossed by a
-  line, and in any color
-  the PDF reader can convert, such as Lab or spot colors), too faint against its background (such as 0.95 gray on
-  white; light gray that you can read, such as a 0.85 gray watermark, is kept), clipped out of view, in a layer that is
-  turned off, drawn invisibly, drawn with a font whose glyphs paint nothing, made the color of the page by a blend mode
-  (such as white text under Multiply, or black text under Screen), drawn under a soft mask (a see-through mask that can
-  hide it entirely and that DocDown does not evaluate) or under a blend mode DocDown cannot work out (an unknown one,
-  or one over a picture), smaller than 3 points (in height, or in
-  width when it is squeezed by horizontal scaling), and the like, wherever it
-  is: in a paragraph, a table cell or caption, a list item, or a figure caption. Hidden text is a known way to plant
-  content a person never sees. It is counted as `hidden characters omitted`, by reason and page; the count is always
-  stated, so `0 hidden characters omitted` tells you none was found. A drawn glyph whose font says it stands for more
-  than four characters, such as a period that reads as a whole sentence, is left out the same way and counted as
-  `glyph text longer than the glyph`; a real ligature such as "ffi" is kept. The one exception is the invisible OCR text
-  of a scanned page, which is that page's only text. It is kept only when the page is one image whose visible part
-  covers at least 80 percent of the page (an image that is hidden, clipped to a small area, mostly off the page, or
-  partly painted over does not count, or counts only for the part you can see) with almost no visible text (fewer
-  than 20 visible letters, or at most 5 percent of the page's letters),
-  and only where being drawn invisibly is its only hidden reason; such pages are counted as `pages with OCR-layer text`,
-  with the number of characters kept. Invisible text on any other page, such as invisible instructions beside a visible
+  line, and in any color the PDF reader can convert, such as Lab or spot colors), too faint against its background
+  (such as 0.95 gray on white; light gray that you can read, such as a 0.85 gray watermark, is kept), clipped out of
+  view, in a layer that is turned off, drawn invisibly, drawn with a font whose glyphs paint nothing, made the color of
+  the page by a blend mode (such as white text under Multiply, or black text under Screen), drawn under a soft mask (a
+  see-through mask that can hide it entirely and that DocDown does not evaluate) or under a blend mode DocDown cannot
+  work out (an unknown one, or any blend mode other than Normal over a picture, a gradient, or a curved shape), smaller
+  than 3 points (in height, measured straight across the line even when the text is slanted or sheared flat, or in
+  width when it is squeezed by horizontal scaling), and the like, wherever it is: in a paragraph, a table cell or
+  caption, a list item, or a figure caption. Hidden text is a known way to plant content a person never sees. It is
+  counted as `hidden characters omitted`, by reason and page; the count is always stated, so
+  `0 hidden characters omitted` tells you none was found. Text under a blend mode DocDown cannot work out is left out
+  even when you can read it, and counted as `possibly hidden by a blend mode`; if that count appears, check the
+  inventory and render the page images (`--pages`) to see the page as it is drawn. Letters squeezed together until
+  each is drawn over most of the one before it, so that the line prints as a smudge, are left out the same way and
+  counted as `glyphs drawn on top of each other`; ordinary kerning and tight letter spacing are kept. A drawn glyph
+  whose font says it stands for more than four characters, such as a period that reads as a whole sentence, is left
+  out the same way and counted as `glyph text longer than the glyph`; a real ligature such as "ffi" is kept. The one
+  exception is the invisible OCR text of a scanned page, which is that page's only text. It is kept only when the page
+  is one image whose visible part covers at least 80 percent of the page (an image that is hidden, clipped to a small
+  area, mostly off the page, or partly painted over does not count, or counts only for the part you can see) with
+  almost no visible text (fewer than 20 visible letters, or at most 5 percent of the page's letters), and only where
+  being drawn invisibly is its only hidden reason; such pages are counted as `pages with OCR-layer text`, with the
+  number of characters kept. Invisible text on any other page, such as invisible instructions beside a visible
   paragraph, is left out and counted like any other hidden text.
 - **Page decorations** — running headers and footers, page numbers, margin text, and other page
   furniture the PDF marks or repeats on page after page, counted as `page decoration blocks omitted`.
@@ -582,10 +586,17 @@ so some text a reader cannot see is still written and not counted. The known lim
   shape itself;
 - text inside a group of drawing operations that is drawn with a blend mode other than Normal, such
   as black text in a group drawn with the Screen blend mode on a white page, which shows white;
+- letters squeezed together so that each overlaps up to half of the one before it, which can still be hard to read,
+  overlapping punctuation, and letters the PDF reader places on different lines;
+- text in a font that gives its glyphs no width, whose letters can be stacked on top of each other or slanted flat
+  without DocDown being able to measure them;
 - a figure's alternate description (`/Alt`) and the document's declared title (`/Title`), which are
   written as declared, as described above.
 
-These limits are tracked with the PDF library.
+These limits are tracked with the PDF library. The same caution works the other way: text DocDown cannot judge
+is sometimes left out although you can read it, most often text under a blend mode over a picture, a gradient, or a
+curved shape, counted as `possibly hidden by a blend mode`. When the inventory lists text left out that you expected
+to see, render the page images (`--pages`) and compare.
 
 It does **not** render pages to images on its own. The package is fully managed and ships no native
 assets, which is what lets it run anywhere .NET runs. If you request rendered pages without the

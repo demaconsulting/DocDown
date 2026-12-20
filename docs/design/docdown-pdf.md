@@ -171,7 +171,20 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   small to read. PdfKit's minimum visible size compares the smaller of the glyph's vertical and horizontal em sizes
   with it, horizontal scaling (`Tz`) and the text matrix included, so text squeezed along its baseline, which keeps
   its full height, is caught too, from a squeeze to a hairline to twelve-point text at 10 or 20 percent horizontal
-  scaling. Footnotes and fine print are well above the limit.
+  scaling. PdfKit measures the lengths of the em vectors, so a text matrix that shears the glyph toward its baseline
+  (`1 0 0.9 0.2 … Tm`, 2.4 points high, or `1 1 1 1.02 … Tm`, a diagonal hairline) keeps both lengths while it draws
+  the glyph flat; DocDown therefore also measures each glyph's height perpendicular to its baseline from its glyph box
+  (the point size times the sine of the angle between the box's baseline and vertical edges) and leaves a glyph below
+  the minimum out under the same reason. An oblique or italic slant changes that height very little (10-point text
+  slanted 12 degrees keeps its 10 points). Footnotes and fine print are well above the limit.
+- **Glyphs drawn on top of each other.** Negative character spacing (`Tc`) can draw each glyph of a line over most of
+  the one before it, so the line renders as an ink blob while every glyph keeps its full size and color (12-point
+  Courier at `-6.5 Tc` covers 90 percent of each glyph). A letter or digit whose glyph box the box of the letter or
+  digit before it on the same line covers by more than half of its width (`MaxGlyphOverlapShare`) is left out and
+  counted as one of the glyphs drawn on top of each other. Ordinary typography stays well below half (tight tracking
+  at `-0.3 Tc` about 14 percent of a narrow letter, the deepest letter kerning pairs about a third), punctuation and
+  accents, which legitimately overlap more and carry no words, are not compared, and a glyph that repeats the text of
+  the glyph before it is a redraw for a bold effect, which PdfKit writes once, so it is left out only with that glyph.
 - **Readable contrast only.** Text whose WCAG contrast ratio with its background is below 1.12
   (`MinimumLegibleContrast`) is left out and counted as too faint against the background. On white that is gray
   lighter than about 0.949, which a reader sees at most as a faint tint; 0.94 gray, light watermarks, and 0.60 to 0.70
@@ -187,12 +200,18 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   does not examine (standard 14, Type 1, or not embedded), and glyphs that draw something other than their mapped text
   within the length limit; text, or part of a scanned page's image, covered only by later paint that is not an
   opaque axis-aligned rectangle or image, covered after the first 4,096 paints of a page, or outside a non-rectangular
-  clip but inside its bounding box; and text inside a transparency group (a form XObject) that is drawn with a blend
+  clip but inside its bounding box; text inside a transparency group (a form XObject) that is drawn with a blend
   mode other than Normal, which PdfKit does not evaluate, so black text in a group drawn with `/BM /Screen` on white is
-  written. Text drawn under a blend mode itself is judged: PdfKit composites its color over the background under any of
-  the sixteen standard modes, and a mode it cannot evaluate (an unknown name, or a non-Normal mode over a backdrop it
-  cannot see) leaves the text undetermined, which DocDown leaves out as possibly hidden by a blend mode. The figure
-  `/Alt` and document `/Title` risks below are accepted. Closing the detection gaps is tracked with the PDF library.
+  written; text whose glyphs overlap the glyph before them by up to half of their width (such as 12-point Courier at
+  `-3 Tc`), which can still be hard to read, and overlapping glyphs that are not compared: punctuation and glyphs
+  PdfKit places on different lines; and glyphs whose box has no
+  width or no height (a font that gives its glyphs no width, drawn one on top of another or sheared flat), whose
+  shear and overlap cannot be measured, so only PdfKit's em-size check applies to them. Text drawn under a blend
+  mode itself is judged: PdfKit composites its color over the background under any of the sixteen standard modes,
+  and a mode it cannot evaluate (an unknown name, or a non-Normal mode over a backdrop it cannot see, such as a
+  picture, a shading, or a curved shape) leaves the text undetermined, which DocDown leaves out as possibly hidden by
+  a blend mode, legitimate text included. The figure `/Alt` and document `/Title` risks below are accepted. Closing
+  the detection gaps is tracked with the PDF library.
 - **OCR-layer exception, narrowed.** PdfKit classifies a page as an OCR layer when at least half of its
   letters are invisible, which needs no image: a planted instruction beside one visible line satisfies
   it. Invisible text is therefore kept only when every condition holds: PdfKit classifies the page as
