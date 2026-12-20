@@ -5,7 +5,7 @@
 ### Purpose
 
 `SlideRenderer` is the single rasterization seam of this package. Its responsibility is to rasterize
-one PPTX slide to a PNG through `DemaConsulting.CanvasNet.Pptx` — a fully-managed PowerPoint
+one PPTX slide to a PNG through `DemaConsulting.CanvasNet.Pptx` — a fully managed PowerPoint
 rendering stack — and `DemaConsulting.CanvasNet`'s `PngCodec` for the PNG encode.
 
 Confining every CanvasNet.Pptx/CanvasNet call to this one unit is what keeps the rest of the package,

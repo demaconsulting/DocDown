@@ -8,7 +8,7 @@ The figure below shows how the pieces fit together: the `docdown` tool, or your 
 registers backends with Core, which selects one for the document and writes the same scratch-folder layout
 whatever the format.
 
-![DocDown architecture: your documents, the Core engine with format backends and optional page-rendering add-ons, and the scratch folder it writes](architecture.svg)
+![DocDown architecture: your documents, the Core engine with format backends and optional page-rendering add-ons, and the scratch folder it writes](../images/architecture.png)
 
 ## Purpose
 
@@ -139,6 +139,9 @@ summary path:
 DocDown Tool version 0.0.0
 Copyright (c) DEMA Consulting
 
+No registered extractor supports the detected format.
+Detected format: ppt (application/vnd.ms-powerpoint) - detected by file extension
+
 DocDown does not support the legacy binary Office formats, so 'ppt' cannot be extracted by any
 DocDown package; only the modern XML-based Office formats are supported.
 ```
@@ -229,7 +232,7 @@ DocDown reports extraction details in only two ways:
    never characterizes the document.
 
 In the API, `result.Notes` is an `IReadOnlyList<ExtractionNote>`, and each `ExtractionNote` exposes
-only `Message`. Notes replace the earlier absence-report collection.
+only `Message`.
 
 Outcomes are simple:
 
@@ -329,8 +332,10 @@ Core directly; install Core yourself only when you are building a backend of you
 | Visio | `.vsdx`+ | `DemaConsulting.DocDown.Office` | Yes | With `DemaConsulting.DocDown.Visio.Rendering` |
 
 The variants are the macro-enabled, template, and slide-show forms of each format, read exactly like the base
-format. Detection is by file extension; the main-part content type is not consulted, and an embedded macro project
-is ignored, so macros are never executed:
+format. Detection is by file extension. When the extension is missing or unknown, DocDown checks the leading bytes
+instead: a `%PDF-` header is read as a PDF, and a leading HTML doctype or root element is recognized as HTML. The
+manifest then records `detectionBasis` as `contentSignature`. The main-part content type is not consulted, and an
+embedded macro project is ignored, so macros are never executed:
 
 - **Word:** `.docm`, `.dotx`, `.dotm`
 - **Excel:** `.xlsm`, `.xltx`, `.xltm`
@@ -427,14 +432,18 @@ dotnet tool install -g DemaConsulting.DocDown.Tool          # global
 dotnet tool install --local DemaConsulting.DocDown.Tool     # local tool manifest
 ```
 
-The tool requires a **.NET 10 or .NET 11 runtime**. It is packaged for these two supported runtimes
-only because a tool is executed rather than referenced, so end-of-support frameworks would add no
-reachable surface.
-Every backend it carries, including PDF page rendering and PowerPoint slide rendering, is fully
-managed and runtime-identifier agnostic, so one package installs and runs on every platform with a
-.NET 10 or later runtime. The libraries are unaffected — they target .NET 10 and 11 and are
-platform-neutral, including the optional PDF and PowerPoint page renderers, so referencing them
+The tool requires a **.NET 10 or later runtime**: it rolls forward to the newest major runtime installed
+(`RollForward` `LatestMajor`). It is built only for supported runtimes because a tool is executed rather than
+referenced, so end-of-support frameworks would add no reachable surface.
+Every backend it carries, including PDF page rendering, PowerPoint slide rendering, and Visio page rendering, is
+fully managed and runtime-identifier agnostic, so one package installs and runs on every platform with a
+.NET 10 or later runtime. The libraries are unaffected — they support .NET 10 and later and are
+platform-neutral, including the optional page renderers `DemaConsulting.DocDown.Pdf.Rendering`,
+`DemaConsulting.DocDown.PowerPoint.Rendering`, and `DemaConsulting.DocDown.Visio.Rendering`, so referencing them
 never constrains your project to the tool's runtime.
+
+Every package, the libraries and the tool, embeds a software bill of materials (SBOM) in both the CycloneDX and the
+SPDX formats, listing the components it ships.
 
 ## API Documentation
 
@@ -691,7 +700,8 @@ A few things are worth knowing:
 
 The PDF backends tell you plainly what they could not complete. Each condition is one note for the
 whole document, naming at most twenty pages and counting the rest (`pages 1, 2, …, 20, and 5 more
-pages`), so a long document cannot flood the record:
+pages`), so a long document cannot flood the record. The annotation notes also name at most twenty pages, but
+end the list with `and others` instead of a count:
 
 - **Table cells were flattened.** A merged cell, or a table or list nested in a cell or a list item,
   cannot be represented in Markdown; one note counts the cells flattened, in the same words the Word
@@ -743,7 +753,7 @@ Other facts about how the pages were read are counts on the Contains line rather
   mistaken for the whole document. A repaired document that declares no pages is reported with zero
   counts, like a valid empty PDF, and its note says it was repaired and declares no pages.
 - **A page's text was cut short.** Text extraction reads at most a bounded number of letters per page
-  (250 000) so a pathological page cannot exhaust the host. On a denser page the text read before the
+  (250,000) so a pathological page cannot exhaust the host. On a denser page the text read before the
   limit is still written, and one note counts and names the pages cut short.
 - **The document information could not be read.** When the PDF's own title, author, and other
   properties cannot be parsed, they are reported as absent, a note says why, and the content is still
@@ -899,9 +909,9 @@ The changes are still counted and reported, and the summary says they are shown 
 It does **not** render pages to images. If pages are requested for a Word document, extraction still
 produces the layout and records a note that page rendering was not completed.
 
-It also does **not** expand a Word-embedded chart into plotted data. The surrounding document text,
-tables, and images are still extracted, and a note can point a caller to the source workbook when
-that chart data matters.
+It also does **not** read a chart embedded in a Word document. The surrounding document text, tables,
+and images are still extracted, and a note says how many charts the document embeds and that their
+titles and plotted values are not in the extracted content.
 
 ## Extracting an Excel workbook
 
@@ -1017,12 +1027,14 @@ The honest limits are straightforward:
 - **This package never renders a slide to an image.** If pages were requested and only this
   package is registered, the managed extraction still runs and a note records that slide rendering
   was not completed; register `DemaConsulting.DocDown.PowerPoint.Rendering` to obtain rendered pages.
-- **Metadata is partial.** The package reports the slide count and can use the first slide's title,
-  but it does not provide full authorship metadata.
+- **Metadata comes from the document properties.** `metadata.json` carries the deck's document
+  properties, such as its title, author, and dates, and `summary.txt` shows the author and the modified
+  date. Only the manifest's `document` block is partial: it gives the slide count and the first slide's
+  title, but no author.
 
 ## Rendering slides with DemaConsulting.DocDown.PowerPoint.Rendering
 
-`DemaConsulting.DocDown.PowerPoint.Rendering` is the fully-managed, Windows-independent backend that
+`DemaConsulting.DocDown.PowerPoint.Rendering` is the fully managed, Windows-independent backend that
 renders PowerPoint slides to images. Register it alongside the managed PowerPoint backend and
 request rendered pages:
 
@@ -1049,7 +1061,7 @@ var result = await engine.ExtractAsync(
 A few things are worth knowing:
 
 - **Selection is still automatic.** DocDown prefers a backend that can render pages when pages were
-  requested and one is available; the fully-managed rendering backend wins that tie over the
+  requested and one is available; the fully managed rendering backend wins that tie over the
   guaranteed-content-only `powerpoint-openxml` backend by priority.
 - **`--dpi` (or `PageRenderDpi`) controls resolution.** A higher DPI produces a larger, more
   detailed slide image and a larger file. The default is 150. No slide image can be wider or taller
@@ -1114,12 +1126,13 @@ The honest limits are straightforward:
 - **This package never renders a page to an image.** If pages were requested and only this
   package is registered, the managed extraction still runs and a note records that page rendering
   was not completed; register `DemaConsulting.DocDown.Visio.Rendering` to obtain rendered pages.
-- **Metadata is thin.** The package reports the page count; it does not provide a full title and
-  author record.
+- **Metadata comes from the document properties.** `metadata.json` carries the drawing's document
+  properties, such as its title, author, and dates, and `summary.txt` shows the author and the modified
+  date. Only the manifest's `document` block is partial: it gives the page count, but no title or author.
 
 ## Rendering pages with DemaConsulting.DocDown.Visio.Rendering
 
-`DemaConsulting.DocDown.Visio.Rendering` is the fully-managed, Windows-independent backend that
+`DemaConsulting.DocDown.Visio.Rendering` is the fully managed, Windows-independent backend that
 renders Visio pages to images. Register it alongside the managed Visio backend and request
 rendered pages:
 
@@ -1146,7 +1159,7 @@ var result = await engine.ExtractAsync(
 A few things are worth knowing:
 
 - **Selection is still automatic.** DocDown prefers a backend that can render pages when pages were
-  requested and one is available; the fully-managed rendering backend wins that tie over the
+  requested and one is available; the fully managed rendering backend wins that tie over the
   guaranteed-content-only `visio-openxml` backend by priority.
 - **`--dpi` (or `PageRenderDpi`) controls resolution.** A higher DPI produces a larger, more
   detailed page image and a larger file. The default is 150. No page image can be wider or taller
@@ -1182,19 +1195,19 @@ using DemaConsulting.DocDown.Word;
 var engine = new DocDownBuilder()
     .AddPdf()                 // .pdf  - text, embedded images, metadata
     .AddPdfRendering()        // .pdf  - page images (fully managed)
-    .AddWord()                // .docx - text, tables, images; no page images
-    .AddExcel()               // .xlsx - cells, formulas, charts; workbooks are never rendered
-    .AddPowerPoint()          // .pptx - slide text and notes
-    .AddPowerPointRendering() // .pptx - slide images (fully managed)
-    .AddVisio()               // .vsdx, .vsdm - shape text and connections
-    .AddVisioRendering()      // .vsdx, .vsdm - page images (fully managed)
+    .AddWord()                // .docx, .docm, .dotx, .dotm - text, tables, images; no page images
+    .AddExcel()               // .xlsx, .xlsm, .xltx, .xltm - cells, formulas, charts; never rendered
+    .AddPowerPoint()          // .pptx, .pptm, .potx, .potm, .ppsx, .ppsm - slide text and notes
+    .AddPowerPointRendering() // .pptx, .pptm, .potx, .potm, .ppsx, .ppsm - slide images (fully managed)
+    .AddVisio()               // .vsdx, .vsdm, .vstx, .vstm - shape text and connections
+    .AddVisioRendering()      // .vsdx, .vsdm, .vstx, .vstm - page images (fully managed)
     .Build();
 
 Console.WriteLine(engine.Extractors.Count); // 8
 ```
 
 Register only the formats you need — each call is one visible edge to one package. PDF, PowerPoint,
-and Visio page images are each produced by a fully-managed rasterizer with no platform restriction;
+and Visio page images are each produced by a fully managed rasterizer with no platform restriction;
 register the matching `.Rendering` package to obtain them. Without it the managed backend still
 extracts the text, and `summary.txt` records that pages were not rendered.
 
@@ -1204,19 +1217,20 @@ Across all the format packages, `docdown --list-backends` reports eight register
 | ---------- | ------- | ---- |
 | `pdf` | `pdf` | Managed PDF backend |
 | `pdf-rendering` | `pdf` | PDF backend with page rendering |
-| `word-openxml` | `docx` | Managed Word backend |
-| `excel-openxml` | `xlsx` | Managed Excel backend |
-| `powerpoint-openxml` | `pptx` | Managed PowerPoint backend |
-| `powerpoint-rendering` | `pptx` | PowerPoint slide renderer (fully managed) |
-| `visio-openxml` | `vsdx`, `vsdm` | Managed Visio backend |
-| `visio-rendering` | `vsdx`, `vsdm` | Visio page renderer (fully managed) |
+| `word-openxml` | `docx`, `docm`, `dotx`, `dotm` | Managed Word backend |
+| `excel-openxml` | `xlsx`, `xlsm`, `xltx`, `xltm` | Managed Excel backend |
+| `powerpoint-openxml` | `pptx`, `pptm`, `potx`, `potm`, `ppsx`, `ppsm` | Managed PowerPoint backend |
+| `visio-openxml` | `vsdx`, `vsdm`, `vstx`, `vstm` | Managed Visio backend |
+| `powerpoint-rendering` | `pptx`, `pptm`, `potx`, `potm`, `ppsx`, `ppsm` | PowerPoint slide renderer (fully managed) |
+| `visio-rendering` | `vsdx`, `vsdm`, `vstx`, `vstm` | Visio page renderer (fully managed) |
 
-`--list-backends` prints each backend in this shape:
+`--list-backends` prints the backends in this order, each in this shape under a `Registered backends:` line:
 
 ```text
-<id> - <name>
-formats: ...
-status: available
+Registered backends:
+  <id> - <name>
+    formats: ...
+    status: available
 ```
 
 If a backend is not usable in the current environment, the last line becomes
@@ -1238,7 +1252,7 @@ The practical consequences are:
   dependency.** Each wins whenever pages are requested and it is registered, unconditionally, over
   the guaranteed-content-only `powerpoint-openxml` or `visio-openxml` backend.
 - **A `.docx`, `.xlsx`, `.pptx`, `.vsdx`, or `.vsdm` is handled by a fully managed backend on every
-  platform.** Page rendering is likewise a fully-managed, every-platform add-on for all three
+  platform.** Page rendering is likewise a fully managed, every-platform add-on for all three
   renderable formats: PDFs, PowerPoint decks, and Visio drawings.
 - **A `.doc`, `.xls`, `.ppt`, or `.vsd` is recognized as a legacy binary Office format and
   refused.** The failure explanation says so plainly.
@@ -1313,7 +1327,7 @@ The tool provides the standard DEMA command-line vocabulary plus DocDown's extra
 | `-?`, `-h`, `--help` | Display help |
 | `--silent` | Suppress console output |
 | `--log <file>` | Write output to a log file |
-| `--depth <#>` | Heading depth for markdown output (default 1) |
+| `--depth <#>` | First heading level of the `--validate` report (1-6, default 1) |
 
 ## Built-in help
 

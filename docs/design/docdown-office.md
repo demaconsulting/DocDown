@@ -33,10 +33,10 @@ the main package part.
 - **Excel** — a managed Open XML SDK backend for `.xlsx`, including cached chart data and drawing
   annotations. See the *DemaConsulting.DocDown.Office Excel Subsystem Design*.
 - **PowerPoint** — a managed Open XML SDK backend for `.pptx`. Page rendering is served by the
-  separate, fully-managed `DemaConsulting.DocDown.PowerPoint.Rendering` package rather than by a backend in this
+  separate, fully managed `DemaConsulting.DocDown.PowerPoint.Rendering` package rather than by a backend in this
   package. See the *DemaConsulting.DocDown.Office PowerPoint Subsystem Design*.
 - **Visio** — a managed Open Packaging backend for `.vsdx` and `.vsdm`. Page rendering is served by
-  the separate, fully-managed `DemaConsulting.DocDown.Visio.Rendering` package rather than by a backend in this
+  the separate, fully managed `DemaConsulting.DocDown.Visio.Rendering` package rather than by a backend in this
   package. See the *DemaConsulting.DocDown.Visio Subsystem Design*.
 
 The system also has two direct units. `OfficeDocDownBuilderExtensions` is the registration seam described under

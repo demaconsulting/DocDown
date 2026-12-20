@@ -21,7 +21,8 @@ the real HelpCards library, a documented dependency of the unit.
 
 Per IEC 62304 §5.5.2, a `HelpCommand` unit test run passes when the `help` command prints the topic
 index, when a requested topic is printed, when the shipped catalog passes validation with warnings
-treated as errors, and when every card prints in lines of at most 120 characters.
+treated as errors, when every card prints in lines of at most 120 characters, and when every card's prose outside
+code blocks fits 80 columns at `--width 80`.
 
 ### Test Scenarios
 

@@ -43,7 +43,7 @@ page-rendering assemblies as `internal` types; see *PdfPageRenderingExtractor De
   non-null. Postcondition: when rendering was requested, every selected page is either written or
   named in a plain note; when it was not, no page is rasterized.
 - **`ProbeAvailability()`** — unconditionally returns `ExtractorAvailability.Available(
-  providesRenderedPages: true)`, since CanvasNet.Vsdx is a fully-managed dependency resolved at
+  providesRenderedPages: true)`, since CanvasNet.Vsdx is a fully managed dependency resolved at
   restore time with nothing to probe for at run time. Never rasterizes.
 - **Descriptor members (`Id`, `DisplayName`, `SupportedFormats`, and `Priority`)** — expose the
   stable identity (`"visio-rendering"`, `"Visio pages (CanvasNet.Vsdx)"`, `[Vsdx, Vsdm, Vstx, Vstm]`,

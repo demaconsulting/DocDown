@@ -5,7 +5,7 @@
 ### Purpose
 
 `PageRenderer` is the single rasterization seam of this package. Its responsibility is to rasterize
-one Visio page to a PNG through `DemaConsulting.CanvasNet.Vsdx` — a fully-managed Visio
+one Visio page to a PNG through `DemaConsulting.CanvasNet.Vsdx` — a fully managed Visio
 rendering stack — and `DemaConsulting.CanvasNet`'s `PngCodec` for the PNG encode.
 
 Confining every CanvasNet.Vsdx/CanvasNet call to this one unit is what keeps the rest of the package,

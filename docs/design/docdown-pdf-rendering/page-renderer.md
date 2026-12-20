@@ -5,7 +5,7 @@
 ### Purpose
 
 `PageRenderer` is the single rasterization seam of this package. Its responsibility is to rasterize
-one PDF page to a PNG through `DemaConsulting.CanvasNet.Pdf` — a fully-managed PDF rendering stack —
+one PDF page to a PNG through `DemaConsulting.CanvasNet.Pdf` — a fully managed PDF rendering stack —
 over a document opened with `DemaConsulting.PdfKit.Core`, and `DemaConsulting.CanvasNet`'s `PngCodec`
 for the PNG encode.
 

@@ -8,7 +8,7 @@ backend produces, and adds the one thing that backend cannot: raster images of t
 themselves. It is a separately distributed, opt-in NuGet package that a host registers explicitly
 alongside `DemaConsulting.DocDown.Core` and `DemaConsulting.DocDown.Office`.
 
-It rasterizes through `DemaConsulting.CanvasNet.Vsdx`/`DemaConsulting.CanvasNet`, a fully-managed
+It rasterizes through `DemaConsulting.CanvasNet.Vsdx`/`DemaConsulting.CanvasNet`, a fully managed
 rendering stack with no native binaries. Page rendering is still a separate package from
 `DemaConsulting.DocDown.Office` because it is a distinct architectural concern — rasterization versus parsing — and
 an additional dependency a consumer who only needs text and metadata should not have to carry, not
@@ -53,7 +53,7 @@ the managed inner backend and is complemented, not contradicted, by this backend
 
 Selection learns that this backend can satisfy a render request from
 `ProbeAvailability()`, which unconditionally returns
-`ExtractorAvailability.Available(providesRenderedPages: true)`: CanvasNet.Vsdx is a fully-managed
+`ExtractorAvailability.Available(providesRenderedPages: true)`: CanvasNet.Vsdx is a fully managed
 dependency resolved at restore time, with no runtime load step that could fail, so there is nothing
 to probe for. That is the only selection-time statement this package makes about rendered pages.
 
@@ -102,10 +102,10 @@ machine-enforced by a reflection test over the package's exported types.
 - **DemaConsulting.DocDown.Core** — the extraction contract, the sink, the options, and the output layout.
 - **DemaConsulting.DocDown.Office** — the managed shape-text/topology/metadata extractor this package delegates to
   (`VisioOpenXmlExtractor`). This is a project reference; it adds no native asset.
-- **CanvasNet.Vsdx** (OTS) — the fully-managed VSDX/VSDM rasterization API: `VsdxDocument.Open`,
+- **CanvasNet.Vsdx** (OTS) — the fully managed VSDX/VSDM rasterization API: `VsdxDocument.Open`,
   `PageCount`, and `Render` produce a `Surface`. Confined to `PageRenderer` and absent from the
   public API. See *CanvasNet.Vsdx* under the OTS integration design.
-- **CanvasNet** (OTS) — the fully-managed 2D canvas/codec library CanvasNet.Vsdx builds on; this
+- **CanvasNet** (OTS) — the fully managed 2D canvas/codec library CanvasNet.Vsdx builds on; this
   package references it directly for `PngCodec.Save`, which encodes the rendered `Surface` to PNG
   bytes. See *CanvasNet* under the OTS integration design. Unlike
   `DemaConsulting.DocDown.PowerPoint.Rendering`'s dependency on `CanvasNet.Pptx`, CanvasNet.Vsdx
@@ -146,7 +146,7 @@ machine-enforced by a reflection test over the package's exported types.
   type and its message cut to the first line, with every quoted span replaced by an ellipsis (an
   unclosed quote removes the rest), non-ASCII characters removed, and the length capped at 100
   characters.
-- **Unconditional, honest availability.** CanvasNet.Vsdx is a fully-managed dependency resolved at
+- **Unconditional, honest availability.** CanvasNet.Vsdx is a fully managed dependency resolved at
   restore time, with nothing to probe for at run time, so `ProbeAvailability()` always reports page
   rendering as available; a plain extraction that does not request rendering still pays nothing,
   because the backend is only selected and only opens a document when rendering is requested.
@@ -175,7 +175,7 @@ machine-enforced by a reflection test over the package's exported types.
 
 ## Design Constraints
 
-- **CanvasNet.Vsdx is a fully-managed rasterizer with no native binaries.** Its transitive
+- **CanvasNet.Vsdx is a fully managed rasterizer with no native binaries.** Its transitive
   dependencies, CanvasNet and System.Numerics.Tensors, are confirmed to carry no native assets
   either. Adopting it means this backend never introduces a per-runtime-identifier native asset, a
   publish-matrix concern, or a process-wide rasterization lock.

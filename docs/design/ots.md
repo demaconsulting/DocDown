@@ -27,7 +27,7 @@ PdfKit (`PdfKit.Core`, `PdfKit.Layout`, and the `PdfKit.CJK` CMap add-on) is the
 that `DemaConsulting.DocDown.Pdf` depends on and that therefore flows to consumers of that package, together with
 CanvasNet.Pdf's single-image decoder and CanvasNet; CanvasNet.Pdf, CanvasNet.Pptx, CanvasNet.Vsdx, and CanvasNet (with
 CanvasNet.Charts and CanvasNet.Svg, which CanvasNet.Pptx draws slide charts and SVG pictures with, and PdfKit.Core,
-which the PDF renderer opens documents with) are the fully-managed runtime libraries the optional rendering packages
+which the PDF renderer opens documents with) are the fully managed runtime libraries the optional rendering packages
 (`DemaConsulting.DocDown.Pdf.Rendering`, `DemaConsulting.DocDown.PowerPoint.Rendering`, and
 `DemaConsulting.DocDown.Visio.Rendering`) depend on to rasterize pages; System.Numerics.Tensors is shipped transitively
 with every package that references CanvasNet; the Open XML SDK (`DocumentFormat.OpenXml`, with its transitive
@@ -66,9 +66,9 @@ OTS items fall into two categories:
 | CanvasNet | Pdf; Pdf, PowerPoint, Visio rendering | Managed canvas/codec library: PNG encoding and decoding |
 | CanvasNet.Charts | PowerPoint rendering | Draws a slide's native charts inside CanvasNet.Pptx; never called |
 | CanvasNet.Pdf | Pdf; Pdf rendering | Managed embedded-image decoder and PDF rasterization API |
-| CanvasNet.Pptx | PowerPoint rendering | Fully-managed PowerPoint rasterization API |
+| CanvasNet.Pptx | PowerPoint rendering | Fully managed PowerPoint rasterization API |
 | CanvasNet.Svg | PowerPoint rendering | Draws a slide's SVG pictures (preferred over any raster fallback) |
-| CanvasNet.Vsdx | Visio rendering | Fully-managed Visio rasterization API |
+| CanvasNet.Vsdx | Visio rendering | Fully managed Visio rasterization API |
 | HelpCards | Tool | Built-in help library: serves `docdown help` from embedded cards |
 | Open XML SDK | Office | Reads Word, Excel, and PowerPoint documents |
 | PdfKit.CJK | Pdf | Predefined CJK CMaps for CID fonts without a ToUnicode map |

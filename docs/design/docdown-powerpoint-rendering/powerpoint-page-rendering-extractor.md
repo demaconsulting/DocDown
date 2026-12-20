@@ -41,7 +41,7 @@ all three page-rendering assemblies as `internal` types; see *PdfPageRenderingEx
   non-null. Postcondition: when rendering was requested, every selected slide is either written or
   named in a plain note; when it was not, no slide is rasterized.
 - **`ProbeAvailability()`** — unconditionally returns `ExtractorAvailability.Available(
-  providesRenderedPages: true)`, since CanvasNet.Pptx is a fully-managed dependency resolved at
+  providesRenderedPages: true)`, since CanvasNet.Pptx is a fully managed dependency resolved at
   restore time with nothing to probe for at run time. Never rasterizes.
 - **Descriptor members (`Id`, `DisplayName`, `SupportedFormats`, and `Priority`)** — expose the stable identity
   (`"powerpoint-rendering"`, `"PowerPoint slides (CanvasNet.Pptx)"`, `[Pptx, Pptm, Potx, Potm, Ppsx, Ppsm]`, priority

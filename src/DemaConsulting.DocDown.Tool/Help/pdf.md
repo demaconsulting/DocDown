@@ -71,8 +71,8 @@ The "Contains" line of summary.txt counts what was left out on purpose; the text
 - Annotation appearances and form-field values: Not extracted yet, and not counted.
 
 The same line counts pages without a text layer and private-use characters. Notes say when table
-cells were merged, when glyphs have no Unicode mapping, and when the PDF reader reported problems
-(one note per code, such as content.unknown-operator, with the pages).
+cells were flattened (merged or nested), when glyphs have no Unicode mapping, and when the PDF reader
+reported problems (one note per code, such as content.unknown-operator, with the pages).
 
 ## Page range
 

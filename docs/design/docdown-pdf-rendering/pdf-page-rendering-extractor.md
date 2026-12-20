@@ -63,7 +63,7 @@ The same file holds three small types the render seam shares:
   Precondition: `source` and `context` non-null. Postcondition: when rendering was requested, every
   selected page is either written or named in a plain note; when it was not, no page is rasterized.
 - **`ProbeAvailability()`** — unconditionally returns `ExtractorAvailability.Available(
-  providesRenderedPages: true)`, since CanvasNet.Pdf is a fully-managed dependency resolved at
+  providesRenderedPages: true)`, since CanvasNet.Pdf is a fully managed dependency resolved at
   restore time with nothing to probe for at run time. Never rasterizes.
 - **Descriptor members (`Id`, `DisplayName`, `SupportedFormats`, and `Priority`)** — expose the
   stable identity selection and reporting use when this backend participates in an extraction.
