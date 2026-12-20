@@ -391,7 +391,8 @@ sections:
           line, and in any
           color space, Lab and spot colors included), too faint against its background, clipped
           away, placed in a layer that is off, drawn invisibly, drawn with glyphs that paint
-          nothing, or drawn under a soft mask that can hide it is not what the page says to a reader,
+          nothing, made the color of the page by a blend mode, or drawn under a soft mask or a blend
+          mode that can hide it is not what the page says to a reader,
           and it is a known way to plant
           instructions for a language model that a human never sees. Leaving it out keeps the output
           faithful to the visible page; counting it by reason keeps the deliberate omission

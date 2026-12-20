@@ -28,13 +28,14 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         The markdown is the text a reader of the page sees: the text of the glyphs the page
 ///         draws, never a replacement text the PDF supplies for them (<c>/ActualText</c>), which
 ///         is not drawn. Text PdfKit marks as hidden (white on white, also inside a stroked box or
-///         a ruled cell and in any color space PdfKit can convert, too faint against its
+///         a ruled cell, crossed by a line, under any blend mode, and in any color space PdfKit can
+///         convert, too faint against its
 ///         background, clipped away, in a layer that is off, drawn invisibly, smaller than
 ///         <see cref="MinimumLegibleSize"/>, drawn with a glyph that paints nothing, and so on)
 ///         is left out word by word, and a glyph whose own text is longer than
-///         <see cref="MaxGlyphTextLength"/>, or that is drawn under a soft mask PdfKit cannot
-///         evaluate (<see cref="OmittedUndeterminedReasons"/>), is left out letter by letter; all
-///         are counted, by reason, in the content inventory, without ever quoting them.
+///         <see cref="MaxGlyphTextLength"/>, or that is drawn under a soft mask or a blend mode
+///         PdfKit cannot evaluate (<see cref="OmittedUndeterminedReasons"/>), is left out letter by
+///         letter; all are counted, by reason, in the content inventory, without ever quoting them.
 ///         The one exception is the invisible OCR text layer of a scanned page, which is that page's
 ///         only text: it is kept only on a page that one image nearly covers and that carries almost
 ///         no visible text, and only where its sole hidden reason is the invisible rendering mode.
@@ -129,9 +130,11 @@ internal static class PdfTextExtractor
     ///         about from the content alone (<see cref="PdfLetter.IsVisibilityUndetermined"/>); a glyph
     ///         with only undetermined reasons is not hidden, so PdfKit's own hidden-text handling
     ///         keeps it. A soft mask (<see cref="PdfHiddenReasons.SoftMasked"/>) can hide the text it
-    ///         is in effect for entirely, and PdfKit does not evaluate it, so text under one is
-    ///         suspect and is left out and counted here (see <see cref="PageTextReader"/>), as for a
-    ///         definite reason.
+    ///         is in effect for entirely, and PdfKit does not evaluate it; a blend mode PdfKit cannot
+    ///         evaluate (<see cref="PdfHiddenReasons.BlendModeUnevaluated"/>: an unknown mode name, or
+    ///         a mode other than Normal over a backdrop it cannot see) can turn text into the color of
+    ///         what lies behind it. Text under either is suspect, so it is left out and counted here
+    ///         (see <see cref="PageTextReader"/>), as for a definite reason.
     ///     </para>
     ///     <para>
     ///         Near-white or near-black text over a backdrop PdfKit cannot see
@@ -140,7 +143,7 @@ internal static class PdfTextExtractor
     ///         counted.
     ///     </para>
     /// </remarks>
-    private const PdfHiddenReasons OmittedUndeterminedReasons = PdfHiddenReasons.SoftMasked;
+    private const PdfHiddenReasons OmittedUndeterminedReasons = PdfHiddenReasons.SoftMasked | PdfHiddenReasons.BlendModeUnevaluated;
 
     /// <summary>The hidden-text reasons whose text is left out and counted: every definite reason and <see cref="OmittedUndeterminedReasons"/>.</summary>
     private const PdfHiddenReasons OmittedReasons = PdfHiddenReasons.Definite | OmittedUndeterminedReasons;
@@ -1036,7 +1039,8 @@ internal static class PdfTextExtractor
     ///         longer than <see cref="MaxGlyphTextLength"/> (a ToUnicode map can give one visible
     ///         period a whole sentence), counted as text longer than the glyph; and a glyph whose
     ///         visibility PdfKit leaves undetermined for a reason in
-    ///         <see cref="OmittedUndeterminedReasons"/> (a soft mask), counted under that reason.
+    ///         <see cref="OmittedUndeterminedReasons"/> (a soft mask, or a blend mode PdfKit cannot
+    ///         evaluate), counted under that reason.
     ///     </para>
     ///     <para>
     ///         Invisible text is kept only on a page that is shaped like a scan with an OCR layer, and
@@ -1605,6 +1609,7 @@ internal static class PdfTextExtractor
             PdfHiddenReasons.SameColorAsBackground => "same color as the background",
             PdfHiddenReasons.Occluded => "covered by something drawn over it",
             PdfHiddenReasons.SoftMasked => "possibly hidden by a soft mask",
+            PdfHiddenReasons.BlendModeUnevaluated => "possibly hidden by a blend mode",
             PdfHiddenReasons.LowContrast => "too faint against the background",
             PdfHiddenReasons.GlyphDrawsNothing => "glyph draws nothing",
             _ => "hidden for another reason"

@@ -156,19 +156,23 @@ sections:
               - PdfTextExtractor_Extract_InvisibleInstructionsWithoutPageImage_OmitsThem
               - PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason
               - PdfTextExtractor_Extract_WhiteTextInRuledTableCell_KeepsTheOtherCells
+              - PdfTextExtractor_Extract_BlackTextUnderMultiply_KeepsIt
 
           - id: DocDownPdf-PdfTextExtractor-OmitsUndeterminedVisibilityText
             title: >-
-              PdfTextExtractor shall leave out of the markdown every glyph drawn under a soft mask, count
-              it among the hidden characters omitted as possibly hidden by a soft mask, and keep near-black
-              or near-white text whose only uncertainty is a backdrop that cannot be seen.
+              PdfTextExtractor shall leave out of the markdown every glyph drawn under a soft mask or under
+              a blend mode that cannot be evaluated, count it among the hidden characters omitted as
+              possibly hidden by a soft mask or by a blend mode, and keep near-black or near-white text
+              whose only uncertainty is a backdrop that cannot be seen.
             justification: |
-              A soft mask can hide the text it is in effect for entirely, and it is not evaluated without
-              rendering the page, so text drawn under one is suspect: leaving it out keeps planted
-              instructions out of the output, as for any other hidden text, at the cost of rare
-              legitimate text under a mask. Dark or light text over a picture, a shading, or a curved
-              shape is ordinary text on pictures, callouts, and diagrams, which a reader sees, so leaving
-              it out would drop a large share of legitimate text from design-heavy documents.
+              A soft mask can hide the text it is in effect for entirely, and a blend mode that cannot be
+              evaluated (an unknown mode, or one over a picture or a curved shape) can turn text into the
+              color of what lies behind it; neither is evaluated without rendering the page, so text
+              drawn under one is suspect: leaving it out keeps planted instructions out of the output, as
+              for any other hidden text, at the cost of rare legitimate text under a mask or a blend
+              mode. Dark or light text over a picture, a shading, or a curved shape is ordinary text on
+              pictures, callouts, and diagrams, which a reader sees, so leaving it out would drop a large
+              share of legitimate text from design-heavy documents.
             children:
               - DocDown-OTS-PdfKitCore-UndeterminedVisibility
               - DocDown-OTS-PdfKitLayout-HiddenText
@@ -201,7 +205,8 @@ sections:
             justification: |
               The omission must be observable without reintroducing the hidden text, so the count
               carries numbers, plain-language reasons (such as "same color as the background", "too
-              faint against the background", and "glyph draws nothing"), and page numbers only. Leaving
+              faint against the background", "glyph draws nothing", and "possibly hidden by a blend
+              mode"), and page numbers only. Leaving
               hidden text out is deliberate, so it is a count in the inventory, not a note.
             children:
               - DocDown-OTS-PdfKitLayout-HiddenText
@@ -212,6 +217,7 @@ sections:
               - PdfTextExtractor_Extract_HiddenLayerText_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason
+              - PdfTextExtractor_Extract_UndeterminedVisibilityText_OmitsItAndCountsItByReason
 
           - id: DocDownPdf-PdfTextExtractor-KeepsOcrLayerText
             title: >-

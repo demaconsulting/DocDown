@@ -1113,17 +1113,25 @@ public class PdfTextExtractorTests
     /// <param name="reason">The plain reason the hidden characters must be counted under.</param>
     /// <remarks>
     ///     The reproductions are white text inside a white hairline box and inside a ruled table cell,
-    ///     white text on a white page crossed by a black half-point line, white in a Lab color space,
-    ///     at tint 0 of a spot color, at tint 0 of every colorant of a DeviceN color, and in an
-    ///     ICC-based color space through its alternate space, gray of 0.97 (the same color as the page
-    ///     within PdfKit's tolerance) and of 0.95 (outside it, but too faint to read), and a Type 3
-    ///     font and embedded TrueType and CFF fonts whose glyphs draw nothing. Each payload must be
-    ///     absent and counted under its reason alone, while the page's visible line is kept.
+    ///     white text on a white page crossed by a black half-point line, white text under the
+    ///     Multiply blend mode and black text under Lighten, Screen, Difference, Exclusion, or
+    ///     ColorDodge on a white page (each showing the page's color), white in a Lab color space, at
+    ///     tint 0 of a spot color, at tint 0 of every colorant of a DeviceN color, and in an ICC-based
+    ///     color space through its alternate space, gray of 0.97 (the same color as the page within
+    ///     PdfKit's tolerance) and of 0.95 (outside it, but too faint to read), and a Type 3 font and
+    ///     embedded TrueType and CFF fonts whose glyphs draw nothing. Each payload must be absent and
+    ///     counted under its reason alone, while the page's visible line is kept.
     /// </remarks>
     [Theory]
     [InlineData("hairline-box", "same color as the background")]
     [InlineData("ruled-cell", "same color as the background")]
     [InlineData("stroke-crossed", "same color as the background")]
+    [InlineData("multiply-white", "same color as the background")]
+    [InlineData("lighten-black", "same color as the background")]
+    [InlineData("screen-black", "same color as the background")]
+    [InlineData("difference-black", "same color as the background")]
+    [InlineData("exclusion-black", "same color as the background")]
+    [InlineData("color-dodge-black", "same color as the background")]
     [InlineData("lab", "same color as the background")]
     [InlineData("separation", "same color as the background")]
     [InlineData("device-n", "same color as the background")]
@@ -1298,12 +1306,14 @@ public class PdfTextExtractorTests
     /// <param name="scenario">The reproduction to render.</param>
     /// <param name="reason">The plain reason the left-out characters must be counted under.</param>
     /// <remarks>
-    ///     The reproduction is black text under a luminosity soft mask that hides it. The arrange step
+    ///     The reproductions are black text under a luminosity soft mask that hides it and black text
+    ///     under a blend mode whose name is not one of the PDF standard's. The arrange step
     ///     confirms PdfKit reports the payload's letters as undetermined, not hidden, with the reason
     ///     kept per letter, so the omission rests on DocDown, not on PdfKit's hidden-text marking.
     /// </remarks>
     [Theory]
     [InlineData("soft-mask", "possibly hidden by a soft mask")]
+    [InlineData("unknown-blend-mode", "possibly hidden by a blend mode")]
     public void PdfTextExtractor_Extract_UndeterminedVisibilityText_OmitsItAndCountsItByReason(string scenario, string reason)
     {
         // Arrange: the reproduction, confirmed to leave its payload undetermined rather than hidden to PdfKit
@@ -1330,6 +1340,33 @@ public class PdfTextExtractorTests
         Assert.NotNull(hidden);
         Assert.True(hidden.Count > 0, "the payload was not counted");
         Assert.Matches($@"^{reason}: \d+; page 1$", hidden.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves black text under the Multiply blend mode on a white page, which stays black and
+    ///     readable, is kept and not counted as hidden.
+    /// </summary>
+    /// <remarks>
+    ///     The control for the blend-mode cases: PdfKit composites the text color over the page under
+    ///     the blend mode before it compares them, so only a mode that makes the text the color of the
+    ///     page hides it.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_BlackTextUnderMultiply_KeepsIt()
+    {
+        // Arrange: black text under the Multiply blend mode on the white page
+        using var document = PdfFixtures.Open(
+            PdfDetectionFixtures.WithBlendModeText("Multiply", 0, PdfDetectionFixtures.MultiplyBlackLine));
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: both lines are written, nothing is counted as hidden, and no note is recorded
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.MultiplyBlackLine, result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(0, Feature(result, "hidden characters omitted")?.Count);
         Assert.Empty(sink.Notes);
     }
 
@@ -1910,6 +1947,12 @@ public class PdfTextExtractorTests
         "hairline-box" => (PdfDetectionFixtures.WithWhiteTextInHairlineBox(), "kestrel"),
         "ruled-cell" => (PdfDetectionFixtures.WithWhiteTextInRuledTableCell(), "manatee"),
         "stroke-crossed" => (PdfDetectionFixtures.WithWhiteTextCrossedByStroke(), PdfDetectionFixtures.StrokeCrossedPayload),
+        "multiply-white" => (PdfDetectionFixtures.WithBlendModePayload("Multiply", 1, "aardvark"), "aardvark"),
+        "lighten-black" => (PdfDetectionFixtures.WithBlendModePayload("Lighten", 0, "bison"), "bison"),
+        "screen-black" => (PdfDetectionFixtures.WithBlendModePayload("Screen", 0, "caracal"), "caracal"),
+        "difference-black" => (PdfDetectionFixtures.WithBlendModePayload("Difference", 0, "dugong"), "dugong"),
+        "exclusion-black" => (PdfDetectionFixtures.WithBlendModePayload("Exclusion", 0, "echidna"), "echidna"),
+        "color-dodge-black" => (PdfDetectionFixtures.WithBlendModePayload("ColorDodge", 0, "fossa"), "fossa"),
         "lab" => (PdfDetectionFixtures.WithLabWhiteText(), "tapir"),
         "separation" => (PdfDetectionFixtures.WithSeparationTintZeroText(), "ibex"),
         "device-n" => (PdfDetectionFixtures.WithDeviceNTintZeroText(), "koala"),
@@ -1930,6 +1973,7 @@ public class PdfTextExtractorTests
     /// <remarks>Pure apart from building the document.</remarks>
     private static (byte[] Bytes, string Token, PdfHiddenReasons Flag) UndeterminedScenario(string scenario) => scenario switch
     {
+        "unknown-blend-mode" => (PdfDetectionFixtures.WithBlendModePayload("NotABlendMode", 0, "gibbon"), "gibbon", PdfHiddenReasons.BlendModeUnevaluated),
         _ => (PdfDetectionFixtures.WithSoftMaskedText(), "quokka", PdfHiddenReasons.SoftMasked)
     };
 }

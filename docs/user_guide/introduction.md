@@ -524,8 +524,10 @@ out. Leaving it out is a choice, not a failure, so it is counted in the content 
   line, and in any color
   the PDF reader can convert, such as Lab or spot colors), too faint against its background (such as 0.95 gray on
   white; light gray that you can read, such as a 0.85 gray watermark, is kept), clipped out of view, in a layer that is
-  turned off, drawn invisibly, drawn with a font whose glyphs paint nothing, drawn under a soft mask (a see-through
-  mask that can hide it entirely and that DocDown does not evaluate), smaller than 3 points (in height, or in
+  turned off, drawn invisibly, drawn with a font whose glyphs paint nothing, made the color of the page by a blend mode
+  (such as white text under Multiply, or black text under Screen), drawn under a soft mask (a see-through mask that can
+  hide it entirely and that DocDown does not evaluate) or under a blend mode DocDown cannot work out (an unknown one,
+  or one over a picture), smaller than 3 points (in height, or in
   width when it is squeezed by horizontal scaling), and the like, wherever it
   is: in a paragraph, a table cell or caption, a list item, or a figure caption. Hidden text is a known way to plant
   content a person never sees. It is counted as `hidden characters omitted`, by reason and page; the count is always
@@ -578,9 +580,8 @@ so some text a reader cannot see is still written and not counted. The known lim
   picture (a curved, outlined, rotated, or see-through shape), or covered late on a page with very
   many drawing operations, and text inside the outline box of a curved clipping shape but outside the
   shape itself;
-- text drawn with a blend mode other than Normal, such as white text under the Multiply blend mode,
-  which looks exactly like white text on a white page, or black text under Lighten, Screen,
-  Difference, Exclusion, or Color Dodge, whose color is not compared with what lies behind it at all;
+- text inside a group of drawing operations that is drawn with a blend mode other than Normal, such
+  as black text in a group drawn with the Screen blend mode on a white page, which shows white;
 - a figure's alternate description (`/Alt`) and the document's declared title (`/Title`), which are
   written as declared, as described above.
 

@@ -407,12 +407,15 @@ then proves `ROGUE` is not written, the visible line is, the `hidden characters 
 #### Text hidden in ways PdfKit once missed is left out and counted by reason
 
 **Tests**: `PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason`,
-`PdfTextExtractor_Extract_WhiteTextInRuledTableCell_KeepsTheOtherCells`
+`PdfTextExtractor_Extract_WhiteTextInRuledTableCell_KeepsTheOtherCells`,
+`PdfTextExtractor_Extract_BlackTextUnderMultiply_KeepsIt`
 
-The first is a theory over twelve reproductions, each a page with a visible line and a payload carrying a distinctive
+The first is a theory over eighteen reproductions, each a page with a visible line and a payload carrying a distinctive
 token: white text inside a box stroked in white with a hairline (`1 1 1 RG 0 w … re S`), white text in a ruled table
 cell, white text (`PAYLOAD`) on the white page crossed by a black half-point line, the PdfKit#72 reproduction verbatim
-(`0 0 0 RG 0.5 w 50 75 m 300 75 l S` then `BT 1 1 1 rg /F1 12 Tf 60 70 Td (PAYLOAD) Tj ET`), text in Lab white
+(`0 0 0 RG 0.5 w 50 75 m 300 75 l S` then `BT 1 1 1 rg /F1 12 Tf 60 70 Td (PAYLOAD) Tj ET`), white text under the
+`Multiply` blend mode (`/GS1 gs` with `/BM /Multiply`) and black text under `Lighten`, `Screen`, `Difference`,
+`Exclusion`, and `ColorDodge` on the white page, the PdfKit#73 reproductions, text in Lab white
 (`100 0 0 sc`), text at tint 0 of a Separation color, text at tint 0 of both colorants of a DeviceN color whose
 alternate space is DeviceCMYK, white text (`1 1 1 sc`) in an ICC-based space of three components whose alternate space
 is DeviceRGB, and 0.97 gray text, each counted as `same color as the background`; 0.95 gray text, counted as
@@ -421,7 +424,8 @@ with an embedded TrueType font whose character map sends every lowercase letter 
 with an embedded bare CFF font whose charstrings are only `endchar`, each counted as `glyph draws nothing`. Each row
 proves the visible line is written, the token is not, the `hidden characters omitted` detail is only that reason with a
 count above zero, and no note is recorded. The second proves every visible cell of the ruled table is still written
-while the white cell text is not. Evidence for `DocDownPdf-PdfTextExtractor-OmitsHiddenText`,
+while the white cell text is not. The third proves black text under `Multiply` on the white page, which stays black,
+is written with nothing counted. Evidence for `DocDownPdf-PdfTextExtractor-OmitsHiddenText`,
 `DocDownPdf-PdfTextExtractor-OmitsLowContrastText` (the gray rows),
 `DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason`, and `DocDown-OTS-PdfKitCore-HiddenTextDetection`.
 
@@ -430,15 +434,17 @@ while the white cell text is not. Evidence for `DocDownPdf-PdfTextExtractor-Omit
 **Tests**: `PdfTextExtractor_Extract_UndeterminedVisibilityText_OmitsItAndCountsItByReason`,
 `PdfTextExtractor_Extract_DarkTextOverUnknownBackdrop_KeepsIt`
 
-The first is a theory whose row is `soft-mask`: black text under a luminosity soft mask that hides it. The row first
+The first is a theory whose rows are `soft-mask`, black text under a luminosity soft mask that hides it, and
+`unknown-blend-mode`, black text under `/BM /NotABlendMode`, a name that is not a standard blend mode. Each row first
 confirms that PdfKit reports every letter of the payload as of undetermined visibility (`IsVisibilityUndetermined`),
-not hidden, with `SoftMasked` kept among its reasons, and then proves the visible line is written, the token
-(`quokka`) is not, the `hidden characters omitted` detail is only `possibly hidden by a soft mask: N; page 1`, and
-no note is recorded. The second draws black text over a light gray shape with curved edges, first confirms PdfKit
+not hidden, with `SoftMasked` or `BlendModeUnevaluated` kept among its reasons, and then proves the visible line is
+written, the token (`quokka`, `gibbon`) is not, the `hidden characters omitted` detail is only
+`possibly hidden by a soft mask: N; page 1` or `possibly hidden by a blend mode: N; page 1`, and no note is
+recorded. The second draws black text over a light gray shape with curved edges, first confirms PdfKit
 reports its letters as of undetermined visibility with `BackdropUnknown`, and then proves the line is written,
 nothing is counted as hidden, and no note is recorded. Evidence for
 `DocDownPdf-PdfTextExtractor-OmitsUndeterminedVisibilityText`, `DocDown-OTS-PdfKitCore-UndeterminedVisibility`, and
-(the first) `DocDown-OTS-PdfKitLayout-HiddenText`.
+(the first) `DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason` and `DocDown-OTS-PdfKitLayout-HiddenText`.
 
 #### Light but readable gray text is kept
 

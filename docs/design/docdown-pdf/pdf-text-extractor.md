@@ -86,11 +86,14 @@ document tally live only for the duration of one call.
   2.9). It is slightly stricter than PdfKit's default of 1.1 (which lets gray up to about 0.957 through), so text at
   95 percent lightness is caught, and far below the WCAG reading minimums of 3 and 4.5, which would leave out
   legitimate watermarks and light-gray captions.
-- **`OmittedUndeterminedReasons`** (private `const PdfHiddenReasons`, `SoftMasked`) - the undetermined reasons whose
+- **`OmittedUndeterminedReasons`** (private `const PdfHiddenReasons`, `SoftMasked | BlendModeUnevaluated`) - the
+  undetermined reasons whose
   text is left out as if hidden. PdfKit sorts its reasons into definite ones, which make a letter hidden
   (`PdfLetter.IsHidden`), and undetermined ones, for a letter it cannot judge from the content alone
   (`PdfLetter.IsVisibilityUndetermined`), which it keeps. A soft mask can hide its text entirely and is not
-  evaluated, so text under one is suspect and is left out. `BackdropUnknown` (near-white or near-black text over a
+  evaluated, and a blend mode PdfKit cannot evaluate (an unknown mode name, or a mode other than Normal over a
+  backdrop it cannot see) can turn text into the color of what lies behind it, so text under either is suspect and is
+  left out. `BackdropUnknown` (near-white or near-black text over a
   backdrop PdfKit cannot see) is not listed: that is ordinary text on pictures and diagrams, so it is kept, and the flag
   is never counted. **`OmittedReasons`** is `PdfHiddenReasons.Definite` with these reasons added: the reasons whose
   text is left out and counted.
@@ -212,11 +215,11 @@ document tally live only for the duration of one call.
 - **`PageTextReader.OmissionOf`** (private) - the glyph checks PdfKit's hidden-text marking does not settle.
   `VisibilityUndetermined`: PdfKit leaves the letter's visibility undetermined (`IsVisibilityUndetermined`) and one of
   its reasons is in `OmittedUndeterminedReasons`; the letter is counted under that reason ("possibly hidden by a soft
-  mask"). `TextLongerThanGlyph`: the letter's `Text` holds more than `MaxGlyphTextLength` Unicode scalar values; it
-  is counted under its own reason, "glyph text longer than the glyph". Text squeezed along its baseline needs no check
-  here: PdfKit's minimum visible size measures the horizontal em size, horizontal scaling included, and a regression
-  test proves twelve-point text at 10 and 20 percent horizontal scaling is marked `BelowMinimumSize` by PdfKit and
-  left out as too small to read.
+  mask", "possibly hidden by a blend mode"). `TextLongerThanGlyph`: the letter's `Text` holds more than
+  `MaxGlyphTextLength` Unicode scalar values; it is counted under its own reason, "glyph text longer than the glyph".
+  Text squeezed along its baseline needs no check here: PdfKit's minimum visible size measures the horizontal em size,
+  horizontal scaling included, and a regression test proves twelve-point text at 10 and 20 percent horizontal scaling is
+  marked `BelowMinimumSize` by PdfKit and left out as too small to read.
 - **`TextJoiner.JoinParts`** - a soft hyphen at the end of the earlier piece is removed and the pieces touch; a
   hyphen after a letter is removed before a lowercase letter and kept, touching, before any other letter; anything
   else is joined with one space. This is the core of PdfKit's rule, not all of it: PdfKit also weighs the document's
@@ -225,13 +228,13 @@ document tally live only for the duration of one call.
   such a line end.
 - **`DocumentTally.BuildPageFeatures`** (private) - the content-inventory counts, which follow the Word backend's
   convention for a skipped table of contents: a lower-case plural label, a singular label, and a `Detail` qualifier.
-  `hidden characters omitted` is always stated, zero included (`LookedFor`), because "none was left out" is itself
-  the reassurance a reader needs; its detail lists PdfKit's reasons in plain words (`drawn invisibly`,
+  `hidden characters omitted` is always stated, zero included (`LookedFor`), because "none was left out" is itself the
+  reassurance a reader needs; its detail lists PdfKit's reasons in plain words (`drawn invisibly`,
   `clipped out of view`, `outside the visible page area`, `in a layer that is turned off`, `fully transparent`,
   `of zero size`, `too small to read`, `same color as the background`, `covered by something drawn over it`,
-  `possibly hidden by a soft mask`, `too faint against the background`, `glyph draws nothing`, and, for a reason a
-  later PdfKit adds, `hidden for another reason`), then the glyphs whose text is
-  longer than the glyph, and the pages (`same color as the background: 42; page 1`,
+  `possibly hidden by a soft mask`, `possibly hidden by a blend mode`, `too faint against the background`,
+  `glyph draws nothing`, and, for a reason a later PdfKit adds, `hidden for another reason`), then the glyphs whose text
+  is longer than the glyph, and the pages (`same color as the background: 42; page 1`,
   `glyph text longer than the glyph: 2; page 1`). `page decoration blocks omitted`, `pages without a text layer`,
   `pages with OCR-layer text` (with the number of invisible characters kept), and `private-use characters` are stated
   only when not zero. None quotes the page's text.
@@ -244,7 +247,8 @@ document tally live only for the duration of one call.
 **Hidden-text detection limits.** Hidden-text detection is a best-effort defense, not a guarantee, and the system
 design records these limits as residual risk. Whether a glyph is hidden is decided from the content alone, nothing is
 rasterized, and most of the decision is PdfKit's (`PdfLetter.HiddenReasons`), so its limits are inherited here. PdfKit
-now compares colors in sRGB from every convertible color space (Lab, Separation, and DeviceN included), takes as the
+now compares colors in sRGB from every convertible color space (Lab, Separation, and DeviceN included), composites the
+text color over the background under the blend mode in effect (all sixteen standard modes), takes as the
 background the solid fill under most (more than half) of the glyph and ignores a stroke unless it covers more than half
 of the glyph (so white text inside a white-bordered box or a ruled table cell, or crossed by a hairline, is judged
 against the fill behind it), flags low contrast and glyphs that draw nothing, and subtracts later opaque covers from an
@@ -265,9 +269,10 @@ image's visible fraction. Text that a reader cannot see in the following cases i
   translucent shape), by a cover after the first 4,096 paints of the page, or text inside the bounding box of a
   non-rectangular clip but outside the clip itself. The same bounds apply to the part of a scanned page's image that
   later paint covers.
-- Text drawn with a blend mode other than Normal (`/BM`). PdfKit does not judge the color or contrast of such text at
-  all, so white text under `/BM /Multiply`, which looks exactly like plain white on white, is written, as is black
-  text under Lighten, Screen, Difference, Exclusion, or ColorDodge, or under a blend-mode array.
+- Text inside a transparency group (a form XObject) that is drawn with a blend mode other than Normal. PdfKit does not
+  evaluate such a group, so black text in a group drawn with `/BM /Screen` on a white page, which shows white, is
+  written and not counted. Text drawn under a blend mode itself is judged, and a mode PdfKit cannot evaluate leaves
+  it undetermined (`BlendModeUnevaluated`), which is left out.
 
 A tagged figure's `/Alt` and the document's `/Title` are not page text and are written unfiltered, as accepted risks
 (see *Key Methods* above and the system design). Closing the inherited gaps is tracked with the PDF library.

@@ -1142,18 +1142,25 @@ public class DocDownPdfTests
     /// <param name="scenario">The reproduction to extract.</param>
     /// <remarks>
     ///     The reproductions are white text inside a white hairline box and inside a ruled table cell,
-    ///     white text on a white page crossed by a black half-point line, white in a Lab color space,
-    ///     at tint 0 of a spot color, at tint 0 of every colorant of a DeviceN color, and in an
-    ///     ICC-based color space, gray of 0.97 and of 0.95 on white, a Type 3 font and embedded
-    ///     TrueType and CFF fonts whose glyphs draw nothing, an invisible text layer over a page image
-    ///     half covered by a later white fill or by a later opaque image, and twelve-point text
-    ///     squeezed to 10 and 20 percent of its width. Each payload's token must appear in no file
-    ///     content, file name, or note.
+    ///     white text on a white page crossed by a black half-point line, white text under the
+    ///     Multiply blend mode and black text under Lighten, Screen, Difference, Exclusion, or
+    ///     ColorDodge on a white page, white in a Lab color space, at tint 0 of a spot color, at tint 0
+    ///     of every colorant of a DeviceN color, and in an ICC-based color space, gray of 0.97 and of
+    ///     0.95 on white, a Type 3 font and embedded TrueType and CFF fonts whose glyphs draw nothing,
+    ///     an invisible text layer over a page image half covered by a later white fill or by a later
+    ///     opaque image, and twelve-point text squeezed to 10 and 20 percent of its width. Each
+    ///     payload's token must appear in no file content, file name, or note.
     /// </remarks>
     [Theory]
     [InlineData("hairline-box")]
     [InlineData("ruled-cell")]
     [InlineData("stroke-crossed")]
+    [InlineData("multiply-white")]
+    [InlineData("lighten-black")]
+    [InlineData("screen-black")]
+    [InlineData("difference-black")]
+    [InlineData("exclusion-black")]
+    [InlineData("color-dodge-black")]
     [InlineData("lab")]
     [InlineData("separation")]
     [InlineData("device-n")]
@@ -1175,6 +1182,12 @@ public class DocDownPdfTests
             "hairline-box" => (PdfDetectionFixtures.WithWhiteTextInHairlineBox(), "kestrel"),
             "ruled-cell" => (PdfDetectionFixtures.WithWhiteTextInRuledTableCell(), "manatee"),
             "stroke-crossed" => (PdfDetectionFixtures.WithWhiteTextCrossedByStroke(), PdfDetectionFixtures.StrokeCrossedPayload),
+            "multiply-white" => (PdfDetectionFixtures.WithBlendModePayload("Multiply", 1, "aardvark"), "aardvark"),
+            "lighten-black" => (PdfDetectionFixtures.WithBlendModePayload("Lighten", 0, "bison"), "bison"),
+            "screen-black" => (PdfDetectionFixtures.WithBlendModePayload("Screen", 0, "caracal"), "caracal"),
+            "difference-black" => (PdfDetectionFixtures.WithBlendModePayload("Difference", 0, "dugong"), "dugong"),
+            "exclusion-black" => (PdfDetectionFixtures.WithBlendModePayload("Exclusion", 0, "echidna"), "echidna"),
+            "color-dodge-black" => (PdfDetectionFixtures.WithBlendModePayload("ColorDodge", 0, "fossa"), "fossa"),
             "lab" => (PdfDetectionFixtures.WithLabWhiteText(), "tapir"),
             "separation" => (PdfDetectionFixtures.WithSeparationTintZeroText(), "ibex"),
             "device-n" => (PdfDetectionFixtures.WithDeviceNTintZeroText(), "koala"),
@@ -1216,16 +1229,19 @@ public class DocDownPdfTests
     /// <param name="token">The word of the payload that must appear nowhere.</param>
     /// <param name="reason">The plain reason the payload must be counted under in summary.txt.</param>
     /// <remarks>
-    ///     The reproduction is black text under a luminosity soft mask that hides it. The token must
-    ///     appear in no file content, file name, or note, page images requested too.
+    ///     The reproductions are black text under a luminosity soft mask that hides it and black text
+    ///     under a blend mode whose name is not one of the PDF standard's, which cannot be evaluated.
+    ///     Each token must appear in no file content, file name, or note, page images requested too.
     /// </remarks>
     [Theory]
     [InlineData("soft-mask", "quokka", "possibly hidden by a soft mask")]
+    [InlineData("unknown-blend-mode", "gibbon", "possibly hidden by a blend mode")]
     public async Task DocDownPdf_Extract_UndeterminedVisibilityText_IsQuotedInNoArtifact(string scenario, string token, string reason)
     {
         // Arrange: the reproduction of the scenario
         var bytes = scenario switch
         {
+            "unknown-blend-mode" => PdfDetectionFixtures.WithBlendModePayload("NotABlendMode", 0, token),
             _ => PdfDetectionFixtures.WithSoftMaskedText()
         };
         using var temp = new TempScratch();

@@ -301,11 +301,14 @@ and are left out as too small to read with no check of DocDown's own. Evidence f
 
 **Tests**: `PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason`,
 `PdfTextExtractor_Extract_LightGrayText_KeepsIt`,
+`PdfTextExtractor_Extract_BlackTextUnderMultiply_KeepsIt`,
 `DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact`,
 `DocDownPdf_Extract_LightGrayText_IsKept`
 
 White text inside a box stroked in white with a hairline, white text in an otherwise visible ruled table cell, white
-text on a white page crossed by a black half-point line (a stroke over less than half of each glyph), text filled with
+text on a white page crossed by a black half-point line (a stroke over less than half of each glyph), white text under
+the `Multiply` blend mode and black text under `Lighten`, `Screen`, `Difference`, `Exclusion`, and `ColorDodge`
+on white (the text color composited over the page under the blend mode), text filled with
 Lab white (L = 100), at tint 0 of a Separation color, at tint 0 of every colorant of a DeviceN color, and
 with white of an ICC-based space (compared through its alternate space), and 0.97 gray text on white are each marked
 the same color as the background; 0.95 gray text on white is marked too faint against the background at DocDown's
@@ -313,7 +316,8 @@ contrast minimum; and lines drawn with a Type 3 font whose glyph procedures pain
 font whose letter glyphs have no data in `glyf`, and with an embedded CFF font whose charstrings are only `endchar`
 are marked as glyphs that draw nothing. Each is left out and counted under that reason alone, and quoted in no
 artifact, file name, or note,
-while text in 0.65, 0.85, and 0.94 gray on white is kept with nothing counted. Evidence for
+while text in 0.65, 0.85, and 0.94 gray on white, and black text under `Multiply` on white, is kept with nothing
+counted. Evidence for
 `DocDown-OTS-PdfKitCore-HiddenTextDetection`.
 
 #### Undetermined visibility
@@ -322,8 +326,9 @@ while text in 0.65, 0.85, and 0.94 gray on white is kept with nothing counted. E
 `PdfTextExtractor_Extract_DarkTextOverUnknownBackdrop_KeepsIt`,
 `DocDownPdf_Extract_UndeterminedVisibilityText_IsQuotedInNoArtifact`
 
-Black text under a luminosity soft mask is reported with every letter of undetermined visibility, not hidden, and
-`SoftMasked` among its reasons; DocDown leaves it out, counts it as possibly hidden by a soft mask, and quotes it in no
+Black text under a luminosity soft mask, and black text under a blend mode whose name is not a standard one, is
+reported with every letter of undetermined visibility, not hidden, and `SoftMasked` or `BlendModeUnevaluated` among
+its reasons; DocDown leaves it out, counts it as possibly hidden by a soft mask or by a blend mode, and quotes it in no
 artifact, file name, or note. Black text over a light shape with curved edges is reported of undetermined visibility
 with `BackdropUnknown`; DocDown keeps it and counts nothing. Evidence for
 `DocDown-OTS-PdfKitCore-UndeterminedVisibility`.

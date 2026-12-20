@@ -288,14 +288,16 @@ sections:
 
           - id: DocDown-OTS-PdfKitCore-HiddenTextDetection
             title: >-
-              PdfKit.Core shall mark a glyph hidden when its color matches its background, comparing in
-              sRGB the colors of every convertible color space against the solid fill under most of the
-              glyph, so that a stroke crossing the glyph does not change the background; when its
+              PdfKit.Core shall mark a glyph hidden when its color, composited over its background under
+              the blend mode in effect, matches that background, comparing in sRGB the colors of every
+              convertible color space against the solid fill under most of the glyph, so that a stroke
+              crossing the glyph does not change the background; when its
               contrast ratio with its background is below a requested minimum; and when its glyph in a
               Type 3 font or an embedded TrueType or CFF font program draws nothing.
             justification: |
               DemaConsulting.DocDown.Pdf leaves hidden text out of every output and counts it by reason.
-              White text inside a stroked box or a ruled table cell or crossed by a line, white or no ink in a Lab,
+              White text inside a stroked box or a ruled table cell or crossed by a line, text a blend mode
+              turns the color of the page (white under Multiply, black under Screen), white or no ink in a Lab,
               Separation, DeviceN, or ICC-based color space, text too faint to read against its
               background, and a glyph of a Type 3 font or an embedded TrueType or CFF font that paints
               nothing are all on the page but unseen by a reader, so each is a way to plant text for a
@@ -304,20 +306,22 @@ sections:
             tests:
               - PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason
               - PdfTextExtractor_Extract_LightGrayText_KeepsIt
+              - PdfTextExtractor_Extract_BlackTextUnderMultiply_KeepsIt
               - DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact
               - DocDownPdf_Extract_LightGrayText_IsKept
 
           - id: DocDown-OTS-PdfKitCore-UndeterminedVisibility
             title: >-
-              PdfKit.Core shall report a glyph drawn under a soft mask, and near-white or near-black text
-              over a backdrop it cannot see, as of undetermined visibility rather than hidden, keeping
-              the reason with the glyph.
+              PdfKit.Core shall report a glyph drawn under a soft mask or under a blend mode it cannot
+              evaluate, and near-white or near-black text over a backdrop it cannot see, as of
+              undetermined visibility rather than hidden, keeping the reason with the glyph.
             justification: |
               DemaConsulting.DocDown.Pdf decides itself about text PdfKit cannot judge from the content
-              alone: it leaves out text under a soft mask, which can hide it entirely, and keeps dark or
-              light text over a picture or a curved shape, which is ordinary text a reader sees. That
-              decision needs each glyph's undetermined reason, kept apart from the definite reasons that
-              make a glyph hidden.
+              alone: it leaves out text under a soft mask, which can hide it entirely, or under a blend
+              mode that cannot be evaluated, which can turn it into the color of what lies behind it,
+              and keeps dark or light text over a picture or a curved shape, which is ordinary text a
+              reader sees. That decision needs each glyph's undetermined reason, kept apart from the
+              definite reasons that make a glyph hidden.
             tags: [ots]
             tests:
               - PdfTextExtractor_Extract_UndeterminedVisibilityText_OmitsItAndCountsItByReason

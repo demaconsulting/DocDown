@@ -143,17 +143,18 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
 - **Truncation disclosure.** PdfKit's layout analysis bounds the letters it reads per page; a page
   it cut short keeps the text found before the limit and is named in a plain note.
 - **Hidden-text containment.** Text a reader cannot see (white on white, also inside a stroked box or a ruled table cell
-  or crossed by a line, and in Lab, spot, and other convertible color spaces, too faint against its background, clipped
-  away, in a layer that is off, drawn invisibly, drawn with a glyph that paints nothing, and the like) is a known way to
-  plant content a human never sees. It is left out word by word wherever it occurs — paragraphs, table cells, table
-  captions, list items, and figure captions — counted by reason in the content inventory, and quoted nowhere: not in
-  `content.md`, not in an image's link text, file name, or manifest description, not in a note (PdfKit's messages are
-  never quoted, in issue notes, the repair note, or the page-loss explanation, because they can echo document text), and
-  not in the summary or manifest. PdfKit reports text it cannot judge from the content alone as of undetermined
-  visibility rather than hidden, and DocDown decides about it itself: text drawn under a soft mask, which can hide it
-  entirely, is suspect, so it is left out letter by letter and counted as possibly hidden by a soft mask; near-white or
-  near-black text over a backdrop PdfKit cannot see (a picture, a shading, a curved shape) is ordinary text on pictures
-  and diagrams, so it is kept and nothing is counted for it.
+  or crossed by a line, made the color of the page by a blend mode, and in Lab, spot, and other convertible color
+  spaces, too faint against its background, clipped away, in a layer that is off, drawn invisibly, drawn with a glyph
+  that paints nothing, and the like) is a known way to plant content a human never sees. It is left out word by word
+  wherever it occurs — paragraphs, table cells, table captions, list items, and figure captions — counted by reason in
+  the content inventory, and quoted nowhere: not in `content.md`, not in an image's link text, file name, or manifest
+  description, not in a note (PdfKit's messages are never quoted, in issue notes, the repair note, or the page-loss
+  explanation, because they can echo document text), and not in the summary or manifest. PdfKit reports text it cannot
+  judge from the content alone as of undetermined visibility rather than hidden, and DocDown decides about it itself:
+  text drawn under a soft mask, which can hide it entirely, or under a blend mode PdfKit cannot evaluate, which can turn
+  it into the color of what lies behind it, is suspect, so it is left out letter by letter and counted as possibly
+  hidden by a soft mask or by a blend mode; near-white or near-black text over a backdrop PdfKit cannot see (a picture,
+  a shading, a curved shape) is ordinary text on pictures and diagrams, so it is kept and nothing is counted for it.
 - **Drawn glyphs only, never replacement text.** A PDF can attach replacement text to the glyphs of a marked-content
   span (`/ActualText`); the replacement is never drawn, and one visible glyph can carry a replacement of any length.
   PdfKit's replacement is therefore turned off for the layout analysis (`ApplyActualText = false`), so the text of
@@ -184,12 +185,14 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   undetermined, but DocDown keeps it, because that is ordinary text on pictures and diagrams; a pattern color is never
   judged); text at or above the contrast threshold that is still hard to read; glyphs that draw nothing in a font PdfKit
   does not examine (standard 14, Type 1, or not embedded), and glyphs that draw something other than their mapped text
-  within the length limit; and text, or part of a scanned page's image, covered only by later paint that is not an
+  within the length limit; text, or part of a scanned page's image, covered only by later paint that is not an
   opaque axis-aligned rectangle or image, covered after the first 4,096 paints of a page, or outside a non-rectangular
-  clip but inside its bounding box. Text drawn with any blend mode other than Normal (`/BM`) is not judged for color or
-  contrast at all, so white text under `/BM /Multiply`, which looks exactly like plain white on white, or black text
-  under Lighten, Screen, Difference, Exclusion, or ColorDodge, is written. The figure `/Alt` and document `/Title` risks
-  below are accepted. Closing the detection gaps is tracked with the PDF library.
+  clip but inside its bounding box; and text inside a transparency group (a form XObject) that is drawn with a blend
+  mode other than Normal, which PdfKit does not evaluate, so black text in a group drawn with `/BM /Screen` on white is
+  written. Text drawn under a blend mode itself is judged: PdfKit composites its color over the background under any of
+  the sixteen standard modes, and a mode it cannot evaluate (an unknown name, or a non-Normal mode over a backdrop it
+  cannot see) leaves the text undetermined, which DocDown leaves out as possibly hidden by a blend mode. The figure
+  `/Alt` and document `/Title` risks below are accepted. Closing the detection gaps is tracked with the PDF library.
 - **OCR-layer exception, narrowed.** PdfKit classifies a page as an OCR layer when at least half of its
   letters are invisible, which needs no image: a planted instruction beside one visible line satisfies
   it. Invisible text is therefore kept only when every condition holds: PdfKit classifies the page as

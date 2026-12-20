@@ -45,10 +45,13 @@ typed annotations, a raw-letter text extractor, and a document writer used to ge
   not hidden and is flagged `IsVisibilityUndetermined` instead: `SoftMasked` (a soft mask is in effect, which PdfKit
   does not evaluate), whose text `PdfTextExtractor` leaves out and counts as possibly hidden by a soft mask, and
   `BackdropUnknown` (near-white or near-black text over a backdrop PdfKit cannot see), whose text it keeps and never
-  counts. Text drawn with any blend mode other than Normal (`/BM`, a blend-mode array included) is
-  not judged for color or contrast at all, so white text under `/BM /Multiply` or black text under Lighten, Screen,
-  Difference, Exclusion, or ColorDodge is never flagged for either reason; this is a residual limit, recorded with the
-  other detection limits in the `PdfTextExtractor` and system designs
+  counts. `SameColorAsBackground` and `LowContrast` compare the text color composited over the background under
+  the blend mode in effect (all sixteen standard modes, a blend-mode array by its first recognized name), so white
+  text under `/BM /Multiply` or black text under Lighten, Screen, Difference, Exclusion, or ColorDodge on white is
+  flagged; a mode PdfKit cannot evaluate (an unknown name, or a mode other than Normal over a backdrop it cannot see)
+  gives `BlendModeUnevaluated`, another undetermined reason, whose text `PdfTextExtractor` leaves out and counts as
+  possibly hidden by a blend mode. A transparency group drawn with a blend mode is not evaluated; that residual limit is
+  recorded with the other detection limits in the `PdfTextExtractor` and system designs
 - `PdfImageExtractor.Extract(PdfPage, PdfImageExtractionOptions?, CancellationToken)`, and on each
   `PdfPageImage`: `Width`, `Height`, `Filters`, and `Location` (`PdfContentLocation.GetPath()`, the drawing
   operation that painted the image, which keys the image to the layout figure that reports the same location);
