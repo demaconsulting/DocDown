@@ -108,6 +108,11 @@ The subsystem's build output contains no `runtimes/` folder and no native `.dll`
   name better than the SDK — a package that cannot be opened and a missing workbook part. Other faults
   propagate to Core, which converts them into a structured `Unreadable` result with the output layout
   still written.
+- **Nesting depth refused before loading.** `ExcelOpenXmlReader` has the system's `OfficePackageGuard` measure
+  the package before the SDK loads it. A workbook part nested more than 256 levels deep makes the workbook
+  unreadable with a plain explanation; a worksheet nested that deep keeps its tab, reads as empty, and is stated
+  in a note. A stack overflow in the SDK's recursive loader cannot be caught, so this is the only defense. See
+  the *OfficePackageGuard* design.
 
 ## Data Flow
 

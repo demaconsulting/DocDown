@@ -177,3 +177,12 @@ unreadable or produced result. Evidence for `DocDownVisio-CancellationHonored`.
 Proves the managed backend contributes its self-test cases, that the round-trip case genuinely
 passes in the environment under test, and that the page-rendering case reports a skip with a reason.
 Evidence for `DocDownVisio-SelfValidation`.
+
+### A page nested thousands of levels deep is still read (regression)
+
+**Test**: `DocDownVisio_Extract_DeeplyNestedPage_IsProduced`
+
+Extracts a drawing whose first page nests 2,002 levels deep, beyond the depth at which the Open XML SDK
+exhausts a 1 MB stack, and proves the result is produced and the ordinary second page is still read. A
+regression test with no requirement of its own: it guards the reason the Visio backend, which parses with
+LINQ to XML, needs no depth guard.

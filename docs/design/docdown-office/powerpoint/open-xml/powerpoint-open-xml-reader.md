@@ -60,12 +60,15 @@ Charts and other graphic-frame content are not read as text.
 
 ### Key Methods
 
-- **`PowerPointDeckModel Read(Stream stream)`** — opens the package read-only, walks the
+- **`PowerPointDeckModel Read(Stream stream)`** — has `OfficePackageGuard.Prepare()` measure the package (see
+  *OfficePackageGuard*), because the SDK loads a part by recursion and a part nested past the guard's 256-level
+  limit would overflow the stack, which cannot be caught; opens the prepared bytes read-only, walks the
   presentation's `SlideIdList` to order the slide parts by presentation order and assign 1-based
   ordinals, resolves the embedded images through `PowerPointOpenXmlImageReader`, loads the
   presentation's comment-author list, reads each slide, counts the modern comments each slide
   carries, and
-  maps the OPC core properties to deck metadata. Precondition: `stream` is non-null, readable, and
+  maps the OPC core properties to deck metadata, carrying the guard's notes as the model's `PackageNotes`.
+  Precondition: `stream` is non-null, readable, and
   seekable. Throws `PowerPointExtractionException` when the package cannot be opened or carries no
   presentation part.
 - **`ReadSlide`** (private) — reads one slide: the title from the first title placeholder, the text of every
@@ -97,13 +100,15 @@ Charts and other graphic-frame content are not read as text.
 
 ### Error Handling
 
-An `OpenXmlPackageException` or `FileFormatException` from opening the package, and a missing
-presentation part, are wrapped in a `PowerPointExtractionException` with a message that names the
-likely cause. A slide whose relationship id the presentation does not declare is malformed and is skipped,
-like a slide id that names a part other than a slide, so the other slides are still read. Every other fault
-propagates to Core. `ArgumentNullException` guards a null stream. The
-reader never truncates or reorders content: a run-split line is rejoined, but nothing is dropped except
-genuinely blank paragraphs and notes-slide furniture.
+An `OpenXmlPackageException` or `FileFormatException` from opening the package, and a missing presentation part, are
+wrapped in a `PowerPointExtractionException` with a message that names the likely cause. A slide whose relationship id
+the presentation does not declare is malformed and is skipped, like a slide id that names a part other than a slide, so
+the other slides are still read. A presentation part nested past the guard's limit surfaces as the guard's
+`InvalidDataException`, which explains the refusal; a slide or other part nested past it reaches the SDK only as an
+empty part, so a slide reads as a slide with no title or text, keeping its place, and the guard's note says so. Every
+other fault propagates to Core. `ArgumentNullException` guards a null stream. The reader never truncates or reorders
+content: a run-split line is rejoined, but nothing is dropped except genuinely blank paragraphs and notes-slide
+furniture.
 
 ### Dependencies
 
@@ -114,6 +119,9 @@ genuinely blank paragraphs and notes-slide furniture.
   `DocumentFormat.OpenXml.Office2021.PowerPoint.Comment` types used to count modern comments, and
   the Presentation and Drawing element types.
 - **PowerPointOpenXmlImageReader** — resolves the deck's embedded images and per-slide references.
+- **OfficePackageGuard** — a direct unit of the Office system, outside this subsystem: measures the package
+  before the SDK opens it and supplies the bytes to open and the package notes. The reader's unit tests exercise
+  it through `Read`, as a documented dependency. See *OfficePackageGuard*.
 
 ### Callers
 

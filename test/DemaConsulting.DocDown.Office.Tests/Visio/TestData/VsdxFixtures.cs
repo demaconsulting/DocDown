@@ -1,3 +1,4 @@
+using DemaConsulting.DocDown.Office.Tests.TestData;
 
 namespace DemaConsulting.DocDown.Office.Tests.Visio.TestData;
 
@@ -112,6 +113,23 @@ public static class VsdxFixtures
     [
         new VisioBuildPage("Blank", [], [])
     ]);
+
+    /// <summary>
+    ///     Builds the two-page drawing of <see cref="TwoPages"/> with its first page replaced by a page
+    ///     whose XML nests 2,002 levels deep.
+    /// </summary>
+    /// <returns>The drawing bytes.</returns>
+    /// <remarks>
+    ///     A regression fixture: the Visio backend parses with LINQ to XML, which reads iteratively, so
+    ///     nesting deep enough to exhaust the stack of the Open XML SDK must still be read without fault.
+    ///     The second page keeps its ordinary content. Invented content only.
+    /// </remarks>
+    public static byte[] DeeplyNestedPage() => OfficePackageEditor.ReplaceFirstPart(
+        TwoPages(),
+        "application/vnd.ms-visio.page+xml",
+        "<PageContents xmlns=\"http://schemas.microsoft.com/office/visio/2012/main\"><Shapes>"
+        + OfficePackageEditor.Nested(2000)
+        + "</Shapes></PageContents>");
 
     /// <summary>
     ///     Builds a one-page drawing whose connectors write their <c>EndX</c> <c>&lt;Connect&gt;</c>

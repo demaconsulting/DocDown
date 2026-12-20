@@ -48,14 +48,16 @@ order, because a conversation read out of order misstates who answered whom.
 
 ### Key Methods
 
-- **`ExcelWorkbookModel Read(Stream stream)`** — opens the package read-only; loads the shared-string
+- **`ExcelWorkbookModel Read(Stream stream)`** — has `OfficePackageGuard.Prepare()` measure the package (see
+  *OfficePackageGuard*), because the SDK loads a part by recursion and a part nested past the guard's 256-level
+  limit would overflow the stack, which cannot be caught; opens the prepared bytes read-only; loads the shared-string
   table; loads the workbook's person display names; resolves the embedded images through
   `ExcelOpenXmlImageReader`; then walks the workbook's sheet
   list in order, resolving each worksheet part, reading its cells, merged ranges, images, charts (through
   `ExcelChartReader`), shape texts (through `ExcelDrawingTextReader`), and reviewer comments; and maps
   the package core
-  properties to the metadata. Precondition: a readable, seekable stream. Postcondition: a model whose
-  worksheets are in workbook (tab) order.
+  properties to the metadata, carrying the guard's notes as the model's `PackageNotes`. Precondition: a readable,
+  seekable stream. Postcondition: a model whose worksheets are in workbook (tab) order.
 - **`LoadPersonNames`** (private) — reads the workbook's person parts up front so every threaded comment
   resolves its author without re-walking the package. A workbook with no person part yields an empty map,
   and every threaded comment is then reported unattributed rather than attributed to a guess.
@@ -81,11 +83,13 @@ order, because a conversation read out of order misstates who answered whom.
 ### Error Handling
 
 A package it cannot open (`OpenXmlPackageException`, `FileFormatException`) — an encrypted, malformed, or
-non-spreadsheet file — and a missing workbook part are wrapped in an `ExcelExtractionException` whose
-message names the condition, so Core sees a structured failure rather than a raw SDK error and still
-writes the full layout. A sheet whose relationship id the workbook does not declare is malformed and reads as
-a sheet with no cells, keeping its name and position. Every other fault propagates to Core for the same
-treatment. A null stream is rejected with `ArgumentNullException`.
+non-spreadsheet file — and a missing workbook part are wrapped in an `ExcelExtractionException` whose message names the
+condition, so Core sees a structured failure rather than a raw SDK error and still writes the full layout. A sheet whose
+relationship id the workbook does not declare is malformed and reads as a sheet with no cells, keeping its name and
+position. A workbook part nested past the guard's limit surfaces as the guard's `InvalidDataException`, which explains
+the refusal; a worksheet or other part nested past it reaches the SDK only as an empty part, so a worksheet reads as a
+sheet with no cells, keeping its name and position, and the guard's note says so. Every other fault propagates to Core
+for the same treatment. A null stream is rejected with `ArgumentNullException`.
 
 ### Dependencies
 
@@ -95,6 +99,9 @@ treatment. A null stream is rejected with `ArgumentNullException`.
 - **ExcelOpenXmlImageReader**, **ExcelChartReader**, **ExcelDrawingTextReader** — the three focused
   readers it delegates the drawing layer to.
 - **ExcelExtractionException** — the exception it raises for an unreadable package.
+- **OfficePackageGuard** — a direct unit of the Office system, outside this subsystem: measures the package
+  before the SDK opens it and supplies the bytes to open and the package notes. The reader's unit tests exercise
+  it through `Read`, as a documented dependency. See *OfficePackageGuard*.
 
 ### Callers
 

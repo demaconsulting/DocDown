@@ -1,4 +1,5 @@
 using System.Globalization;
+using DemaConsulting.DocDown.Office.Tests.TestData;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using D = DocumentFormat.OpenXml.Drawing;
@@ -593,6 +594,47 @@ public static class XlsxFixtures
 
         return stream.ToArray();
     }
+
+    /// <summary>The SpreadsheetML namespace, for parts the containment fixtures write as raw XML.</summary>
+    private const string SpreadsheetNamespace = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+
+    /// <summary>The content type of a workbook's main part.</summary>
+    private const string WorkbookContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
+
+    /// <summary>
+    ///     Builds a workbook with one ordinary worksheet and one whose XML nests 301 levels deep.
+    /// </summary>
+    /// <returns>The workbook bytes.</returns>
+    /// <remarks>
+    ///     The deep worksheet is past the guard's limit, so it is set aside and read as empty while the
+    ///     ordinary sheet is still read. Its part is written as raw XML, because the SDK serializes a DOM
+    ///     by recursion. Invented text only.
+    /// </remarks>
+    public static byte[] DeeplyNestedSheetWorkbook() => Build(workbookPart =>
+    {
+        var sheets = new S.Sheets();
+        AddSheet(workbookPart, sheets, "Readable", 1U, [InlineStringCell("A1", "Cell on the readable sheet")]);
+
+        var deepPart = workbookPart.AddNewPart<WorksheetPart>();
+        using (var xml = OfficePackageEditor.AsStream(
+            $"<x:worksheet xmlns:x=\"{SpreadsheetNamespace}\"><x:sheetData/>{OfficePackageEditor.Nested(300)}</x:worksheet>"))
+        {
+            deepPart.FeedData(xml);
+        }
+
+        sheets.AppendChild(new S.Sheet { Id = workbookPart.GetIdOfPart(deepPart), SheetId = 2U, Name = "Deep" });
+        workbookPart.Workbook!.AppendChild(sheets);
+    });
+
+    /// <summary>
+    ///     Builds a workbook whose workbook part nests 301 levels deep.
+    /// </summary>
+    /// <returns>The workbook bytes.</returns>
+    /// <remarks>The main part is past the guard's limit, so the workbook cannot be read at all.</remarks>
+    public static byte[] DeeplyNestedWorkbookPart() => OfficePackageEditor.ReplaceFirstPart(
+        TwoSheetWorkbook(),
+        WorkbookContentType,
+        $"<x:workbook xmlns:x=\"{SpreadsheetNamespace}\">{OfficePackageEditor.Nested(300)}</x:workbook>");
 
     /// <summary>
     ///     Builds a workbook whose single worksheet carries inline-string cells, one of them with

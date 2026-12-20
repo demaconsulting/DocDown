@@ -139,3 +139,11 @@ produces no note at all. The silent case is asserted because a note raised uncon
 describe an ordinary absence as a shortfall, which is the failure mode the note exists to avoid in
 the other direction. Evidence for
 `DocDownPowerPoint-Markdown-PowerPointContentEmitter-ReportsModernCommentsNote`.
+
+#### Package notes are reported as given, also for an empty deck
+
+**Test**: `PowerPointContentEmitter_EmitAsync_PackageNotes_ReportsEachNote`
+
+Proves a deck model with one slide, and a deck model with no slides, each carrying two package notes, report
+both notes verbatim and in order, so the early return for an empty deck does not drop them. Evidence for
+`DocDownPowerPoint-Markdown-PowerPointContentEmitter-ReportsPackageNotes`.

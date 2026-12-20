@@ -1070,6 +1070,21 @@ reviews:
       - "src/DemaConsulting.DocDown.Office/OfficeDocDownBuilderExtensions.cs"          # direct unit: registration seam
       - "test/DemaConsulting.DocDown.Office.Tests/OfficeDocDownBuilderExtensionsTests.cs"  # direct unit tests
       - "test/DemaConsulting.DocDown.Office.Tests/OfficeProbeResourceTests.cs"         # the embedded probe documents
+      - "test/DemaConsulting.DocDown.Office.Tests/OfficeContainmentTests.cs"           # containment system tests
+      - "test/DemaConsulting.DocDown.Office.Tests/TestData/OfficePackageEditor.cs"     # shared deep-nesting fixture helper
+
+  # DocDownOffice-OfficePackageGuard Unit Review (unit under the system, two context entries)
+  - id: DocDownOffice-OfficePackageGuard
+    title: Review that DemaConsulting.DocDown.Office OfficePackageGuard Implementation is Correct
+    context:
+      - "docs/design/docdown-office.md"
+      - "docs/reqstream/docdown-office.yaml"
+    paths:
+      - "docs/reqstream/docdown-office/office-package-guard.yaml"                   # unit requirements
+      - "docs/design/docdown-office/office-package-guard.md"                        # unit design
+      - "docs/verification/docdown-office/office-package-guard.md"                  # unit verification
+      - "src/DemaConsulting.DocDown.Office/OfficePackageGuard.cs"                   # unit source
+      - "test/DemaConsulting.DocDown.Office.Tests/OfficePackageGuardTests.cs"       # unit tests
 
   # DocDownWord-Architecture Review (one per format subsystem)
   - id: DocDownWord-Architecture

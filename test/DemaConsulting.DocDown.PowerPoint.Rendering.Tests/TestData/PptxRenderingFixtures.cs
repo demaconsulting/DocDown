@@ -198,21 +198,70 @@ public static class PptxRenderingFixtures
     }
 
     /// <summary>
+    ///     Builds the probe presentation with one slide appended whose XML nests 303 levels deep.
+    /// </summary>
+    /// <returns>The bytes of the three-slide presentation.</returns>
+    /// <remarks>
+    ///     The appended slide carries a caption and, inside a slide extension that renderers ignore, 300
+    ///     nested synthetic elements: past the managed reader's depth limit, so that reader sets the slide
+    ///     aside with a note, while the rasterizer, which parses iteratively, still renders it. The
+    ///     nesting is written as raw XML, because the SDK serializes a DOM by recursion. Pure apart from
+    ///     the allocations.
+    /// </remarks>
+    public static byte[] ProbeWithDeeplyNestedSlide()
+    {
+        using var stream = new MemoryStream();
+        stream.Write(Probe());
+        using (var document = PresentationDocument.Open(stream, isEditable: true))
+        {
+            var presentationPart = document.PresentationPart!;
+            var layout = presentationPart.SlideParts.First().SlideLayoutPart!;
+            AddSlide(
+                presentationPart,
+                layout,
+                _ => Caption("Deeply nested slide"),
+                "<p:extLst><p:ext uri=\"{00000000-0000-0000-0000-000000000000}\">"
+                + NestedElements(300)
+                + "</p:ext></p:extLst>");
+            presentationPart.Presentation!.Save();
+        }
+
+        return stream.ToArray();
+    }
+
+    /// <summary>
+    ///     Builds a run of nested synthetic elements in a namespace no Office vocabulary knows.
+    /// </summary>
+    /// <param name="levels">The number of nested elements; at least one.</param>
+    /// <returns>The XML text, adding exactly <paramref name="levels"/> levels wherever it is placed.</returns>
+    /// <remarks>Built as text with no recursion, so any depth can be produced. Pure.</remarks>
+    private static string NestedElements(int levels)
+    {
+        var builder = new StringBuilder("<d:n xmlns:d=\"urn:docdown:test:nesting\">");
+        builder.Insert(builder.Length, "<d:n>", levels - 1);
+        builder.Insert(builder.Length, "</d:n>", levels);
+        return builder.ToString();
+    }
+
+    /// <summary>
     ///     Adds a slide on the given layout whose shape tree holds the shapes the callback writes.
     /// </summary>
     /// <param name="presentationPart">The presentation to add the slide to.</param>
     /// <param name="layout">The slide layout the new slide uses.</param>
     /// <param name="shapes">Adds the slide's related parts and returns the shape-tree XML that uses them.</param>
+    /// <param name="trailer">Raw XML placed after the slide's color mapping, or empty for none.</param>
     /// <remarks>Appends the slide to the end of the slide list, after every existing slide.</remarks>
     private static void AddSlide(
-        PresentationPart presentationPart, SlideLayoutPart layout, Func<SlidePart, string> shapes)
+        PresentationPart presentationPart, SlideLayoutPart layout, Func<SlidePart, string> shapes, string trailer = "")
     {
         var slidePart = presentationPart.AddNewPart<SlidePart>();
         slidePart.AddPart(layout);
         var xml = $"<p:sld {SlideNamespaces}><p:cSld><p:spTree>"
                   + "<p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>"
                   + shapes(slidePart)
-                  + "</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>";
+                  + "</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>"
+                  + trailer
+                  + "</p:sld>";
         using (var slideStream = slidePart.GetStream(FileMode.Create, FileAccess.Write))
         {
             slideStream.Write(Encoding.UTF8.GetBytes(xml));

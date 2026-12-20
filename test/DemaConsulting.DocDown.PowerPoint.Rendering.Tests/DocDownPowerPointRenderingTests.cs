@@ -306,6 +306,38 @@ public class DocDownPowerPointRenderingTests
     }
 
     /// <summary>
+    ///     Proves a deck with a slide nested too deeply for the managed reader is still produced with
+    ///     pages: the reader sets the slide's content aside with a note and the rasterizer still renders
+    ///     every slide.
+    /// </summary>
+    /// <remarks>
+    ///     A regression test with no requirement of its own: the rendering backend delegates the content
+    ///     to the managed Open XML backend, so this proves the depth guard holds on that path too and
+    ///     that the rasterizer, which parses iteratively, needs no guard.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPowerPointRendering_Extract_DeeplyNestedSlideWithPages_IsProduced()
+    {
+        // Arrange: the probe with a third slide nested 303 levels deep
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "deep.pptx", PptxRenderingFixtures.ProbeWithDeeplyNestedSlide());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract with page rendering requested
+        var result = await engine.ExtractAsync(input, scratch, RenderingOptions(), Ct);
+
+        // Assert: produced by the rendering backend, every slide rendered, and the set-aside slide noted
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Equal("powerpoint-rendering", result.SelectedExtractor?.Id);
+        Assert.Equal(3, Directory.GetFiles(Path.Join(scratch, "pages"), "*.png").Length);
+        Assert.Contains(
+            result.Notes,
+            note => note.Message.StartsWith("1 slide part was not read", StringComparison.Ordinal));
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Builds an engine with every Office backend and the rendering backend registered.
     /// </summary>
     /// <returns>A configured engine.</returns>

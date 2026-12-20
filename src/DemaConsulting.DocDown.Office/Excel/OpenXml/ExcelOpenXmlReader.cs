@@ -1,5 +1,6 @@
 using System.Globalization;
 using DemaConsulting.DocDown.Core;
+using DemaConsulting.DocDown.Office;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using S = DocumentFormat.OpenXml.Spreadsheet;
@@ -26,15 +27,29 @@ internal static class ExcelOpenXmlReader
     /// <param name="stream">A readable, seekable stream over the <c>.xlsx</c> bytes.</param>
     /// <returns>The workbook model with its worksheets and cells in document order.</returns>
     /// <exception cref="ExcelExtractionException">Thrown when the package cannot be opened or carries no workbook part.</exception>
-    /// <remarks>Read-only over the stream. Any Open XML fault is wrapped so Core sees a structured failure.</remarks>
+    /// <exception cref="InvalidDataException">
+    ///     Thrown when the workbook part nests its XML beyond <see cref="OfficePackageGuard.MaxElementDepth"/>,
+    ///     which the Open XML SDK cannot load without exhausting the stack.
+    /// </exception>
+    /// <remarks>
+    ///     Read-only over the stream. Before the SDK sees the package, <see cref="OfficePackageGuard"/>
+    ///     measures it: a too-deep secondary part (a worksheet, for example) is read as empty and
+    ///     reported through <see cref="ExcelWorkbookModel.PackageNotes"/>. Any Open XML fault is wrapped
+    ///     so Core sees a structured failure.
+    /// </remarks>
     public static ExcelWorkbookModel Read(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
 
+        // Measure the package before the SDK builds any DOM: a part nested too deeply would overflow
+        // the stack inside the SDK's recursive loader, which no catch can contain
+        var prepared = OfficePackageGuard.Prepare(OfficePackageGuard.ReadAllBytes(stream), "workbook");
+        using var packageStream = prepared.OpenRead();
+
         SpreadsheetDocument document;
         try
         {
-            document = SpreadsheetDocument.Open(stream, isEditable: false);
+            document = SpreadsheetDocument.Open(packageStream, isEditable: false);
         }
         catch (OpenXmlPackageException exception)
         {
@@ -97,7 +112,8 @@ internal static class ExcelOpenXmlReader
                 document.PackageProperties.LastPrinted,
                 document.PackageProperties.Version,
                 document.PackageProperties.Language,
-                document.PackageProperties.Identifier)));
+                document.PackageProperties.Identifier)),
+                prepared.Notes);
         }
     }
 

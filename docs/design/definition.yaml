@@ -50,6 +50,7 @@ input-files:
   - docs/design/docdown-tool/utilities.md
   - docs/design/docdown-tool/utilities/path-helpers.md
   - docs/design/docdown-office.md
+  - docs/design/docdown-office/office-package-guard.md
   - docs/design/docdown-office/word.md
   - docs/design/docdown-office/word/word-doc-down-builder-extensions.md
   - docs/design/docdown-office/word/markdown.md

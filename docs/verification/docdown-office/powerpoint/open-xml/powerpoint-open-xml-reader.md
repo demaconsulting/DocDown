@@ -164,3 +164,14 @@ Proves bytes that are not an Open XML package raise `PowerPointExtractionExcepti
 
 Proves a null stream raises `ArgumentNullException`. Evidence for
 `DocDownPowerPoint-OpenXml-PowerPointOpenXmlReader-RejectsNullStream`.
+
+#### A slide nested too deeply reads as empty; a presentation part nested too deeply is refused
+
+**Tests**: `PowerPointOpenXmlReader_Read_DeeplyNestedSlide_CarriesPackageNote`,
+`PowerPointOpenXmlReader_Read_DeeplyNestedPresentationPart_ThrowsInvalidDataException`
+
+Prove a deck whose second slide nests 303 levels deep is read with two slides, the first with its title and the
+second with no title or text, and exactly one package note naming one slide part; and that a presentation part
+nested 301 levels deep raises `InvalidDataException` naming the presentation's main part. The reader reaches the
+system's `OfficePackageGuard` through `Read`, a dependency documented in the unit design. Evidence for
+`DocDownPowerPoint-OpenXml-PowerPointOpenXmlReader-ContainsDeepNesting`.

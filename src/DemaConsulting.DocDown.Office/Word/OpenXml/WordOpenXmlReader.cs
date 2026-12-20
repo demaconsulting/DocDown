@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using DemaConsulting.DocDown.Core;
+using DemaConsulting.DocDown.Office;
 using DemaConsulting.DocDown.Word.Markdown;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
@@ -144,13 +145,26 @@ internal sealed class WordOpenXmlReader
     /// <returns>The document model.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="docx"/> is <see langword="null"/>.</exception>
     /// <exception cref="WordExtractionException">Thrown when the stream is a password-protected (OLE compound file) document.</exception>
-    /// <remarks>Read-only. Adverse documents other than the detected encrypted case are left to the SDK, which Core wraps.</remarks>
+    /// <exception cref="InvalidDataException">
+    ///     Thrown when the main document part nests its XML beyond <see cref="OfficePackageGuard.MaxElementDepth"/>,
+    ///     which the Open XML SDK cannot load without exhausting the stack.
+    /// </exception>
+    /// <remarks>
+    ///     Read-only. Before the SDK sees the package, <see cref="OfficePackageGuard"/> measures it: a
+    ///     too-deep secondary part (a header, footer, footnotes, or comments part) is read as empty and
+    ///     reported through <see cref="WordDocumentModel.PackageNotes"/>. Adverse documents other than
+    ///     the detected encrypted and too-deep cases are left to the SDK, which Core wraps.
+    /// </remarks>
     public WordDocumentModel Read(Stream docx)
     {
         ArgumentNullException.ThrowIfNull(docx);
         ThrowIfPasswordProtected(docx);
 
-        using var document = WordprocessingDocument.Open(docx, false);
+        // Measure the package before the SDK builds any DOM: a part nested too deeply would overflow
+        // the stack inside the SDK's recursive loader, which no catch can contain
+        var prepared = OfficePackageGuard.Prepare(OfficePackageGuard.ReadAllBytes(docx), "document");
+        using var packageStream = prepared.OpenRead();
+        using var document = WordprocessingDocument.Open(packageStream, false);
         var mainPart = document.MainDocumentPart
             ?? throw new WordExtractionException("The document has no main document part and cannot be read.");
 
@@ -228,7 +242,8 @@ internal sealed class WordOpenXmlReader
             RevisionsAccepted: revisions.Count > 0 && _acceptTrackedChanges,
             TocRegionsSkipped: _toc.Regions,
             TocParagraphsSkipped: _toc.Paragraphs.Count,
-            UnmappedSymbolCount: _unmappedSymbols.Count);
+            UnmappedSymbolCount: _unmappedSymbols.Count,
+            PackageNotes: prepared.Notes);
     }
 
     /// <summary>

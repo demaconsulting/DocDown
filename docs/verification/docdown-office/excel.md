@@ -244,3 +244,11 @@ Evidence for `DocDownExcel-LegacyFormatUnreadableExplanation`.
 Proves the backend contributes its cases, that the round-trip case genuinely passes in the environment
 under test, and that the page-rendering case reports a skip with a reason. Evidence for
 `DocDownExcel-SelfValidation`.
+
+### A worksheet nested too deeply is skipped with a note
+
+**Test**: `DocDownExcel_Extract_DeeplyNestedWorksheet_SkipsSheetWithNote`
+
+Extracts a workbook whose second worksheet nests 301 levels deep and proves the result is produced with
+exactly one note naming one worksheet part and the 256-level limit, and the readable sheet's cell present in
+the sheet parts. Evidence for `DocDownExcel-DeepNestingContained`.

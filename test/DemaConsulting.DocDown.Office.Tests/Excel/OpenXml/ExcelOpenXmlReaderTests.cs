@@ -11,6 +11,44 @@ namespace DemaConsulting.DocDown.Office.Tests.Excel.OpenXml;
 public class ExcelOpenXmlReaderTests
 {
     /// <summary>
+    ///     Proves a worksheet nested beyond the guard's limit is read as an empty sheet, keeping its tab,
+    ///     while the other sheet is read, and the model carries the note that reports it.
+    /// </summary>
+    [Fact]
+    public void ExcelOpenXmlReader_Read_DeeplyNestedWorksheet_ReadsSheetEmptyAndCarriesPackageNote()
+    {
+        // Arrange: a workbook whose second worksheet nests 301 levels deep
+        using var stream = new MemoryStream(XlsxFixtures.DeeplyNestedSheetWorkbook());
+
+        // Act: read it
+        var model = ExcelOpenXmlReader.Read(stream);
+
+        // Assert: both sheets are listed, only the readable one has cells, and one note is carried
+        Assert.Equal(["Readable", "Deep"], model.Sheets.Select(sheet => sheet.Name).ToList());
+        Assert.Single(model.Sheets[0].Cells);
+        Assert.Empty(model.Sheets[1].Cells);
+        var note = Assert.Single(model.PackageNoteList);
+        Assert.StartsWith("1 worksheet part was not read", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a workbook part nested beyond the guard's limit is refused with an
+    ///     <see cref="InvalidDataException"/> before the SDK loads it.
+    /// </summary>
+    [Fact]
+    public void ExcelOpenXmlReader_Read_DeeplyNestedWorkbookPart_ThrowsInvalidDataException()
+    {
+        // Arrange: a workbook whose workbook part nests 301 levels deep
+        using var stream = new MemoryStream(XlsxFixtures.DeeplyNestedWorkbookPart());
+
+        // Act: read it
+        var exception = Assert.Throws<InvalidDataException>(() => ExcelOpenXmlReader.Read(stream));
+
+        // Assert: the explanation names the workbook's main part
+        Assert.StartsWith("The workbook's main part nests its XML", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Proves the reader resolves an embedded worksheet picture to an image part carrying its
     ///     bytes, media type, and the authored description as its naming source.
     /// </summary>

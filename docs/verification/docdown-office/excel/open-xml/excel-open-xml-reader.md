@@ -224,3 +224,14 @@ Proves a null stream raises `ArgumentNullException`. Evidence for
 Proves a valid package with no workbook part raises `ExcelExtractionException` whose message says the
 workbook contains no workbook part. Evidence for
 `DocDownExcel-OpenXml-ExcelOpenXmlReader-RejectsMissingWorkbookPart`.
+
+#### A worksheet nested too deeply reads as empty; a workbook part nested too deeply is refused
+
+**Tests**: `ExcelOpenXmlReader_Read_DeeplyNestedWorksheet_ReadsSheetEmptyAndCarriesPackageNote`,
+`ExcelOpenXmlReader_Read_DeeplyNestedWorkbookPart_ThrowsInvalidDataException`
+
+Prove a workbook whose second worksheet nests 301 levels deep is read with both sheet names in tab order, the
+readable sheet's cell, no cells on the deep sheet, and exactly one package note naming one worksheet part; and
+that a workbook part nested 301 levels deep raises `InvalidDataException` naming the workbook's main part. The
+reader reaches the system's `OfficePackageGuard` through `Read`, a dependency documented in the unit design.
+Evidence for `DocDownExcel-OpenXml-ExcelOpenXmlReader-ContainsDeepNesting`.

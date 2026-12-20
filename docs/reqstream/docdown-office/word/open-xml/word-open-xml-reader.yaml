@@ -313,3 +313,20 @@ sections:
                 tests:
                   - WordOpenXmlReader_Read_ImageWithOnlyHeading_NamesFromHeadingButKeepsNeutralAlt
                   - WordOpenXmlReader_Read_ImageWithNoSources_FallsBackToMediaNameWithoutDescription
+
+              - id: DocDownWord-OpenXml-WordOpenXmlReader-ContainsDeepNesting
+                title: >-
+                  WordOpenXmlReader shall refuse a document whose main part nests its XML too deeply
+                  to read safely, and shall read the rest of a document whose header, footer,
+                  footnotes, or comments part does, carrying a note about the part it left unread.
+                justification: |
+                  Element nesting deep enough to exhaust the stack ends the whole process, which no
+                  handler can contain, so the reader must decide before the document is loaded. A
+                  body that cannot be read leaves nothing worth reporting, so the document is
+                  refused with a plain reason; a header or comments part is not essential, so the
+                  rest of the document is read and the shortfall is carried to the emitter as a note.
+                children:
+                  - DocDownOffice-OfficePackageGuard-LimitsNestingDepth
+                tests:
+                  - WordOpenXmlReader_Read_DeeplyNestedBody_ThrowsInvalidDataException
+                  - WordOpenXmlReader_Read_DeeplyNestedHeader_ReadsBodyAndCarriesPackageNote

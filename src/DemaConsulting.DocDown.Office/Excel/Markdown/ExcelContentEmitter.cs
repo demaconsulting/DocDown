@@ -137,6 +137,13 @@ internal static class ExcelContentEmitter
             sink.ReportDocumentMetadata(metadata);
         }
 
+        // A part set aside before reading (for example a worksheet nested too deeply to load safely)
+        // is an attempted step that could not complete, so each such note is reported as given
+        foreach (var packageNote in model.PackageNoteList)
+        {
+            sink.ReportNote(new ExtractionNote(packageNote));
+        }
+
         // Report the plain-language notes for any image step that could not complete
         ReportImageNotes(sink, imageResult);
 

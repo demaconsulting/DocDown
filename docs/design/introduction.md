@@ -156,6 +156,8 @@ items, specifically:
     - **PathHelpers (Unit)** — Creates the missing folder of an output file before it is written
 - **DemaConsulting.DocDown.Office (System)** — Word, Excel, PowerPoint, and Visio extraction; four format
   subsystems
+  - **OfficePackageGuard (Unit)** — Measures every XML part of a Word, Excel, or PowerPoint package before the
+    Open XML SDK loads it, and keeps any part nested more than 256 levels deep away from the SDK
   - **Word (Subsystem)** — Word text, real tables, embedded images, reviewer comments, footnotes,
     document-control content, and document metadata, through the managed Open XML SDK
   - **Excel (Subsystem)** — Worksheet cell values recorded verbatim, the formulas behind computed
@@ -382,6 +384,7 @@ DemaConsulting.DocDown.Core/
 
 DemaConsulting.DocDown.Office/
 ├── OfficeDocDownBuilderExtensions.cs — Unit: registers every Office backend in one call
+├── OfficePackageGuard.cs          — Unit: keeps parts nested too deeply away from the Open XML SDK
 ├── Excel/
 │   ├── ExcelDocDownBuilderExtensions.cs — Unit: the reflection-free AddExcel registration seam
 │   ├── NamespaceDoc.cs                  — Documentation: the namespace summary ApiMark renders

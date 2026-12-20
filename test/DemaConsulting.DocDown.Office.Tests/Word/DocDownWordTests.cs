@@ -496,6 +496,50 @@ public partial class DocDownWordTests
     }
 
     /// <summary>
+    ///     Proves a document whose body nests tables too deeply to load safely is reported as unreadable
+    ///     with a plain explanation, rather than ending the process with a stack overflow.
+    /// </summary>
+    [Fact]
+    public async Task DocDownWord_Extract_DeeplyNestedTables_IsUnreadableWithExplanation()
+    {
+        // Arrange / Act: extract a document whose body nests a hundred tables deep
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(temp, "nested.docx", DocxFixtures.DocumentWithNestedTables(100));
+
+        // Assert: unreadable, with the nesting named in the explanation and the layout still written
+        Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
+        Assert.NotNull(result.Failure);
+        Assert.Contains(
+            "The document's main part nests its XML more than 256 levels deep",
+            result.Failure.Explanation,
+            StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a header nested too deeply to load safely is set aside with a note while the body is
+    ///     still extracted.
+    /// </summary>
+    [Fact]
+    public async Task DocDownWord_Extract_DeeplyNestedHeader_SkipsHeaderWithNote()
+    {
+        // Arrange / Act: extract a document whose one header nests a hundred tables deep
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(temp, "deep-header.docx", DocxFixtures.DocumentWithDeeplyNestedHeader());
+
+        // Assert: produced, the header is reported by role, and the body text is present
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var note = Assert.Single(result.Notes);
+        Assert.Equal(
+            "1 header part was not read because its XML nests more than 256 levels deep, beyond what DocDown reads safely.",
+            note.Message);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains("Body text survives the header", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("Header cell", content, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Extracts a fixture through the full Word subsystem and returns the folder and result.
     /// </summary>
     /// <param name="temp">The owning temporary folder.</param>

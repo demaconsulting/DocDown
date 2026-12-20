@@ -60,6 +60,8 @@ output. For a failed extraction it is printed on standard error; with
   remove the password or repair the file (example: [[#missing-file]]).
 - No extractor for the format: Plain text, Markdown, and CSV files need no tool; read them directly (example:
   [[#text-file]]).
+- An Office document nested too deeply: Its main part nests its XML more than 256 levels deep, which DocDown refuses so
+  the process cannot crash. Save it again from its application, or print it to PDF.
 - A legacy format: .doc, .xls, .ppt, and .vsd must be saved as .docx, .xlsx, .pptx, or .vsdx first, or printed to PDF
   (example: [[#legacy-format]]).
 - The scratch folder was refused: It holds files that an earlier extraction did not write. Use a new folder (example:
@@ -79,7 +81,8 @@ Output was written, but a line such as `1 note(s) recorded` means that
 something could not be extracted. Read the Could not read section of
 summary.txt: each note says what DocDown tried and could not complete, and
 why, such as a chart that is not read, an image over a size limit, a page
-that could not be rendered, or a problem the PDF reader reported.
+that could not be rendered, an Office part nested too deeply to read
+safely, or a problem the PDF reader reported.
 
 ## Text is missing
 

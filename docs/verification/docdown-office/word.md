@@ -378,3 +378,15 @@ tests cited in the unit verification documents.
 
 Proves the backend contributes two cases, one that passes by reading back its embedded probe document
 and one that is skipped for page rendering, with no failures. Evidence for `DocDownWord-SelfValidation`.
+
+### A body nested too deeply is refused; a header nested too deeply is skipped with a note
+
+**Tests**: `DocDownWord_Extract_DeeplyNestedTables_IsUnreadableWithExplanation`,
+`DocDownWord_Extract_DeeplyNestedHeader_SkipsHeaderWithNote`
+
+The first extracts a document whose body nests a hundred tables (305 levels) and proves the result is
+unreadable, with an explanation that names the main part and the 256-level limit, and the output layout
+still written. The second extracts a document whose one header nests a hundred tables and proves the result
+is produced with exactly one note naming one header part, the body text present in `content.md`, and none of
+the header's text. Both nest well short of the depth that would exhaust the test thread's stack, so a
+regression fails an assertion rather than ending the test run. Evidence for `DocDownWord-DeepNestingContained`.

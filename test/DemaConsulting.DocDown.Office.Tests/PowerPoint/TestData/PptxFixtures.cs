@@ -1,3 +1,4 @@
+using DemaConsulting.DocDown.Office.Tests.TestData;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using D = DocumentFormat.OpenXml.Drawing;
@@ -239,6 +240,50 @@ public static class PptxFixtures
     /// </summary>
     /// <returns>Placeholder bytes that no package reader can open.</returns>
     public static byte[] CorruptPptxBytes() => "This is not a zip package, so no presentation can be opened from it."u8.ToArray();
+
+    /// <summary>The PresentationML namespace, for parts the containment fixtures write as raw XML.</summary>
+    private const string PresentationNamespace = "http://schemas.openxmlformats.org/presentationml/2006/main";
+
+    /// <summary>The content type of a presentation's main part.</summary>
+    private const string PresentationContentType =
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml";
+
+    /// <summary>
+    ///     Builds a two-slide deck whose second slide nests 303 levels deep inside an extension element.
+    /// </summary>
+    /// <returns>The deck bytes.</returns>
+    /// <remarks>
+    ///     The deep slide is past the guard's limit, so it is set aside and read as empty while the
+    ///     first slide is still read. Its part is written as raw XML, because the SDK serializes a DOM by
+    ///     recursion. Invented text only.
+    /// </remarks>
+    public static byte[] DeckWithDeeplyNestedSlide() => Build(presentationPart =>
+    {
+        AddSlide(presentationPart, 256U, "Readable slide", ["Body on the readable slide"], notes: null);
+
+        var deepPart = presentationPart.AddNewPart<SlidePart>();
+        using (var xml = OfficePackageEditor.AsStream(
+            $"<p:sld xmlns:p=\"{PresentationNamespace}\"><p:cSld><p:spTree/></p:cSld>"
+            + "<p:extLst><p:ext uri=\"{00000000-0000-0000-0000-000000000000}\">"
+            + OfficePackageEditor.Nested(300)
+            + "</p:ext></p:extLst></p:sld>"))
+        {
+            deepPart.FeedData(xml);
+        }
+
+        presentationPart.Presentation!.SlideIdList!.AppendChild(
+            new P.SlideId { Id = 257U, RelationshipId = presentationPart.GetIdOfPart(deepPart) });
+    });
+
+    /// <summary>
+    ///     Builds a deck whose presentation part nests 301 levels deep.
+    /// </summary>
+    /// <returns>The deck bytes.</returns>
+    /// <remarks>The main part is past the guard's limit, so the deck cannot be read at all.</remarks>
+    public static byte[] DeeplyNestedPresentationPart() => OfficePackageEditor.ReplaceFirstPart(
+        DeckWithNotes(),
+        PresentationContentType,
+        $"<p:presentation xmlns:p=\"{PresentationNamespace}\">{OfficePackageEditor.Nested(300)}</p:presentation>");
 
     /// <summary>
     ///     Appends the given children to a parent element and returns it.

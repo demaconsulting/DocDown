@@ -67,13 +67,13 @@ and each image through the sink, which owns the layout and allocates the image p
   This is the only route reviewer comments
   take: they are never rendered into `content.md`, because a reviewer's remark is commentary about
   the document rather than part of it.
-- **`ReportExtractionNotes()`** (private) — emits only the incomplete-step notes the current design
-  allows: charts whose chart parts were not read, merged or nested table structure flattened for
-  markdown, comments whose only content was a picture or ink, and symbol characters that could not
-  be mapped to Unicode (reported by `ReportUnmappedSymbolsNote()` from `UnmappedSymbolCount`, only
-  when it is above zero). The flattened total is summed
-  from the model's `MergedCellCount` and `NestedTableCount` over every body and document-control
-  table; it does not use the count `WordTableWriter.Write()` returns.
+- **`ReportExtractionNotes()`** (private) — emits only the incomplete-step notes the current design allows: first each
+  of the model's `PackageNotes` as given (the reader's note about a header, footer, footnotes, or comments part it left
+  unread because it nested too deeply to load safely), then charts whose chart parts were not read, merged or nested
+  table structure flattened for markdown, comments whose only content was a picture or ink, and symbol characters that
+  could not be mapped to Unicode (reported by `ReportUnmappedSymbolsNote()` from `UnmappedSymbolCount`, only when it is
+  above zero). The flattened total is summed from the model's `MergedCellCount` and `NestedTableCount` over every body
+  and document-control table; it does not use the count `WordTableWriter.Write()` returns.
 - **`ReportImageOnlyCommentsNote()`** (private) — states, when `CommentsWithUnreadableContent` is
   non-zero, how many comments carry only a picture or ink and therefore do not appear in
   `review-comments.md`. This is the narrow case a note exists for: the reviewer did leave a remark,

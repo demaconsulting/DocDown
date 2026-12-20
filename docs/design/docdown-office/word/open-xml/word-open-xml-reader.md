@@ -50,14 +50,18 @@ used per document. The important state is:
 
 ### Key Methods
 
-- **`WordDocumentModel Read(Stream docx)`** — validates the stream, checks the OLE signature, opens
-  the package read-only through `WordprocessingDocument.Open()`, rebuilds numbering and footnote
+- **`WordDocumentModel Read(Stream docx)`** — validates the stream, checks the OLE signature, has
+  `OfficePackageGuard.Prepare()` measure the package (see *OfficePackageGuard*), opens the prepared bytes
+  read-only through `WordprocessingDocument.Open()`, rebuilds numbering and footnote
   indices, walks every top-level body element via `AppendBodyElement()`, then builds document
   control and comments. Returns a model carrying the body, document-control content, comments with
   their resolved location hints,
   footnotes, title and author from `docProps/core.xml`, producer page count from `docProps/app.xml`,
   metadata, the counts observed during the walk, and the revisions `WordRevisionScanner` found
-  (the model's `Revisions`, `TrackedChangeCount`, and `RevisionsAccepted`).
+  (the model's `Revisions`, `TrackedChangeCount`, and `RevisionsAccepted`), plus the guard's notes as the
+  model's `PackageNotes`. The guard runs before the SDK builds any DOM because the SDK, and this reader's own
+  table and revision walks, load a part by recursion: a body nested past the guard's 256-level limit would
+  overflow the stack, which cannot be caught.
 - **`AppendBodyElement()`** (private) — dispatches on the body element. A paragraph becomes a
   heading, list item, paragraph, image, or page break through `AppendParagraph()`; a table
   becomes a `Table` block through `BuildTable()`, or increments `_emptyTables` when no visible
@@ -141,7 +145,10 @@ A null stream is rejected with `ArgumentNullException`. A password-protected `.d
 `WordExtractionException` with a clear message. A missing `MainDocumentPart` surfaces as
 `WordExtractionException` for the same reason. A section that references a header or footer through a
 relationship id the main part does not declare is malformed; that reference is skipped and the rest of the
-document is read. Other faults propagate to Core, which renders them
+document is read. A main document part nested past the guard's limit surfaces as the guard's
+`InvalidDataException`, which explains the refusal; a header, footer, footnotes, or comments part nested past
+it reaches the SDK only as an empty part, so it reads as empty and the guard's note says so. Other faults
+propagate to Core, which renders them
 as unreadable output. The reader translates only what it can recognize better than the SDK; it
 never swallows adverse conditions and never rewrites the document's content to hide them.
 
@@ -156,6 +163,9 @@ never swallows adverse conditions and never rewrites the document's content to h
 - **`WordRevisionScanner`** — finds the tracked changes before the walk decides whether to render markup.
 - **`WordDocumentModel` and the Markdown subsystem record types** — the model this unit populates.
 - **`WordExtractionException`** — the exception type it raises for encrypted or main-part-less packages.
+- **`OfficePackageGuard`** — a direct unit of the Office system, outside this subsystem: measures the
+  package before the SDK opens it and supplies the bytes to open and the package notes. The reader's unit
+  tests exercise it through `Read()`, as a documented dependency. See *OfficePackageGuard*.
 
 ### Callers
 

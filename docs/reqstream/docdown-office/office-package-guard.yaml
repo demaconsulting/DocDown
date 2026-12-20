@@ -1,0 +1,36 @@
+---
+# Software Unit Requirements for OfficePackageGuard
+#
+# OfficePackageGuard is a direct unit of the DemaConsulting.DocDown.Office system. Before the Open XML
+# SDK loads a Word, Excel, or PowerPoint package, it measures every XML part with a streaming reader
+# and sets aside what the SDK cannot read safely, so the three SDK-based readers share one decision
+# about what reaches the SDK.
+
+sections:
+  - title: DocDownOffice Requirements
+    sections:
+      - title: OfficePackageGuard Requirements
+        requirements:
+          - id: DocDownOffice-OfficePackageGuard-LimitsNestingDepth
+            title: >-
+              OfficePackageGuard shall measure the element nesting of every XML part of a package
+              without loading it, refuse the package when its main part nests more than 256 levels
+              deep, replace any other part that does with an empty part of the same root element,
+              report each kind of replaced part by role in one note, and return every other package
+              unchanged.
+            justification: |
+              A stack overflow inside the SDK's recursive loader cannot be caught, so the depth must
+              be known before the SDK sees a part, and measuring it must not itself recurse or build
+              a tree. Refusing only the main part, and emptying any other, keeps as much of a
+              document readable as is safe. Ordinary documents must read exactly as before, so a
+              package that needs nothing, or that cannot be opened or measured, is handed on
+              untouched and the SDK reports its own error. A role, not a part name, is reported,
+              because part names are text the document controls.
+            children:
+              - DocDown-OTS-SystemIoPackaging-PartRewrite
+            tests:
+              - OfficePackageGuard_Prepare_ShallowPackage_ReturnsPackageUnchangedWithoutNotes
+              - OfficePackageGuard_Prepare_PartAtDepthLimit_IsKept
+              - OfficePackageGuard_Prepare_SecondaryPartBeyondDepthLimit_BlanksPartAndReturnsRoleNote
+              - OfficePackageGuard_Prepare_MainPartBeyondDepthLimit_ThrowsInvalidDataException
+              - OfficePackageGuard_Prepare_NonPackageBytes_ReturnsPackageUnchanged

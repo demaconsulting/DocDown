@@ -10,6 +10,45 @@ namespace DemaConsulting.DocDown.Office.Tests.PowerPoint.OpenXml;
 public class PowerPointOpenXmlReaderTests
 {
     /// <summary>
+    ///     Proves a slide nested beyond the guard's limit is read as an empty slide, keeping its place,
+    ///     while the other slide is read, and the model carries the note that reports it.
+    /// </summary>
+    [Fact]
+    public void PowerPointOpenXmlReader_Read_DeeplyNestedSlide_CarriesPackageNote()
+    {
+        // Arrange: a deck whose second slide nests 303 levels deep
+        using var stream = new MemoryStream(PptxFixtures.DeckWithDeeplyNestedSlide());
+
+        // Act: read it
+        var model = PowerPointOpenXmlReader.Read(stream);
+
+        // Assert: both slides are listed, only the readable one has text, and one note is carried
+        Assert.Equal(2, model.Slides.Count);
+        Assert.Equal("Readable slide", model.Slides[0].Title);
+        Assert.Null(model.Slides[1].Title);
+        Assert.Empty(model.Slides[1].TextLines);
+        var note = Assert.Single(model.PackageNoteList);
+        Assert.StartsWith("1 slide part was not read", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a presentation part nested beyond the guard's limit is refused with an
+    ///     <see cref="InvalidDataException"/> before the SDK loads it.
+    /// </summary>
+    [Fact]
+    public void PowerPointOpenXmlReader_Read_DeeplyNestedPresentationPart_ThrowsInvalidDataException()
+    {
+        // Arrange: a deck whose presentation part nests 301 levels deep
+        using var stream = new MemoryStream(PptxFixtures.DeeplyNestedPresentationPart());
+
+        // Act: read it
+        var exception = Assert.Throws<InvalidDataException>(() => PowerPointOpenXmlReader.Read(stream));
+
+        // Assert: the explanation names the presentation's main part
+        Assert.StartsWith("The presentation's main part nests its XML", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Proves the reader resolves an embedded picture to an image part carrying its bytes, media
     ///     type, and the authored description as its naming source.
     /// </summary>

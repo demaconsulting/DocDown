@@ -204,3 +204,10 @@ reached zero would leave a reader unable to tell "none found" from "not counted"
 
 Proves an image larger than the caller's byte limit is not written and a note states that images exceeded
 the size limit. Evidence for `DocDownExcel-Markdown-ExcelContentEmitter-ReportsImageSizeSkips`.
+
+#### Package notes are reported as given
+
+**Test**: `ExcelContentEmitter_EmitAsync_PackageNotes_ReportsEachNote`
+
+Proves a workbook model carrying two package notes reports both, verbatim and in order, as extraction notes.
+Evidence for `DocDownExcel-Markdown-ExcelContentEmitter-ReportsPackageNotes`.

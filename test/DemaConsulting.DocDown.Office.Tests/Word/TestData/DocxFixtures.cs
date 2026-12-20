@@ -1,4 +1,5 @@
 #pragma warning disable S3220 // Open XML element constructors take child lists; params-style construction is intentional
+using DemaConsulting.DocDown.Office.Tests.TestData;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using A = DocumentFormat.OpenXml.Drawing;
@@ -1289,6 +1290,130 @@ public static partial class DocxFixtures
         document.PackageProperties.Keywords = "alpha, beta";
         document.PackageProperties.LastModifiedBy = "Editor Person";
     });
+
+    /// <summary>The WordprocessingML namespace, for parts the containment fixtures write as raw XML.</summary>
+    private const string WordprocessingNamespace = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+
+    /// <summary>
+    ///     Builds a document whose body nests the given number of tables, each inside the single cell of
+    ///     the one before it.
+    /// </summary>
+    /// <param name="tables">The number of nested tables; at least one.</param>
+    /// <returns>The document bytes.</returns>
+    /// <remarks>
+    ///     Each table adds three levels of element nesting (table, row, cell), so the main part nests
+    ///     <c>3 x tables + 5</c> levels deep. One hundred tables pass the guard's limit; a thousand
+    ///     reproduce the stack overflow the guard prevents. The main part is written as raw XML, because
+    ///     the SDK serializes a DOM by recursion. Invented text only.
+    /// </remarks>
+    public static byte[] DocumentWithNestedTables(int tables) => BuildDocx((document, mainPart) =>
+    {
+        using (var xml = OfficePackageEditor.AsStream(
+            $"<w:document xmlns:w=\"{WordprocessingNamespace}\"><w:body>"
+            + NestedTablesXml(tables, "Innermost cell")
+            + "</w:body></w:document>"))
+        {
+            mainPart.FeedData(xml);
+        }
+
+        SetProperties(document, "Nested Tables", "DocDown Test Suite");
+    });
+
+    /// <summary>
+    ///     Builds a document whose main part nests to exactly the given depth.
+    /// </summary>
+    /// <param name="depth">The depth of the main part, counting the root as level 1; at least three.</param>
+    /// <returns>The document bytes.</returns>
+    /// <remarks>
+    ///     The body holds synthetic nesting, so the depth is exact and the boundary of the guard's limit
+    ///     can be tested on both sides.
+    /// </remarks>
+    public static byte[] DocumentWithBodyDepth(int depth) => BuildDocx((_, mainPart) =>
+    {
+        using var xml = OfficePackageEditor.AsStream(
+            $"<w:document xmlns:w=\"{WordprocessingNamespace}\"><w:body>"
+            + OfficePackageEditor.Nested(depth - 2)
+            + "</w:body></w:document>");
+        mainPart.FeedData(xml);
+    });
+
+    /// <summary>
+    ///     Builds a document with an ordinary body and one header part that nests to exactly the given depth.
+    /// </summary>
+    /// <param name="depth">The depth of the header part, counting the root as level 1; at least two.</param>
+    /// <returns>The document bytes.</returns>
+    /// <remarks>Used for the boundary of the guard's limit on a secondary part.</remarks>
+    public static byte[] DocumentWithHeaderDepth(int depth) => BuildDocx((document, mainPart) =>
+    {
+        var headerId = AddRawHeader(
+            mainPart, $"<w:hdr xmlns:w=\"{WordprocessingNamespace}\">{OfficePackageEditor.Nested(depth - 1)}</w:hdr>");
+        var body = new W.Body();
+        body.AppendChild(TextParagraph("Body text survives the header"));
+        body.AppendChild(SectionProperties(headerId, null));
+        SetBody(mainPart, body);
+        SetProperties(document, "Deep Header", "DocDown Test Suite");
+    });
+
+    /// <summary>
+    ///     Builds a document with an ordinary body whose one header nests a hundred tables deep.
+    /// </summary>
+    /// <returns>The document bytes.</returns>
+    /// <remarks>
+    ///     The header nests 304 levels, past the guard's limit, so the header is set aside and the body
+    ///     is still read. Invented text only.
+    /// </remarks>
+    public static byte[] DocumentWithDeeplyNestedHeader() => BuildDocx((document, mainPart) =>
+    {
+        var headerId = AddRawHeader(
+            mainPart, $"<w:hdr xmlns:w=\"{WordprocessingNamespace}\">{NestedTablesXml(100, "Header cell")}</w:hdr>");
+        var body = new W.Body();
+        body.AppendChild(TextParagraph("Body text survives the header"));
+        body.AppendChild(SectionProperties(headerId, null));
+        SetBody(mainPart, body);
+        SetProperties(document, "Deep Header", "DocDown Test Suite");
+    });
+
+    /// <summary>
+    ///     Builds the XML of nested tables, each the only content of the single cell of the one before.
+    /// </summary>
+    /// <param name="tables">The number of tables; at least one.</param>
+    /// <param name="text">The text of the paragraph in the innermost cell.</param>
+    /// <returns>The table XML, using the <c>w</c> prefix declared by the caller.</returns>
+    /// <remarks>Built as text with no recursion, so any depth can be produced. Pure.</remarks>
+    private static string NestedTablesXml(int tables, string text)
+    {
+        var builder = new System.Text.StringBuilder(tables * 48);
+        for (var index = 0; index < tables; index++)
+        {
+            builder.Append("<w:tbl><w:tr><w:tc>");
+        }
+
+        builder.Append("<w:p><w:r><w:t>").Append(text).Append("</w:t></w:r></w:p>");
+        for (var index = 0; index < tables; index++)
+        {
+            builder.Append("</w:tc></w:tr></w:tbl>");
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    ///     Adds a header part whose content is the given raw XML and returns its relationship id.
+    /// </summary>
+    /// <param name="mainPart">The main document part.</param>
+    /// <param name="xml">The header part content.</param>
+    /// <returns>The relationship id of the added header part.</returns>
+    /// <remarks>Side effect: adds a part to <paramref name="mainPart"/>; the SDK never holds its DOM.</remarks>
+    private static string AddRawHeader(MainDocumentPart mainPart, string xml)
+    {
+        var headerPart = mainPart.AddNewPart<HeaderPart>();
+        using (var stream = OfficePackageEditor.AsStream(xml))
+        {
+            headerPart.FeedData(stream);
+        }
+
+        return mainPart.GetIdOfPart(headerPart);
+    }
 
     /// <summary>
     ///     Adds a header part holding fixed text and one image, and returns its relationship id.

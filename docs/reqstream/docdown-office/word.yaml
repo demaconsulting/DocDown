@@ -591,3 +591,22 @@ sections:
           - DocDownWord-OpenXml-WordOpenXmlImageReader-RanksNamingCandidates
         tests:
           - WordOpenXmlImageReader_Resolve_Candidates_RankAndGateAltText
+
+      - id: DocDownWord-DeepNestingContained
+        title: >-
+          The subsystem shall report a document whose body nests its XML too deeply to read safely as
+          unreadable with a plain explanation, and shall extract the rest of a document whose header,
+          footer, footnotes, or comments part does, with a note saying how many parts of which kind
+          were left unread.
+        tags: [system]
+        justification: |
+          Nesting deep enough to exhaust the stack ends the host process, and with it every other
+          extraction the host was running, so it must be refused before it is loaded rather than
+          caught afterwards. A refused body leaves nothing to extract; a refused header costs only the
+          header, so the body is still extracted and the loss is stated rather than silent.
+        children:
+          - DocDownWord-OpenXml-WordOpenXmlReader-ContainsDeepNesting
+          - DocDownWord-Markdown-WordContentEmitter-ReportsPackageNotes
+        tests:
+          - DocDownWord_Extract_DeeplyNestedTables_IsUnreadableWithExplanation
+          - DocDownWord_Extract_DeeplyNestedHeader_SkipsHeaderWithNote

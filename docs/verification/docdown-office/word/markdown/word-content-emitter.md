@@ -139,3 +139,10 @@ for markdown. Evidence for `DocDownWord-Markdown-WordContentEmitter-ReportsFlatt
 Prove the emitter reports captured document metadata once when the model carries it and reports
 nothing when the model does not. Supporting evidence for the metadata handoff described in the
 Markdown subsystem design.
+
+#### Package notes are reported as given
+
+**Test**: `WordContentEmitter_EmitAsync_PackageNotes_ReportsEachNote`
+
+Proves a model carrying two package notes reports both, verbatim and in order, as extraction notes. Evidence
+for `DocDownWord-Markdown-WordContentEmitter-ReportsPackageNotes`.

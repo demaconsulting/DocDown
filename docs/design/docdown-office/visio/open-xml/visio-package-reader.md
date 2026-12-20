@@ -44,7 +44,9 @@ A package that is not a valid Open Packaging container, or a drawing with no pag
 in `VisioExtractionException` so Core can report an unreadable result with the full layout still
 written. A page that carries no shapes with recoverable text and no connections is returned as an
 empty page rather than an error. A page that repeats a shape id keeps the first declaration rather
-than throwing.
+than throwing. Deep element nesting needs no guard here, unlike the Word, Excel, and PowerPoint readers: LINQ
+to XML loads and walks a part iteratively, so a page nested thousands of levels deep is read without exhausting
+the stack.
 
 ### Dependencies
 

@@ -612,6 +612,28 @@ public class ExcelContentEmitterTests
     }
 
     /// <summary>
+    ///     Proves each package note the reader carried is reported as an extraction note, as given.
+    /// </summary>
+    [Fact]
+    public async Task ExcelContentEmitter_EmitAsync_PackageNotes_ReportsEachNote()
+    {
+        // Arrange: an ordinary workbook model carrying two package notes
+        var model = new ExcelWorkbookModel([new ExcelSheetModel("S", [new ExcelCellModel("A1", "x", null)], [])]) with
+        {
+            PackageNotes = ["First package note.", "Second package note."]
+        };
+        var sink = new RecordingSink();
+
+        // Act: emit it
+        await ExcelContentEmitter.EmitAsync(sink, new ExtractionOptions(), model, Ct);
+
+        // Assert: both notes are reported verbatim, in order
+        Assert.Equal(
+            ["First package note.", "Second package note."],
+            sink.Notes.Select(note => note.Message).ToList());
+    }
+
+    /// <summary>
     ///     Proves a workbook showing no chart records no chart-related note, so the chart ledger
     ///     never invents incomplete work for an ordinary chart-free workbook.
     /// </summary>

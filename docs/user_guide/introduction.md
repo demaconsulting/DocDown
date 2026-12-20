@@ -341,6 +341,22 @@ Formats DocDown recognizes but does not extract today:
 | HTML | `.html`, `.htm` | Recognized; `DemaConsulting.DocDown.Html` is planned and not yet available |
 | Anything else | — | Reported as an unrecognized format rather than guessed at |
 
+### Office documents with unsafe or damaged structure
+
+Some Word, Excel, and PowerPoint files are built in a way DocDown will not read in full, because reading them
+could harm the process doing the extraction. DocDown checks for this before it reads a document, and it always
+says what it refused and why:
+
+- **XML nested more than 256 levels deep.** The library DocDown reads these formats with handles each level of
+  nesting with another step on the thread's stack, and a file nested deep enough would end the whole process,
+  which no error handling can stop. Real documents nest a few dozen levels at most. When the document's main part
+  (the body of a document, the workbook part, or the presentation part) nests deeper than 256 levels, the
+  outcome is `Unreadable` and the explanation says the main part nests its XML more than 256 levels deep. When
+  another part does, such as a header, a worksheet, or a slide, DocDown reads the rest of the document and adds a
+  note such as "1 header part was not read because its XML nests more than 256 levels deep, beyond what DocDown
+  reads safely." A skipped worksheet or slide keeps its place, with no content. Notes name parts by kind, never by
+  their name inside the package. Visio drawings are read in a way that does not have this limit.
+
 ## Installing the packages
 
 Install the libraries using the .NET CLI. Reference only the format packages you read; each brings

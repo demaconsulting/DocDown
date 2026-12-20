@@ -305,3 +305,20 @@ sections:
           - DocDownPowerPoint-OpenXml-PowerPointOpenXmlExtractor-ExplainsRenderingSkip
         tests:
           - PowerPointOpenXmlExtractor_SelfTestCases_RoundTripPassesAndRenderingSkipped
+
+      - id: DocDownPowerPoint-DeepNestingContained
+        title: >-
+          The subsystem shall extract the rest of a deck whose slide nests its XML too deeply to read
+          safely, with a note saying how many parts were left unread, and shall report a deck whose
+          presentation part does as unreadable with a plain explanation.
+        tags: [system]
+        justification: |
+          Nesting deep enough to exhaust the stack ends the host process, and with it every other
+          extraction the host was running, so it must be refused before it is loaded rather than
+          caught afterwards. One unreadable slide costs only that slide, so the others are still
+          extracted and the loss is stated rather than silent.
+        children:
+          - DocDownPowerPoint-OpenXml-PowerPointOpenXmlReader-ContainsDeepNesting
+          - DocDownPowerPoint-Markdown-PowerPointContentEmitter-ReportsPackageNotes
+        tests:
+          - DocDownPowerPoint_Extract_DeeplyNestedSlide_SkipsSlideContentWithNote

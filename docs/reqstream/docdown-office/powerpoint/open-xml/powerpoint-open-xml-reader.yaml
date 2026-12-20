@@ -206,3 +206,20 @@ sections:
                   an unrelated fault from inside the package reader.
                 tests:
                   - PowerPointOpenXmlReader_Read_NullStream_Throws
+
+              - id: DocDownPowerPoint-OpenXml-PowerPointOpenXmlReader-ContainsDeepNesting
+                title: >-
+                  PowerPointOpenXmlReader shall refuse a deck whose presentation part nests its XML
+                  too deeply to read safely, and shall read a slide that does as an empty slide,
+                  carrying a note about the part it left unread.
+                justification: |
+                  Element nesting deep enough to exhaust the stack ends the whole process, which no
+                  handler can contain, so the reader must decide before the deck is loaded. Without
+                  the presentation part no slide can be found, so the deck is refused with a plain
+                  reason; one unreadable slide must not cost the others, so it keeps its place,
+                  reads as empty, and the shortfall is carried to the emitter as a note.
+                children:
+                  - DocDownOffice-OfficePackageGuard-LimitsNestingDepth
+                tests:
+                  - PowerPointOpenXmlReader_Read_DeeplyNestedSlide_CarriesPackageNote
+                  - PowerPointOpenXmlReader_Read_DeeplyNestedPresentationPart_ThrowsInvalidDataException

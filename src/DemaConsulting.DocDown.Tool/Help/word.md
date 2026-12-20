@@ -69,3 +69,6 @@ There are no page images for Word documents: --pages records a note
 instead (example: [[#no-pages]]). Convert the document to PDF to render
 its pages. Embedded charts are not read; a note says how many there are.
 --page-range does not apply to Word documents, which have no fixed pages.
+A document whose body nests its XML more than 256 levels deep is not
+read; a header, footer, footnotes, or comments part nested that deep is
+skipped, and a note says so.

@@ -224,6 +224,29 @@ public class DocDownPowerPointTests
     }
 
     /// <summary>
+    ///     Proves a slide nested too deeply to load safely is set aside with a note while the other slide
+    ///     is still extracted.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPowerPoint_Extract_DeeplyNestedSlide_SkipsSlideContentWithNote()
+    {
+        // Arrange / Act: extract a deck whose second slide nests 303 levels deep
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(
+            temp, "deep-slide.pptx", PptxFixtures.DeckWithDeeplyNestedSlide(), new ExtractionOptions());
+
+        // Assert: produced, the slide is reported by role, and the readable slide's text is present
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var note = Assert.Single(result.Notes);
+        Assert.Equal(
+            "1 slide part was not read because its XML nests more than 256 levels deep, beyond what DocDown reads safely.",
+            note.Message);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), TestContext.Current.CancellationToken);
+        Assert.Contains("Body on the readable slide", content, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Extracts a fixture through the full PowerPoint subsystem and returns the folder and result.
     /// </summary>
     private static async Task<(string Folder, ExtractionResult Result)> ExtractAsync(

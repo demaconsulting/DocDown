@@ -22,7 +22,9 @@ its explanatory note.
   CancellationToken)`** — the whole emission. It writes embedded images first so each worksheet can
   link its pictures inline, writes one `ContentPartKind.Sheet` part per worksheet followed by one
   `ContentPartKind.Chart` part per chart the worksheet shows, records a note for each unreadable chart,
-  reports document info and metadata, reports every cell comment as a review comment,
+  reports document info and metadata, reports every cell comment as a review comment, reports each of the
+  model's `PackageNotes` as given (the reader's note about a worksheet or other part it left unread because it
+  nested too deeply to load safely),
   reports image-write notes for caller-supplied size-limit misses,
   and reports the content inventory from the model. An empty workbook is conveyed by
   zero-count inventory entries; an empty worksheet says so in its own sheet part.

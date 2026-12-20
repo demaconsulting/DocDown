@@ -1,5 +1,6 @@
 package DocDownOffice {
     public import DocDownOffice_ExcelSubsystem::*;
+    public import DocDownOffice_OfficePackageGuard::*;
     public import DocDownOffice_PowerPointSubsystem::*;
     public import DocDownOffice_VisioSubsystem::*;
     public import DocDownOffice_WordSubsystem::*;
@@ -11,7 +12,8 @@ package DocDownOffice {
      * DemaConsulting.DocDown.Office is the Microsoft Office extraction package: a separately distributed backend that
      * reads Word documents, Excel workbooks, PowerPoint presentations, and Visio drawings into the
      * DocDown output contract. It has four format subsystems (Word, Excel, PowerPoint, Visio) and
-     * one direct unit (OfficeDocDownBuilderExtensions).
+     * two direct units (OfficeDocDownBuilderExtensions, and OfficePackageGuard, which the Word, Excel,
+     * and PowerPoint readers share to keep a part the Open XML SDK cannot load safely away from it).
      *
      * The four formats were four packages once. They share a dependency, a release cadence, and an
      * audience, so splitting them cost a consumer four references to keep in step and bought nothing.
@@ -21,13 +23,14 @@ package DocDownOffice {
         doc /* The DemaConsulting.DocDown.Office system as a whole. */
 
         metadata info : SoftwareInfo {
-            testFiles = ("test/DemaConsulting.DocDown.Office.Tests/OfficeDocDownBuilderExtensionsTests.cs");
+            testFiles = ("test/DemaConsulting.DocDown.Office.Tests/OfficeDocDownBuilderExtensionsTests.cs", "test/DemaConsulting.DocDown.Office.Tests/OfficeContainmentTests.cs");
             designFiles = ("docs/design/docdown-office.md");
             verificationFiles = ("docs/verification/docdown-office.md");
             requirementFiles = ("docs/reqstream/docdown-office.yaml");
         }
 
         part officeDocDownBuilderExtensions : OfficeDocDownBuilderExtensions;
+        part officePackageGuard : OfficePackageGuard;
         part word : Word;
         part excel : Excel;
         part powerPoint : PowerPoint;

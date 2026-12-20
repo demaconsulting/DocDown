@@ -245,3 +245,12 @@ CanvasNet type on the public surface. Evidence for `DocDownPowerPointRendering-R
 Proves the backend contributes a distinctly named render round-trip case that rasterizes the embedded
 probe presentation and passes in every environment, since CanvasNet.Pptx carries no
 environment-dependent failure mode. Evidence for `DocDownPowerPointRendering-SelfValidation`.
+
+### A deck with a slide nested too deeply is still rendered (regression)
+
+**Test**: `DocDownPowerPointRendering_Extract_DeeplyNestedSlideWithPages_IsProduced`
+
+Extracts the probe with a third slide nested 303 levels deep, with page rendering requested, and proves the
+rendering backend produced the result, rendered all three slides, and carried the managed reader's note that
+the slide part was not read. A regression test with no requirement of its own: it proves the depth guard holds
+on the delegated managed path and that the rasterizer, which parses iteratively, needs no guard.

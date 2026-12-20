@@ -54,6 +54,7 @@ includes:
   - docs/reqstream/docdown-tool/utilities.yaml
   - docs/reqstream/docdown-tool/utilities/path-helpers.yaml
   - docs/reqstream/docdown-office.yaml
+  - docs/reqstream/docdown-office/office-package-guard.yaml
   - docs/reqstream/docdown-office/word.yaml
   - docs/reqstream/docdown-office/word/platform-requirements.yaml
   - docs/reqstream/docdown-office/word/word-doc-down-builder-extensions.yaml

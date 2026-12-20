@@ -9,7 +9,7 @@ Office extraction package.
 PowerPoint, and Visio subsystem verification documents, plus the system-level tests in
 `DemaConsulting.DocDown.Office.Tests`, running on xUnit v3 across net10.0 and net11.0.
 
-Two properties belong to the system rather than to any one format, and are verified here.
+Three properties belong to the system rather than to any one format, and are verified here.
 
 ### Registration is asserted as an exact set
 
@@ -34,6 +34,15 @@ non-empty and begins with the Zip local file header that every Open XML package 
 This is a packaging assertion, not a content one: it answers whether the file shipped, not what is
 inside it. What is inside it is answered by the self-tests that extract it.
 
+### Containment is asserted across every SDK-based format
+
+A part the Open XML SDK cannot load safely must be refused the same way whichever format carries it, so
+`OfficeContainmentTests` runs the real engine with every Office backend registered over a `.docx`, an `.xlsx`,
+and a `.pptx`, as a theory with one case per format. The fixtures nest a few hundred levels: past the 256-level
+limit, but well short of the depth that would exhaust the test thread's stack, so a regression fails an assertion
+rather than ending the test run. The unit that makes the decision, `OfficePackageGuard`, is verified on its own
+in the *OfficePackageGuard Verification Design*.
+
 ## Test Environment
 
 - **Framework**: xUnit v3 under the .NET SDK, targeting net10.0 and net11.0
@@ -49,6 +58,10 @@ inside it. What is inside it is answered by the self-tests that extract it.
 - `AddExcel()` alone registers exactly one backend.
 - All four probe documents load from the shipped assembly, are non-empty, and begin with the Zip
   local file header.
+- A Word, Excel, or PowerPoint document whose main part nests more than 256 levels deep is unreadable with an
+  explanation naming the nesting, and the output layout is still written.
+- A Word header, Excel worksheet, or PowerPoint slide that nests that deep is reported in one note by role,
+  and the rest of the document is produced.
 
 ## Test Scenarios
 
@@ -81,3 +94,20 @@ only spreadsheets carries one backend rather than four. Evidence for `DocDownOff
 
 Loads each of the four embedded probes from the shipped assembly and asserts it is non-empty and
 begins with the Zip signature. Evidence for `DocDownOffice-SelfTestProbes`.
+
+### A main part nested too deeply is unreadable in every format
+
+**Test**: `OfficeContainment_DeeplyNestedMainPart_IsUnreadableWithExplanation`
+
+Extracts a document whose body nests a hundred tables, a workbook whose workbook part nests 301 levels, and a
+deck whose presentation part nests 301 levels, and proves each is unreadable with an explanation that names the
+main part and the 256-level limit, with the output layout still written. Evidence for
+`DocDownOffice-DeepNestingRefused`.
+
+### A secondary part nested too deeply is skipped with a note in every format
+
+**Test**: `OfficeContainment_DeeplyNestedSecondaryPart_IsProducedWithNote`
+
+Extracts a document with a deep header, a workbook with a deep worksheet, and a deck with a deep slide, and
+proves each is produced with the one note naming the part by role and the limit, and with text from a part that
+was not set aside present in the output. Evidence for `DocDownOffice-DeepNestingRefused`.

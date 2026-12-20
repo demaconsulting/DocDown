@@ -632,6 +632,43 @@ public class WordOpenXmlReaderTests
     }
 
     /// <summary>
+    ///     Proves a body nested beyond the guard's limit is refused with an <see cref="InvalidDataException"/>
+    ///     before the SDK loads it, rather than overflowing the stack.
+    /// </summary>
+    [Fact]
+    public void WordOpenXmlReader_Read_DeeplyNestedBody_ThrowsInvalidDataException()
+    {
+        // Arrange: a document whose body nests a hundred tables deep
+        using var stream = new MemoryStream(DocxFixtures.DocumentWithNestedTables(100));
+
+        // Act: read it
+        var exception = Assert.Throws<InvalidDataException>(() => new WordOpenXmlReader().Read(stream));
+
+        // Assert: the explanation names the document's main part and the limit
+        Assert.StartsWith(
+            "The document's main part nests its XML more than 256 levels deep",
+            exception.Message,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a header nested beyond the guard's limit is read as empty while the body is read, and
+    ///     the model carries the note that reports it.
+    /// </summary>
+    [Fact]
+    public void WordOpenXmlReader_Read_DeeplyNestedHeader_ReadsBodyAndCarriesPackageNote()
+    {
+        // Arrange / Act: read a document whose one header nests a hundred tables deep
+        var model = Read(DocxFixtures.DocumentWithDeeplyNestedHeader());
+
+        // Assert: the body is read, the header contributes nothing, and one package note is carried
+        Assert.Contains("Body text survives the header", BlocksText(model.Body), StringComparison.Ordinal);
+        Assert.Empty(model.DocumentControl);
+        var note = Assert.Single(model.PackageNoteList);
+        Assert.StartsWith("1 header part was not read", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Selects the single image reference from a model's body.
     /// </summary>
     /// <param name="model">The model to inspect.</param>

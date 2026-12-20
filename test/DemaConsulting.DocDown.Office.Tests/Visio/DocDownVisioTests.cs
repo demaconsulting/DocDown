@@ -103,6 +103,29 @@ public class DocDownVisioTests
     }
 
     /// <summary>
+    ///     Proves a page nested deeper than the Open XML SDK could load is still read without fault,
+    ///     because the Visio backend parses with LINQ to XML, which reads iteratively.
+    /// </summary>
+    /// <remarks>
+    ///     A regression test with no requirement of its own: it guards the reason the Visio backend
+    ///     needs no depth guard. The page nests 2,002 levels, beyond the depth at which the SDK
+    ///     exhausts a 1 MB stack.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownVisio_Extract_DeeplyNestedPage_IsProduced()
+    {
+        // Arrange / Act: extract a drawing whose first page nests 2,002 levels deep
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(temp, "deep.vsdx", VsdxFixtures.DeeplyNestedPage(), FixedOptions());
+
+        // Assert: produced, and the ordinary second page is still read
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains("Legend", content, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves that when page rendering is requested with only the managed backend registered,
     ///     DocDown still produces the layout and records the missing renderer as a plain note while
     ///     keeping the topology content.

@@ -168,6 +168,30 @@ public class DocDownExcelTests
     }
 
     /// <summary>
+    ///     Proves a worksheet nested too deeply to load safely is set aside with a note while the other
+    ///     worksheet is still extracted.
+    /// </summary>
+    [Fact]
+    public async Task DocDownExcel_Extract_DeeplyNestedWorksheet_SkipsSheetWithNote()
+    {
+        // Arrange / Act: extract a workbook whose second worksheet nests 301 levels deep
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(
+            temp, "deep-sheet.xlsx", XlsxFixtures.DeeplyNestedSheetWorkbook(), FixedOptions());
+
+        // Assert: produced, the worksheet is reported by role, and the readable sheet's cell is present
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var note = Assert.Single(result.Notes);
+        Assert.Equal(
+            "1 worksheet part was not read because its XML nests more than 256 levels deep, beyond what DocDown reads safely.",
+            note.Message);
+        var allText = string.Concat(
+            Directory.GetFiles(Path.Join(scratch, "parts"), "*.md").Select(File.ReadAllText));
+        Assert.Contains("Cell on the readable sheet", allText, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Extracts a fixture through the full Excel subsystem and returns the folder and result.
     /// </summary>
     private static async Task<(string Folder, ExtractionResult Result)> ExtractAsync(

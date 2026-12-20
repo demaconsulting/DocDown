@@ -54,3 +54,26 @@ sections:
           the file system, the working directory, or anything the host happens to have installed.
         tests:
           - Probe_EmbeddedResource_LoadsAsAnOpenPackage
+
+      - id: DocDownOffice-DeepNestingRefused
+        title: >-
+          The system shall never load a Word, Excel, or PowerPoint part that nests its XML more than
+          256 levels deep: a document whose main part does shall be reported as unreadable with a
+          plain explanation, and any other such part shall be left unread with a note naming how many
+          parts of which kind were skipped.
+        tags: [system, security]
+        justification: |
+          The Open XML SDK loads a part by recursion, one stack frame per level of nesting, and a
+          stack overflow cannot be caught in .NET: one crafted or damaged document would end the host
+          process and every other extraction it was running. Refusing the nesting before the SDK sees
+          it is the only defense. 256 levels is far above what real documents use and far below the
+          depth that exhausts a default thread stack. Naming skipped parts by kind rather than by part
+          name keeps text the document controls out of the notes.
+        children:
+          - DocDownOffice-OfficePackageGuard-LimitsNestingDepth
+          - DocDownWord-DeepNestingContained
+          - DocDownExcel-DeepNestingContained
+          - DocDownPowerPoint-DeepNestingContained
+        tests:
+          - OfficeContainment_DeeplyNestedMainPart_IsUnreadableWithExplanation
+          - OfficeContainment_DeeplyNestedSecondaryPart_IsProducedWithNote

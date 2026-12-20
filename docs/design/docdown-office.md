@@ -39,6 +39,13 @@ the main package part.
   the separate, fully-managed `DemaConsulting.DocDown.Visio.Rendering` package rather than by a backend in this
   package. See the *DemaConsulting.DocDown.Visio Subsystem Design*.
 
+The system also has two direct units. `OfficeDocDownBuilderExtensions` is the registration seam described under
+*External Interfaces*. `OfficePackageGuard` is shared by the Word, Excel, and PowerPoint readers: before the Open
+XML SDK loads a package, it measures every XML part and keeps any part nested more than 256 levels deep away from
+the SDK, refusing the document when that part is its main part and emptying the part otherwise. See the
+*OfficePackageGuard* design. The Visio backend does not need it, because it parses with LINQ to XML, which reads
+iteratively.
+
 Legacy binary formats — `.doc`, `.xls`, `.ppt`, and `.vsd` — are not supported and are reported as
 unreadable rather than routed to a backend that cannot read them.
 
@@ -56,7 +63,8 @@ reference it without the SDK's types entering its compilation.
   are built on.
 - **System.IO.Packaging** (OTS) — the OPC package reader the Visio backend uses directly, because a
   Visio part is not WordprocessingML, SpreadsheetML, or PresentationML and the SDK models none of
-  them.
+  them. `OfficePackageGuard` also uses it directly, to measure each part of a Word, Excel, or PowerPoint
+  package and to rewrite a copy that empties a part nested too deeply.
 
 No native asset ships in this package. Every backend is fully managed, so the package stays
 runtime-identifier agnostic end to end.
@@ -69,6 +77,12 @@ runtime-identifier agnostic end to end.
 - **Self-tests read what the applications write.** Each backend's self-test extracts a document
   authored in the application whose format it reads, embedded in the package. A backend that
   synthesized its own document could only ever prove a library agreed with itself.
+- **Nesting depth is refused before the SDK loads it.** The SDK and the Word reader's own walks load a part
+  by recursion, and a stack overflow cannot be caught: one crafted or damaged document would end the host
+  process. `OfficePackageGuard` measures every XML part with a streaming reader first, and no part nested more
+  than 256 levels deep reaches the SDK. The main part makes the document unreadable with a plain explanation;
+  any other part is emptied and reported in a note by role, never by part name, because part names are text the
+  document controls.
 
 ## Data Flow
 
@@ -89,3 +103,6 @@ engine reports it as an outcome rather than throwing.
   score, or classify that content.
 - An absence the reader looked for is reported as a count, including zero. It is never reported as a
   verdict about the document.
+- No part nested more than 256 levels deep is loaded by the Open XML SDK. The limit is a named constant,
+  `OfficePackageGuard.MaxElementDepth`, chosen with a margin of several times below the depth that exhausts a
+  default thread stack and more than ten times above the depth of ordinary documents.

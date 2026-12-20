@@ -4,8 +4,9 @@
 # Requirements for System.IO.Packaging, the Open Packaging Conventions (OPC) container
 # implementation. DemaConsulting.DocDown.Office references it directly and calls it directly: VisioPackageReader
 # opens a .vsdx with Package.Open and resolves its parts and relationships without the Open XML SDK,
-# which does not handle Visio drawings. The SDK also sits on it for the Word, Excel and PowerPoint
-# formats, but that use is transitive; the evidence below is the direct use.
+# which does not handle Visio drawings, and OfficePackageGuard measures and, when needed, rewrites a
+# Word, Excel, or PowerPoint package before the SDK loads it. The SDK also sits on it for the Word,
+# Excel and PowerPoint formats, but that use is transitive; the evidence below is the direct use.
 
 sections:
   - title: OTS Software Requirements
@@ -27,3 +28,18 @@ sections:
               - VisioPackageReader_Read_WashSystem_SurfacesPageName
               - VisioPackageReader_Read_TwoPages_ReturnsPagesInOrder
               - DocDownWord_Extract_GeneratedDocx_ProducesContractLayout
+
+          - id: DocDown-OTS-SystemIoPackaging-PartRewrite
+            title: >-
+              System.IO.Packaging shall stream each part of an OPC package for reading, and shall
+              replace the content of a part in a writable copy of the package.
+            justification: |
+              OfficePackageGuard measures every XML part of a Word, Excel, or PowerPoint package before
+              the Open XML SDK loads it, and empties a part that nests too deeply in a rewritten copy,
+              so the SDK never sees that nesting. Both steps call System.IO.Packaging directly. Its
+              evidence is the guard tests that measure a package's parts and read back a rewritten
+              part.
+            tags: [ots]
+            tests:
+              - OfficePackageGuard_Prepare_ShallowPackage_ReturnsPackageUnchangedWithoutNotes
+              - OfficePackageGuard_Prepare_SecondaryPartBeyondDepthLimit_BlanksPartAndReturnsRoleNote

@@ -216,3 +216,11 @@ no installation instruction. Evidence for `DocDownPowerPoint-LegacyFormatRefusal
 Proves the managed backend contributes its cases, that the round-trip case genuinely passes in the
 environment under test, and that the page-rendering case reports a skip with a reason rather than a
 failure. Evidence for `DocDownPowerPoint-SelfValidation`.
+
+### A slide nested too deeply is skipped with a note
+
+**Test**: `DocDownPowerPoint_Extract_DeeplyNestedSlide_SkipsSlideContentWithNote`
+
+Extracts a deck whose second slide nests 303 levels deep and proves the result is produced with exactly one
+note naming one slide part and the 256-level limit, and the readable slide's text present in `content.md`.
+Evidence for `DocDownPowerPoint-DeepNestingContained`.
