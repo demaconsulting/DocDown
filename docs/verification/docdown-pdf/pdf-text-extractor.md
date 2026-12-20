@@ -511,6 +511,8 @@ is written, no `AA` appears, `stingray` is not written, and the visible line is;
 in its own word text, so it passes before and after the fix and pins the contract. Evidence for
 `DocDownPdf-PdfTextExtractor-OmitsOverlappedGlyphs`.
 
+#### Overlapped glyphs are compared across blocks and by Unicode scalar value
+
 **Tests**: `PdfTextExtractor_Extract_OverlappedGlyphsOnePerTextObject_OmitsThemAndCountsThem`,
 `PdfTextExtractor_Extract_AstralLetterOverlappedGlyphs_OmitsThemAndCountsThem`,
 `PdfTextExtractor_Extract_ColumnsAndCellsAtSameBaseline_KeepsThem`
