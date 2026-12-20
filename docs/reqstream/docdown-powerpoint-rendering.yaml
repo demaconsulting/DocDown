@@ -125,9 +125,10 @@ sections:
       - id: DocDownPowerPointRendering-PerSlideFailureReportedAsNote
         title: >-
           The system shall report per-slide rasterization failures as plain notes, one note per
-          reason, each naming the failed slides (at most 20, then the number of further slides) and
-          the renderer's reason without quoting document text, continue with the remaining slides,
-          and still complete normally.
+          reason for at most five reasons and one closing note for the rest, each naming the failed
+          slides (at most 20, then the number of further slides) and the renderer's reason without
+          repeating any text or name the document chose, continue with the remaining slides, and
+          still complete normally.
         tags: [system]
         justification: |
           Rendering can fail on one slide — an unsupported slide feature or an out-of-memory at a
@@ -145,6 +146,25 @@ sections:
         tests:
           - PowerPointPageRenderingExtractor_ExtractAsync_TwoSlidesFailForOneReason_ReportsOneNote
           - DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteNamesFeatureToken
+          - PowerPointPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut
+          - PowerPointPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes
+
+      - id: DocDownPowerPointRendering-NestedGroupsContained
+        title: >-
+          The system shall report a slide whose group shapes nest too deeply for the rasterizer as a
+          slide that could not be rasterized, with the rasterizer's reason, and still render the other
+          slides and complete normally, whatever the depth of the nesting.
+        tags: [system, security]
+        justification: |
+          The rasterizer reads the original deck, not the managed reader's guarded copy, and walks
+          group shapes it finds in a slide's shape tree; nesting thousands of levels deep would end the
+          host process with a stack overflow if the walk were unbounded. The rasterizer bounds it and
+          refuses such a slide with an exception, which the per-slide isolation turns into a note, so
+          one crafted slide costs only its own image.
+        children:
+          - DocDownPowerPointRendering-SlideRenderer-ContainsNestedGroups
+        tests:
+          - DocDownPowerPointRendering_Extract_DeeplyNestedGroupSlide_IsProducedWithRasterNote
 
       - id: DocDownPowerPointRendering-SlideCountFailureReportedAsNote
         title: >-

@@ -127,3 +127,13 @@ CanvasNet.Pptx OTS requirement `DocDown-OTS-CanvasNetPptx-UnsupportedFeatureToke
 Proves the probe deck with a 20-by-1-inch slide size, requested at 1200 DPI, is rendered at 409 DPI, 8,180 by
 409 pixels, and reports 409 as its DPI. Evidence for `DocDownPowerPointRendering-SlideRenderer-FitsSurfaceLimit`
 and the OTS requirements `DocDown-OTS-CanvasNet-SurfaceLimit` and `DocDown-OTS-CanvasNetPptx-SlideSize`.
+
+#### A slide with deeply nested group shapes fails as an exception for that slide alone
+
+**Test**: `SlideRenderer_Render_DeeplyNestedGroupShapes_ThrowsForThatSlideOnly`
+
+Proves the probe deck with a slide whose group shapes nest 5,000 levels deep in the shape tree raises an
+`InvalidDataException` naming the nesting when that slide is rendered, rather than exhausting the stack, and that slide
+1 of the same deck still renders to a valid PNG. Evidence for
+`DocDownPowerPointRendering-SlideRenderer-ContainsNestedGroups` and the CanvasNet.Pptx OTS requirement
+`DocDown-OTS-CanvasNetPptx-NestedGroupsRefused`.

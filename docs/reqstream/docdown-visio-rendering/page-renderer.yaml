@@ -69,6 +69,20 @@ sections:
               - PageRenderer_DescribeFailure_UnsupportedFeature_UsesFeatureToken
               - PageRenderer_DescribeFailure_ExceptionWithoutToken_ReturnsNull
 
+          - id: DocDownVisioRendering-PageRenderer-ContainsNestedGroups
+            title: >-
+              PageRenderer shall surface a page whose group shapes nest too deeply for the rasterizer as
+              an exception for that page.
+            justification: |
+              The caller isolates each page's render and turns its exception into a note, which is only
+              possible if a pathological page fails as an exception rather than exhausting the stack.
+              This unit is the package's only rasterization seam, so it is where that behavior of the
+              rasterizer is relied on and proven.
+            children:
+              - DocDown-OTS-CanvasNetVsdx-NestedGroupsRefused
+            tests:
+              - PageRenderer_Render_DeeplyNestedGroupShapes_ThrowsForThatPage
+
           - id: DocDownVisioRendering-PageRenderer-FitsSurfaceLimit
             title: >-
               PageRenderer shall render a page whose image at the requested DPI would exceed the

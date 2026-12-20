@@ -45,7 +45,9 @@ opens its own `VsdxDocument`, renders into its own `Surface`, and disposes both 
 ### Error Handling
 
 `Render` and `GetPageCount` deliberately do not catch: they let any fault from opening, rendering, or
-encoding propagate so the extractor can isolate it per page and turn it into a plain note.
+encoding propagate so the extractor can isolate it per page and turn it into a plain note. That includes a page whose
+group shapes nest too deeply, which CanvasNet.Vsdx refuses with an `InvalidDataException` rather than exhausting the
+stack (see *CanvasNet.Vsdx*), so a pathological page fails as an exception for that page alone.
 
 ### Dependencies
 

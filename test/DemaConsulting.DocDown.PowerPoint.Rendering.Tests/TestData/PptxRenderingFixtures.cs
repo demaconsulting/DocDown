@@ -210,7 +210,7 @@ public static class PptxRenderingFixtures
     /// <remarks>
     ///     The appended slide carries a caption and, inside a slide extension that renderers ignore, 300
     ///     nested synthetic elements: past the managed reader's depth limit, so that reader sets the slide
-    ///     aside with a note, while the rasterizer, which parses iteratively, still renders it. The
+    ///     aside with a note, while the rasterizer, which ignores the extension, still renders it. The
     ///     nesting is written as raw XML, because the SDK serializes a DOM by recursion. Pure apart from
     ///     the allocations.
     /// </remarks>
@@ -229,6 +229,60 @@ public static class PptxRenderingFixtures
                 "<p:extLst><p:ext uri=\"{00000000-0000-0000-0000-000000000000}\">"
                 + NestedElements(300)
                 + "</p:ext></p:extLst>");
+            presentationPart.Presentation!.Save();
+        }
+
+        return stream.ToArray();
+    }
+
+    /// <summary>
+    ///     Builds the probe presentation with one slide appended whose shape tree nests group shapes
+    ///     <paramref name="levels"/> deep.
+    /// </summary>
+    /// <param name="levels">The number of nested <c>p:grpSp</c> group shapes; at least one.</param>
+    /// <returns>The bytes of the three-slide presentation.</returns>
+    /// <remarks>
+    ///     The appended slide (slide 3) carries a caption and a chain of group shapes, each the only
+    ///     child of the one before, directly in the shape tree, where the rasterizer walks them (unlike
+    ///     the nesting of <see cref="ProbeWithDeeplyNestedSlide"/>, which sits in an extension the
+    ///     rasterizer ignores). CanvasNet.Pptx refuses group shapes nested too deeply with an exception
+    ///     for that slide, so slides 1 and 2 still render. The managed reader's depth guard sets the
+    ///     slide's content aside. Built as text with no recursion. Pure apart from the allocations.
+    /// </remarks>
+    public static byte[] ProbeWithDeeplyNestedGroupSlide(int levels)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(levels, 1);
+        // The group transform is written through the SDK's typed model, so its markup is well formed; its
+        // namespace declarations are dropped, because the slide's root element already declares both prefixes
+        var groupProperties = new P.GroupShapeProperties
+        {
+            TransformGroup = new D.TransformGroup
+            {
+                Offset = new D.Offset { X = 914400, Y = 1828800 },
+                Extents = new D.Extents { Cx = 914400, Cy = 914400 },
+                ChildOffset = new D.ChildOffset { X = 914400, Y = 1828800 },
+                ChildExtents = new D.ChildExtents { Cx = 914400, Cy = 914400 }
+            }
+        }.OuterXml;
+        groupProperties = System.Text.RegularExpressions.Regex.Replace(
+            groupProperties, " xmlns:[a-z]+=\"[^\"]*\"", string.Empty, System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
+        var groups = new StringBuilder(levels * (groupProperties.Length + 120));
+        for (var level = 0; level < levels; level++)
+        {
+            var id = (level + 10).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            groups.Append("<p:grpSp><p:nvGrpSpPr><p:cNvPr id=\"").Append(id).Append("\" name=\"Group ").Append(id)
+                .Append("\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>").Append(groupProperties);
+        }
+
+        groups.Insert(groups.Length, "</p:grpSp>", levels);
+
+        using var stream = new MemoryStream();
+        stream.Write(Probe());
+        using (var document = PresentationDocument.Open(stream, isEditable: true))
+        {
+            var presentationPart = document.PresentationPart!;
+            var layout = presentationPart.SlideParts.First().SlideLayoutPart!;
+            AddSlide(presentationPart, layout, _ => Caption("Deeply nested groups") + groups);
             presentationPart.Presentation!.Save();
         }
 

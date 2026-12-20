@@ -48,7 +48,9 @@ opens its own `PptxDocument`, renders into its own `Surface`, and disposes both 
 ### Error Handling
 
 `Render` and `GetSlideCount` deliberately do not catch: they let any fault from opening, rendering, or
-encoding propagate so the extractor can isolate it per slide and turn it into a plain note.
+encoding propagate so the extractor can isolate it per slide and turn it into a plain note. That includes a slide
+whose group shapes nest too deeply, which CanvasNet.Pptx refuses with an `InvalidDataException` rather than exhausting
+the stack (see *CanvasNet.Pptx*), so a pathological slide fails as an exception for that slide alone.
 
 ### Dependencies
 

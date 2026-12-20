@@ -107,8 +107,9 @@ sections:
       - id: DocDownVisioRendering-PerPageFailureReportedAsNote
         title: >-
           The system shall report per-page rasterization failures as plain notes, one note per
-          reason, each naming the failed pages (at most 20, then the number of further pages) and the
-          renderer's reason without quoting document text, continue with the remaining pages, and
+          reason for at most five reasons and one closing note for the rest, each naming the failed
+          pages (at most 20, then the number of further pages) and the renderer's reason without
+          repeating any text or name the document chose, continue with the remaining pages, and
           still complete normally.
         tags: [system]
         justification: |
@@ -126,6 +127,25 @@ sections:
           - DocDownVisioRendering-PageRenderer-DescribesFailures
         tests:
           - VisioPageRenderingExtractor_ExtractAsync_PageRenderFault_NoteNamesPageAndReason
+          - VisioPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut
+          - VisioPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes
+
+      - id: DocDownVisioRendering-NestedGroupsContained
+        title: >-
+          The system shall report a page whose group shapes nest too deeply for the rasterizer as a page
+          that could not be rasterized, with the rasterizer's reason, keep the page's extracted text, and
+          complete normally, whatever the depth of the nesting.
+        tags: [system, security]
+        justification: |
+          The rasterizer walks the group shapes of the original drawing; nesting thousands of levels
+          deep would end the host process with a stack overflow if the walk were unbounded. The
+          rasterizer bounds it and refuses such a page with an exception, which the per-page isolation
+          turns into a note, while the managed reader, which reads iteratively, still extracts the
+          page's text.
+        children:
+          - DocDownVisioRendering-PageRenderer-ContainsNestedGroups
+        tests:
+          - DocDownVisioRendering_Extract_DeeplyNestedGroups_IsProducedWithRasterNote
 
       - id: DocDownVisioRendering-PageCountFailureReportedAsNote
         title: >-

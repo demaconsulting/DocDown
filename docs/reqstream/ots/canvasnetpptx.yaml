@@ -56,3 +56,18 @@ sections:
             tags: [ots]
             tests:
               - SlideRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit
+
+          - id: DocDown-OTS-CanvasNetPptx-NestedGroupsRefused
+            title: >-
+              CanvasNet.Pptx shall refuse a slide whose group shapes nest beyond its supported depth with
+              an exception for that slide, whatever the depth, rather than exhausting the stack.
+            justification: |
+              DemaConsulting.DocDown.PowerPoint.Rendering hands CanvasNet.Pptx the original deck, which
+              the Office package guard never rewrites, so the rasterizer's own bound on group nesting is
+              the only thing between a crafted slide and a stack overflow that would end the host
+              process. The version in use refuses group shapes nested more than 100 levels deep with an
+              `InvalidDataException`, which the per-slide isolation reports as a note.
+            tags: [ots]
+            tests:
+              - SlideRenderer_Render_DeeplyNestedGroupShapes_ThrowsForThatSlideOnly
+              - DocDownPowerPointRendering_Extract_DeeplyNestedGroupSlide_IsProducedWithRasterNote

@@ -79,3 +79,14 @@ at 409 DPI produces exactly 8,180 by 409 pixels, the size `EMUs × dpi / 914,400
 
 Checks the packed tool package, which carries CanvasNet.Pptx and its dependencies, has nothing under `runtimes/`.
 Evidence for `DocDown-OTS-CanvasNetPptx`.
+
+#### A slide with deeply nested group shapes is refused, not a crash
+
+**Tests**: `SlideRenderer_Render_DeeplyNestedGroupShapes_ThrowsForThatSlideOnly`,
+`DocDownPowerPointRendering_Extract_DeeplyNestedGroupSlide_IsProducedWithRasterNote`
+
+The first proves `PptxDocument.Render` refuses a slide whose `p:grpSp` group shapes nest 5,000 levels deep directly in
+the shape tree with an `InvalidDataException` naming the nesting, and that an ordinary slide of the same deck still
+renders; the second proves, through the full engine, that the slide is reported as could not be rasterized while the
+other slides render and the extraction is produced. A rasterizer without the bound would end the test process with a
+stack overflow. Evidence for `DocDown-OTS-CanvasNetPptx-NestedGroupsRefused`.

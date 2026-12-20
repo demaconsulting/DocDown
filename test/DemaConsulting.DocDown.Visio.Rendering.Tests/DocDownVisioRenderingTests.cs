@@ -310,6 +310,39 @@ public class DocDownVisioRenderingTests
     }
 
     /// <summary>
+    ///     Proves a drawing whose page nests group shapes 10,000 levels deep is still produced: the
+    ///     managed reader extracts the page's text, and the rasterizer refuses the page with a reasoned
+    ///     could-not-be-rasterized note instead of crashing.
+    /// </summary>
+    /// <remarks>
+    ///     The groups sit in the page's shape list, where the rasterizer walks them, so this proves end to
+    ///     end that CanvasNet.Vsdx's own bound on group nesting holds on the rendering path. The managed
+    ///     reader needs no depth guard, because it reads iteratively.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownVisioRendering_Extract_DeeplyNestedGroups_IsProducedWithRasterNote()
+    {
+        // Arrange: the probe with group shapes nested 10,000 levels deep
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "deep-groups.vsdx", VsdxRenderingFixtures.ProbeWithDeeplyNestedGroups(10_000));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract with page rendering requested
+        var result = await engine.ExtractAsync(input, scratch, RenderingOptions(), Ct);
+
+        // Assert: produced with no page image, page 1 noted with the rasterizer's reason, and the text kept
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Empty(result.PagePaths);
+        Assert.Contains(
+            result.Notes,
+            note => note.Message.StartsWith("Page 1 could not be rasterized (InvalidDataException: ", StringComparison.Ordinal));
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains("Inlet Tank", content, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Builds an engine with every Office backend and the rendering backend registered.
     /// </summary>
     /// <returns>A configured engine.</returns>

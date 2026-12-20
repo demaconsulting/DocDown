@@ -44,6 +44,17 @@ opens an independent `PptxDocument` and renders to an independent `Surface` per 
 or static mutable state of its own, so there is nothing a lock would need to protect for concurrent
 callers using distinct instances.
 
+**Nested group shapes.** The rasterizer opens the original deck, not the copy the Office package guard prepares for
+the managed reader, so no DocDown guard limits the nesting it walks. DocDown relies on `CanvasNet.Pptx`'s own bound:
+it refuses a slide whose `p:grpSp` group shapes nest more than 100 levels deep with an `InvalidDataException`, whatever
+the depth, rather than recursing until the stack is exhausted; a nested slide whose XML is larger can be refused
+earlier, while that XML is still being read, with an `InvalidDataException` that calls the slide not well-formed.
+`SlideRenderer` lets either exception propagate, and the
+per-slide isolation in the page-rendering pipeline turns it into a could-not-be-rasterized note naming the reason,
+so one crafted slide costs only its own image. The bound is proven at 5,000 levels by the unit and system tests named
+in `DocDown-OTS-CanvasNetPptx-NestedGroupsRefused`; nesting inside an extension list, which the rasterizer ignores,
+is not walked at all.
+
 **Containment as a risk control.** `CanvasNet.Pptx` types appear in exactly one source file —
 `SlideRenderer.cs` — and in no public signature of the package. A reflection test over the package's
 exported types fails the build if any `CanvasNet.Pptx` type reaches the public surface, so a host can

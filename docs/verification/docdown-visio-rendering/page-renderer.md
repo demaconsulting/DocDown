@@ -94,3 +94,12 @@ and the CanvasNet.Vsdx OTS requirement `DocDown-OTS-CanvasNetVsdx-UnsupportedFea
 Proves the probe drawing with a 20-by-1-inch page, requested at 1200 DPI, is rendered at 409 DPI, 8,180 by 409
 pixels, and reports 409 as its DPI. Evidence for `DocDownVisioRendering-PageRenderer-FitsSurfaceLimit` and the
 OTS requirements `DocDown-OTS-CanvasNet-SurfaceLimit` and `DocDown-OTS-CanvasNetVsdx-PageSize`.
+
+#### A page with deeply nested group shapes fails as an exception for that page
+
+**Test**: `PageRenderer_Render_DeeplyNestedGroupShapes_ThrowsForThatPage`
+
+Proves the probe drawing with group shapes nested 100 and 10,000 levels deep on its page raises an
+`InvalidDataException` when the page is rendered, rather than exhausting the stack, and that the ordinary probe page
+still renders to a valid PNG. Evidence for `DocDownVisioRendering-PageRenderer-ContainsNestedGroups` and the
+CanvasNet.Vsdx OTS requirement `DocDown-OTS-CanvasNetVsdx-NestedGroupsRefused`.

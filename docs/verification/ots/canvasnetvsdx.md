@@ -63,3 +63,15 @@ drawing. Evidence for `DocDown-OTS-CanvasNetVsdx-UnsupportedFeatureToken`.
 Proves `VsdxDocument.GetPageSize` reports a 20-by-1-inch page so that the fitted DPI is 409, and that `Render`
 at 409 DPI produces exactly 8,180 by 409 pixels, the size `EMUs × dpi / 914,400` implies. Evidence for
 `DocDown-OTS-CanvasNetVsdx-PageSize`.
+
+#### A page with deeply nested group shapes is refused, not a crash
+
+**Tests**: `PageRenderer_Render_DeeplyNestedGroupShapes_ThrowsForThatPage`,
+`DocDownVisioRendering_Extract_DeeplyNestedGroups_IsProducedWithRasterNote`
+
+The first proves `VsdxDocument.Render` refuses a page whose group shapes nest 100 levels deep (past the group nesting
+limit) and 10,000 levels deep (refused while the page's XML is read) with an `InvalidDataException`, and that the
+ordinary probe page still renders; the second proves, through the full engine, that the 10,000-level page is reported
+as could not be rasterized while its text is still extracted and the extraction is produced. A rasterizer without
+these bounds would end the test process with a stack overflow. Evidence for
+`DocDown-OTS-CanvasNetVsdx-NestedGroupsRefused`.

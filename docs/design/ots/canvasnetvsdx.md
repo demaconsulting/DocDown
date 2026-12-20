@@ -52,6 +52,16 @@ opens an independent `VsdxDocument` and renders to an independent `Surface` per 
 or static mutable state of its own, so there is nothing a lock would need to protect for concurrent
 callers using distinct instances.
 
+**Nested group shapes.** The rasterizer opens the original drawing, so no DocDown guard limits the nesting it walks.
+DocDown relies on `CanvasNet.Vsdx`'s own bounds: it refuses a page whose group shapes nest more than 64 levels deep
+with an `InvalidDataException`, and nesting thousands of levels deep is refused while the page's XML is still being
+read, with an `InvalidDataException` that calls the page not well-formed, whatever the depth, rather than recursing
+until the stack is exhausted. Either way `PageRenderer` lets the exception propagate, and the per-page isolation in the
+page-rendering pipeline turns it into a could-not-be-rasterized note naming the reason, while the managed reader still
+extracts the page's text. The bounds are proven at 100 and 10,000 levels by the tests named in
+`DocDown-OTS-CanvasNetVsdx-NestedGroupsRefused`. A DTD in a page never reaches the rasterizer: the managed reader,
+which runs first, refuses the drawing.
+
 **Containment as a risk control.** `CanvasNet.Vsdx` types appear in exactly one source file —
 `PageRenderer.cs` — and in no public signature of the package. A reflection test over the package's
 exported types fails the build if any `CanvasNet.Vsdx` type reaches the public surface, so a host can

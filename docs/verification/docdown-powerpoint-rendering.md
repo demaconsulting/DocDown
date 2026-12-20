@@ -89,7 +89,9 @@ Per IEC 62304 §5.7.2, a system-level test run passes when:
   the largest whole DPI that fits, with no note and with a `slides rendered at reduced resolution`
   inventory count.
 - No successful render scenario emits notes; forced per-slide faults emit one plain note per reason,
-  `Slide N could not be rasterized (reason).`, naming at most 20 slides, and still return `Produced`;
+  `Slide N could not be rasterized (reason).`, naming at most 20 slides, for at most five reasons and one closing note
+  for the slides of any further reasons, with no quoted value, part path, or identifier the document chose, and still
+  return `Produced`;
   a slide the rasterizer refuses is noted with the stable feature token as its reason; a forced slide-count fault emits
   the single note `Slides could not be counted, so no slide images were rendered.` and keeps the
   delegated managed content.
@@ -191,14 +193,19 @@ happen in one run. Evidence for `DocDownPowerPointRendering-ManagedInputsDelegat
 ### Per-slide render faults become one note per reason without throwing
 
 **Tests**: `PowerPointPageRenderingExtractor_ExtractAsync_TwoSlidesFailForOneReason_ReportsOneNote`,
-`DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteNamesFeatureToken`
+`DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteNamesFeatureToken`,
+`PowerPointPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut`,
+`PowerPointPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes`
 
 Prove a faulting rasterization function that fails both slides of the probe for one reason records the
 single note `Slides 1 and 2 could not be rasterized (InvalidOperationException: simulated render fault).`,
-produces no image, still returns `Produced`, and does not throw to the caller; and that a real third slide
+produces no image, still returns `Produced`, and does not throw to the caller; that a real third slide
 carrying a `smileyFace` preset geometry, which CanvasNet.Pptx refuses, is noted as
 `Slide 3 could not be rasterized (PptxUnsupportedFeatureException: pptx-preset-geometry).` while slides 1
-and 2 are still rendered and the third slide's text is still extracted. Evidence for
+and 2 are still rendered and the third slide's text is still extracted; that a message naming a relationship id,
+a font, and a part path the document chose keeps the renderer's wording with each name replaced by an ellipsis; and
+that seven slides each failing for a reason of its own give five notes and the closing note `Slides 6 and 7 could not
+be rasterized for 2 more reasons.` Evidence for
 `DocDownPowerPointRendering-PerSlideFailureReportedAsNote` and the CanvasNet.Pptx OTS requirement
 `DocDown-OTS-CanvasNetPptx-UnsupportedFeatureToken`.
 
@@ -265,7 +272,9 @@ environment-dependent failure mode. Evidence for `DocDownPowerPointRendering-Sel
 Extracts the probe with a third slide nested 303 levels deep, with page rendering requested, and proves the
 rendering backend produced the result, rendered all three slides, and carried the managed reader's note that
 the slide part was not read. A regression test with no requirement of its own: it proves the depth guard holds
-on the delegated managed path and that the rasterizer, which parses iteratively, needs no guard.
+on the delegated managed path. The nesting sits in a slide extension the rasterizer ignores, so every slide still
+renders; nesting the rasterizer does walk is covered by
+`DocDownPowerPointRendering_Extract_DeeplyNestedGroupSlide_IsProducedWithRasterNote`.
 
 ### Slides beyond the image size limit are rendered at reduced resolution
 
@@ -285,3 +294,13 @@ A regression test with no linked requirement. CanvasNet.Pptx refuses to open a d
 positive, so the slides cannot be counted; the test proves the run is `Produced`, records
 `Slides could not be counted, so no slide images were rendered.`, writes no slide image, and still writes the
 deck's text to `content.md`.
+
+### A slide with deeply nested group shapes is noted and the deck still produced
+
+**Test**: `DocDownPowerPointRendering_Extract_DeeplyNestedGroupSlide_IsProducedWithRasterNote`
+
+Extracts, with rendering requested, the probe deck with a third slide whose group shapes nest 5,000 levels deep in the
+shape tree, and proves the result is produced by the rendering backend with slides 1 and 2 rendered, a note "Slide 3
+could not be rasterized (InvalidDataException: ...)" naming the nesting, and the managed reader's note that one slide
+part was not read because it nests more than 256 levels deep. Evidence for
+`DocDownPowerPointRendering-NestedGroupsContained`.

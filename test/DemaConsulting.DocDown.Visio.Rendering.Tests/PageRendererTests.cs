@@ -18,6 +18,37 @@ namespace DemaConsulting.DocDown.Visio.Rendering.Tests;
 public class PageRendererTests
 {
     /// <summary>
+    ///     Proves a page whose group shapes nest past the rasterizer's limit, just past it or 10,000 levels
+    ///     deep, is refused with an exception for that page, rather than exhausting the stack, while the
+    ///     same drawing without the groups still renders.
+    /// </summary>
+    /// <param name="levels">The number of nested group shapes.</param>
+    /// <remarks>
+    ///     The groups sit in the page's shape list, where CanvasNet.Vsdx walks them, so this is the
+    ///     evidence that the rasterizer bounds its own recursion over group shapes (the OTS requirement
+    ///     <c>DocDown-OTS-CanvasNetVsdx-NestedGroupsRefused</c>). A hundred levels pass CanvasNet.Vsdx's
+    ///     group nesting limit; 10,000 are refused while the page's XML is still being read. A rasterizer
+    ///     without these bounds would end the test process with a stack overflow rather than fail this test.
+    /// </remarks>
+    [Theory]
+    [InlineData(100)]
+    [InlineData(10_000)]
+    public void PageRenderer_Render_DeeplyNestedGroupShapes_ThrowsForThatPage(int levels)
+    {
+        // Arrange: the probe with group shapes nested past the limit, and the probe itself
+        var deep = VsdxRenderingFixtures.ProbeWithDeeplyNestedGroups(levels);
+        var ordinary = VsdxRenderingFixtures.Probe();
+
+        // Act: rasterize the deep page, then the ordinary one
+        var exception = Assert.ThrowsAny<Exception>(() => PageRenderer.Render(deep, 0, 96));
+        var png = PageRenderer.Render(ordinary, 0, 96).Png;
+
+        // Assert: the deep page was refused with a catchable exception, and the ordinary page still rendered
+        Assert.IsType<InvalidDataException>(exception);
+        Assert.True(Png.HasSignature(png), "the ordinary page did not render to a PNG");
+    }
+
+    /// <summary>
     ///     Proves a single page rasterizes to a valid PNG of plausible dimensions.
     /// </summary>
     [Fact]

@@ -27,6 +27,32 @@ public class SlideRendererTests
     private const int BannerHeightEmu = 914400;
 
     /// <summary>
+    ///     Proves a slide whose group shapes nest thousands of levels deep is refused with an exception
+    ///     for that slide alone, rather than exhausting the stack, and the deck's other slides still render.
+    /// </summary>
+    /// <remarks>
+    ///     The nesting sits directly in the shape tree, where CanvasNet.Pptx walks it, so this is the
+    ///     evidence that the rasterizer bounds its own recursion over group shapes (the OTS requirement
+    ///     <c>DocDown-OTS-CanvasNetPptx-NestedGroupsRefused</c>). A rasterizer without that bound would
+    ///     end the test process with a stack overflow rather than fail this test.
+    /// </remarks>
+    [Fact]
+    public void SlideRenderer_Render_DeeplyNestedGroupShapes_ThrowsForThatSlideOnly()
+    {
+        // Arrange: the probe with a third slide whose group shapes nest 5,000 levels deep
+        var pptx = PptxRenderingFixtures.ProbeWithDeeplyNestedGroupSlide(5_000);
+
+        // Act: rasterize the deep slide, then an ordinary slide of the same deck
+        var exception = Assert.ThrowsAny<Exception>(() => SlideRenderer.Render(pptx, 2, 96));
+        var png = SlideRenderer.Render(pptx, 0, 96).Png;
+
+        // Assert: the deep slide was refused with a catchable exception, and the ordinary slide still rendered
+        Assert.IsType<InvalidDataException>(exception);
+        Assert.Contains("nested beyond", exception.Message, StringComparison.Ordinal);
+        Assert.True(Png.HasSignature(png), "the ordinary slide did not render to a PNG");
+    }
+
+    /// <summary>
     ///     Proves a single slide rasterizes to a valid PNG of plausible dimensions.
     /// </summary>
     [Fact]

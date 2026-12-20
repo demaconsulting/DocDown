@@ -63,3 +63,19 @@ sections:
             tags: [ots]
             tests:
               - PageRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit
+
+          - id: DocDown-OTS-CanvasNetVsdx-NestedGroupsRefused
+            title: >-
+              CanvasNet.Vsdx shall refuse a page whose group shapes nest beyond its supported depth with
+              an exception for that page, whatever the depth, rather than exhausting the stack.
+            justification: |
+              DemaConsulting.DocDown.Visio.Rendering hands CanvasNet.Vsdx the original drawing, so the
+              rasterizer's own bounds are the only thing between a crafted page and a stack overflow
+              that would end the host process. The version in use refuses group shapes nested more than
+              64 levels deep with an `InvalidDataException`, and nesting thousands of levels deep while
+              it is still reading the page's XML, with an `InvalidDataException` that reports the page
+              as not well-formed; either way the per-page isolation reports it as a note.
+            tags: [ots]
+            tests:
+              - PageRenderer_Render_DeeplyNestedGroupShapes_ThrowsForThatPage
+              - DocDownVisioRendering_Extract_DeeplyNestedGroups_IsProducedWithRasterNote

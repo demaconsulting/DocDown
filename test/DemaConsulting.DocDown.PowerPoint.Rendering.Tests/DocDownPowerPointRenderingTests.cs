@@ -313,8 +313,10 @@ public class DocDownPowerPointRenderingTests
     /// </summary>
     /// <remarks>
     ///     A regression test with no requirement of its own: the rendering backend delegates the content
-    ///     to the managed Open XML backend, so this proves the depth guard holds on that path too and
-    ///     that the rasterizer, which parses iteratively, needs no guard.
+    ///     to the managed Open XML backend, so this proves the depth guard holds on that path too. The
+    ///     nesting sits in an extension the rasterizer ignores, so every slide still renders; nesting the
+    ///     rasterizer does walk is covered by
+    ///     <see cref="DocDownPowerPointRendering_Extract_DeeplyNestedGroupSlide_IsProducedWithRasterNote"/>.
     /// </remarks>
     [Fact]
     public async Task DocDownPowerPointRendering_Extract_DeeplyNestedSlideWithPages_IsProduced()
@@ -332,6 +334,44 @@ public class DocDownPowerPointRenderingTests
         Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
         Assert.Equal("powerpoint-rendering", result.SelectedExtractor?.Id);
         Assert.Equal(3, Directory.GetFiles(Path.Join(scratch, "pages"), "*.png").Length);
+        Assert.Contains(
+            result.Notes,
+            note => note.Message.StartsWith("1 slide part was not read", StringComparison.Ordinal));
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a deck with a slide whose group shapes nest thousands of levels deep is still produced:
+    ///     the managed reader sets the slide's content aside with a note, the rasterizer refuses that
+    ///     slide with a reasoned could-not-be-rasterized note instead of crashing, and the other slides
+    ///     still render.
+    /// </summary>
+    /// <remarks>
+    ///     The nesting sits directly in the shape tree, where the rasterizer walks it, so this proves end
+    ///     to end that CanvasNet.Pptx's own bound on group nesting holds on the rendering path, which
+    ///     hands the rasterizer the original bytes rather than the managed reader's prepared copy.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPowerPointRendering_Extract_DeeplyNestedGroupSlide_IsProducedWithRasterNote()
+    {
+        // Arrange: the probe with a third slide whose group shapes nest 5,000 levels deep
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "deep-groups.pptx", PptxRenderingFixtures.ProbeWithDeeplyNestedGroupSlide(5_000));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract with page rendering requested
+        var result = await engine.ExtractAsync(input, scratch, RenderingOptions(), Ct);
+
+        // Assert: produced, slides 1 and 2 rendered, slide 3 noted with the rasterizer's reason
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Equal(2, result.PagePaths.Count);
+        Assert.Contains(
+            result.Notes,
+            note => note.Message.StartsWith("Slide 3 could not be rasterized (InvalidDataException: ", StringComparison.Ordinal)
+                && note.Message.Contains("nested beyond", StringComparison.Ordinal));
+
+        // Assert: the managed reader set the too-deep slide aside, as its depth guard requires
         Assert.Contains(
             result.Notes,
             note => note.Message.StartsWith("1 slide part was not read", StringComparison.Ordinal));

@@ -91,6 +91,20 @@ sections:
               - SlideRenderer_DescribeFailure_UnsupportedFeature_UsesFeatureToken
               - SlideRenderer_DescribeFailure_ExceptionWithoutToken_ReturnsNull
 
+          - id: DocDownPowerPointRendering-SlideRenderer-ContainsNestedGroups
+            title: >-
+              SlideRenderer shall surface a slide whose group shapes nest too deeply for the rasterizer
+              as an exception for that slide alone, leaving the presentation's other slides renderable.
+            justification: |
+              The caller isolates each slide's render and turns its exception into a note, which is only
+              possible if a pathological slide fails as an exception rather than exhausting the stack.
+              This unit is the package's only rasterization seam, so it is where that behavior of the
+              rasterizer is relied on and proven.
+            children:
+              - DocDown-OTS-CanvasNetPptx-NestedGroupsRefused
+            tests:
+              - SlideRenderer_Render_DeeplyNestedGroupShapes_ThrowsForThatSlideOnly
+
           - id: DocDownPowerPointRendering-SlideRenderer-FitsSurfaceLimit
             title: >-
               SlideRenderer shall render a slide whose image at the requested DPI would exceed the
