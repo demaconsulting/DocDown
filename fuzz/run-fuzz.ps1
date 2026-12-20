@@ -134,9 +134,13 @@ function Build-Harness {
             dotnet sharpfuzz $_.FullName *> $null
             [pscustomobject]@{ Name = $_.Name; Exit = $LASTEXITCODE }
         }
-        $failed = $results | Where-Object { $_.Exit -ne 0 } | ForEach-Object { $_.Name }
-        Write-Host "Instrumented $(@($results).Count - @($failed).Count) assemblies; not instrumentable (no code to cover): $($failed -join ', ')"
-        if ($failed -contains $CoreAssembly) { throw 'The DocDown Core assembly could not be instrumented' }
+        $failed = @($results | Where-Object { $_.Exit -ne 0 } | ForEach-Object { $_.Name })
+        Write-Host "Instrumented $(@($results).Count - $failed.Count) assemblies; not instrumentable (no code to cover): $($failed -join ', ')"
+
+        # Every DocDown assembly holds code under test: one that fails to instrument would silently take its
+        # coverage away from the fuzzer, so it stops the build (a third-party assembly is only reported)
+        $docDownFailed = @($failed | Where-Object { $_ -clike 'DemaConsulting.DocDown.*' })
+        if ($docDownFailed.Count -gt 0) { throw "DocDown assemblies could not be instrumented: $($docDownFailed -join ', ')" }
     }
     finally {
         Pop-Location
@@ -257,7 +261,8 @@ if ($Mode -eq 'Build') {
 }
 
 $targets = if ($Target -eq 'All') { $known } else { @($Target) }
-$unknown = $targets | Where-Object { $_ -notin $known }
+# Target names are matched case-sensitively, as the harness registry and the corpus folders are
+$unknown = $targets | Where-Object { $_ -cnotin $known }
 if ($unknown) { Write-Host "Error: unknown target '$($unknown -join ', ')'. Known: $($known -join ', ')"; Show-Usage; exit 1 }
 
 if ($Mode -eq 'Replay') {
