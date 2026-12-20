@@ -48,16 +48,21 @@ jobs:
         id: plan
         shell: pwsh
         env:
-          # Inputs are passed through the environment, never interpolated into the script
-          INPUT_TARGET: ${{ inputs.target || 'all' }}
-          INPUT_DURATION: ${{ inputs.duration || '10' }}
+          # Inputs are passed raw through the environment, never interpolated into the script. They are empty on a
+          # scheduled run and the defaults are applied below only then: an expression default (inputs.duration || 10)
+          # would also replace a requested 0, which must be rejected by the range check instead
+          INPUT_TARGET: ${{ inputs.target }}
+          INPUT_DURATION: ${{ inputs.duration }}
         run: |
-          $all = @('cli', 'docx', 'image-dimensions', 'pdf', 'pptx', 'sniff', 'vsdx', 'xlsx')
-          $targets = if ($env:INPUT_TARGET -eq 'all') { $all } else { @($env:INPUT_TARGET) }
-          if ($targets | Where-Object { $_ -notin $all }) { throw "Unknown fuzz target '$($env:INPUT_TARGET)'" }
+          $target = if ([string]::IsNullOrWhiteSpace($env:INPUT_TARGET)) { 'all' } else { $env:INPUT_TARGET }
+          $duration = if ([string]::IsNullOrWhiteSpace($env:INPUT_DURATION)) { '10' } else { $env:INPUT_DURATION }
 
-          if ($env:INPUT_DURATION -notmatch '^\d+$') { throw "The duration must be a whole number of minutes, not '$($env:INPUT_DURATION)'" }
-          $minutes = [int]$env:INPUT_DURATION
+          $all = @('cli', 'docx', 'image-dimensions', 'pdf', 'pptx', 'sniff', 'vsdx', 'xlsx')
+          $targets = if ($target -eq 'all') { $all } else { @($target) }
+          if ($targets | Where-Object { $_ -notin $all }) { throw "Unknown fuzz target '$target'" }
+
+          if ($duration -notmatch '^\d+$') { throw "The duration must be a whole number of minutes, not '$duration'" }
+          $minutes = [int]$duration
           if ($minutes -lt 1 -or $minutes -gt 300) { throw "The duration must be 1 to 300 minutes, not $minutes" }
 
           $json = ConvertTo-Json -InputObject @($targets) -Compress

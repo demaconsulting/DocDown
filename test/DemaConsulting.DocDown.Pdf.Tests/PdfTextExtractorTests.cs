@@ -1639,11 +1639,16 @@ public class PdfTextExtractorTests
     [Fact]
     public void PdfTextExtractor_ComposeWordText_NoRedrawOrOmission_KeepsPdfKitText()
     {
-        // Arrange: the glyphs of an ordinary word of the visible line
+        // Arrange: the glyphs of the lead word the fixture draws at 0 Tc as its own word ("word " before
+        // the redraw run), on the same rebuilt Courier line as the run, so the control differs from the
+        // regression only in having no redraw; the letter check proves the ordinary glyphs were selected
         using var document = PdfFixtures.Open(PdfDetectionFixtures.WithWholeWordRedrawRunInRebuiltLine());
         var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
         Assert.NotNull(layout);
-        var letters = WordLetters(layout, letters => string.Concat(letters.Select(letter => letter.Text)) == "inspection");
+        var letters = WordLetters(
+            layout,
+            letters => string.Concat(letters.Select(letter => letter.Text)) == PdfDetectionFixtures.WholeWordRedrawLead);
+        Assert.Equal(PdfDetectionFixtures.WholeWordRedrawLead.Length, letters.Count);
         const string Sentinel = "sentinel";
 
         // Act: compose the word with nothing left out

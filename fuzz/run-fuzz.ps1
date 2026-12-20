@@ -64,7 +64,8 @@ run-fuzz.ps1 - build, instrument, and run the DocDown fuzz harness (SharpFuzz + 
   -WorkDir <folder>     Working corpora, crash artifacts, and logs (default fuzz/work).
   -LibFuzzerPath <exe>  Use this libfuzzer-dotnet instead of downloading the pinned release.
   -Instrument <dlls>    File names to instrument instead of every library under test (for example
-                        DemaConsulting.DocDown.Core.dll).
+                        DemaConsulting.DocDown.Pdf.dll). Each must be a library under test in the harness and must
+                        instrument, or the build stops; Core is required only when no list is given.
   -NoBuild              Reuse the existing fuzz/bin/plain and fuzz/bin/instrumented.
   -Help                 Print this text and exit 0.
 
@@ -126,10 +127,21 @@ function Build-Harness {
         $excluded = @($AssemblyFile, 'dnlib.dll', 'SharpFuzz.CommandLine.dll', 'SharpFuzz.Common.dll', 'SharpFuzz.dll')
         $candidates = Get-ChildItem $OutInstrumented -File -Filter '*.dll' |
             Where-Object { $_.Name -notin $excluded -and ($_.Name -match $InstrumentPattern -or $_.Name -eq 'System.IO.Packaging.dll') }
-        if ($Instrument) { $candidates = $candidates | Where-Object { $_.Name -in $Instrument } }
+        if ($Instrument) {
+            # An explicit list is a focused run: every requested assembly must be one of the libraries under test
+            # in the published harness, and Core is not required unless it was requested
+            $available = @($candidates | ForEach-Object { $_.Name })
+            $missing = @($Instrument | Where-Object { $_ -notin $available })
+            if ($missing.Count -gt 0) {
+                throw "Requested assemblies are not instrumentable libraries under test in ${OutInstrumented}: $($missing -join ', ')"
+            }
+            $candidates = $candidates | Where-Object { $_.Name -in $Instrument }
+        }
+        else {
+            $names = $candidates | ForEach-Object { $_.Name }
+            if ($names -notcontains $CoreAssembly) { throw "$CoreAssembly is not among the libraries to instrument" }
+        }
 
-        $names = $candidates | ForEach-Object { $_.Name }
-        if ($names -notcontains $CoreAssembly) { throw "$CoreAssembly is not among the libraries to instrument" }
         $results = $candidates | ForEach-Object {
             dotnet sharpfuzz $_.FullName *> $null
             [pscustomobject]@{ Name = $_.Name; Exit = $LASTEXITCODE }
@@ -137,10 +149,16 @@ function Build-Harness {
         $failed = @($results | Where-Object { $_.Exit -ne 0 } | ForEach-Object { $_.Name })
         Write-Host "Instrumented $(@($results).Count - $failed.Count) assemblies; not instrumentable (no code to cover): $($failed -join ', ')"
 
-        # Every DocDown assembly holds code under test: one that fails to instrument would silently take its
-        # coverage away from the fuzzer, so it stops the build (a third-party assembly is only reported)
-        $docDownFailed = @($failed | Where-Object { $_ -clike 'DemaConsulting.DocDown.*' })
-        if ($docDownFailed.Count -gt 0) { throw "DocDown assemblies could not be instrumented: $($docDownFailed -join ', ')" }
+        # With an explicit list every requested assembly must instrument. Otherwise every DocDown assembly holds code
+        # under test: one that fails to instrument would silently take its coverage away from the fuzzer, so it stops
+        # the build (a third-party assembly is only reported)
+        if ($Instrument) {
+            if ($failed.Count -gt 0) { throw "Requested assemblies could not be instrumented: $($failed -join ', ')" }
+        }
+        else {
+            $docDownFailed = @($failed | Where-Object { $_ -clike 'DemaConsulting.DocDown.*' })
+            if ($docDownFailed.Count -gt 0) { throw "DocDown assemblies could not be instrumented: $($docDownFailed -join ', ')" }
+        }
     }
     finally {
         Pop-Location
