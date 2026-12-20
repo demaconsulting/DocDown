@@ -109,7 +109,10 @@ jobs:
           -Duration ([int]$env:FUZZ_MINUTES * 60)
 
       # === UPLOAD EVIDENCE ===
-      # Both uploads run even when the fuzz step fails; the crash artifacts exist only when it did.
+      # Both uploads run even when the fuzz step fails; the crash artifacts exist only when it did. Crash artifacts are
+      # inputs that broke DocDown and are visible to anyone who can see the workflow run, so they are kept only briefly.
+      # A crash that may be security-relevant (for example a write outside the scratch folder) is reported privately as
+      # SECURITY.md describes, not in a public issue, and its artifact is deleted once it has been triaged.
 
       - name: Upload crash artifacts
         if: always()
@@ -118,6 +121,7 @@ jobs:
           name: fuzz-crashes-${{ matrix.target }}
           path: fuzz/work/crashes/${{ matrix.target }}/
           if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload fuzz log
         if: always()
