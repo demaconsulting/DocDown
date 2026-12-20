@@ -105,10 +105,11 @@ wrapped in a `PowerPointExtractionException` with a message that names the likel
 the presentation does not declare is malformed and is skipped, like a slide id that names a part other than a slide, so
 the other slides are still read. A presentation part nested past the guard's limit surfaces as the guard's
 `InvalidDataException`, which explains the refusal; a slide or other part nested past it reaches the SDK only as an
-empty part, so a slide reads as a slide with no title or text, keeping its place, and the guard's note says so. Every
-other fault propagates to Core. `ArgumentNullException` guards a null stream. The reader never truncates or reorders
-content: a run-split line is rejoined, but nothing is dropped except genuinely blank paragraphs and notes-slide
-furniture.
+empty part, so a slide reads as a slide with no title or text, keeping its place, and the guard's note says so. A
+relationship to a part the package does not contain is removed by the guard before the SDK opens the package, so the
+item that used it is skipped like an undeclared id, and the guard's note says so. Every other fault propagates to Core.
+`ArgumentNullException` guards a null stream. The reader never truncates or reorders content: a run-split line is
+rejoined, but nothing is dropped except genuinely blank paragraphs and notes-slide furniture.
 
 ### Dependencies
 

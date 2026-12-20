@@ -42,9 +42,10 @@ the main package part.
 The system also has two direct units. `OfficeDocDownBuilderExtensions` is the registration seam described under
 *External Interfaces*. `OfficePackageGuard` is shared by the Word, Excel, and PowerPoint readers: before the Open
 XML SDK loads a package, it measures every XML part and keeps any part nested more than 256 levels deep away from
-the SDK, refusing the document when that part is its main part and emptying the part otherwise. See the
-*OfficePackageGuard* design. The Visio backend does not need it, because it parses with LINQ to XML, which reads
-iteratively.
+the SDK, refusing the document when that part is its main part and emptying the part otherwise. In the same pass
+it removes every relationship that names a part the package does not contain, which the SDK would otherwise treat
+as a failure of the whole document. See the *OfficePackageGuard* design. The Visio backend needs neither step: it
+parses with LINQ to XML, which reads iteratively, and it checks that a part exists before it opens it.
 
 Legacy binary formats — `.doc`, `.xls`, `.ppt`, and `.vsd` — are not supported and are reported as
 unreadable rather than routed to a backend that cannot read them.
@@ -83,6 +84,10 @@ runtime-identifier agnostic end to end.
   than 256 levels deep reaches the SDK. The main part makes the document unreadable with a plain explanation;
   any other part is emptied and reported in a note by role, never by part name, because part names are text the
   document controls.
+- **A missing part costs only its own item.** A relationship that names a part the package does not contain is
+  removed by `OfficePackageGuard` before the SDK loads the package, because the SDK would otherwise fail every
+  relationship of the part that declares it. The item is skipped and a note gives the count, without naming the
+  part.
 
 ## Data Flow
 

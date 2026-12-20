@@ -28,6 +28,13 @@ namespace DemaConsulting.DocDown.Office;
 ///         role and never by part name, because part names are text an author controls.
 ///     </para>
 ///     <para>
+///         In the same pass it removes every internal relationship whose target part the package
+///         does not contain. The SDK fails the whole relationship map of the part that declares such a
+///         relationship on first access, so one dangling item in a damaged file would otherwise cost
+///         the whole document; once it is removed, the item is simply absent and is skipped like any
+///         undeclared reference, and one note reports how many relationships were removed.
+///     </para>
+///     <para>
 ///         A package that needs no change is returned byte-for-byte, so ordinary documents read
 ///         exactly as before. A package this unit cannot open or measure is also returned unchanged,
 ///         so the SDK reports its own error as it always has. Stateless and thread-safe.
@@ -122,8 +129,8 @@ internal static class OfficePackageGuard
     }
 
     /// <summary>
-    ///     Measures a package and returns the bytes the Open XML SDK may safely open, with any notes
-    ///     about parts that were set aside.
+    ///     Surveys a package and returns the bytes the Open XML SDK may safely open, with any notes
+    ///     about what was set aside.
     /// </summary>
     /// <param name="package">The package bytes. Must not be null.</param>
     /// <param name="documentNoun">
@@ -132,8 +139,8 @@ internal static class OfficePackageGuard
     /// </param>
     /// <returns>
     ///     The prepared package: the original bytes with no notes when nothing needs setting aside,
-    ///     otherwise a rewritten copy whose too-deep secondary parts are empty, with one note naming
-    ///     them by role.
+    ///     otherwise a rewritten copy whose too-deep secondary parts are empty and whose relationships
+    ///     to missing parts are removed, with one note for each of the two kinds of change.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="package"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">Thrown when <paramref name="documentNoun"/> is blank.</exception>
@@ -143,47 +150,74 @@ internal static class OfficePackageGuard
     ///     message as its explanation; the caller should let it propagate.
     /// </exception>
     /// <remarks>
-    ///     Pure apart from allocation: the input array is never modified. A package that cannot be
-    ///     opened or measured is returned unchanged so the SDK raises its usual error. Thread-safe.
+    ///     <para>
+    ///         A relationship to a part the package does not contain is removed because the Open XML SDK
+    ///         fails the whole relationship map of the part that declares it on first access, so one
+    ///         dangling item would otherwise cost the entire document. Once the relationship is gone,
+    ///         any reference to its id is an undeclared id, which every reader already skips.
+    ///     </para>
+    ///     <para>
+    ///         Pure apart from allocation: the input array is never modified. A package that cannot be
+    ///         opened or surveyed is returned unchanged so the SDK raises its usual error, and so is a
+    ///         package whose only change, the removal of dangling relationships, cannot be written.
+    ///         Thread-safe.
+    ///     </para>
     /// </remarks>
     public static PreparedPackage Prepare(byte[] package, string documentNoun)
     {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentException.ThrowIfNullOrWhiteSpace(documentNoun);
 
-        // Measure every XML part read-only; a package that cannot even be opened is left to the SDK
-        var deepParts = FindDeepParts(package, out var mainPartTooDeep);
-        if (mainPartTooDeep)
+        // Survey the package read-only; a package that cannot even be opened is left to the SDK
+        var survey = Survey(package);
+        if (survey.MainPartTooDeep)
         {
             throw new InvalidDataException(
                 $"The {documentNoun}'s main part nests its XML more than {FormatLimit()} levels deep, beyond what "
                 + $"DocDown reads safely, so the {documentNoun} cannot be read.");
         }
 
-        if (deepParts.Count == 0)
+        if (survey.DeepParts.Count == 0 && survey.DanglingRelationships.Count == 0)
         {
             return new PreparedPackage(package, []);
         }
 
-        // Replace each too-deep secondary part with an empty root so the SDK never loads its nesting
+        // Empty each too-deep secondary part and remove each dangling relationship in one rewrite
         byte[] rewritten;
         try
         {
-            rewritten = Rewrite(package, deepParts);
+            rewritten = Rewrite(package, survey.DeepParts, survey.DanglingRelationships);
         }
-#pragma warning disable CA1031 // Any rewrite fault must refuse the package: a too-deep part may never reach the SDK
+#pragma warning disable CA1031 // A rewrite fault either refuses the package or restores the SDK's own behavior; neither hides it
         catch (Exception exception)
 #pragma warning restore CA1031
         {
-            throw new InvalidDataException(
-                $"The {documentNoun} nests its XML more than {FormatLimit()} levels deep in a part DocDown could not "
-                + $"set aside, beyond what DocDown reads safely, so the {documentNoun} cannot be read.",
-                exception);
+            // A too-deep part may never reach the SDK, so a failed rewrite refuses the package
+            if (survey.DeepParts.Count > 0)
+            {
+                throw new InvalidDataException(
+                    $"The {documentNoun} nests its XML more than {FormatLimit()} levels deep in a part DocDown could "
+                    + $"not set aside, beyond what DocDown reads safely, so the {documentNoun} cannot be read.",
+                    exception);
+            }
+
+            // Only dangling relationships: hand on the original, so the SDK reports them as it always has
+            return new PreparedPackage(package, []);
         }
 
-        return new PreparedPackage(rewritten, [DescribeSetAsideParts(deepParts)]);
-    }
+        var notes = new List<string>();
+        if (survey.DeepParts.Count > 0)
+        {
+            notes.Add(DescribeSetAsideParts(survey.DeepParts));
+        }
 
+        if (survey.DanglingRelationships.Count > 0)
+        {
+            notes.Add(DescribeDanglingRelationships(survey.DanglingRelationships.Count));
+        }
+
+        return new PreparedPackage(rewritten, notes);
+    }
     /// <summary>
     ///     Measures whether an XML stream nests its elements deeper than <see cref="MaxElementDepth"/>.
     /// </summary>
@@ -250,29 +284,30 @@ internal static class OfficePackageGuard
     }
 
     /// <summary>
-    ///     Opens a package read-only and lists its XML parts that nest beyond the limit.
+    ///     Opens a package read-only, lists its XML parts that nest beyond the limit, and lists its
+    ///     relationships that point to parts the package does not contain.
     /// </summary>
     /// <param name="package">The package bytes.</param>
-    /// <param name="mainPartTooDeep">
-    ///     Set to <see langword="true"/> when the package's main part is one of the too-deep parts.
-    /// </param>
     /// <returns>
-    ///     The too-deep parts other than the main part, in package order; empty when there are none or
-    ///     when the package cannot be opened or measured.
+    ///     What the rewrite must change: whether the main part is too deep, the too-deep parts other
+    ///     than the main part, and the dangling relationships, each in package order; empty when there
+    ///     is nothing to change or the package cannot be opened.
     /// </returns>
     /// <remarks>
     ///     Every part whose content type names XML is measured (which includes VML and every Open XML
     ///     vocabulary), not only those a reader is known to load, so no audit of the SDK's access
-    ///     points can miss one; a binary part among them fails the measurement at its first byte. Relationship parts are skipped: the package reader parses
-    ///     them itself with a streaming reader. A fault while opening the package or listing its parts
-    ///     leaves the package to the SDK, which opens and lists it the same way and meets the same
-    ///     fault. A fault in one part never stops the others being measured (see
-    ///     <see cref="MeasurePart"/>), so a damaged secondary part cannot hide a deep main part. Pure.
+    ///     points can miss one; a binary part among them fails the measurement at its first byte.
+    ///     Relationship parts are not measured: the package reader parses them itself with a streaming
+    ///     reader. A fault while opening the package or listing its parts leaves the package to the
+    ///     SDK, which opens and lists it the same way and meets the same fault. A fault in one part,
+    ///     or in one part's relationships, never stops the others being surveyed (see
+    ///     <see cref="MeasurePart"/> and <see cref="CollectDanglingRelationships"/>), so a damaged
+    ///     secondary part cannot hide a deep main part. Pure.
     /// </remarks>
-    private static List<DeepPart> FindDeepParts(byte[] package, out bool mainPartTooDeep)
+    private static PackageSurvey Survey(byte[] package)
     {
-        mainPartTooDeep = false;
         var deepParts = new List<DeepPart>();
+        var dangling = new List<DanglingRelationship>();
 
         try
         {
@@ -280,39 +315,102 @@ internal static class OfficePackageGuard
             using var opened = Package.Open(stream, FileMode.Open, FileAccess.Read);
             var mainPartUri = FindMainPartUri(opened);
 
+            // The package's own relationships, which name the main part and the document properties
+            CollectDanglingRelationships(opened, null, opened.GetRelationships, dangling);
+
             foreach (var part in opened.GetParts())
             {
-                if (PackUriHelper.IsRelationshipPartUri(part.Uri)
-                    || !part.ContentType.Contains("xml", StringComparison.OrdinalIgnoreCase))
+                if (PackUriHelper.IsRelationshipPartUri(part.Uri))
                 {
                     continue;
                 }
 
-                if (!MeasurePart(part, out var root) || root is null)
+                CollectDanglingRelationships(opened, part.Uri, part.GetRelationships, dangling);
+
+                if (!part.ContentType.Contains("xml", StringComparison.OrdinalIgnoreCase)
+                    || !MeasurePart(part, out var root) || root is null)
                 {
                     continue;
                 }
 
                 if (mainPartUri is not null && PackUriHelper.ComparePartUri(part.Uri, mainPartUri) == 0)
                 {
-                    mainPartTooDeep = true;
-                    return [];
+                    return new PackageSurvey(true, [], []);
                 }
 
                 deepParts.Add(new DeepPart(part.Uri, RoleOf(part.ContentType), root));
             }
         }
-#pragma warning disable CA1031 // A package the guard cannot open or measure is left to the SDK, which reports the same fault
+#pragma warning disable CA1031 // A package the guard cannot open or survey is left to the SDK, which reports the same fault
         catch (Exception)
 #pragma warning restore CA1031
         {
-            mainPartTooDeep = false;
-            return [];
+            return new PackageSurvey(false, [], []);
         }
 
-        return deepParts;
+        return new PackageSurvey(false, deepParts, dangling);
     }
 
+    /// <summary>
+    ///     Adds to a list every relationship of one source whose internal target is not a part of the package.
+    /// </summary>
+    /// <param name="package">The opened package, used to resolve and look up each target.</param>
+    /// <param name="source">The URI of the part that owns the relationships, or <see langword="null"/> for the package itself.</param>
+    /// <param name="relationships">Lists the source's relationships; called once.</param>
+    /// <param name="dangling">The list to add each dangling relationship to.</param>
+    /// <remarks>
+    ///     An external relationship is never a part of the package, so it is left alone. A target that
+    ///     does not resolve to a part name is also left alone, so the SDK keeps its own behavior for it.
+    ///     A source whose relationships cannot be read is skipped as a whole and left to the SDK, which
+    ///     reads them the same way. Side effect: appends to <paramref name="dangling"/>.
+    /// </remarks>
+    private static void CollectDanglingRelationships(
+        Package package, Uri? source, Func<PackageRelationshipCollection> relationships, List<DanglingRelationship> dangling)
+    {
+        try
+        {
+            foreach (var relationship in relationships())
+            {
+                if (relationship.TargetMode != TargetMode.Internal || TargetExists(package, source, relationship))
+                {
+                    continue;
+                }
+
+                dangling.Add(new DanglingRelationship(source, relationship.Id));
+            }
+        }
+#pragma warning disable CA1031 // Unreadable relationships are left to the SDK, which reads and reports them the same way
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            // Nothing is removed for a source whose relationships cannot be read
+        }
+    }
+
+    /// <summary>
+    ///     Decides whether an internal relationship's target is a part of the package.
+    /// </summary>
+    /// <param name="package">The opened package.</param>
+    /// <param name="source">The URI of the owning part, or <see langword="null"/> for the package itself.</param>
+    /// <param name="relationship">The internal relationship.</param>
+    /// <returns>
+    ///     <see langword="false"/> only when the target resolves to a part name the package does not
+    ///     contain; <see langword="true"/> when it exists or does not resolve to a part name at all.
+    /// </returns>
+    /// <remarks>Pure over the opened package.</remarks>
+    private static bool TargetExists(Package package, Uri? source, PackageRelationship relationship)
+    {
+        try
+        {
+            var target = PackUriHelper.ResolvePartUri(source ?? new Uri("/", UriKind.Relative), relationship.TargetUri);
+            return package.PartExists(target);
+        }
+        catch (ArgumentException)
+        {
+            // Not a part name: not something this unit removes
+            return true;
+        }
+    }
     /// <summary>
     ///     Measures one part, treating a part whose content cannot be read as within the limit.
     /// </summary>
@@ -372,18 +470,22 @@ internal static class OfficePackageGuard
     }
 
     /// <summary>
-    ///     Writes a copy of the package in which each too-deep part holds only an empty root element.
+    ///     Writes a copy of the package in which each too-deep part holds only an empty root element and
+    ///     each dangling relationship is removed.
     /// </summary>
     /// <param name="package">The original package bytes.</param>
     /// <param name="deepParts">The parts to replace.</param>
+    /// <param name="dangling">The relationships to remove.</param>
     /// <returns>The rewritten package bytes.</returns>
     /// <remarks>
     ///     The empty root keeps the original root's prefix, local name, and namespace, so the SDK
     ///     still recognizes the part's type and simply finds nothing in it, which every reader already
-    ///     handles as an empty header, sheet, or slide. Exceptions propagate to <see cref="Prepare"/>,
-    ///     which refuses the package rather than pass a too-deep part on. Pure apart from allocation.
+    ///     handles as an empty header, sheet, or slide. A removed relationship leaves any reference to
+    ///     its id undeclared, which every reader already skips. Exceptions propagate to
+    ///     <see cref="Prepare"/>, which decides what a failed rewrite means. Pure apart from allocation.
     /// </remarks>
-    private static byte[] Rewrite(byte[] package, IReadOnlyList<DeepPart> deepParts)
+    private static byte[] Rewrite(
+        byte[] package, IReadOnlyList<DeepPart> deepParts, IReadOnlyList<DanglingRelationship> dangling)
     {
         using var stream = new MemoryStream();
         stream.Write(package);
@@ -400,6 +502,18 @@ internal static class OfficePackageGuard
                 writer.WriteStartElement(deepPart.Root.Prefix, deepPart.Root.LocalName, deepPart.Root.NamespaceUri);
                 writer.WriteEndElement();
                 writer.WriteEndDocument();
+            }
+
+            foreach (var relationship in dangling)
+            {
+                if (relationship.Source is null)
+                {
+                    writable.DeleteRelationship(relationship.Id);
+                }
+                else
+                {
+                    writable.GetPart(relationship.Source).DeleteRelationship(relationship.Id);
+                }
             }
         }
 
@@ -460,6 +574,24 @@ internal static class OfficePackageGuard
     }
 
     /// <summary>
+    ///     Composes the one note that reports every relationship removed because its part is missing.
+    /// </summary>
+    /// <param name="count">The number of removed relationships; at least one.</param>
+    /// <returns>
+    ///     A sentence such as "1 relationship in the package points to a part that is missing, so that
+    ///     item was skipped."
+    /// </returns>
+    /// <remarks>
+    ///     Names neither the missing parts nor the relationship types, because both are text the
+    ///     document controls. Pure.
+    /// </remarks>
+    private static string DescribeDanglingRelationships(int count) =>
+        count == 1
+            ? "1 relationship in the package points to a part that is missing, so that item was skipped."
+            : $"{count.ToString(CultureInfo.InvariantCulture)} relationships in the package point to parts that are "
+                + "missing, so those items were skipped.";
+
+    /// <summary>
     ///     Formats a count of parts of one role, such as "1 header part" or "3 slide parts".
     /// </summary>
     /// <param name="count">The number of parts; at least one.</param>
@@ -484,6 +616,24 @@ internal static class OfficePackageGuard
     /// <param name="Root">The root element's name, kept by the empty replacement.</param>
     /// <remarks>Immutable and thread-safe.</remarks>
     private sealed record DeepPart(Uri Uri, string Role, XmlQualifiedRoot Root);
+
+    /// <summary>
+    ///     One relationship to remove because its internal target is not a part of the package.
+    /// </summary>
+    /// <param name="Source">The URI of the part that owns it, or <see langword="null"/> for the package itself.</param>
+    /// <param name="Id">The relationship id within its source.</param>
+    /// <remarks>Immutable and thread-safe.</remarks>
+    private sealed record DanglingRelationship(Uri? Source, string Id);
+
+    /// <summary>
+    ///     What a survey found the rewrite must change.
+    /// </summary>
+    /// <param name="MainPartTooDeep">Whether the main part nests beyond the limit, which refuses the package.</param>
+    /// <param name="DeepParts">The too-deep parts other than the main part.</param>
+    /// <param name="DanglingRelationships">The relationships whose internal target is missing.</param>
+    /// <remarks>Immutable apart from the lists, which only the survey fills. Thread-safe once returned.</remarks>
+    private sealed record PackageSurvey(
+        bool MainPartTooDeep, IReadOnlyList<DeepPart> DeepParts, IReadOnlyList<DanglingRelationship> DanglingRelationships);
 }
 
 /// <summary>

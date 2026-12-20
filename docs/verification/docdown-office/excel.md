@@ -252,3 +252,11 @@ under test, and that the page-rendering case reports a skip with a reason. Evide
 Extracts a workbook whose second worksheet nests 301 levels deep and proves the result is produced with
 exactly one note naming one worksheet part and the 256-level limit, and the readable sheet's cell present in
 the sheet parts. Evidence for `DocDownExcel-DeepNestingContained`.
+
+### A relationship to a missing part is skipped with a note
+
+**Test**: `DocDownExcel_Extract_RelationshipToMissingPart_ReadsWorkbookWithNote`
+
+Extracts a two-sheet workbook whose workbook part declares a data-connections relationship to a missing
+`connections.xml` and proves the result is produced with exactly that one note and both sheet parts written.
+Evidence for `DocDownExcel-MissingPartsSkipped`.

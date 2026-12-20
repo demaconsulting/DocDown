@@ -88,8 +88,10 @@ condition, so Core sees a structured failure rather than a raw SDK error and sti
 relationship id the workbook does not declare is malformed and reads as a sheet with no cells, keeping its name and
 position. A workbook part nested past the guard's limit surfaces as the guard's `InvalidDataException`, which explains
 the refusal; a worksheet or other part nested past it reaches the SDK only as an empty part, so a worksheet reads as a
-sheet with no cells, keeping its name and position, and the guard's note says so. Every other fault propagates to Core
-for the same treatment. A null stream is rejected with `ArgumentNullException`.
+sheet with no cells, keeping its name and position, and the guard's note says so. A relationship to a part the package
+does not contain is removed by the guard before the SDK opens the package, so the item that used it is skipped like an
+undeclared id, and the guard's note says so. Every other fault propagates to Core for the same treatment. A null stream
+is rejected with `ArgumentNullException`.
 
 ### Dependencies
 

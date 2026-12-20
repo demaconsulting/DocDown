@@ -322,3 +322,17 @@ sections:
           - DocDownPowerPoint-Markdown-PowerPointContentEmitter-ReportsPackageNotes
         tests:
           - DocDownPowerPoint_Extract_DeeplyNestedSlide_SkipsSlideContentWithNote
+
+      - id: DocDownPowerPoint-MissingPartsSkipped
+        title: >-
+          The subsystem shall extract a deck whose package declares a relationship to a missing part,
+          skipping that item and recording a note.
+        tags: [system]
+        justification: |
+          A relationship to a part that was never written must not cost the whole deck: the item is
+          already lost, so every slide is extracted and the loss is stated.
+        children:
+          - DocDownOffice-OfficePackageGuard-RemovesDanglingRelationships
+          - DocDownPowerPoint-Markdown-PowerPointContentEmitter-ReportsPackageNotes
+        tests:
+          - DocDownPowerPoint_Extract_RelationshipToMissingPart_ReadsDeckWithNote

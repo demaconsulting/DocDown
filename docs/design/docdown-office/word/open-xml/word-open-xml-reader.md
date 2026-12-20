@@ -142,15 +142,15 @@ used per document. The important state is:
 ### Error Handling
 
 A null stream is rejected with `ArgumentNullException`. A password-protected `.docx` surfaces as
-`WordExtractionException` with a clear message. A missing `MainDocumentPart` surfaces as
-`WordExtractionException` for the same reason. A section that references a header or footer through a
-relationship id the main part does not declare is malformed; that reference is skipped and the rest of the
-document is read. A main document part nested past the guard's limit surfaces as the guard's
-`InvalidDataException`, which explains the refusal; a header, footer, footnotes, or comments part nested past
-it reaches the SDK only as an empty part, so it reads as empty and the guard's note says so. Other faults
-propagate to Core, which renders them
-as unreadable output. The reader translates only what it can recognize better than the SDK; it
-never swallows adverse conditions and never rewrites the document's content to hide them.
+`WordExtractionException` with a clear message. A missing `MainDocumentPart` surfaces as `WordExtractionException` for
+the same reason. A section that references a header or footer through a relationship id the main part does not declare
+is malformed; that reference is skipped and the rest of the document is read. A relationship to a part the package does
+not contain is removed by the guard before the SDK opens the package, so the reference that used it becomes such an
+undeclared id and the guard's note says so. A main document part nested past the guard's limit surfaces as the guard's
+`InvalidDataException`, which explains the refusal; a header, footer, footnotes, or comments part nested past it reaches
+the SDK only as an empty part, so it reads as empty and the guard's note says so. Other faults propagate to Core, which
+renders them as unreadable output. The reader translates only what it can recognize better than the SDK; it never
+swallows adverse conditions and never rewrites the document's content to hide them.
 
 ### Dependencies
 

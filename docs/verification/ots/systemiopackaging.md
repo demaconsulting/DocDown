@@ -61,13 +61,16 @@ four-artifact layout with a real GFM table and a Document Control heading. This 
 transitive, since the SDK performs the packaging calls here rather than DocDown. Evidence for
 `DocDown-OTS-SystemIoPackaging`.
 
-#### A package's parts are measured and a part is replaced in a writable copy
+#### A package's parts are measured, and a part is replaced and a relationship deleted in a writable copy
 
 **Tests**: `OfficePackageGuard_Prepare_ShallowPackage_ReturnsPackageUnchangedWithoutNotes`,
-`OfficePackageGuard_Prepare_SecondaryPartBeyondDepthLimit_BlanksPartAndReturnsRoleNote`
+`OfficePackageGuard_Prepare_SecondaryPartBeyondDepthLimit_BlanksPartAndReturnsRoleNote`,
+`OfficePackageGuard_Prepare_RelationshipToMissingPart_RemovesItAndReturnsNote`
 
-`OfficePackageGuard` opens a generated `.docx` read-only, lists its parts, and streams each one through a
-measuring reader; the first proves an ordinary package is listed and streamed without any change. The second
-proves a header part nested past the limit is replaced in a copy opened read-write, by reading the rewritten
-part back through the packaging API and finding only an empty root element. Both are DocDown's own calls into
-the packaging API, with no Open XML SDK involved. Evidence for `DocDown-OTS-SystemIoPackaging-PartRewrite`.
+`OfficePackageGuard` opens a generated `.docx` read-only, lists its parts, and streams each one through a measuring
+reader; the first proves an ordinary package is listed and streamed without any change. The second proves a header part
+nested past the limit is replaced in a copy opened read-write, by reading the rewritten part back through the packaging
+API and finding only an empty root element. The third proves a relationship whose target part is missing is found
+through the relationship list and deleted in the copy, by reading the main part's relationships back. Both are DocDown's
+own calls into the packaging API, with no Open XML SDK involved. Evidence for
+`DocDown-OTS-SystemIoPackaging-PartRewrite`.

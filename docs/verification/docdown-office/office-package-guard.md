@@ -30,9 +30,11 @@ Per IEC 62304 §5.5.2, an `OfficePackageGuard` test run passes when:
 - an ordinary package, and a package that cannot be opened, come back as the very same bytes with no notes;
 - a main part and a secondary part nested exactly 256 levels deep are both kept unchanged;
 - a secondary part nested 257 levels deep is replaced by its empty root element in a rewritten copy, reported in
-  one note by role and not by part name, and the copy needs no further change; and
+  one note by role and not by part name, and the copy needs no further change;
 - a main part nested 257 levels deep raises `InvalidDataException` with an explanation that names the document
-  noun and the limit.
+  noun and the limit; and
+- an internal relationship to a missing part is removed from a rewritten copy and counted in one note that names
+  no part, while an external relationship is left alone.
 
 ### Test Scenarios
 
@@ -73,3 +75,20 @@ passed in. Evidence for `DocDownOffice-OfficePackageGuard-LimitsNestingDepth`.
 Proves bytes that are not a Zip package come back as the same array with no notes, so the SDK reports its usual
 error rather than one the guard invented. This is the error path of the measurement. Evidence for
 `DocDownOffice-OfficePackageGuard-LimitsNestingDepth`.
+
+#### A relationship to a missing part is removed and counted
+
+**Test**: `OfficePackageGuard_Prepare_RelationshipToMissingPart_RemovesItAndReturnsNote`
+
+Proves a document whose main part declares an image relationship to a part the package does not contain yields
+one note, "1 relationship in the package points to a part that is missing, so that item was skipped.", that does
+not name the part; the relationship is present in the input and absent from the rewritten copy, and preparing the
+copy again reports nothing. Evidence for `DocDownOffice-OfficePackageGuard-RemovesDanglingRelationships`.
+
+#### An external relationship is left alone
+
+**Test**: `OfficePackageGuard_Prepare_ExternalRelationship_IsKept`
+
+Proves a document whose main part declares an external hyperlink, whose target is never a part of the package,
+comes back as the same array with no notes. Evidence for
+`DocDownOffice-OfficePackageGuard-RemovesDanglingRelationships`.

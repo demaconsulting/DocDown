@@ -224,3 +224,11 @@ failure. Evidence for `DocDownPowerPoint-SelfValidation`.
 Extracts a deck whose second slide nests 303 levels deep and proves the result is produced with exactly one
 note naming one slide part and the 256-level limit, and the readable slide's text present in `content.md`.
 Evidence for `DocDownPowerPoint-DeepNestingContained`.
+
+### A relationship to a missing part is skipped with a note
+
+**Test**: `DocDownPowerPoint_Extract_RelationshipToMissingPart_ReadsDeckWithNote`
+
+Extracts a two-slide deck whose presentation part declares an image relationship to a missing part and proves
+the result is produced with exactly that one note and the text of both slides in `content.md`. Evidence for
+`DocDownPowerPoint-MissingPartsSkipped`.

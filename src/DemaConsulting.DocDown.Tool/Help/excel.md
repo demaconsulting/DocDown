@@ -45,4 +45,6 @@ When you report a value, cite the worksheet and the cell address.
 A workbook has no pages: --pages renders nothing and --page-range does not
 apply. Values are what the file last saved, so a workbook that was never
 recalculated can hold stale results. A worksheet that nests its XML more
-than 256 levels deep is skipped, and a note says so.
+than 256 levels deep is skipped, and a note says so. An item that links to
+a part missing from the file, such as a data connection, is skipped with a
+note.

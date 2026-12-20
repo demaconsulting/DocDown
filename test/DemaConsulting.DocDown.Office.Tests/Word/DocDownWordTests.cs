@@ -540,6 +540,30 @@ public partial class DocDownWordTests
     }
 
     /// <summary>
+    ///     Proves a document whose main part declares a relationship to a missing part is still
+    ///     extracted, with a note, instead of failing as a whole.
+    /// </summary>
+    [Fact]
+    public async Task DocDownWord_Extract_RelationshipToMissingPart_ReadsDocumentWithNote()
+    {
+        // Arrange / Act: extract an ordinary document with one dangling image relationship
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(
+            temp, "missing-part.docx", DocxFixtures.DocumentWithRelationshipToMissingPart());
+
+        // Assert: produced, with one plain note, and the body and document control still extracted
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var note = Assert.Single(result.Notes);
+        Assert.Equal(
+            "1 relationship in the package points to a part that is missing, so that item was skipped.",
+            note.Message);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains("quick brown fox", content, StringComparison.Ordinal);
+        Assert.Contains("## Document Control", content, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Extracts a fixture through the full Word subsystem and returns the folder and result.
     /// </summary>
     /// <param name="temp">The owning temporary folder.</param>

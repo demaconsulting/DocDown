@@ -334,3 +334,17 @@ sections:
           - DocDownExcel-Markdown-ExcelContentEmitter-ReportsPackageNotes
         tests:
           - DocDownExcel_Extract_DeeplyNestedWorksheet_SkipsSheetWithNote
+
+      - id: DocDownExcel-MissingPartsSkipped
+        title: >-
+          The subsystem shall extract a workbook whose package declares a relationship to a missing
+          part, skipping that item and recording a note.
+        tags: [system]
+        justification: |
+          A relationship to a part that was never written, such as a data connection, must not cost the
+          whole workbook: the item is already lost, so every sheet is extracted and the loss is stated.
+        children:
+          - DocDownOffice-OfficePackageGuard-RemovesDanglingRelationships
+          - DocDownExcel-Markdown-ExcelContentEmitter-ReportsPackageNotes
+        tests:
+          - DocDownExcel_Extract_RelationshipToMissingPart_ReadsWorkbookWithNote

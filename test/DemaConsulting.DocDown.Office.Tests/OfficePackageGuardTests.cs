@@ -120,6 +120,62 @@ public class OfficePackageGuardTests
     }
 
     /// <summary>
+    ///     Proves a relationship to a part the package does not contain is removed in a rewritten copy and
+    ///     reported in one note that names neither the part nor the relationship type.
+    /// </summary>
+    [Fact]
+    public void OfficePackageGuard_Prepare_RelationshipToMissingPart_RemovesItAndReturnsNote()
+    {
+        // Arrange: an ordinary document whose main part declares an image relationship to a missing part
+        var package = DocxFixtures.DocumentWithRelationshipToMissingPart();
+
+        // Act: prepare it
+        var prepared = OfficePackageGuard.Prepare(package, "document");
+
+        // Assert: one plain note, naming no part path
+        var note = Assert.Single(prepared.Notes);
+        Assert.Equal(
+            "1 relationship in the package points to a part that is missing, so that item was skipped.",
+            note);
+        Assert.DoesNotContain("missing.png", note, StringComparison.Ordinal);
+
+        // Assert: the dangling relationship is gone from the copy, and the copy needs no further change
+        Assert.DoesNotContain(MainPartRelationshipTargets(prepared.Bytes), target => target.EndsWith("missing.png", StringComparison.Ordinal));
+        Assert.Contains(MainPartRelationshipTargets(package), target => target.EndsWith("missing.png", StringComparison.Ordinal));
+        Assert.Empty(OfficePackageGuard.Prepare(prepared.Bytes, "document").Notes);
+    }
+
+    /// <summary>
+    ///     Proves an external relationship, whose target is never a part of the package, is left alone.
+    /// </summary>
+    [Fact]
+    public void OfficePackageGuard_Prepare_ExternalRelationship_IsKept()
+    {
+        // Arrange: an ordinary document whose main part declares an external hyperlink
+        var package = DocxFixtures.DocumentWithExternalRelationship();
+
+        // Act: prepare it
+        var prepared = OfficePackageGuard.Prepare(package, "document");
+
+        // Assert: the very same bytes come back with nothing to report
+        Assert.Same(package, prepared.Bytes);
+        Assert.Empty(prepared.Notes);
+    }
+
+    /// <summary>
+    ///     Lists the targets of the relationships the main part of a document package declares.
+    /// </summary>
+    /// <param name="package">The package bytes.</param>
+    /// <returns>The original target strings, internal and external.</returns>
+    private static List<string> MainPartRelationshipTargets(byte[] package)
+    {
+        using var stream = new MemoryStream(package, writable: false);
+        using var opened = Package.Open(stream, FileMode.Open, FileAccess.Read);
+        var main = opened.GetParts().Single(part => part.ContentType.EndsWith("document.main+xml", StringComparison.Ordinal));
+        return main.GetRelationships().Select(relationship => relationship.TargetUri.OriginalString).ToList();
+    }
+
+    /// <summary>
     ///     Reads the text of the single header part of a document package.
     /// </summary>
     /// <param name="package">The package bytes.</param>

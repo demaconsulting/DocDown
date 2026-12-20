@@ -1319,6 +1319,41 @@ public static partial class DocxFixtures
         SetProperties(document, "Nested Tables", "DocDown Test Suite");
     });
 
+    /// <summary>The content type of a Word document's main part.</summary>
+    private const string DocumentContentType =
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
+
+    /// <summary>
+    ///     Builds an ordinary document whose main part declares an image relationship to a part the
+    ///     package does not contain.
+    /// </summary>
+    /// <returns>The document bytes.</returns>
+    /// <remarks>
+    ///     A relationship to a missing part makes the Open XML SDK fail the whole relationship map of the
+    ///     main part, so not even the headers could be found without the guard. Invented content only.
+    /// </remarks>
+    public static byte[] DocumentWithRelationshipToMissingPart() => OfficePackageEditor.AddRelationship(
+        CleanDocument(),
+        DocumentContentType,
+        "media/missing.png",
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image",
+        System.IO.Packaging.TargetMode.Internal);
+
+    /// <summary>
+    ///     Builds an ordinary document whose main part declares an external hyperlink relationship.
+    /// </summary>
+    /// <returns>The document bytes.</returns>
+    /// <remarks>
+    ///     An external target is never a part of the package, so its absence from the package is normal
+    ///     and the relationship must be left alone.
+    /// </remarks>
+    public static byte[] DocumentWithExternalRelationship() => OfficePackageEditor.AddRelationship(
+        CleanDocument(),
+        DocumentContentType,
+        "https://example.com/elsewhere",
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink",
+        System.IO.Packaging.TargetMode.External);
+
     /// <summary>
     ///     Builds a document whose main part nests to exactly the given depth.
     /// </summary>

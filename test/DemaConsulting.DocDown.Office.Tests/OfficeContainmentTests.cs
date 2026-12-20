@@ -92,6 +92,39 @@ public class OfficeContainmentTests
     }
 
     /// <summary>
+    ///     Proves a document, workbook, or presentation that declares a relationship to a missing part is
+    ///     produced with one note, rather than failing as a whole.
+    /// </summary>
+    /// <param name="name">The input file name, whose extension selects the format.</param>
+    /// <param name="keptText">Text that must still be extracted.</param>
+    [Theory]
+    [InlineData("missing-part.docx", "quick brown fox")]
+    [InlineData("missing-part.xlsx", "Coolant Pressure Requirement")]
+    [InlineData("missing-part.pptx", "First bullet")]
+    public async Task OfficeContainment_RelationshipToMissingPart_IsProducedWithNote(string name, string keptText)
+    {
+        // Arrange / Act: extract a package whose main part declares a relationship to a missing part
+        using var temp = new TempScratch();
+        var bytes = Path.GetExtension(name) switch
+        {
+            ".docx" => DocxFixtures.DocumentWithRelationshipToMissingPart(),
+            ".xlsx" => XlsxFixtures.RelationshipToMissingPartWorkbook(),
+            _ => PptxFixtures.DeckWithRelationshipToMissingPart()
+        };
+        var (scratch, result) = await ExtractAsync(temp, name, bytes);
+
+        // Assert: produced, with one plain note, and the content still extracted
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Contains(
+            result.Notes,
+            note => note.Message == "1 relationship in the package points to a part that is missing, so that item was skipped.");
+        var allText = string.Concat(
+            Directory.GetFiles(scratch, "*.md", SearchOption.AllDirectories).Select(File.ReadAllText));
+        Assert.Contains(keptText, allText, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Extracts a fixture through an engine carrying every Office backend.
     /// </summary>
     /// <param name="temp">The temporary folder that holds the input and the output.</param>

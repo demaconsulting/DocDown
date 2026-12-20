@@ -77,3 +77,23 @@ sections:
         tests:
           - OfficeContainment_DeeplyNestedMainPart_IsUnreadableWithExplanation
           - OfficeContainment_DeeplyNestedSecondaryPart_IsProducedWithNote
+
+      - id: DocDownOffice-MissingPartRelationshipsSkipped
+        title: >-
+          The system shall read a Word, Excel, or PowerPoint document whose package declares a
+          relationship to a part it does not contain, skipping the item that relationship names and
+          recording a note saying how many relationships were skipped.
+        tags: [system]
+        justification: |
+          Damaged and hand-edited files often name a part that was never written, such as a data
+          connection or an image. The Open XML SDK fails the whole relationship map of the part that
+          declares it, so one missing item would cost the entire document. The item is already lost,
+          so skipping it and saying so keeps everything else readable, as is already done for a
+          reference to a relationship id the part does not declare.
+        children:
+          - DocDownOffice-OfficePackageGuard-RemovesDanglingRelationships
+          - DocDownWord-MissingPartsSkipped
+          - DocDownExcel-MissingPartsSkipped
+          - DocDownPowerPoint-MissingPartsSkipped
+        tests:
+          - OfficeContainment_RelationshipToMissingPart_IsProducedWithNote

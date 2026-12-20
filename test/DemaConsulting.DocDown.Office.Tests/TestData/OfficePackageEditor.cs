@@ -85,6 +85,42 @@ internal static class OfficePackageEditor
     }
 
     /// <summary>
+    ///     Adds a relationship to the first part of a content type, pointing wherever the caller says.
+    /// </summary>
+    /// <param name="package">The package bytes; not modified.</param>
+    /// <param name="sourceContentType">The exact content type of the part that owns the relationship.</param>
+    /// <param name="target">The relationship target, relative to the source part or absolute when external.</param>
+    /// <param name="relationshipType">The relationship type URI.</param>
+    /// <param name="targetMode">Whether the target is a part of the package or an external resource.</param>
+    /// <returns>The bytes of the edited copy.</returns>
+    /// <exception cref="InvalidOperationException">Thrown when the package has no part of that content type.</exception>
+    /// <remarks>
+    ///     Used to declare a relationship to a part the package does not contain, as damaged real-world
+    ///     files do, without adding the part. Parts are ordered by URI so the choice is deterministic.
+    /// </remarks>
+    public static byte[] AddRelationship(
+        byte[] package, string sourceContentType, string target, string relationshipType, TargetMode targetMode)
+    {
+        using var stream = new MemoryStream();
+        stream.Write(package);
+        stream.Position = 0;
+        using (var opened = Package.Open(stream, FileMode.Open, FileAccess.ReadWrite))
+        {
+            var part = opened.GetParts()
+                .Where(candidate => string.Equals(candidate.ContentType, sourceContentType, StringComparison.Ordinal))
+                .OrderBy(candidate => candidate.Uri.OriginalString, StringComparer.Ordinal)
+                .FirstOrDefault()
+                ?? throw new InvalidOperationException($"The package has no part of content type {sourceContentType}.");
+            part.CreateRelationship(
+                new Uri(target, targetMode == TargetMode.External ? UriKind.Absolute : UriKind.Relative),
+                targetMode,
+                relationshipType);
+        }
+
+        return stream.ToArray();
+    }
+
+    /// <summary>
     ///     Wraps XML text in a stream for <c>OpenXmlPart.FeedData</c>.
     /// </summary>
     /// <param name="xml">The part content.</param>

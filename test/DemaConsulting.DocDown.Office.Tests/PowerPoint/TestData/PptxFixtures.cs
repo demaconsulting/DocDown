@@ -276,6 +276,22 @@ public static class PptxFixtures
     });
 
     /// <summary>
+    ///     Builds a two-slide deck whose presentation part declares a relationship to a part the package
+    ///     does not contain.
+    /// </summary>
+    /// <returns>The deck bytes.</returns>
+    /// <remarks>
+    ///     A relationship to a missing part makes the Open XML SDK fail the whole relationship map of the
+    ///     presentation part, so no slide could be found without the guard. Invented content only.
+    /// </remarks>
+    public static byte[] DeckWithRelationshipToMissingPart() => OfficePackageEditor.AddRelationship(
+        DeckWithNotes(),
+        PresentationContentType,
+        "media/missing.png",
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image",
+        System.IO.Packaging.TargetMode.Internal);
+
+    /// <summary>
     ///     Builds a deck whose presentation part nests 301 levels deep.
     /// </summary>
     /// <returns>The deck bytes.</returns>

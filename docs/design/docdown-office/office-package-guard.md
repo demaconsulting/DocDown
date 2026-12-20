@@ -5,15 +5,19 @@
 ### Purpose
 
 `OfficePackageGuard` decides, before the Open XML SDK loads a Word, Excel, or PowerPoint package, which
-parts the SDK may see. Its single responsibility is keeping a part that the SDK cannot read safely away from
-the SDK.
+parts and relationships the SDK may see. Its single responsibility is keeping what the SDK cannot read safely
+away from the SDK.
 
 The SDK builds its document object model by recursion, one stack frame per level of element nesting, and
 DocDown's own walks over Word tables and revisions recurse the same way. A part nested deeply enough
 exhausts the thread's stack. A stack overflow cannot be caught in .NET: it ends the process, and with it
 every other extraction the host was running. The only defense is to measure the nesting before the SDK
-loads the part and to refuse what is too deep. The three SDK-based readers share this unit so that they make
-the same decision in one place.
+loads the part and to refuse what is too deep.
+
+The SDK also fails the whole relationship map of a part on first access when one of the part's relationships
+names a part the package does not contain, so one dangling item in a damaged file costs the whole document. The
+guard removes such relationships in the same pass. The three SDK-based readers share this unit so that they make
+the same decisions in one place.
 
 ### Data Model
 
@@ -37,6 +41,10 @@ the same decision in one place.
 - **`XmlQualifiedRoot(string Prefix, string LocalName, string NamespaceUri)`** — the name of a part's root
   element, kept so an emptied part declares the root the SDK expects for its type.
 - **`DeepPart(Uri Uri, string Role, XmlQualifiedRoot Root)`** (private) — one part to empty.
+- **`DanglingRelationship(Uri? Source, string Id)`** (private) — one relationship to remove; a null source is
+  the package itself.
+- **`PackageSurvey(bool MainPartTooDeep, DeepParts, DanglingRelationships)`** (private) — what the read-only
+  survey found the rewrite must change.
 
 ### Key Methods
 
@@ -51,14 +59,21 @@ the same decision in one place.
   3. Measures every part whose content type names XML, skipping relationship parts, which the package reader
      parses itself with a streaming reader. Every part is measured, not only those a reader is known to load,
      so no audit of the SDK's access points can miss one.
-  4. When the main part is too deep, throws `InvalidDataException`: "The {noun}'s main part nests its XML
+  4. Lists the relationships of the package and of every part. An internal relationship whose target resolves
+     to a part name the package does not contain is dangling. An external relationship, and a target that does
+     not resolve to a part name, are left alone, so the SDK keeps its own behavior for them.
+  5. When the main part is too deep, throws `InvalidDataException`: "The {noun}'s main part nests its XML
      more than 256 levels deep, beyond what DocDown reads safely, so the {noun} cannot be read." The noun is
      `document`, `workbook`, or `presentation`.
-  5. When no part is too deep, returns the caller's bytes with no notes.
-  6. Otherwise writes a copy of the package in which each too-deep part holds only an empty root element of
-     the same prefix, local name, and namespace, and returns it with one note, for example "1 header part was
+  6. When no part is too deep and no relationship dangles, returns the caller's bytes with no notes.
+  7. Otherwise writes a copy of the package in which each too-deep part holds only an empty root element of
+     the same prefix, local name, and namespace and each dangling relationship is deleted, and returns it with
+     one note for the emptied parts, for example "1 header part was
      not read because its XML nests more than 256 levels deep, beyond what DocDown reads safely." The note
-     lists the counts by role in the fixed table order, other parts last.
+     lists the counts by role in the fixed table order, other parts last. A second note reports the removed
+     relationships, for example "1 relationship in the package points to a part that is missing, so that item
+     was skipped." It names neither the parts nor the relationship types. Once a relationship is gone, any
+     reference to its id is undeclared, which every reader already skips.
 - **`static bool ExceedsDepthLimit(Stream xml, out XmlQualifiedRoot? root)`** — streams one part through an
   `XmlReader`, which keeps only the current element path, and returns at the first element deeper than the
   limit, so measuring can neither recurse nor read the rest of a deep part. Its reader skips a document type
@@ -66,8 +81,9 @@ the same decision in one place.
   a document with a DTD is treated: the SDK still refuses those itself.
 
 Preconditions: a non-null package and a non-blank noun. Postconditions: no part of the returned bytes nests
-deeper than the limit, unless the guard could not open or measure the package or that part, and the input
-array is never modified.
+deeper than the limit, unless the guard could not open or measure the package or that part; no internal
+relationship of the returned bytes names a missing part, unless the guard could not read it or write the copy;
+and the input array is never modified.
 
 ### Error Handling
 
@@ -75,6 +91,10 @@ array is never modified.
   message as its explanation.
 - **A too-deep secondary part that cannot be set aside** — when writing the copy fails, `InvalidDataException`
   with the same kind of explanation and the fault as its inner exception. A too-deep part never reaches the SDK.
+- **Dangling relationships that cannot be removed** — when writing the copy fails and no part is too deep, the
+  original bytes are handed on with no notes, so the SDK reports the missing part exactly as it did before.
+- **A source whose relationships cannot be read, or a target that is not a part name** — left alone, and the
+  other sources are still surveyed.
 - **A package that cannot be opened or listed** — handed on unchanged. The SDK opens and lists it the same way,
   meets the same fault, and reports it as it always has.
 - **A part that cannot be read or is not well-formed** — treated as within the limit, and the other parts are
@@ -86,9 +106,9 @@ array is never modified.
 
 ### Dependencies
 
-- **System.IO.Packaging** (OTS) — `Package.Open` read-only to list and stream the parts, and read-write on a copy
-  to replace a part's content; `PackUriHelper` to resolve and compare part names. See the *System.IO.Packaging*
-  OTS design.
+- **System.IO.Packaging** (OTS) — `Package.Open` read-only to list and stream the parts, and read-write on a copy to
+  replace a part's content and delete a relationship; `GetRelationships` and `PartExists` to find a relationship whose
+  target part is missing; `PackUriHelper` to resolve and compare part names. See the *System.IO.Packaging* OTS design.
 - **System.Xml** (.NET runtime) — `XmlReader` to measure a part without building a tree, and `XmlWriter` to write
   an empty root element.
 

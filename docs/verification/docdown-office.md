@@ -62,6 +62,8 @@ in the *OfficePackageGuard Verification Design*.
   explanation naming the nesting, and the output layout is still written.
 - A Word header, Excel worksheet, or PowerPoint slide that nests that deep is reported in one note by role,
   and the rest of the document is produced.
+- A Word, Excel, or PowerPoint document that declares a relationship to a missing part is produced with one note
+  counting the skipped relationship.
 
 ## Test Scenarios
 
@@ -111,3 +113,12 @@ main part and the 256-level limit, with the output layout still written. Evidenc
 Extracts a document with a deep header, a workbook with a deep worksheet, and a deck with a deep slide, and
 proves each is produced with the one note naming the part by role and the limit, and with text from a part that
 was not set aside present in the output. Evidence for `DocDownOffice-DeepNestingRefused`.
+
+### A relationship to a missing part is skipped with a note in every format
+
+**Test**: `OfficeContainment_RelationshipToMissingPart_IsProducedWithNote`
+
+Extracts a document, a workbook, and a deck whose main part declares a relationship to a part the package does
+not contain, the shape of a damaged real-world workbook that names a missing `connections.xml`, and proves each
+is produced with the one note counting the skipped relationship, and with its ordinary content present in the
+output. Evidence for `DocDownOffice-MissingPartRelationshipsSkipped`.

@@ -192,6 +192,28 @@ public class DocDownExcelTests
     }
 
     /// <summary>
+    ///     Proves a workbook whose workbook part declares a relationship to a missing part is still
+    ///     extracted, with a note, instead of failing as a whole.
+    /// </summary>
+    [Fact]
+    public async Task DocDownExcel_Extract_RelationshipToMissingPart_ReadsWorkbookWithNote()
+    {
+        // Arrange / Act: extract a two-sheet workbook with one dangling data-connections relationship
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(
+            temp, "missing-part.xlsx", XlsxFixtures.RelationshipToMissingPartWorkbook(), FixedOptions());
+
+        // Assert: produced, with one plain note, and both sheets still extracted
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var note = Assert.Single(result.Notes);
+        Assert.Equal(
+            "1 relationship in the package points to a part that is missing, so that item was skipped.",
+            note.Message);
+        Assert.Equal(2, Directory.GetFiles(Path.Join(scratch, "parts"), "*.md").Length);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Extracts a fixture through the full Excel subsystem and returns the folder and result.
     /// </summary>
     private static async Task<(string Folder, ExtractionResult Result)> ExtractAsync(

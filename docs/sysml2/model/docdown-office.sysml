@@ -13,7 +13,7 @@ package DocDownOffice {
      * reads Word documents, Excel workbooks, PowerPoint presentations, and Visio drawings into the
      * DocDown output contract. It has four format subsystems (Word, Excel, PowerPoint, Visio) and
      * two direct units (OfficeDocDownBuilderExtensions, and OfficePackageGuard, which the Word, Excel,
-     * and PowerPoint readers share to keep a part the Open XML SDK cannot load safely away from it).
+     * and PowerPoint readers share to keep a part or relationship the Open XML SDK cannot load safely away from it).
      *
      * The four formats were four packages once. They share a dependency, a release cadence, and an
      * audience, so splitting them cost a consumer four references to keep in step and bought nothing.

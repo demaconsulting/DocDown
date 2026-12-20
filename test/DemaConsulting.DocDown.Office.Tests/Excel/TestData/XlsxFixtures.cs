@@ -627,6 +627,23 @@ public static class XlsxFixtures
     });
 
     /// <summary>
+    ///     Builds a two-sheet workbook whose workbook part declares a data-connections relationship to a
+    ///     part the package does not contain.
+    /// </summary>
+    /// <returns>The workbook bytes.</returns>
+    /// <remarks>
+    ///     The shape of a damaged real-world workbook: the relationship names <c>connections.xml</c>, but
+    ///     no such entry exists, which makes the Open XML SDK fail the whole relationship map of the
+    ///     workbook part. Invented content only.
+    /// </remarks>
+    public static byte[] RelationshipToMissingPartWorkbook() => OfficePackageEditor.AddRelationship(
+        TwoSheetWorkbook(),
+        WorkbookContentType,
+        "connections.xml",
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/connections",
+        System.IO.Packaging.TargetMode.Internal);
+
+    /// <summary>
     ///     Builds a workbook whose workbook part nests 301 levels deep.
     /// </summary>
     /// <returns>The workbook bytes.</returns>

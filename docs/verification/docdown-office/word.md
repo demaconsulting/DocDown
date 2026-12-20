@@ -390,3 +390,12 @@ still written. The second extracts a document whose one header nests a hundred t
 is produced with exactly one note naming one header part, the body text present in `content.md`, and none of
 the header's text. Both nest well short of the depth that would exhaust the test thread's stack, so a
 regression fails an assertion rather than ending the test run. Evidence for `DocDownWord-DeepNestingContained`.
+
+### A relationship to a missing part is skipped with a note
+
+**Test**: `DocDownWord_Extract_RelationshipToMissingPart_ReadsDocumentWithNote`
+
+Extracts an ordinary document whose main part declares an image relationship to a missing part and proves the
+result is produced with exactly that one note, with the body text and the Document Control section still in
+`content.md`. Without the guard the Open XML SDK fails every relationship of the main part, and the document is
+unreadable. Evidence for `DocDownWord-MissingPartsSkipped`.

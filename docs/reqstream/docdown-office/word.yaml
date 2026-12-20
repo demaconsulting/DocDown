@@ -610,3 +610,17 @@ sections:
         tests:
           - DocDownWord_Extract_DeeplyNestedTables_IsUnreadableWithExplanation
           - DocDownWord_Extract_DeeplyNestedHeader_SkipsHeaderWithNote
+
+      - id: DocDownWord-MissingPartsSkipped
+        title: >-
+          The subsystem shall extract a document whose package declares a relationship to a missing
+          part, skipping that item and recording a note.
+        tags: [system]
+        justification: |
+          A relationship to a part that was never written must not cost the whole document: the item is
+          already lost, so the rest is extracted and the loss is stated.
+        children:
+          - DocDownOffice-OfficePackageGuard-RemovesDanglingRelationships
+          - DocDownWord-Markdown-WordContentEmitter-ReportsPackageNotes
+        tests:
+          - DocDownWord_Extract_RelationshipToMissingPart_ReadsDocumentWithNote

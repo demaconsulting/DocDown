@@ -31,15 +31,17 @@ sections:
 
           - id: DocDown-OTS-SystemIoPackaging-PartRewrite
             title: >-
-              System.IO.Packaging shall stream each part of an OPC package for reading, and shall
-              replace the content of a part in a writable copy of the package.
+              System.IO.Packaging shall stream each part and list each relationship of an OPC package
+              for reading, and shall replace the content of a part and delete a relationship in a
+              writable copy of the package.
             justification: |
               OfficePackageGuard measures every XML part of a Word, Excel, or PowerPoint package before
-              the Open XML SDK loads it, and empties a part that nests too deeply in a rewritten copy,
-              so the SDK never sees that nesting. Both steps call System.IO.Packaging directly. Its
-              evidence is the guard tests that measure a package's parts and read back a rewritten
-              part.
+              the Open XML SDK loads it, empties a part that nests too deeply, and removes a relationship
+              to a missing part, in a rewritten copy, so the SDK never sees either. Every step calls
+              System.IO.Packaging directly. Its evidence is the guard tests that measure a package's
+              parts and read back a rewritten part and relationship list.
             tags: [ots]
             tests:
               - OfficePackageGuard_Prepare_ShallowPackage_ReturnsPackageUnchangedWithoutNotes
               - OfficePackageGuard_Prepare_SecondaryPartBeyondDepthLimit_BlanksPartAndReturnsRoleNote
+              - OfficePackageGuard_Prepare_RelationshipToMissingPart_RemovesItAndReturnsNote

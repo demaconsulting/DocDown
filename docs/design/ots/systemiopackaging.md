@@ -36,6 +36,8 @@ Named directly by `OfficePackageGuard`:
 - `Package.Open(Stream, FileMode.Open, FileAccess.ReadWrite)` on a copy of the package, and
   `PackagePart.GetStream(FileMode.Create, FileAccess.Write)`, to replace a part nested too deeply with an empty
   root element before the SDK sees it
+- `PackagePart.GetRelationships`, `Package.PartExists`, and `DeleteRelationship` on the copy, to remove a
+  relationship that names a part the package does not contain before the SDK sees it
 
 Reached transitively through the SDK for the other three formats:
 

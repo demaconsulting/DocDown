@@ -247,6 +247,30 @@ public class DocDownPowerPointTests
     }
 
     /// <summary>
+    ///     Proves a deck whose presentation part declares a relationship to a missing part is still
+    ///     extracted, with a note, instead of failing as a whole.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPowerPoint_Extract_RelationshipToMissingPart_ReadsDeckWithNote()
+    {
+        // Arrange / Act: extract a two-slide deck with one dangling image relationship
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(
+            temp, "missing-part.pptx", PptxFixtures.DeckWithRelationshipToMissingPart(), new ExtractionOptions());
+
+        // Assert: produced, with one plain note, and both slides still extracted
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var note = Assert.Single(result.Notes);
+        Assert.Equal(
+            "1 relationship in the package points to a part that is missing, so that item was skipped.",
+            note.Message);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), TestContext.Current.CancellationToken);
+        Assert.Contains("First bullet", content, StringComparison.Ordinal);
+        Assert.Contains("Detail line", content, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Extracts a fixture through the full PowerPoint subsystem and returns the folder and result.
     /// </summary>
     private static async Task<(string Folder, ExtractionResult Result)> ExtractAsync(

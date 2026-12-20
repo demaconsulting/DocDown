@@ -356,6 +356,10 @@ says what it refused and why:
   note such as "1 header part was not read because its XML nests more than 256 levels deep, beyond what DocDown
   reads safely." A skipped worksheet or slide keeps its place, with no content. Notes name parts by kind, never by
   their name inside the package. Visio drawings are read in a way that does not have this limit.
+- **A link to a part that is missing.** A damaged or hand-edited file can declare a link, inside the package, to a
+  part that was never written, such as a data connection or an image. DocDown skips that one item and reads the
+  rest, with a note such as "1 relationship in the package points to a part that is missing, so that item was
+  skipped."
 
 ## Installing the packages
 

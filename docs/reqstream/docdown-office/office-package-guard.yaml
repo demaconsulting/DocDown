@@ -34,3 +34,22 @@ sections:
               - OfficePackageGuard_Prepare_SecondaryPartBeyondDepthLimit_BlanksPartAndReturnsRoleNote
               - OfficePackageGuard_Prepare_MainPartBeyondDepthLimit_ThrowsInvalidDataException
               - OfficePackageGuard_Prepare_NonPackageBytes_ReturnsPackageUnchanged
+
+          - id: DocDownOffice-OfficePackageGuard-RemovesDanglingRelationships
+            title: >-
+              OfficePackageGuard shall remove, in a rewritten copy of the package, every internal
+              relationship whose target part the package does not contain, report how many it removed
+              in one note that names neither the parts nor the relationship types, and leave external
+              relationships alone.
+            justification: |
+              The SDK fails the whole relationship map of a part on first access when one of its
+              relationships names a missing part, so the relationship must be gone before the SDK
+              sees the package; once it is, the item it named is an undeclared reference, which every
+              reader already skips. An external target is never a part of the package, so its absence
+              is normal. Part names and relationship types are text the document controls, so the
+              note gives only the count.
+            children:
+              - DocDown-OTS-SystemIoPackaging-PartRewrite
+            tests:
+              - OfficePackageGuard_Prepare_RelationshipToMissingPart_RemovesItAndReturnsNote
+              - OfficePackageGuard_Prepare_ExternalRelationship_IsKept

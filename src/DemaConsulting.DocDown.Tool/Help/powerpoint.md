@@ -59,4 +59,5 @@ cloud-synced format, are not read; a note says how many there are. The
 data of a chart is not extracted; view the chart in a slide image. Legacy
 .ppt files must be converted to .pptx first. A slide that nests its XML
 more than 256 levels deep is skipped, and a note says so; its slide image
-is still rendered.
+is still rendered. An item that links to a part missing from the file is
+skipped with a note.
