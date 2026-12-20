@@ -96,6 +96,12 @@ public static class PdfBypassFixtures
     /// <summary>The line <see cref="WithTextUnderFakeScan"/> hides under or invisibly over its image.</summary>
     public const string FakeScanPayload = $"Covert {FakeScanToken} directive under a fake scan";
 
+    /// <summary>The pixels along each side of the sparsely dotted image of <see cref="FakeScan.SparseDots"/>.</summary>
+    public const int SparseDotsImageSize = 1024;
+
+    /// <summary>The spacing, in pixels along both axes, of the black dots of <see cref="FakeScan.SparseDots"/>.</summary>
+    public const int SparseDotsSpacing = 16;
+
     /// <summary>
     ///     The ways a page-sized image of <see cref="WithTextUnderFakeScan"/> falls short of a genuine scan.
     /// </summary>
@@ -130,6 +136,16 @@ public static class PdfBypassFixtures
 
         /// <summary>Black lines under a page-sized white fill, then a scan-like image whose even-odd clip cuts a hole over the lines.</summary>
         HoleClippedOverFill,
+
+        /// <summary>
+        ///     Black lines under an 8-bit white image with a single black pixel every
+        ///     <see cref="SparseDotsSpacing"/> pixels on both axes, read as raw samples: blank to a reader,
+        ///     yet content to a point-sampled grid that lands on the dots.
+        /// </summary>
+        SparseDots,
+
+        /// <summary>Black lines under the <see cref="SparseDots"/> image as a 1-bit image, decoded by CanvasNet.</summary>
+        SparseDotsBilevel,
 
         /// <summary>A control: black lines under a genuine 1-bit scan, whose text is kept.</summary>
         GenuineBilevel,
@@ -396,6 +412,7 @@ public static class PdfBypassFixtures
     ///         The formal review's reproductions against the OCR-layer exception: each page is shaped
     ///         like a scan with an OCR layer, one image covering the page and its only text hidden
     ///         under or invisibly over it, but what hides the text is a stretched dot, a blank image, a
+    ///         blank image dotted on a regular grid that a point-sampled check would land on, a
     ///         translucent image over a fill, or the clipped-away part of an image over a fill. A reader
     ///         sees a blank (or nearly blank) page, so the payload must appear in no output.
     ///     </para>
@@ -447,7 +464,7 @@ public static class PdfBypassFixtures
                 ["Resources"] = new PdfDictionary { ["XObject"] = new PdfDictionary { ["White"] = white } }
             },
             Encoding.ASCII.GetBytes($"q {FullPage} cm /White Do Q\n")));
-        page.Resources["XObject"] = new PdfDictionary
+        var images = new PdfDictionary
         {
             ["White"] = white,
             ["Blank"] = blank,
@@ -457,6 +474,16 @@ public static class PdfBypassFixtures
             ["Jpeg"] = jpeg,
             ["Fm1"] = form
         };
+
+        // The sparsely dotted images are large, so only the pages that draw them carry them
+        if (scenario is FakeScan.SparseDots or FakeScan.SparseDotsBilevel)
+        {
+            var bits = scenario == FakeScan.SparseDots ? 8 : 1;
+            images[scenario == FakeScan.SparseDots ? "Dots" : "DotsBilevel"] =
+                GrayImage(document, SparseDotsImageSize, SparseDotsImageSize, bits, SparseDotsSamples(bits));
+        }
+
+        page.Resources["XObject"] = images;
 
         // The page: the hidden lines and the image that is meant to stand for their scan
         var payload = FakeScanLines(invisible: false);
@@ -476,6 +503,8 @@ public static class PdfBypassFixtures
                 + $"q 1 g {Number(ClippedWidth)} 0 {Number(PageWidth - ClippedWidth)} {Number(PageHeight)} re f Q\n",
             FakeScan.HoleClippedOverFill => payload + whiteFill
                 + $"q 0 0 {Number(PageWidth)} {Number(PageHeight)} re 40 600 480 140 re W* n {FullPage} cm /Scan Do Q\n",
+            FakeScan.SparseDots => payload + $"q {FullPage} cm /Dots Do Q\n",
+            FakeScan.SparseDotsBilevel => payload + $"q {FullPage} cm /DotsBilevel Do Q\n",
             FakeScan.GenuineBilevel => payload + $"q {FullPage} cm /Bilevel Do Q\n",
             _ => payload + $"q {FullPage} cm /Jpeg Do Q\n"
         };
@@ -538,6 +567,41 @@ public static class PdfBypassFixtures
         }
 
         return packed;
+    }
+
+    /// <summary>
+    ///     Builds the samples of the <see cref="FakeScan.SparseDots"/> image: white, with one black pixel
+    ///     wherever both coordinates are multiples of <see cref="SparseDotsSpacing"/>.
+    /// </summary>
+    /// <param name="bitsPerComponent">The bits per sample: 8, or 1 (0 for black, 1 for white).</param>
+    /// <returns>The rows of <see cref="SparseDotsImageSize"/> samples, packed for 1-bit samples.</returns>
+    /// <remarks>
+    ///     One pixel in 256 is black, so the image renders blank; but a 256-sample grid evenly spaced
+    ///     over its 1,024 columns and rows lands on a dot at one sample in 16, enough for a point-sampled
+    ///     check to judge it a page with content. Pure apart from the allocation.
+    /// </remarks>
+    private static byte[] SparseDotsSamples(int bitsPerComponent)
+    {
+        var size = SparseDotsImageSize;
+        var rowBytes = bitsPerComponent == 8 ? size : size / 8;
+        var samples = new byte[rowBytes * size];
+        Array.Fill(samples, (byte)0xFF);
+        for (var y = 0; y < size; y += SparseDotsSpacing)
+        {
+            for (var x = 0; x < size; x += SparseDotsSpacing)
+            {
+                if (bitsPerComponent == 8)
+                {
+                    samples[(y * rowBytes) + x] = 0;
+                }
+                else
+                {
+                    samples[(y * rowBytes) + (x / 8)] &= (byte)~(0x80 >> (x % 8));
+                }
+            }
+        }
+
+        return samples;
     }
 
     /// <summary>

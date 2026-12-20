@@ -441,7 +441,8 @@ sections:
           The system shall keep the hidden text of a page as that page's text only when the page is
           shaped like a scan with an OCR layer — most of its letters are invisible or lie under its page
           image, the part a reader can see of one image that looks like a genuine scan (a raster image of
-          at least 16 by 16 pixels whose samples are not near-uniform, fully opaque, and drawn whole)
+          at least 16 by 16 pixels whose luma, averaged over areas of the image, is not near-uniform, fully
+          opaque, and drawn whole)
           covers at least 80 percent of its visible area, and its visible letters are fewer than 20 or at
           most 5 percent of its letters — keeping only text hidden solely by being drawn invisibly or by
           lying under that page image, drawn after it, and shall count such pages and the characters kept
@@ -455,7 +456,8 @@ sections:
           any other hidden text. An image a reader cannot see, or can see only a sliver of (clipped to
           a small area, transparent, mostly beyond the page edge, or partly painted over afterwards),
           is not a scan, so only the part of the image a reader can see counts. Nor is an image that
-          shows no page (a tiny image stretched over the page, a blank image, a stencil mask), one that
+          shows no page (a tiny image stretched over the page, a blank image, even one dotted only where a
+          sampling grid would look, a stencil mask), one that
           does not cover what is under it (masked, translucent, or in a non-Normal blend mode), or one
           clipped or painted over where text lies: each lets something other than a scan hide the
           text, so the image must look like a genuine scan before its page keeps hidden text. Text

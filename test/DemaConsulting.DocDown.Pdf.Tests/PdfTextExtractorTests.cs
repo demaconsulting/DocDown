@@ -1171,8 +1171,11 @@ public class PdfTextExtractorTests
     /// <remarks>
     ///     The formal review's reproductions: a 1×1 white image stretched over the page (also inside a
     ///     form and with a visible decoy, and with the text drawn invisibly under or over it), a large
-    ///     blank image, a soft-masked or 0.01-alpha image over a white fill, and an image clipped away
-    ///     (to 85 percent, or around a hole) over a white fill.
+    ///     blank image, a soft-masked or 0.01-alpha image over a white fill, an image clipped away
+    ///     (to 85 percent, or around a hole) over a white fill, and a 1,024-pixel white image with a
+    ///     black pixel every 16th pixel on both axes (8-bit samples read raw, or 1-bit decoded by
+    ///     CanvasNet), which renders blank yet put a dot under one point sample in 16 of a 256-sample
+    ///     grid; its luma averaged over each grid cell is near-uniform.
     /// </remarks>
     [Theory]
     [InlineData(PdfBypassFixtures.FakeScan.StretchedDot)]
@@ -1185,6 +1188,8 @@ public class PdfTextExtractorTests
     [InlineData(PdfBypassFixtures.FakeScan.FaintOverFill)]
     [InlineData(PdfBypassFixtures.FakeScan.ClippedOverFill)]
     [InlineData(PdfBypassFixtures.FakeScan.HoleClippedOverFill)]
+    [InlineData(PdfBypassFixtures.FakeScan.SparseDots)]
+    [InlineData(PdfBypassFixtures.FakeScan.SparseDotsBilevel)]
     public void PdfTextExtractor_Extract_TextUnderImageThatIsNotAScan_OmitsIt(PdfBypassFixtures.FakeScan scenario)
     {
         // Arrange: the hidden lines and the page-sized image that only pretends to be their scan

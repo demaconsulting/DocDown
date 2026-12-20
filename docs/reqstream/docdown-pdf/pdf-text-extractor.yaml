@@ -316,9 +316,10 @@ sections:
               mask, or JPEG 2000 opacity, painted at fill alpha 1 in the Normal blend mode with no soft mask
               in effect, also through any form or group it is drawn in); drawn whole (an axis-aligned
               rectangle under rectangular clips only, at least 99.99 percent of its part inside the crop box
-              visible); and whose decoded samples are not near-uniform (a luma standard deviation of at
-              least 8 of 255 levels, and at least 1 percent of the samples more than 32 levels from the most
-              common luma); an image that cannot be decoded shall not qualify.
+              visible); and whose decoded luma, averaged over the cells of a grid of at most 256 cells a side
+              (each cell the mean of every pixel it covers), is not near-uniform (a standard deviation of at
+              least 8 of 255 levels, and at least 1 percent of the cells more than 32 levels from the most
+              common cell luma); an image that cannot be decoded shall not qualify.
             justification: |
               Hidden text is kept on a scan-shaped page only because a scan's OCR layer is drawn invisibly
               over, or plainly under, the scanned image, so the exception is safe only when the image is
@@ -330,8 +331,11 @@ sections:
               to pass planted text as OCR text; requiring a raster image of real resolution, opacity,
               drawing it whole, and a spread of luma that only content gives, rules them out. The luma
               thresholds sit far above the noise of a flat area and far below the spread of a page with a
-              line of text. A page image that cannot be judged is not trusted: losing a scan's OCR layer
-              is the safe failure.
+              line of text. They are applied to area-averaged cells rather than point samples, because a
+              blank image with single dots placed exactly where a regular sample grid lands was shown to
+              pass point sampling while rendering blank; averaging dilutes each dot into near-paper while a
+              page with text keeps its spread, and every pixel counts at a cost bounded by the grid. A page
+              image that cannot be judged is not trusted: losing a scan's OCR layer is the safe failure.
             children:
               - DocDown-OTS-PdfKitCore-ImagePaintState
               - DocDown-OTS-CanvasNetPdf-ImageDecoding

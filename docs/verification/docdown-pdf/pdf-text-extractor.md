@@ -434,12 +434,17 @@ the text is not a scan. The rows are `StretchedDot` (black text under a 1×1 whi
 after it and before it), `BlankImage` (a 64-by-64 all-white image), `SoftMaskedOverFill` (the text, a page-sized white
 fill, then a scan-like image behind an all-zero `/SMask`), `FaintOverFill` (the same with the image painted at fill
 alpha 0.01), `ClippedOverFill` (the text in a right strip, a scan-like image clipped to the left 85 percent, and a
-white fill over the strip), and `HoleClippedOverFill` (the text, a white fill, then a scan-like image whose even-odd
-clip cuts a hole over the text). Each row proves the token is not written, no `pages with OCR-layer text` count is
+white fill over the strip), `HoleClippedOverFill` (the text, a white fill, then a scan-like image whose even-odd
+clip cuts a hole over the text), and `SparseDots` and `SparseDotsBilevel` (black text under a 1,024-by-1,024 white
+image with one black pixel every 16th pixel on both axes, as 8-bit samples read raw and as a 1-bit image decoded by
+CanvasNet: the formal review's aliasing reproduction, scaled down, which renders blank yet put a dot under one point
+sample in 16 of a 256-sample grid). Each row proves the token is not written, no `pages with OCR-layer text` count is
 reported, and the `hidden characters omitted` count is above zero. Each row isolates one condition of
-`IsScanLikeImage`: the source-pixel minimum (the stretched dots), real content (the blank image), opacity in the
+`IsScanLikeImage`: the source-pixel minimum (the stretched dots), real content (the blank image, and the sparse dots
+on both measuring paths, which prove the luma is averaged over grid cells rather than point-sampled), opacity in the
 image and in the paint state (the soft mask and the 0.01 alpha), and whole drawing (the strip clip and the hole clip),
-and each condition was mutation-tested: removing it from the code makes exactly its rows fail. Evidence for
+and each condition was mutation-tested: removing it from the code makes exactly its rows fail, and restoring point
+sampling makes exactly the two sparse-dot rows fail. Evidence for
 `DocDownPdf-PdfTextExtractor-RequiresScanLikePageImage`, `DocDown-OTS-PdfKitCore-ImagePaintState`, and
 `DocDown-OTS-CanvasNet-DecodesToSurface`.
 

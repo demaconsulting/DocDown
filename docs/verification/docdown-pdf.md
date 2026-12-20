@@ -626,11 +626,13 @@ counted as OCR-layer text. Evidence for `DocDownPdf-OcrLayerTextKeptAndCounted`.
 
 **Test**: `DocDownPdf_Extract_TextUnderImageThatIsNotAScan_IsQuotedInNoArtifact`
 
-A theory over the same ten fake-scan pages the unit test uses (`PdfBypassFixtures.WithTextUnderFakeScan`): a 1×1
+A theory over the same twelve fake-scan pages the unit test uses (`PdfBypassFixtures.WithTextUnderFakeScan`): a 1×1
 white image stretched over the page (also inside a form XObject, beside a visible `Page 1` decoy, and with the text
 drawn invisibly after or before it), a 64-by-64 blank white image, a scan-like image behind an all-zero soft mask or
 painted at fill alpha 0.01 over a white fill, and a scan-like image clipped to the left 85 percent or around an
-even-odd hole over a white fill, each hiding a line carrying the token `manatee`. Each is extracted with page images
+even-odd hole over a white fill, and a 1,024-by-1,024 white image with one black pixel every 16th pixel on both axes
+(8-bit raw and 1-bit decoded; the formal review's aliasing reproduction, scaled down, which renders blank), each
+hiding a line carrying the token `manatee`. Each is extracted with page images
 requested. Proves the outcome is Produced, the token appears in no file content, file name, or note, `summary.txt`
 counts more than zero `hidden characters omitted`, and no page is counted as OCR-layer text. Evidence for
 `DocDownPdf-OcrLayerTextKeptAndCounted` and `DocDown-OTS-PdfKitCore-ImagePaintState`.

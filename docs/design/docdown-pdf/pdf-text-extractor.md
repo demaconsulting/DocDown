@@ -76,22 +76,30 @@ document tally live only for the duration of one call.
   the classic) shows no page at all, only a flat color that hides what is under it. Sixteen leaves a wide margin below
   any real scan while ruling out every flat-color stretch.
 - **`CoverMinLumaStandardDeviation`** (`internal const double`, 8) - the smallest standard deviation, in 8-bit luma
-  levels (0 to 255), of a scanned page's image. A scan of a page with text on it mixes paper and ink, so its luma
-  spreads widely; a blank white, gray, or colored image that only hides what is under it barely spreads at all. Eight
-  levels (about 3 percent of the range) sits well above the sensor noise and JPEG ringing of a flat area, a few levels
-  at most, and far below the spread of any page with a line of text.
+  levels (0 to 255), of the grid-cell luma of a scanned page's image (see `CoverLumaGridSize`). A scan of a page with
+  text on it mixes paper and ink, so its luma spreads widely; a blank white, gray, or colored image that only hides what
+  is under it barely spreads at all. Eight levels (about 3 percent of the range) sits well above the sensor noise and
+  JPEG ringing of a flat area, a few levels at most, and far below the spread of any page with a line of text.
 - **`CoverFarFromModeLevels`** (`internal const int`, 32) - the distance, in 8-bit luma levels, from the most common
-  luma at which a sample counts as content rather than background. The most common luma of a scan is its paper. Ink,
-  pictures, and rules differ from it by far more than 32 levels (an eighth of the range), while noise, compression
+  cell luma at which a grid cell counts as content rather than background. The most common luma of a scan is its paper.
+  Ink, pictures, and rules differ from it by far more than 32 levels (an eighth of the range), while noise, compression
   artifacts, and the faint unevenness of paper stay within it.
-- **`CoverMinFarFromModeShare`** (`internal const double`, 0.01) - the smallest share of a scanned page's image samples
-  that must lie more than `CoverFarFromModeLevels` from its most common luma. The standard deviation alone can be
-  raised by a near-uniform image with a few extreme pixels; requiring 1 percent of the samples to be content as well
-  rules that out. A page carrying even a few lines of text puts several percent of its area in ink, so a genuine scan
-  with an OCR layer clears it easily; a nearly blank scan has no OCR text worth keeping.
-- **`CoverSampleGridSize`** (`internal const int`, 256) - the most samples taken along each side of a candidate page
-  image to judge its content. A grid of at most 256 by 256 samples, evenly spaced over the decoded image, measures the
-  spread of a page's luma as well as every pixel would, at a bounded cost whatever the image's resolution.
+- **`CoverMinFarFromModeShare`** (`internal const double`, 0.01) - the smallest share of the grid cells of a scanned
+  page's image that must lie more than `CoverFarFromModeLevels` from its most common cell luma. The standard deviation
+  alone can be raised by a near-uniform image with a few extreme pixels; requiring 1 percent of the cells to be content
+  as well rules that out. A page carrying even a few lines of text puts several percent of its area in ink, so a genuine
+  scan with an OCR layer clears it easily; a nearly blank scan has no OCR text worth keeping.
+- **`CoverLumaGridSize`** (`internal const int`, 256) - the most cells along each side of the grid a candidate page
+  image's luma is averaged over to judge its content. The image is divided into at most 256 by 256 cells of whole
+  pixels and each cell's luma is the mean of every pixel it covers (`LumaCellGrid`, a box filter), so the cost beyond
+  decoding is bounded whatever the image's resolution while every pixel still counts; an image no larger than the grid
+  is measured pixel by pixel. Averaging rather than point sampling is what makes the check trustworthy: a regular
+  grid of point samples sees only the pixels it lands on, so a blank image with single dots placed exactly there (a
+  black pixel every 16th pixel of a 4,096-pixel image, or of a 1,024-pixel one, where a 256-sample grid lands on a dot
+  at one sample in 16) looks like content yet renders blank. Averaged, each dot is diluted by the paper around it into
+  a cell barely darker than paper (one black pixel in a 4 by 4 cell moves its mean 16 levels, within
+  `CoverFarFromModeLevels`), so the cells stay near-uniform, while a page with text keeps whole strokes in its cells
+  and so keeps its spread.
 - **`CoverUnclippedTolerance`** (`internal const double`, 0.0001) - the largest share of a scanned page's image, on
   the displayed page, that may be hidden from a reader by the clip or by later opaque paint. A scan's image is drawn
   whole and never painted over, so its visible fraction within the crop box is 1 up to floating-point rounding and the
@@ -246,14 +254,23 @@ document tally live only for the duration of one call.
   content order; a stack of the translucency and clip shape in effect when each open content run (the page, a form,
   or a group) began; a stack of the clip shapes saved by PdfKit's stored saves; and the translucency of the current
   run and whether an irregular clip is in effect. Not thread-safe; one instance per page run.
-- **`LumaSpread`** (private nested record) - the spread of the luma of an image's samples, measured on a grid of at
-  most `CoverSampleGridSize` samples a side: `StandardDeviation` (in 8-bit levels) and `FarFromModeShare` (the share
-  of the samples more than `CoverFarFromModeLevels` from the most common luma). `IsPageContent` holds when the
+- **`LumaSpread`** (private nested record) - the spread of the luma of an image, measured on the cells of an
+  area-averaged grid of at most `CoverLumaGridSize` cells a side: `StandardDeviation` (of the cells' average luma, in
+  8-bit levels) and `FarFromModeShare` (the share of the cells more than `CoverFarFromModeLevels` from the most common
+  cell luma). `IsPageContent` holds when the
   standard deviation is at least `CoverMinLumaStandardDeviation` and the share at least `CoverMinFarFromModeShare`.
   `OfSamples` measures raw 8-bit gray or RGB samples (returning `null` when the data is shorter than the image needs),
-  `OfSurface` the pixels of a decoded CanvasNet `Surface`; both take each sample's luma as CanvasNet's `Surface.Luma`
-  gives it (a gray sample is its own luma) and build a 256-level histogram from which the mode, the far share, and the
-  standard deviation are computed.
+  `OfSurface` the pixels of a decoded CanvasNet `Surface`; both take each pixel's luma as CanvasNet's `Surface.Luma`
+  gives it (a gray sample is its own luma), feed it to a `LumaCellGrid` one row at a time (a gray row read in place,
+  any other through one reused row buffer, so nothing beyond the decoded image is copied at full resolution), and
+  compute the mode, the far share, and the standard deviation from the grid's 256-level histogram of cell luma values.
+- **`LumaCellGrid`** (private nested class) - averages an image's luma over the cells of a grid of at most
+  `CoverLumaGridSize` cells a side. Source column `x` falls in grid column `floor(x * columns / width)` and source row
+  `y` in grid row `floor(y * rows / height)`, so every pixel lies in exactly one cell and each cell is a box of whole
+  pixels. `AddRow` adds one source row to a running sum per grid column; when a row starts the next grid row, the
+  previous row's cells are completed: each cell's mean luma, rounded to the nearest level, is counted in a 256-level
+  histogram and the sums cleared. `Finish` completes the last grid row and returns the histogram. Only the per-column
+  sums and column boundaries are held. Not thread-safe; one instance per measurement, fed every row in order.
 - **`TextJoiner`** (private nested static class) - joins pieces of text by the core of PdfKit's line-joining rule
   (for the blocks DocDown rebuilds and for column continuations), and collapses whitespace.
 - **`DocumentTally`** (private nested class) - heading, paragraph, list-item, flattened-cell, and decoration counts,
@@ -325,8 +342,9 @@ document tally live only for the duration of one call.
      on-page area times `1 - CoverUnclippedTolerance`, so at least 99.99 percent of its part inside the crop box is
      neither clipped away nor painted over by later opaque paint. No strip or hole of it is then left where something
      else could hide text. This is in addition to the 80 percent coverage of the page.
-  4. *Showing content*: `HasPageContent` finds that its decoded samples are not near-uniform, so a blank white or
-     colored image does not count. An image that cannot be decoded does not qualify.
+  4. *Showing content*: `HasPageContent` finds that its decoded luma, averaged over grid cells, is not
+     near-uniform, so a blank white or colored image, or one dotted only where a point grid would sample, does not
+     count. An image that cannot be decoded does not qualify.
 - **`IsAxisAlignedRectangle`** (private, pure) - decides whether four or five points (a repeated closing point is
   allowed) are the corners of a rectangle whose edges run along the page axes: every point lies on a corner of the
   points' bounds within `CoverContainmentTolerance`, and every corner has a point. Bounds without width or height also

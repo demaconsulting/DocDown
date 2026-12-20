@@ -219,7 +219,8 @@ internal static class PdfTextExtractor
     internal const int CoverMinSourcePixels = 16;
 
     /// <summary>
-    ///     The smallest standard deviation, in 8-bit luma levels (0 to 255), of a scanned page's image.
+    ///     The smallest standard deviation, in 8-bit luma levels (0 to 255), of the grid-cell luma of a
+    ///     scanned page's image (see <see cref="CoverLumaGridSize"/>).
     /// </summary>
     /// <remarks>
     ///     A scan of a page with text on it mixes paper and ink, so its luma spreads widely; a blank
@@ -231,7 +232,7 @@ internal static class PdfTextExtractor
     internal const double CoverMinLumaStandardDeviation = 8;
 
     /// <summary>
-    ///     The distance, in 8-bit luma levels, from the most common luma at which a sample of a
+    ///     The distance, in 8-bit luma levels, from the most common cell luma at which a grid cell of a
     ///     scanned page's image counts as content rather than background.
     /// </summary>
     /// <remarks>
@@ -242,26 +243,36 @@ internal static class PdfTextExtractor
     internal const int CoverFarFromModeLevels = 32;
 
     /// <summary>
-    ///     The smallest share of a scanned page's image samples that must lie more than
-    ///     <see cref="CoverFarFromModeLevels"/> from its most common luma.
+    ///     The smallest share of the grid cells of a scanned page's image that must lie more than
+    ///     <see cref="CoverFarFromModeLevels"/> from its most common cell luma.
     /// </summary>
     /// <remarks>
     ///     The standard deviation alone can be raised by a near-uniform image with a few extreme
-    ///     pixels; requiring 1 percent of the samples to be content as well rules that out. A page
+    ///     pixels; requiring 1 percent of the cells to be content as well rules that out. A page
     ///     carrying even a few lines of text puts several percent of its area in ink, so a genuine
     ///     scan with an OCR layer clears it easily; a nearly blank scan has no OCR text worth keeping.
     /// </remarks>
     internal const double CoverMinFarFromModeShare = 0.01;
 
     /// <summary>
-    ///     The most samples taken along each side of a candidate page image to judge its content.
+    ///     The most cells along each side of the grid a candidate page image's luma is averaged over to
+    ///     judge its content.
     /// </summary>
     /// <remarks>
-    ///     A grid of at most 256 by 256 samples, evenly spaced over the decoded image, measures the
-    ///     spread of a page's luma as well as every pixel would, at a bounded cost whatever the image's
-    ///     resolution.
+    ///     <para>
+    ///         The image is divided into at most 256 by 256 cells of whole pixels and each cell's luma
+    ///         is the mean of every pixel it covers (<see cref="LumaCellGrid"/>), so the cost beyond
+    ///         decoding is bounded whatever the image's resolution, while every pixel still counts.
+    ///     </para>
+    ///     <para>
+    ///         Averaging rather than point sampling is what makes the check trustworthy: a blank image
+    ///         with dots placed exactly on a regular sample grid (every 16th pixel of a 4,096-pixel
+    ///         image) looks like content to point samples yet renders blank. Averaged, each dot is
+    ///         diluted by the paper around it into a cell barely darker than paper, so the cells stay
+    ///         near-uniform; a page with text keeps whole strokes in its cells and so its spread.
+    ///     </para>
     /// </remarks>
-    internal const int CoverSampleGridSize = 256;
+    internal const int CoverLumaGridSize = 256;
 
     /// <summary>
     ///     The largest share of a scanned page's image, on the displayed page, that may be hidden from
@@ -1380,10 +1391,10 @@ internal static class PdfTextExtractor
     /// <param name="image">The image to decode.</param>
     /// <param name="cancellationToken">A token to observe for cancellation; it is passed into the decoding.</param>
     /// <returns>
-    ///     <see langword="true"/> when the luma of the image's samples, on a grid of at most
-    ///     <see cref="CoverSampleGridSize"/> samples a side, has a standard deviation of at least
+    ///     <see langword="true"/> when the luma of the image, averaged over the cells of a grid of at
+    ///     most <see cref="CoverLumaGridSize"/> cells a side, has a standard deviation of at least
     ///     <see cref="CoverMinLumaStandardDeviation"/> and at least <see cref="CoverMinFarFromModeShare"/>
-    ///     of them lie more than <see cref="CoverFarFromModeLevels"/> from the most common luma;
+    ///     of the cells lie more than <see cref="CoverFarFromModeLevels"/> from the most common cell luma;
     ///     <see langword="false"/> otherwise, and when the image cannot be decoded.
     /// </returns>
     /// <remarks>
@@ -1862,15 +1873,15 @@ internal static class PdfTextExtractor
     }
 
     /// <summary>
-    ///     The spread of the luma of an image's samples, measured on a grid.
+    ///     The spread of the luma of an image, measured on the cells of an area-averaged grid.
     /// </summary>
-    /// <param name="StandardDeviation">The standard deviation of the sampled luma, in 8-bit levels.</param>
-    /// <param name="FarFromModeShare">The share of the samples more than <see cref="CoverFarFromModeLevels"/> from the most common luma.</param>
+    /// <param name="StandardDeviation">The standard deviation of the cells' average luma, in 8-bit levels.</param>
+    /// <param name="FarFromModeShare">The share of the cells more than <see cref="CoverFarFromModeLevels"/> from the most common cell luma.</param>
     /// <remarks>Immutable.</remarks>
     private sealed record LumaSpread(double StandardDeviation, double FarFromModeShare)
     {
         /// <summary>
-        ///     Gets a value indicating whether the samples show a page's content rather than a near-uniform color.
+        ///     Gets a value indicating whether the cells show a page's content rather than a near-uniform color.
         /// </summary>
         /// <remarks>
         ///     True when the standard deviation is at least <see cref="CoverMinLumaStandardDeviation"/>
@@ -1886,7 +1897,10 @@ internal static class PdfTextExtractor
         /// <param name="width">The image width in samples; at least 1.</param>
         /// <param name="height">The image height in samples; at least 1.</param>
         /// <param name="components">The components per sample: 1 for gray, 3 for RGB.</param>
-        /// <returns>The spread, or <see langword="null"/> when the data is shorter than the image needs.</returns>
+        /// <returns>
+        ///     The spread of the luma of the image's grid cells, or <see langword="null"/> when the data is
+        ///     shorter than the image needs.
+        /// </returns>
         /// <remarks>Pure.</remarks>
         public static LumaSpread? OfSamples(ReadOnlySpan<byte> samples, int width, int height, int components)
         {
@@ -1895,55 +1909,53 @@ internal static class PdfTextExtractor
                 return null;
             }
 
-            var histogram = new long[256];
-            foreach (var (x, y) in Grid(width, height))
+            // Feed the cell grid one row of luma at a time: gray rows are read in place, RGB rows
+            // are converted into a single reused row buffer
+            var grid = new LumaCellGrid(width, height);
+            byte[] row = components == 1 ? [] : new byte[width];
+            for (var y = 0; y < height; y++)
             {
-                var offset = ((y * width) + x) * components;
-                var luma = components == 1
-                    ? samples[offset]
-                    : Surface.Luma(new Rgba32(samples[offset], samples[offset + 1], samples[offset + 2], byte.MaxValue));
-                histogram[luma]++;
+                var source = samples.Slice(y * width * components, width * components);
+                if (components == 1)
+                {
+                    grid.AddRow(source);
+                    continue;
+                }
+
+                for (var x = 0; x < width; x++)
+                {
+                    var offset = x * components;
+                    row[x] = (byte)Surface.Luma(new Rgba32(source[offset], source[offset + 1], source[offset + 2], byte.MaxValue));
+                }
+
+                grid.AddRow(row);
             }
 
-            return Of(histogram);
+            return Of(grid.Finish());
         }
 
         /// <summary>
         ///     Measures the pixels of a decoded image.
         /// </summary>
         /// <param name="surface">The decoded pixels.</param>
-        /// <returns>The spread of the pixels' luma.</returns>
+        /// <returns>The spread of the luma of the image's grid cells.</returns>
         /// <remarks>The image was decoded with its masks left out, so every pixel is opaque. Pure.</remarks>
         public static LumaSpread OfSurface(Surface surface)
         {
-            var histogram = new long[256];
-            foreach (var (x, y) in Grid(surface.Width, surface.Height))
+            // Feed the cell grid one row of luma at a time through a single reused row buffer
+            var grid = new LumaCellGrid(surface.Width, surface.Height);
+            var row = new byte[surface.Width];
+            for (var y = 0; y < surface.Height; y++)
             {
-                histogram[Math.Clamp(Surface.Luma(surface[x, y]), 0, 255)]++;
-            }
-
-            return Of(histogram);
-        }
-
-        /// <summary>
-        ///     Lists evenly spaced sample positions over an image, at most <see cref="CoverSampleGridSize"/> a side.
-        /// </summary>
-        /// <param name="width">The image width in pixels; at least 1.</param>
-        /// <param name="height">The image height in pixels; at least 1.</param>
-        /// <returns>The sample positions, row by row.</returns>
-        /// <remarks>Pure.</remarks>
-        private static IEnumerable<(int X, int Y)> Grid(int width, int height)
-        {
-            var columns = Math.Min(width, CoverSampleGridSize);
-            var rows = Math.Min(height, CoverSampleGridSize);
-            for (var row = 0; row < rows; row++)
-            {
-                var y = (int)((long)row * height / rows);
-                for (var column = 0; column < columns; column++)
+                for (var x = 0; x < surface.Width; x++)
                 {
-                    yield return ((int)((long)column * width / columns), y);
+                    row[x] = (byte)Math.Clamp(Surface.Luma(surface[x, y]), 0, 255);
                 }
+
+                grid.AddRow(row);
             }
+
+            return Of(grid.Finish());
         }
 
         /// <summary>
@@ -1981,6 +1993,135 @@ internal static class PdfTextExtractor
             var mean = sum / count;
             var variance = Math.Max(0, (squares / count) - (mean * mean));
             return new LumaSpread(Math.Sqrt(variance), (double)far / count);
+        }
+    }
+
+    /// <summary>
+    ///     Averages an image's luma over the cells of a grid of at most <see cref="CoverLumaGridSize"/>
+    ///     cells a side, fed one source row at a time, and counts the cells at each average luma.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Every source pixel falls in exactly one cell: column <c>x</c> in grid column
+    ///         <c>x × columns / width</c> (rounded down) and row <c>y</c> in grid row
+    ///         <c>y × rows / height</c>, so each cell is a box of whole pixels and its luma is the mean
+    ///         of all of them, a box filter. A cell's luma is what a reader sees of that patch of the
+    ///         page; point samples are not, because an image can put its only content exactly where
+    ///         a regular grid samples it. An image no larger than the grid has one pixel a cell, so
+    ///         every pixel is measured.
+    ///     </para>
+    ///     <para>
+    ///         Only one row of running sums, one per grid column, is held, so the cost beyond the
+    ///         decoded image is bounded by the grid whatever the image's resolution. Mutable: built,
+    ///         fed every row in order, then read once.
+    ///     </para>
+    /// </remarks>
+    private sealed class LumaCellGrid
+    {
+        /// <summary>The image height in pixels.</summary>
+        private readonly int _height;
+
+        /// <summary>The number of grid rows.</summary>
+        private readonly int _rows;
+
+        /// <summary>The first source column of each grid column, followed by the image width.</summary>
+        private readonly int[] _columnStarts;
+
+        /// <summary>The luma sum of each grid column within the current grid row.</summary>
+        private readonly long[] _sums;
+
+        /// <summary>The number of grid cells at each of the 256 average luma levels.</summary>
+        private readonly long[] _histogram = new long[256];
+
+        /// <summary>The source row the next <see cref="AddRow"/> call supplies.</summary>
+        private int _nextRow;
+
+        /// <summary>The grid row the running sums belong to.</summary>
+        private int _gridRow;
+
+        /// <summary>The number of source rows summed into the current grid row.</summary>
+        private int _rowsInCell;
+
+        /// <summary>
+        ///     Initializes a new instance of the <see cref="LumaCellGrid"/> class for an image.
+        /// </summary>
+        /// <param name="width">The image width in pixels; at least 1.</param>
+        /// <param name="height">The image height in pixels; at least 1.</param>
+        public LumaCellGrid(int width, int height)
+        {
+            _height = height;
+            _rows = Math.Min(height, CoverLumaGridSize);
+            var columns = Math.Min(width, CoverLumaGridSize);
+            _sums = new long[columns];
+
+            // Column c covers the source columns x with floor(x * columns / width) == c
+            _columnStarts = new int[columns + 1];
+            for (var column = 0; column <= columns; column++)
+            {
+                _columnStarts[column] = (int)((((long)column * width) + columns - 1) / columns);
+            }
+        }
+
+        /// <summary>
+        ///     Completes the last grid row and returns the number of cells at each average luma level.
+        /// </summary>
+        /// <returns>The number of grid cells at each of the 256 average luma levels.</returns>
+        /// <remarks>Side effect: completes the current grid row; call once, after every row is fed.</remarks>
+        public long[] Finish()
+        {
+            Flush();
+            return _histogram;
+        }
+
+        /// <summary>
+        ///     Adds the next source row of luma.
+        /// </summary>
+        /// <param name="luma">The luma of each pixel of the row, at least the image width long.</param>
+        /// <remarks>Side effect: updates the running sums, and the histogram when a grid row is complete.</remarks>
+        public void AddRow(ReadOnlySpan<byte> luma)
+        {
+            // A source row past the current grid row completes that grid row first
+            var gridRow = (int)((long)_nextRow * _rows / _height);
+            if (gridRow != _gridRow)
+            {
+                Flush();
+                _gridRow = gridRow;
+            }
+
+            for (var column = 0; column < _sums.Length; column++)
+            {
+                long sum = 0;
+                for (var x = _columnStarts[column]; x < _columnStarts[column + 1]; x++)
+                {
+                    sum += luma[x];
+                }
+
+                _sums[column] += sum;
+            }
+
+            _rowsInCell++;
+            _nextRow++;
+        }
+
+        /// <summary>
+        ///     Counts the average luma of each cell of the current grid row and clears the running sums.
+        /// </summary>
+        /// <remarks>Side effect: updates the histogram and resets the running sums; does nothing with no rows summed.</remarks>
+        private void Flush()
+        {
+            if (_rowsInCell == 0)
+            {
+                return;
+            }
+
+            for (var column = 0; column < _sums.Length; column++)
+            {
+                var pixels = (long)(_columnStarts[column + 1] - _columnStarts[column]) * _rowsInCell;
+                _histogram[(int)((_sums[column] + (pixels / 2)) / pixels)]++;
+                _sums[column] = 0;
+            }
+
+            _rowsInCell = 0;
         }
     }
 

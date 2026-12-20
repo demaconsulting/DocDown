@@ -1898,8 +1898,9 @@ public class DocDownPdfTests
     /// <remarks>
     ///     The formal review's reproductions, end to end with page images requested: a stretched 1×1
     ///     white image (also in a form, with a visible decoy, and over or under invisible text), a blank
-    ///     image, a soft-masked or 0.01-alpha image over a white fill, and an image clipped away over a
-    ///     white fill.
+    ///     image, a soft-masked or 0.01-alpha image over a white fill, an image clipped away over a
+    ///     white fill, and a blank image with a black pixel every 16th pixel on both axes (8-bit raw or
+    ///     1-bit decoded), which a point-sampled check judged to be content.
     /// </remarks>
     [Theory]
     [InlineData(PdfBypassFixtures.FakeScan.StretchedDot)]
@@ -1912,6 +1913,8 @@ public class DocDownPdfTests
     [InlineData(PdfBypassFixtures.FakeScan.FaintOverFill)]
     [InlineData(PdfBypassFixtures.FakeScan.ClippedOverFill)]
     [InlineData(PdfBypassFixtures.FakeScan.HoleClippedOverFill)]
+    [InlineData(PdfBypassFixtures.FakeScan.SparseDots)]
+    [InlineData(PdfBypassFixtures.FakeScan.SparseDotsBilevel)]
     public async Task DocDownPdf_Extract_TextUnderImageThatIsNotAScan_IsQuotedInNoArtifact(PdfBypassFixtures.FakeScan scenario)
     {
         // Arrange: the hidden lines and the page-sized image that only pretends to be their scan

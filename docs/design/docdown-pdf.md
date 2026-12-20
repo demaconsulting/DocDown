@@ -228,60 +228,56 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   picture, a shading, or a curved shape) leaves the text undetermined, which DocDown leaves out as possibly hidden by
   a blend mode, legitimate text included. The figure `/Alt` and document `/Title` risks below are accepted. Closing
   the detection gaps is tracked with the PDF library.
-- **OCR-layer exception, narrowed.** PdfKit classifies a page as an OCR layer when at least half of its
-  letters are invisible, which needs no image: a planted instruction beside one visible line satisfies
-  it. Invisible text is therefore kept only when every condition holds: PdfKit classifies the page as
-  an OCR layer; the visible part of one image the page draws covers at least 80 percent of the displayed page
-  (`OcrPageMinImageCoverage`), measured from PdfKit.Core's image listing because PdfKit.Layout sets a
-  page-sized image apart as a background rather than a figure (an image PdfKit marks hidden does not count, and a
-  visible one counts only for its bounds on the page weighted by the share of it inside the clip and not covered by
-  later opaque paint, so a page-sized image clipped to a dot covers almost nothing, and one half painted over by a
-  later white fill covers half the page); that image looks like a genuine scan (see *Scan-like page image* below);
-  and the page's visible letters, the letters DocDown would write
-  (`IsVisibleLetter`, so no glyph DocDown leaves out itself counts), are fewer
-  than 20 (`OcrPageVisibleLetterAllowance`) or at most 5 percent of its letters
-  (`OcrPageMaxVisibleLetterShare`). Even then only a word whose sole hidden reason is the invisible
-  rendering mode is kept; text hidden for any further reason is omitted and counted. The kept pages and
-  characters are counted in the inventory, so a reader knows the text is only as accurate as the OCR.
-  The same exception covers an OCR layer a producer draws under the page image, so that PdfKit marks it
-  covered by later paint (`Occluded`) rather than invisible and classifies the page as text (the shape of
-  pdf.js's issue12963). Such a letter is kept only under the same page conditions, with at least half of the
-  page's letters under the image standing in for PdfKit's OCR-layer classification, and only when its only
-  reason to be left out is that cover, alone or with the invisible rendering mode, and the cover is the page
-  image itself: PdfKit does not report what covers a glyph, so DocDown requires a scan-like image covering at least
-  80 percent of the page whose bounds contain the letter and whose drawing operation comes after the letter's. Text
-  covered by an opaque rectangle, by a smaller image, or by anything drawn over a page image painted before
-  the text stays omitted, as does text hidden for any other reason (fully transparent text over a picture
-  among them).
-  *Scan-like page image.* On both paths (text drawn invisibly over the image, and text under it) the image must
-  look like a genuine scan, because otherwise something other than a scan hides the text: (a) a raster image XObject
-  or inline image, not a stencil mask (`/ImageMask`); (b) at least 16 source pixels on each side
-  (`CoverMinSourcePixels`); (c) real content: its decoded samples, on a grid of at most 256 samples a side
-  (`CoverSampleGridSize`), have a luma standard deviation of at least 8 of 255 levels
-  (`CoverMinLumaStandardDeviation`) and at least 1 percent of them (`CoverMinFarFromModeShare`) more than 32 levels
-  (`CoverFarFromModeLevels`) from the most common luma; (d) fully opaque: no soft mask, no explicit or color-key mask,
-  no JPEG 2000 opacity, painted at fill alpha 1 in the Normal blend mode with no soft mask in the graphics state, also
-  through any form or transparency group it is drawn in; and (e) drawn whole: an axis-aligned rectangle, under
-  rectangular clips only (a curved, rotated, multi-part, or text clip disqualifies it), with at least 99.99 percent
-  of its part inside the crop box visible (`CoverUnclippedTolerance`), in addition to the 80 percent coverage. The
-  image's own properties come from PdfKit.Core's image listing; the graphics state and clip it was painted under,
-  which the listing does not carry, are recorded by running the page once through a content device that passes every
-  event to PdfKit's image extractor, so the listing is unchanged, and pairs each paint with the listed image by
+- **OCR-layer exception, narrowed.** PdfKit classifies a page as an OCR layer when at least half of its letters are
+  invisible, which needs no image: a planted instruction beside one visible line satisfies it. Invisible text is
+  therefore kept only when every condition holds: PdfKit classifies the page as an OCR layer; the visible part of one
+  image the page draws covers at least 80 percent of the displayed page (`OcrPageMinImageCoverage`), measured from
+  PdfKit.Core's image listing because PdfKit.Layout sets a page-sized image apart as a background rather than a figure
+  (an image PdfKit marks hidden does not count, and a visible one counts only for its bounds on the page weighted by the
+  share of it inside the clip and not covered by later opaque paint, so a page-sized image clipped to a dot covers
+  almost nothing, and one half painted over by a later white fill covers half the page); that image looks like a genuine
+  scan (see *Scan-like page image* below); and the page's visible letters, the letters DocDown would write
+  (`IsVisibleLetter`, so no glyph DocDown leaves out itself counts), are fewer than 20 (`OcrPageVisibleLetterAllowance`)
+  or at most 5 percent of its letters (`OcrPageMaxVisibleLetterShare`). Even then only a word whose sole hidden reason
+  is the invisible rendering mode is kept; text hidden for any further reason is omitted and counted. The kept pages and
+  characters are counted in the inventory, so a reader knows the text is only as accurate as the OCR. The same exception
+  covers an OCR layer a producer draws under the page image, so that PdfKit marks it covered by later paint (`Occluded`)
+  rather than invisible and classifies the page as text (the shape of pdf.js's issue12963). Such a letter is kept only
+  under the same page conditions, with at least half of the page's letters under the image standing in for PdfKit's
+  OCR-layer classification, and only when its only reason to be left out is that cover, alone or with the invisible
+  rendering mode, and the cover is the page image itself: PdfKit does not report what covers a glyph, so DocDown
+  requires a scan-like image covering at least 80 percent of the page whose bounds contain the letter and whose drawing
+  operation comes after the letter's. Text covered by an opaque rectangle, by a smaller image, or by anything drawn over
+  a page image painted before the text stays omitted, as does text hidden for any other reason (fully transparent text
+  over a picture among them). *Scan-like page image.* On both paths (text drawn invisibly over the image, and text under
+  it) the image must look like a genuine scan, because otherwise something other than a scan hides the text: (a) a
+  raster image XObject or inline image, not a stencil mask (`/ImageMask`); (b) at least 16 source pixels on each side
+  (`CoverMinSourcePixels`); (c) real content: its decoded luma, averaged over the cells of a grid of at most 256 cells a
+  side (`CoverLumaGridSize`; each cell the mean of every pixel it covers), has a standard deviation of at least 8 of 255
+  levels (`CoverMinLumaStandardDeviation`) and at least 1 percent of the cells (`CoverMinFarFromModeShare`) more than 32
+  levels (`CoverFarFromModeLevels`) from the most common cell luma; area averaging, not point sampling, so a blank image
+  dotted exactly where a regular sample grid would land does not pass; (d) fully opaque: no soft mask, no explicit or
+  color-key mask, no JPEG 2000 opacity, painted at fill alpha 1 in the Normal blend mode with no soft mask in the
+  graphics state, also through any form or transparency group it is drawn in; and (e) drawn whole: an axis-aligned
+  rectangle, under rectangular clips only (a curved, rotated, multi-part, or text clip disqualifies it), with at least
+  99.99 percent of its part inside the crop box visible (`CoverUnclippedTolerance`), in addition to the 80 percent
+  coverage. The image's own properties come from PdfKit.Core's image listing; the graphics state and clip it was painted
+  under, which the listing does not carry, are recorded by running the page once through a content device that passes
+  every event to PdfKit's image extractor, so the listing is unchanged, and pairs each paint with the listed image by
   content order and drawing location. The checks run cheapest first, so only an image that passes all the others is
-  decoded: 8-bit gray or RGB samples without a decode array are read as PdfKit decodes the stream, and every other
-  image is decoded by CanvasNet.Pdf's image decoder and CanvasNet's PNG or JPEG codec. An image that cannot be
-  decoded does not qualify. Each condition shuts out a crafted page that passed planted text as OCR text: a 1×1
-  white image stretched over the page (also inside a form, or beside a visible decoy), a large blank image, a
-  soft-masked or nearly transparent image over a white fill, and an image clipped to a strip or around a hole over a
-  white fill.
-  Residual risk: a document crafted as a page-sized image that looks like a genuine scan (raster, at least 16 pixels
-  a side, opaque, drawn whole, and with real varied content, such as noise or any unrelated picture) with an
-  invisible text layer, or with text drawn under the image, and almost no visible text still has that layer kept,
-  because it is indistinguishable from a genuine scan; its text is then exactly what the page claims to say, and the
-  inventory counts it as OCR-layer text. Up to 0.01 percent of the image's on-page area may be hidden by a clip or
-  later paint, a rounding allowance. The failures go the safe way: a genuine scan whose image is near-uniform (nearly
-  blank), smaller than 16 pixels a side, masked or translucent, clipped, or undecodable loses its OCR layer, which is
-  left out and counted as hidden text.
+  decoded: 8-bit gray or RGB samples without a decode array are read as PdfKit decodes the stream, and every other image
+  is decoded by CanvasNet.Pdf's image decoder and CanvasNet's PNG or JPEG codec. An image that cannot be decoded does
+  not qualify. Each condition shuts out a crafted page that passed planted text as OCR text: a 1×1 white image stretched
+  over the page (also inside a form, or beside a visible decoy), a large blank image, a soft-masked or nearly
+  transparent image over a white fill, and an image clipped to a strip or around a hole over a white fill. Residual
+  risk: a document crafted as a page-sized image that looks like a genuine scan (raster, at least 16 pixels a side,
+  opaque, drawn whole, and with real varied content, such as noise or any unrelated picture) with an invisible text
+  layer, or with text drawn under the image, and almost no visible text still has that layer kept, because it is
+  indistinguishable from a genuine scan; its text is then exactly what the page claims to say, and the inventory counts
+  it as OCR-layer text. Up to 0.01 percent of the image's on-page area may be hidden by a clip or later paint, a
+  rounding allowance. The failures go the safe way: a genuine scan whose image is near-uniform (nearly blank), smaller
+  than 16 pixels a side, masked or translucent, clipped, or undecodable loses its OCR layer, which is left out and
+  counted as hidden text.
 - **Alternate descriptions are author text (accepted risk).** A tagged figure's `/Alt` is never painted
   on the page: it is the author's own description of the image, which is what assistive technology
   reads. Like the Word backend's picture descriptions, it is offered to Core's `ImageTextSelector` and

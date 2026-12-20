@@ -598,7 +598,8 @@ out. Leaving it out is a choice, not a failure, so it is counted in the content 
   also look like a genuine scan: a picture of at least 16 by 16 pixels (not a tiny image stretched over the page, and
   not a one-color stencil mask), fully opaque (no transparency mask, see-through paint, or blend mode), drawn whole
   (not clipped to a strip or around a hole, and not partly painted over), and showing real content rather than a
-  blank or nearly uniform color. Such pages are
+  blank or nearly uniform color, judged over every area of the picture so that scattered dots on a blank picture do
+  not count as content. Such pages are
   counted as `pages with OCR-layer text`, with the number of characters kept. Invisible text on any other page, such
   as invisible instructions beside a visible paragraph, is left out and counted like any other hidden text, and so is
   text covered by anything other than the page image (an opaque box, a small picture, a page-sized image that is not a
