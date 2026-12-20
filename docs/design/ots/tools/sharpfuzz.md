@@ -97,31 +97,43 @@ qualified by its thrower stops matching when the library moves the throw, which 
 review rather than silently widening the list. `OperationCanceledException` is accepted only when cancellation was
 requested, which the harness never does.
 
-| Accepted exception | Thrower | Reason |
-| :----------------- | :------ | :----- |
-| `XmlException` | any | A part that is not well-formed XML |
-| `InvalidDataException` | any | Damaged compressed or archive data, and DocDown's own report of a PDF it cannot open |
-| `FileFormatException` | any | `System.IO.Packaging`'s report of a damaged package |
-| `OpenXmlPackageException`, `InvalidMCContentException`, `NamespaceNotUnderstandException` | any | The Open XML SDK's reports of a package or a markup compatibility declaration it cannot accept |
-| `PdfException` and derived types | any | PdfKit's reports of a malformed, encrypted, unsupported, or license-restricted document |
-| `WordExtractionException`, `ExcelExtractionException`, `PowerPointExtractionException`, `VisioExtractionException` | any | The Office backends' own reports of a document they cannot read |
-| `InvalidOperationException` | `OpenXmlPart` | The SDK's report that a relationship targets a part the package does not contain |
-| `ArgumentException` | `System.IO.Packaging` `ContentType`, `PackUriHelper` | A content type or a part name in the package that breaks the packaging grammar |
-| `NotSupportedException` | `System.IO.Compression` | A zip entry encrypted with a method the zip reader does not support |
-| `FormatException`, `OverflowException` | an Open XML SDK simple value type (`OpenXmlSimpleType`) | A typed attribute whose text is not a valid value of its schema type; the document is schema-invalid |
-| `FormatException` | `XmlConvert` | The same report, for the simple value types that parse with `XmlConvert` |
-| `ArgumentException`, `NotSupportedException` as the inner exception of an `XmlException` | the XML reader | An encoding named in an XML declaration that .NET does not know or does not support |
+The accepted exceptions, each with the code that may throw it and the reason:
 
+- `XmlException`, from any thrower: a part that is not well-formed XML.
+- `InvalidDataException`, from any thrower: damaged compressed or archive data, and DocDown's own report of a PDF
+  it cannot open.
+- `FileFormatException`, from any thrower: `System.IO.Packaging`'s report of a damaged package.
+- `OpenXmlPackageException`, `InvalidMCContentException`, and `NamespaceNotUnderstandException`, from any thrower:
+  the Open XML SDK's reports of a package or a markup compatibility declaration it cannot accept.
+- `PdfException` and its derived types, from any thrower: PdfKit's reports of a malformed, encrypted, unsupported,
+  or license-restricted document.
+- `WordExtractionException`, `ExcelExtractionException`, `PowerPointExtractionException`, and
+  `VisioExtractionException`, from any thrower: the Office backends' own reports of a document they cannot read.
+- `InvalidOperationException` thrown by the Open XML SDK's `OpenXmlPart`: the report that a relationship targets a
+  part the package does not contain.
+- `ArgumentException` thrown by `System.IO.Packaging`'s `ContentType` or `PackUriHelper`: a content type or a part
+  name in the package that breaks the packaging grammar.
+- `NotSupportedException` thrown by `System.IO.Compression`: a zip entry encrypted with a method the zip reader does
+  not support.
+- `FormatException` and `OverflowException` thrown by an Open XML SDK simple value type (`OpenXmlSimpleType`), and
+  `FormatException` thrown by `XmlConvert`, which some of those types parse with: a typed attribute whose text is not
+  a valid value of its schema type. Such a document is schema-invalid, and reporting it as unreadable is the
+  documented outcome.
+- `ArgumentException` or `NotSupportedException` thrown by the XML reader, as the inner exception of an
+  `XmlException`: an encoding named in an XML declaration that .NET does not know or does not support.
 The policy also holds a separate, shorter list of *known upstream defects*: exceptions that a third-party library
 raises on malformed input where a malformed-input exception is due. Each entry is as narrow as its thrower allows,
 is kept by a `regression-*.seed` that replays it, and is removed when the library is fixed. The engine contains each
 of them as an `Unreadable` result, so a user sees a clean explanation.
 
-| Known upstream defect | Thrower | Seed |
-| :-------------------- | :------ | :--- |
-| `ArgumentOutOfRangeException` | `System.IO.Packaging` `PackageXmlStringTable` (core-properties element it does not know) | `docx/regression-core-properties-id-range.seed` |
-| `ArgumentException` | `System.IO.Packaging` `ZipPackage.ContentTypeHelper` (two `Override` elements for one part) | `vsdx/regression-duplicate-content-type-override.seed` |
+The known upstream defects:
 
+- `ArgumentOutOfRangeException` thrown by `System.IO.Packaging`'s internal `PackageXmlStringTable`: the
+  core-properties parser looks an element it does not know up in its name table without a range check. Kept by
+  `docx/regression-core-properties-id-range.seed`.
+- `ArgumentException` thrown by `System.IO.Packaging`'s internal `ZipPackage.ContentTypeHelper`: a
+  `[Content_Types].xml` that names one part in two `Override` elements reaches an unchecked dictionary insertion.
+  Kept by `vsdx/regression-duplicate-content-type-override.seed`.
 Not observed: the fault-isolation points inside the backends, where a failure costs one item rather than the
 document (a page that cannot be rendered, an annotation that cannot be read), record a note and continue. The
 harness sees only the exception that reaches the engine; an exception contained at such a point is not judged,

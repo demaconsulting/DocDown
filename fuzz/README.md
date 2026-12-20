@@ -105,8 +105,8 @@ dotnet fuzz/bin/plain/DemaConsulting.DocDown.Fuzz.dll replay pdf fuzz/work/crash
 
 ## Findings
 
-Every finding is kept: its minimized input is a `regression-*.seed` that the replay tests run, and a named unit test
-asserts the corrected behavior. No issue was filed unless the entry says so.
+Every finding is kept: its minimized input is a `regression-*.seed` that the replay tests run, and for a DocDown
+defect a named unit test asserts the corrected behavior. No issue was filed unless the entry says so.
 
 - **DocDown, `ImageDimensions.TryRead`** (fixed). Found by the `image-dimensions` target within the first hundred
   executions. The reader is documented to report zero for both dimensions when it returns `false`, but a BMP header
@@ -121,12 +121,46 @@ asserts the corrected behavior. No issue was filed unless the entry says so.
   now repair the checksums of stored entries first (`Targets/ZipCrcRepair.cs`); the covered feature set of each
   Office target grew by 8 to 14 percent in the next run.
 
-Third-party libraries (PdfKit, CanvasNet, the Open XML SDK, `System.IO.Packaging`, .NET): no finding. No input made
-an exception escape the engine, wrote outside the scratch folder, hung, ran out of memory, or exhausted the stack.
+- **Harness effectiveness: contained backend exceptions** (not a defect of DocDown). The engine contains every
+  backend exception as an `Unreadable` result, so the first campaign could not see a defect in a backend. The document
+  targets now judge the contained exception against the reviewed allow-list of the exception policy. Replaying the
+  working corpora of the first campaign under the policy found the next three findings at once.
+- **DocDown, Word, Excel, and PowerPoint readers** (fixed, one commit per backend). A relationship id that the part
+  does not declare (a dangling `r:embed`, a header reference, a sheet, or a slide) reached
+  `OpenXmlPartContainer.GetPartById`, whose `ArgumentOutOfRangeException` made the whole document unreadable; the
+  Word image reader was documented to return no reference instead. The readers now look the id up with
+  `TryGetPartById` and skip the item. Repros: `docx/regression-undeclared-image-relationship.seed`,
+  `docx/regression-undeclared-header-relationship.seed`, `xlsx/regression-undeclared-image-relationship.seed`,
+  `xlsx/regression-undeclared-sheet-relationship.seed`, `pptx/regression-undeclared-image-relationship.seed`,
+  `pptx/regression-undeclared-slide-relationship.seed` (each a committed seed with one relationship id renamed to
+  `rIdUndeclared`); tests: `WordOpenXmlImageReader_Resolve_UndeclaredRelationshipId_ReturnsNull`,
+  `WordOpenXmlReader_Read_UndeclaredHeaderRelationship_SkipsHeaderAndReadsBody`,
+  `ExcelOpenXmlReader_Read_UndeclaredImageRelationship_SkipsImage`,
+  `ExcelOpenXmlReader_Read_UndeclaredSheetRelationship_ReadsEmptySheet`,
+  `PowerPointOpenXmlReader_Read_UndeclaredSlideRelationship_SkipsSlide`, and
+  `PowerPointOpenXmlReader_Read_UndeclaredImageRelationship_SkipsImage`.
+- **`System.IO.Packaging`, core properties** (third-party; not filed). A core-properties part with an element in the
+  Dublin Core namespace that the parser does not know (`<dc:unknown>`) throws `ArgumentOutOfRangeException` from the
+  internal `PackageXmlStringTable.CheckIdRange` instead of an `XmlException`. The engine contains it as an
+  `Unreadable` result. Accepted as a known upstream defect by a narrow entry of the exception policy; repro:
+  `docx/regression-core-properties-id-range.seed` (`clean.seed` with `dc:title` renamed).
+- **`System.IO.Packaging`, content types** (third-party; not filed). A `[Content_Types].xml` with two `Override`
+  elements for the same part name throws `ArgumentException` ("An item with the same key has already been added")
+  from `ZipPackage.ContentTypeHelper.ProcessOverrideTagAttributes` instead of a `FileFormatException`; the Open XML SDK
+  wraps it in an `OpenXmlPackageException`. The engine contains it as an `Unreadable` result. Accepted as a known
+  upstream defect; repro: `vsdx/regression-duplicate-content-type-override.seed`.
+- **Policy decisions** (not defects). A typed Open XML attribute whose text is not a valid value of its schema type
+  (for example `<p:ph type="undefined"/>`) throws `FormatException` from the SDK when it is read; the document is
+  schema-invalid and reporting it as unreadable is the documented outcome, so the exception is on the allow-list
+  (repro: `pptx/regression-undefined-placeholder-type.seed`). The same holds for an XML declaration that names an
+  encoding .NET does not support (UTF-7).
+
+No input made an exception escape the engine, wrote outside the sandbox, hung, ran out of memory, or exhausted the
+stack.
 
 ## Campaign results
 
-The first local campaign ran on a Windows workstation (28 logical processors) with the Windows release of the driver,
+The local campaigns ran on a Windows workstation (28 logical processors) with the Windows release of the driver,
 every library under test instrumented by SharpFuzz, four or five targets in parallel as separate processes, from the
 committed seeds. A later run of a target continues from the working corpus of the earlier one. The `cov:` counter of
 libFuzzer is the counter of the driver itself (2 in every run); the size of the covered feature set is `ft:`. A target
@@ -152,10 +186,28 @@ counts as clean when it ran for the whole time without an artifact.
 | vsdx | 4 min | 7,229 | 29 | 5,838 | 97 / 317 KB | clean |
 | vsdx | 5 min | 7,999 | 26 | 6,103 | 102 / 319 KB | clean |
 | vsdx | 4 min, checksum repair | 7,093 | 29 | 6,785 | 165 / 533 KB | clean |
+| pdf | 6 min, exception policy | 6,770 | 19 | 45,069 | 775 / 865 KB | clean |
+| docx | 6 min, exception policy | 13,036 | 36 | 19,759 | 262 / 1,263 KB | clean |
+| xlsx | 6 min, exception policy | 12,990 | 36 | 17,657 | 228 / 924 KB | clean |
+| pptx | 6 min, exception policy | 3,413 | 38 | 17,326 | 197 / 1,002 KB | `FormatException` (now allowed) |
+| vsdx | 6 min, exception policy | 13,380 | 37 | 6,921 | 176 / 573 KB | clean |
+| pdf | 6 min, final policy | 3,438 | 9 | 46,095 | 747 / 826 KB | clean |
+| docx | 6 min, final policy | 6,826 | 19 | 19,932 | 250 / 1,178 KB | clean |
+| xlsx | 6 min, final policy | 5,415 | 15 | 17,884 | 212 / 865 KB | clean |
+| pptx | 6 min, final policy | 6,458 | 18 | 17,427 | 209 / 1,028 KB | clean |
+| vsdx | 6 min, final policy | 6,515 | 18 | 6,931 | 170 / 570 KB | clean |
+| pdf | 10 min, final policy | 5,813 | 10 | 46,810 | 834 / 923 KB | clean |
+| docx | 10 min, final policy | 11,567 | 19 | 20,026 | 282 / 1,332 KB | clean |
+| xlsx | 10 min, final policy | 8,662 | 14 | 18,012 | 245 / 991 KB | clean |
+| pptx | 10 min, final policy | 11,027 | 18 | 17,692 | 269 / 1,357 KB | clean |
+| vsdx | 10 min, final policy | 11,057 | 18 | 7,002 | 188 / 642 KB | clean |
 
 What the numbers say. The small targets (`sniff`, `image-dimensions`, `cli`) run thousands of executions a second
 and saturate within minutes: the code they reach is small. The document targets run the whole engine per execution
 (writing the input, the layout, and for PDF, PowerPoint, and Visio the page images to disk), so they run tens of
 executions a second; their feature sets were still growing at the end of every run, and the weekly workflow, ten
 minutes per target on Linux, adds depth over time. The campaign added no `found-*` seed: the committed seeds already
-reach what the short runs found.
+reach what the short runs found. The runs marked *exception policy* used the first policy, without the entry for
+schema-invalid typed attributes, which is why the PowerPoint run stopped early; the runs marked *final policy* used
+the committed policy, with the five document targets running at once (so each ran at about half the rate it reaches
+alone).
