@@ -10,7 +10,8 @@ views of a file never disagree. Its license, `MIT AND BSD-3-Clause AND APAFML` (
 this repository's MIT license.
 
 It provides document opening (with the empty-password attempt and repair), page access, the document information
-dictionary, the list of images each page draws, the lossless export of an image's stored data into an image file,
+dictionary, the list of images each page draws, the content interpreter that reports the graphics state and clip each
+image is painted under, the lossless export of an image's stored data into an image file,
 typed annotations, a raw-letter text extractor, and a document writer used to generate test fixtures.
 
 ### Features Used
@@ -58,7 +59,9 @@ typed annotations, a raw-letter text extractor, and a document writer used to ge
   `PdfLetter.Location` (`PdfContentLocation.Scope` and `GetPath()`, the text-showing operation). PdfKit does not
   report what covers a glyph, so `PdfTextExtractor` compares a covered letter's drawing path with a cover image's
   (`PdfPageImage.Location`) and its display bounds with the image's to keep an OCR layer drawn under a scanned page's
-  image; the two paths come from the same interpreter run and order the page's operations as it runs them
+  image; the two paths come from the same interpreter run and order the page's operations as it runs them. PdfKit
+  combines at most 64 covers for one glyph or image and does not treat a stencil image mask as a cover; both residual
+  limits are recorded with the other detection limits in the `PdfTextExtractor` and system designs
 - `PdfImageExtractor.Extract(PdfPage, PdfImageExtractionOptions?, CancellationToken)`, and on each
   `PdfPageImage`: `Width`, `Height`, `Filters`, and `Location` (`PdfContentLocation.GetPath()`, the drawing
   operation that painted the image, which keys the image to the layout figure that reports the same location);
@@ -67,6 +70,25 @@ typed annotations, a raw-letter text extractor, and a document writer used to ge
   and `DisplayHeight`, to measure the visible part of the image over or under a possible OCR layer;
   the listed image and its document are handed to
   `CanvasNet.Pdf`'s image decoder, which reads the image's dictionary and stored data through them
+- For a page that may keep an OCR layer, `PdfTextExtractor` judges whether its page-sized image looks like a genuine
+  scan from more of each `PdfPageImage`: `IsImageMask`, `SoftMask`, `Mask`, and `SMaskInData` (the image's own stencil
+  flag and masks), `Quad` (its outline on the page, as `PdfQuadrilateral` corners), `BitsPerComponent`, `DecodeArray`,
+  and `ColorSpace.Family` (`PdfColorSpaceFamily.DeviceGray` and `DeviceRgb`), and `Decode()`, whose
+  `PdfStreamDecodeResult` (`IsComplete`, `Data`) gives an 8-bit gray or RGB image's samples with the general-purpose
+  filters undone (a `PdfException` from it means the image is not judged)
+- The content interpreter and device model, to learn the graphics state and clip each image is painted under, which
+  the image listing does not carry: `PdfContentInterpreter(PdfContentDevice).Run(PdfPage, …, CancellationToken)`
+  with default options, a `PdfContentDevice` subclass (`CoverPaintRecorder`) overriding `BeginContent` and
+  `EndContent` (`PdfContentScopeEvent.InvokingState`, the state a form or group is drawn in), `Clip` (`PdfClipEvent`
+  with `Kind`, `PdfClipKind.Text`, and `Path`, a `PdfPath` whose `Segments` carry `Kind` (`PdfPathSegmentKind`
+  `Rectangle`, `MoveTo`, `LineTo`, `ClosePath`) and `Point1` to `Point4`), `SaveState` and `RestoreState`
+  (`PdfStateEvent.IsStored` and `IsApplied`), `PaintImage` (`PdfImageEvent.Location` and `State`), `PaintPath`,
+  `PaintShading`, and `ReportIssue`; on `PdfGraphicsState`, `FillAlpha`, `RawSoftMask`, and `RawBlendMode` (read as a
+  `PdfName` or a `PdfArray` of names); and `PdfImageExtractor(PdfPage)` with `GetResult()`, the same extractor
+  `PdfImageExtractor.Extract` runs, to which the device passes every event it listens to unchanged so the listing is
+  identical. Each paint is paired with the listed image by content order and equal drawing paths; this relies on the
+  interpreter reporting the state, clip, save, and restore events faithfully and in the order the extractor lists the
+  images
 - `PdfPageImage.TryExportFile(out PdfExportedImage?, out string?, CancellationToken)` and the `PdfExportedImage` it
   returns
   (`Data` and `MediaType`): only an `image/png` result is used — the PNG container PdfKit writes around Flate

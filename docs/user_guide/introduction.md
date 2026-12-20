@@ -370,10 +370,21 @@ says what it refused and why:
   rest, with a note such as "1 relationship in the package points to a part that is missing, so that item was
   skipped."
 - **A DTD (document type declaration).** A DTD can define entities that make a reader open other files or expand
-  text without limit, so DocDown refuses every Word, Excel, or PowerPoint document that carries one, on purpose,
-  for safety. The outcome is `Unreadable` and the explanation says that the document contains a DTD, which DocDown
-  refuses for safety. No option turns this off. Ordinary Office files never carry a DTD; one that does was usually
-  made by another tool or edited by hand, so save it again from its application, or print it to PDF.
+  text without limit, so DocDown refuses, on purpose, for safety, every Word, Excel, PowerPoint, or Visio document
+  in which any XML entry of the package carries one: any part, whether or not DocDown reads it, the list of content
+  types, or any relationship entry. DocDown checks every entry before it reads anything, and never processes the
+  DTD. The outcome is `Unreadable` and the explanation says that the document contains a DTD, which DocDown
+  refuses for safety; that explanation is given only when a DTD was found. No option turns this off. Ordinary
+  Office files never carry a DTD; one that does was usually made by another tool or edited by hand, so save it
+  again from its application, or print it to PDF.
+- **A part that decompresses to too much XML.** An Office file is a compressed package, and repeated XML
+  compresses so well that a file of a few megabytes can hold hundreds of megabytes of it. DocDown measures each part
+  of a Word, Excel, or PowerPoint document before reading it. When the package's XML adds up to more than 1 GiB, or
+  the main part, a worksheet, or the package's list of content types or relationships is larger than 256 MiB, the
+  outcome is `Unreadable` and the explanation names the limit. When another part is larger than 256 MiB, such as
+  a comments part or a chart, DocDown reads the rest of the document and adds a note such as "1 comments part was
+  not read because its XML decompresses to more than 256 MiB, beyond what DocDown reads safely." Real parts are far
+  smaller: a slide or chart is kilobytes, and a large worksheet tens of megabytes.
 
 ## Installing the packages
 
@@ -583,12 +594,19 @@ out. Leaving it out is a choice, not a failure, so it is counted in the content 
   area, mostly off the page, or partly painted over does not count, or counts only for the part you can see) with
   almost no visible text (fewer than 20 visible letters, or at most 5 percent of the page's letters; letters DocDown
   leaves out itself, such as squeezed or flattened ones, are not visible text), and only where
-  being drawn invisibly, or lying under that page image (drawn before it), is its only hidden reason; such pages are
+  being drawn invisibly, or lying under that page image (drawn before it), is its only hidden reason. The image must
+  also look like a genuine scan: a picture of at least 16 by 16 pixels (not a tiny image stretched over the page, and
+  not a one-color stencil mask), fully opaque (no transparency mask, see-through paint, or blend mode), drawn whole
+  (not clipped to a strip or around a hole, and not partly painted over), and showing real content rather than a
+  blank or nearly uniform color. Such pages are
   counted as `pages with OCR-layer text`, with the number of characters kept. Invisible text on any other page, such
   as invisible instructions beside a visible paragraph, is left out and counted like any other hidden text, and so is
-  text covered by anything other than the page image (an opaque box, a small picture, or something drawn over a page
-  image that was painted first), counted as `covered by something drawn over it`. Fully transparent text over a
-  picture is also left out, counted as `fully transparent`, even when it is a scan's OCR text.
+  text covered by anything other than the page image (an opaque box, a small picture, a page-sized image that is not a
+  genuine scan, or something drawn over a page image that was painted first), counted as
+  `covered by something drawn over it`. Fully transparent text over a
+  picture is also left out, counted as `fully transparent`, even when it is a scan's OCR text. A genuine scan whose
+  page image fails one of these checks (a nearly blank scan, a tiny one, or one DocDown cannot decode) loses its OCR
+  text the same way: it is left out and counted as hidden, never kept by mistake.
 - **Page decorations** — running headers and footers, page numbers, margin text, and other page
   furniture the PDF marks or repeats on page after page, counted as `page decoration blocks omitted`.
 - **Annotation appearances and form-field values** — not extracted yet. Text that exists only in how
@@ -628,6 +646,9 @@ so some text a reader cannot see is still written and not counted. The known lim
   picture (a curved, outlined, rotated, or see-through shape), or covered late on a page with very
   many drawing operations, and text inside the outline box of a curved clipping shape but outside the
   shape itself;
+- text under an opaque box drawn after 64 or more page-sized pictures, which the PDF reader stops tracking, so it
+  does not see the box covering the text;
+- text under a white stencil mask (a one-color image mask), which the PDF reader does not treat as covering it;
 - text inside a group of drawing operations that is drawn with a blend mode other than Normal, such
   as black text in a group drawn with the Screen blend mode on a white page, which shows white;
 - letters squeezed together so that each overlaps up to half of the one before it, which can still be hard to read,
@@ -635,7 +656,12 @@ so some text a reader cannot see is still written and not counted. The known lim
 - text in a font that gives its glyphs no width, whose letters can be stacked on top of each other or slanted flat
   without DocDown being able to measure them;
 - a figure's alternate description (`/Alt`) and the document's declared title (`/Title`), which are
-  written as declared, as described above.
+  written as declared, as described above;
+- a page crafted to look exactly like a scan with an OCR layer: one page-sized picture that passes every check above
+  (at least 16 pixels a side, opaque, drawn whole, with varied content such as noise or any unrelated photo), with
+  invisible text over it or text under it, and almost no visible text. DocDown cannot tell it from a genuine scan, so
+  its text is kept and counted as `pages with OCR-layer text`; treat that count as a sign the page's text was not
+  visible on the page. Up to 0.01 percent of the picture may be clipped away or painted over, a rounding allowance.
 
 These limits are tracked with the PDF library. The same caution works the other way: text DocDown cannot judge
 is sometimes left out although you can read it, most often text under a blend mode over a picture, a gradient, or a
@@ -684,9 +710,10 @@ A few things are worth knowing:
   because the page was still rendered.
 - **Notes stay factual.** If a page cannot be rasterized, extraction still produces the layout and
   records a short note naming the page and the renderer's reason, such as `Page 4 could not be rasterized
-  (the page has zero width or height).` Pages that fail for the same reason share one
-  note, which names at most 20 pages and then says how many more. The reason is the renderer's stable
-  feature code where it has one, otherwise its message with any quoted text removed, so no text from the
+  (the page has zero width or height).` Pages that fail for the same reason share one note, which names at most
+  20 pages and then says how many more; at most five reasons get notes of their own, and the pages of any further
+  reasons share one closing note. The reason is the renderer's stable feature code where it has one, otherwise its
+  message with any quoted text, PDF name, or identifier-like value replaced by `…`, so no text or name from the
   document is repeated in a note.
 - **A page image shows the visible page.** A rendered page covers the page's crop box (the area a
   PDF viewer shows), limited to its media box, so printer's marks or bleed outside it are not drawn.
@@ -722,17 +749,21 @@ Other facts about how the pages were read are counts on the Contains line rather
   performs no OCR, so such a page has no text in `content.md`; its images are still extracted (and its
   page image rendered, with the rendering package).
 - **`pages with OCR-layer text`** — scanned pages whose OCR text, drawn invisibly over the page image or
-  under it, was kept (see above); the text is only as accurate as the OCR.
+  under it, was kept (see above), such as `1 page with OCR-layer text (page 1; 79 OCR-layer characters kept as the
+  page text, only as accurate as that OCR)`; the text is only as accurate as the OCR.
 - **`hidden characters omitted`** and **`page decoration blocks omitted`** — what was left out on
   purpose (see above).
 - **`private-use characters`** — characters with no standard meaning, which symbol fonts often use
   for bullets and icons; the text written for them may be wrong.
 - **An image could not be decoded.** The remaining images are still extracted, and a note records
-  the image-decoding failure.
+  the image-decoding failure: the encoding (a standard PDF filter such as `DCTDecode` by name, any other as
+  `an unrecognized filter`), the reason in DocDown's own words (such as `unsupported image feature`), and each image by
+  its page and number (`page 1 image 1`). A filter, color space, or other name the document chose is never repeated.
 - **An image is too large to decode.** An embedded image of any width or height is decoded as long as
   its pixel count fits the decode budget. Without a dimension limit the budget is the image-decoding
   library's default of 67,108,864 pixels, a guard against a document that declares an
-  enormous image; a larger image is not written, and a note names it with the decoder's reason.
+  enormous image; a larger image is not written, and a note names it with the reason `more than the decoding budget
+  of 67108864 pixels`.
   Setting `MaxImageDimensionPx` (`--max-image-dim`) to N makes the budget N by N pixels, so it can
   raise the budget as well as lower it, up to the library's hard limit of 536,870,897 pixels for one
   image. A JPEG passed through unchanged is not affected, because it is not decoded.
@@ -1071,8 +1102,9 @@ A few things are worth knowing:
 - **Notes stay factual.** If a slide cannot be rasterized, extraction still produces the layout and
   records a short note naming the slide and the renderer's reason, such as `Slides 4 and 7 could not be
   rasterized (PptxUnsupportedFeatureException: pptx-preset-geometry).` Slides that fail for the same
-  reason share one note, which names at most 20 slides and then says how many more; no text from the
-  deck is repeated in a note. A failed slide count is recorded the same way and leaves the managed
+  reason share one note, which names at most 20 slides and then says how many more; at most five reasons get
+  notes of their own, and the slides of any further reasons share one closing note. No quoted text, name, or
+  identifier from the deck is repeated in a note. A failed slide count is recorded the same way and leaves the managed
   content untouched.
 - **Fully managed, like the rest of the library.** `DemaConsulting.DocDown.PowerPoint.Rendering` depends on the
   `DemaConsulting.CanvasNet.Pptx`/`DemaConsulting.CanvasNet`/`DemaConsulting.CanvasNet.Charts`
@@ -1169,7 +1201,9 @@ A few things are worth knowing:
   because the page was still rendered.
 - **A failed page is not fatal to the whole extraction.** Other pages still render, and a note
   identifies the page that could not be rasterized and the renderer's reason, leaving the managed
-  content untouched. Pages that fail for the same reason share one note.
+  content untouched. Pages that fail for the same reason share one note; at most five reasons get notes of their
+  own, and the pages of any further reasons share one closing note. As for PDF pages, the reason never repeats a
+  quoted value, a name, or an identifier from the drawing.
 - **Fully managed, like the rest of the library.** `DemaConsulting.DocDown.Visio.Rendering` depends
   on the `DemaConsulting.CanvasNet.Vsdx`/`DemaConsulting.CanvasNet` packages, which carry no native
   assets, so a reference works the same way on every supported platform and there is no

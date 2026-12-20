@@ -147,7 +147,7 @@ public sealed class PdfDocumentExtractor : IDocumentExtractor, ISelfValidating
             .ExtractAsync(document, pages, figureText, sink, options, cancellationToken).ConfigureAwait(false);
 
         var textResult = PdfTextExtractor.Extract(
-            layout, pages, information?.Title, imageResult.Images, sink, cancellationToken);
+            document, layout, pages, information?.Title, imageResult.Images, sink, cancellationToken);
         await sink.WriteContentAsync(textResult.Markdown, cancellationToken).ConfigureAwait(false);
 
         // Reviewer commentary travels separately from the content: it describes the document rather

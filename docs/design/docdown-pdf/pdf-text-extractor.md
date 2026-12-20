@@ -63,12 +63,46 @@ document tally live only for the duration of one call.
 - **`OcrPageMinImageCoverage`** (`internal const double`, 0.8) - the smallest share of the displayed page (its crop
   box after rotation) that the visible part of one drawn image must cover for the page's OCR text to be kept. A
   scanner writes the whole page as one image; 80 percent leaves room for trimmed margins while a page carrying a
-  picture or a logo stays far below it. The same share makes an image a cover image whose letters under it may be
-  kept.
+  picture or a logo stays far below it. The same share, for an image that also looks like a genuine scan
+  (`IsScanLikeImage`), makes an image a cover image whose letters under it may be kept.
 - **`CoverContainmentTolerance`** (`internal const double`, 0.5) - the distance, in points, by which a letter's box
   may extend beyond a cover image's bounds and still lie under it. PdfKit marks a glyph covered only when the later
   image's bounds contain its whole box, so a covered letter lies inside up to rounding; half a point absorbs the
-  rounding and stays far below the size of any letter.
+  rounding and stays far below the size of any letter. The same distance is the tolerance within which the corners of
+  an image or a clipping path lie on the corners of their bounds (`IsAxisAlignedRectangle`).
+- **`CoverMinSourcePixels`** (`internal const int`, 16) - the fewest source pixels a scanned page's image must have
+  along each side. A scanner samples the page at tens of pixels per inch at the very least, so a genuine page image
+  has hundreds or thousands of pixels a side. An image of a few pixels stretched over the page (a 1×1 white image is
+  the classic) shows no page at all, only a flat color that hides what is under it. Sixteen leaves a wide margin below
+  any real scan while ruling out every flat-color stretch.
+- **`CoverMinLumaStandardDeviation`** (`internal const double`, 8) - the smallest standard deviation, in 8-bit luma
+  levels (0 to 255), of a scanned page's image. A scan of a page with text on it mixes paper and ink, so its luma
+  spreads widely; a blank white, gray, or colored image that only hides what is under it barely spreads at all. Eight
+  levels (about 3 percent of the range) sits well above the sensor noise and JPEG ringing of a flat area, a few levels
+  at most, and far below the spread of any page with a line of text.
+- **`CoverFarFromModeLevels`** (`internal const int`, 32) - the distance, in 8-bit luma levels, from the most common
+  luma at which a sample counts as content rather than background. The most common luma of a scan is its paper. Ink,
+  pictures, and rules differ from it by far more than 32 levels (an eighth of the range), while noise, compression
+  artifacts, and the faint unevenness of paper stay within it.
+- **`CoverMinFarFromModeShare`** (`internal const double`, 0.01) - the smallest share of a scanned page's image samples
+  that must lie more than `CoverFarFromModeLevels` from its most common luma. The standard deviation alone can be
+  raised by a near-uniform image with a few extreme pixels; requiring 1 percent of the samples to be content as well
+  rules that out. A page carrying even a few lines of text puts several percent of its area in ink, so a genuine scan
+  with an OCR layer clears it easily; a nearly blank scan has no OCR text worth keeping.
+- **`CoverSampleGridSize`** (`internal const int`, 256) - the most samples taken along each side of a candidate page
+  image to judge its content. A grid of at most 256 by 256 samples, evenly spaced over the decoded image, measures the
+  spread of a page's luma as well as every pixel would, at a bounded cost whatever the image's resolution.
+- **`CoverUnclippedTolerance`** (`internal const double`, 0.0001) - the largest share of a scanned page's image, on
+  the displayed page, that may be hidden from a reader by the clip or by later opaque paint. A scan's image is drawn
+  whole and never painted over, so its visible fraction within the crop box is 1 up to floating-point rounding and the
+  rounding of a clip rectangle written with a few decimals. One hundredth of a percent absorbs both, while an image
+  clipped or painted over to hide text beneath it loses far more than that: what hides that text is then the clip or
+  the paint, not the image.
+- **`CoverDecodeOptions`** (private static `PdfImageDecodeOptions`) - the CanvasNet.Pdf decoder options a candidate
+  page image is decoded with to judge its content: JPEG passthrough allowed (`AllowJpegPassthrough = true`), so a JPEG
+  that is faithful on its own is returned as itself and decoded once by CanvasNet's JPEG codec rather than decoded and
+  re-encoded as a PNG first; masks not applied (`ApplyMasks = false`), because an image with any mask never gets this
+  far; and the decoder's default pixel budget, so an image too large to decode does not qualify.
 - **`OcrPageMaxVisibleLetterShare`** (`internal const double`, 0.05) and **`OcrPageVisibleLetterAllowance`**
   (`internal const int`, 20) - a page keeps its invisible text only when its visible letters (whitespace excluded,
   body, figures, and decorations alike) are fewer than 20 or at most 5 percent of all its letters. A stamp or a page
@@ -193,11 +227,33 @@ document tally live only for the duration of one call.
   longer than the glyph, and as glyphs drawn on top of each other, and counts the OCR characters it keeps, drawn
   invisibly or under the page image.
 - **`PageCover`** (private nested record) - what `MeasureCover` found on a page: the largest share of the page the
-  visible part of one image covers, and the cover images, those covering at least `OcrPageMinImageCoverage`.
-  `PageCover.None` stands for a page that was not measured, which keeps no hidden text.
+  visible part of one qualifying image covers, and the cover images, those whose visible part covers at least
+  `OcrPageMinImageCoverage` and that look like a genuine scan (`IsScanLikeImage`). `PageCover.None` stands for a page
+  that was not measured, or on which no image qualifies, which keeps no hidden text.
 - **`CoverImage`** (private nested record) - one cover image: its bounds clipped to the displayed page, in display
   space, and the path of the operation that drew it (`PdfContentLocation.GetPath`). `Contains` decides whether its
   bounds contain a letter's `DisplayBounds` within `CoverContainmentTolerance`.
+- **`CoverPaint`** (private nested record) - how one image of a page was painted, the facts of its graphics state and
+  clip that PdfKit's image listing does not carry: `IsTranslucent` (painted at a fill alpha below 1, in a blend mode
+  other than Normal, or with a soft mask in effect, directly or through a form or group it is drawn in) and
+  `IsUnderIrregularClip` (a clip in effect when it was painted is not an axis-aligned rectangle: a curved, rotated, or
+  multi-part path, or a text clip).
+- **`CoverPaintRecorder`** (private nested class, a PdfKit `PdfContentDevice`) - lists a page's images with PdfKit's
+  image extractor and records a `CoverPaint` for each. It wraps a PdfKit `PdfImageExtractor` for the page and passes
+  every event that extractor listens to (`BeginContent`, `EndContent`, `Clip`, `SaveState`, `RestoreState`,
+  `PaintImage`, `PaintPath`, `PaintShading`, and `ReportIssue`) on to it unchanged, so the listing is exactly what
+  `PdfImageExtractor.Extract` returns with a default interpreter. Its state is a list of `(path, CoverPaint)` pairs in
+  content order; a stack of the translucency and clip shape in effect when each open content run (the page, a form,
+  or a group) began; a stack of the clip shapes saved by PdfKit's stored saves; and the translucency of the current
+  run and whether an irregular clip is in effect. Not thread-safe; one instance per page run.
+- **`LumaSpread`** (private nested record) - the spread of the luma of an image's samples, measured on a grid of at
+  most `CoverSampleGridSize` samples a side: `StandardDeviation` (in 8-bit levels) and `FarFromModeShare` (the share
+  of the samples more than `CoverFarFromModeLevels` from the most common luma). `IsPageContent` holds when the
+  standard deviation is at least `CoverMinLumaStandardDeviation` and the share at least `CoverMinFarFromModeShare`.
+  `OfSamples` measures raw 8-bit gray or RGB samples (returning `null` when the data is shorter than the image needs),
+  `OfSurface` the pixels of a decoded CanvasNet `Surface`; both take each sample's luma as CanvasNet's `Surface.Luma`
+  gives it (a gray sample is its own luma) and build a 256-level histogram from which the mode, the far share, and the
+  standard deviation are computed.
 - **`TextJoiner`** (private nested static class) - joins pieces of text by the core of PdfKit's line-joining rule
   (for the blocks DocDown rebuilds and for column continuations), and collapses whitespace.
 - **`DocumentTally`** (private nested class) - heading, paragraph, list-item, flattened-cell, and decoration counts,
@@ -221,30 +277,96 @@ document tally live only for the duration of one call.
   every kind of hidden text left out, an OCR layer included. The alternate description (`/Alt`) is the author's own
   description of the image rather than page text, so it is passed on unfiltered, as the Word backend passes a
   picture's description; the system design records this as an accepted risk.
-- **`static PdfTextResult Extract(PdfLayoutDocument? layout, IReadOnlyList<PdfPage> pages, string? documentTitle,
-  IReadOnlyList<PdfExtractedImage> images, IExtractionSink sink, CancellationToken)`** - writes the document title
+- **`static PdfTextResult Extract(PdfDocument document, PdfLayoutDocument? layout, IReadOnlyList<PdfPage> pages,
+  string? documentTitle, IReadOnlyList<PdfExtractedImage> images, IExtractionSink sink, CancellationToken)`** - writes
+  the document title
   when present and, per page, a `<!-- docdown:page N -->` marker and the page body (`AppendPage`), and adds the page's
   counts to the tally; then the document notes: unmapped glyphs, truncated pages, and flattened table cells. The
   title is the document's declared title metadata (`/Title`), not drawn text, and is written as the level-one heading
   unfiltered, as declared metadata is written to `metadata.json`; the system design records this as an accepted risk.
   A page PdfKit classifies as an OCR layer, or one with a letter PdfKit marks `Occluded` (`HasCoveredLetter`), is
   first measured with `MeasureCover` on its `PdfPage` from `pages`; no other page is measured, so the extra image
-  listing costs nothing on an ordinary page. Every page's
+  listing costs nothing on an ordinary page. The open `document` is needed only there: CanvasNet.Pdf's decoder resolves
+  a candidate page image's objects through it. Every page's
   `PageTextReader` is made in a first pass, before any page is written, so each page's overlap set is computed once
   and serves both the page's text and the lazily measured body style.
-- **`MeasureCover`** (private) - lists the page's drawn images with PdfKit.Core's image listing (PdfKit.Layout
-  sets a page-sized image apart as a page background, not a figure) and returns the largest share of the page area
-  that the visible part of one image covers, with every image whose share is at least `OcrPageMinImageCoverage` as a
-  `CoverImage` (an image without a drawing location is never a cover). An image PdfKit marks hidden for any reason
-  (`IsHidden`: clipped out
-  entirely, outside the crop box, transparent, in a layer that is off, wholly covered by later paint) is skipped. For
-  each other image two areas are computed: its display bounds clipped to the displayed page, and its whole bounds' area
-  weighted by `PdfPageImage.VisibleFraction`, the share of its bounds inside both the clip and the crop box that no
-  later opaque rectangle or image covers. The smaller of the two is the covered area: the visible fraction already
+- **`MeasureCover`** (private) - lists the page's drawn images, each with how it was painted, through
+  `CoverPaintRecorder.ListImages` (PdfKit.Layout sets a page-sized image apart as a page background, not a figure), and
+  returns the qualifying images as `CoverImage`s with the largest share of the page area the visible part of one of
+  them covers, or `PageCover.None` when the page has no area or no image qualifies. An image PdfKit marks hidden for
+  any reason (`IsHidden`: clipped out
+  entirely, outside the crop box, transparent, in a layer that is off, wholly covered by later paint), or without
+  display bounds or a drawing location, is skipped. For
+  each other image two areas are computed: its display bounds clipped to the displayed page (its on-page area), and
+  its whole bounds' area weighted by `PdfPageImage.VisibleFraction`, the share of its bounds inside both the clip and
+  the crop box that no later opaque rectangle or image covers (its visible area). The smaller of the two is the
+  covered area: the visible fraction already
   excludes the part beyond the crop box, and the clipped bounds alone ignore the clip. PdfKit marks an image hidden
   only when nothing of it is inside the clip or one later cover contains all of it, so without the weighting a
   page-sized image clipped to a one-point square, or half painted over by a later white fill, would count as covering
-  the whole page.
+  the whole page. An image whose covered area is under `OcrPageMinImageCoverage` of the page is not a scan; an image
+  that covers enough must also pass `IsScanLikeImage`, the same rule whether the page's OCR layer is drawn invisibly
+  over the image or under it.
+- **`IsScanLikeImage`** (private) - decides whether a page-sized image looks like a genuine scan of the page, given
+  the image as PdfKit lists it, its `CoverPaint` (or `null` when no paint was matched to it), and its on-page and
+  visible areas. Text hidden under, or drawn invisibly over, a page-sized image is kept only because a scan's OCR
+  layer is shaped that way, so the image must be what a scan's page image is, and each condition shuts out a way to
+  hide text with an image that is not. The checks run from the cheapest to the costliest, and the first that fails
+  ends the decision, so only an image that passes every other check is decoded:
+  1. *A raster image of real resolution*: not a stencil mask (`PdfPageImage.IsImageMask`), which paints a single color
+     and shows no page, and at least `CoverMinSourcePixels` source pixels wide and high (`Width`, `Height`), so a tiny
+     image stretched over the page does not count.
+  2. *Fully opaque*: no soft mask (`SoftMask`), no explicit or color-key mask (`Mask`), no JPEG 2000 opacity
+     (`SMaskInData` 0), and a paint that is known and not translucent (`CoverPaint.IsTranslucent` false: fill alpha 1,
+     the Normal or Compatible blend mode, no soft mask in the graphics state, also in every form or group around it).
+     A translucent image does not cover what is under it, so a fill under it, not the image, hides that text.
+  3. *Drawn whole*: no irregular clip in effect (`CoverPaint.IsUnderIrregularClip` false), the image's quadrilateral
+     (`PdfPageImage.Quad`) an axis-aligned rectangle (`IsAxisAlignedRectangle`), and its visible area at least its
+     on-page area times `1 - CoverUnclippedTolerance`, so at least 99.99 percent of its part inside the crop box is
+     neither clipped away nor painted over by later opaque paint. No strip or hole of it is then left where something
+     else could hide text. This is in addition to the 80 percent coverage of the page.
+  4. *Showing content*: `HasPageContent` finds that its decoded samples are not near-uniform, so a blank white or
+     colored image does not count. An image that cannot be decoded does not qualify.
+- **`IsAxisAlignedRectangle`** (private, pure) - decides whether four or five points (a repeated closing point is
+  allowed) are the corners of a rectangle whose edges run along the page axes: every point lies on a corner of the
+  points' bounds within `CoverContainmentTolerance`, and every corner has a point. Bounds without width or height also
+  pass, because a rectangle without area hides everything it clips. A rotated or skewed image or clip has corners off
+  its bounds, so its bounds take in area the image or clip does not.
+- **`HasPageContent`** (private) - decides whether an image's decoded samples show a page's content rather than a
+  near-uniform color, from what a reader sees rather than from the image's dictionary, because a tint transform, a
+  palette, or a decode array can turn varied stored data into a flat color. An 8-bit `DeviceGray` or `DeviceRGB`
+  image with no decode array is already the colors drawn once PdfKit undoes the general-purpose filters, so its
+  samples are read from `PdfPageImage.Decode()` and measured with `LumaSpread.OfSamples`; a `PdfException` from the
+  decode means it is not judged and does not qualify, and an incomplete decode falls through to the decoder. Every
+  other image is decoded by CanvasNet.Pdf's `PdfImageDecoder.Decode` with `CoverDecodeOptions`, which returns a PNG or
+  the image's own JPEG (status `Passthrough`); CanvasNet's `JpegCodec.Load` or `PngCodec.Load` decodes that file to a
+  `Surface`, measured with `LumaSpread.OfSurface`. A decoder result with no data (an unsupported or damaged image, or
+  one over the decoder's pixel budget or CanvasNet's 8,192-pixel surface limit) and an `InvalidDataException` from the
+  codec (a file CanvasNet cannot read back) both mean the image does not qualify: a scan whose OCR layer is lost that
+  way is the safe failure. The result is `LumaSpread.IsPageContent`.
+- **`CoverPaintRecorder.ListImages`** (private) - runs the page's content once through a default
+  `PdfContentInterpreter` with the recorder as its device, takes the wrapped extractor's listing (`GetResult`), and
+  pairs each listed image with the paint recorded at the same position in content order, but only when the two
+  drawing locations (`PdfContentLocation.GetPath()`) are equal; an image with no matching paint is returned with
+  `null`, which fails the opacity check. The recorder keeps the facts the listing does not carry:
+  - `BeginContent` pushes the translucency and clip shape in effect and the number of saved clips, then marks the run
+    translucent when its invoking state (`PdfContentScopeEvent.InvokingState`, the state a form or group is drawn in)
+    is translucent, so the transparency of a form or group carries to everything drawn in it; `EndContent` restores
+    them and drops the clips saved inside the run that ends.
+  - `Clip` marks the clip irregular when it is a text clip (`PdfClipKind.Text`) or its path is not one axis-aligned
+    rectangle (`IsRectangularPath`: one rectangle segment, or one subpath of a move and three or four straight lines
+    with an optional close, whose corners pass `IsAxisAlignedRectangle`), because only the intersection of
+    axis-aligned rectangles is exactly the rectangle PdfKit tracks as the clip's bounds; a curve, a rotated rectangle,
+    or two subpaths that cut a hole (an even-odd clip) can hide part of an image those bounds say is visible.
+  - `SaveState` saves the clip shape when PdfKit stored the state (`PdfStateEvent.IsStored`), and `RestoreState`
+    restores it when PdfKit applied a stored restore (`IsApplied`), so the clip shape follows the graphics state
+    exactly as PdfKit's own stack does.
+  - `PaintImage` records the image's drawing path with `CoverPaint(run translucent or state translucent, irregular
+    clip in effect)`. A state is translucent when its `FillAlpha` is below 1, it has a soft mask (`RawSoftMask`), or
+    its blend mode (`RawBlendMode`) is not Normal: the name `Normal` or its deprecated synonym `Compatible`, alone or
+    first in an array; anything else is treated as not Normal.
+  - `PaintPath`, `PaintShading`, and `ReportIssue` are only passed on, so the extractor tracks later paint as covers
+    and sees every defect it would see on its own.
 - **`PageTextReader.CoveredLetters`** (private) - the letters of the page under one of its cover images, compared by
   reference and found once, in the reader's constructor. PdfKit marks a glyph `Occluded` when a later opaque rectangle
   or image contains its box, but does not report which, so the image that covers a letter is inferred from the
@@ -253,7 +375,8 @@ document tally live only for the duration of one call.
   two `PdfContentLocation.GetPath` paths index by index; equal paths and one path a prefix of the other are not
   ordered, so they never count as drawn after). A letter qualifies only when its reasons within `OmittedReasons` are
   exactly `CoveredReason` or `CoveredReason | OcrLayerReason`. A letter covered by an opaque rectangle, by an image
-  under 80 percent of the page, or by anything drawn over a page image painted before the text therefore never
+  under 80 percent of the page or one that does not look like a genuine scan (small, blank, a stencil mask,
+  translucent, or clipped), or by anything drawn over a page image painted before the text therefore never
   qualifies.
 - **`AppendPage`** (private) - walks `PdfLayoutPage.Items` in reading order. Every item a region holds, and every
   caption block of a table, is consumed first, and each region is written where its first item, or its caption
@@ -382,8 +505,9 @@ document tally live only for the duration of one call.
   is longer than the glyph, then the glyphs drawn on top of each other, and the pages
   (`same color as the background: 42; page 1`, `glyph text longer than the glyph: 2; page 1`,
   `glyphs drawn on top of each other: 30; page 1`). `page decoration blocks omitted`, `pages without a text layer`,
-  `pages with OCR-layer text` (with the number of invisible characters kept, text under the page image included,
-  which a reader cannot see either), and `private-use characters` are stated
+  `pages with OCR-layer text` (with the detail `page N; {n} OCR-layer characters kept as the page text, only as
+  accurate as that OCR`, counting the characters kept whether drawn invisibly or under the page image, neither of
+  which a reader sees), and `private-use characters` are stated
   only when not zero. None quotes the page's text.
 - **`ReportUnmappedGlyphsNote`**, **`ReportTruncatedPagesNote`**, **`ReportFlattenedTableCellsNote`** (private) -
   one note each for the document: the glyphs without a Unicode mapping, from `PdfLayoutPage.Statistics`; the pages a
@@ -416,6 +540,11 @@ image's visible fraction. Text that a reader cannot see in the following cases i
   translucent shape), by a cover after the first 4,096 paints of the page, or text inside the bounding box of a
   non-rectangular clip but outside the clip itself. The same bounds apply to the part of a scanned page's image that
   later paint covers.
+- Text under an opaque fill painted after 64 or more page-sized images. PdfKit combines at most 64 covers when it
+  measures what hides a glyph and stops tracking beyond that budget, so the fill is not seen as covering the text,
+  which is written as visible text.
+- Text under a white stencil image mask (`/ImageMask`). PdfKit does not treat a stencil mask as covering what is
+  under it, so the text is written as visible text.
 - Text inside a transparency group (a form XObject) that is drawn with a blend mode other than Normal. PdfKit does not
   evaluate such a group, so black text in a group drawn with `/BM /Screen` on a white page, which shows white, is
   written and not counted. Text drawn under a blend mode itself is judged, and a mode PdfKit cannot evaluate leaves
@@ -433,21 +562,42 @@ image's visible fraction. Text that a reader cannot see in the following cases i
 A tagged figure's `/Alt` and the document's `/Title` are not page text and are written unfiltered, as accepted risks
 (see *Key Methods* above and the system design). Closing the inherited gaps is tracked with the PDF library.
 
+**OCR-layer residual risk.** A document crafted as a page-sized image that looks like a genuine scan (a raster image
+of at least 16 pixels a side, opaque, drawn whole, and with real varied content, such as noise or any unrelated
+picture) with an invisible text layer over it or text under it, and almost no visible text, still has that layer
+kept, because it is indistinguishable from a genuine scan; its text is then counted as OCR-layer text. Up to
+`CoverUnclippedTolerance` (0.01 percent) of the image's on-page area may be hidden by a clip or later paint, a rounding
+allowance. The failures go the safe way: a genuine scan whose image is near-uniform (nearly blank), smaller than 16
+pixels a side, masked or translucent, clipped, or undecodable loses its OCR layer, which is then left out and counted
+as hidden text.
+
 ### Error Handling
 
 Null `document`, `pages`, `images`, or `sink` are rejected with `ArgumentNullException` as caller errors. A page with
 no text contributes zero counts rather than throwing. A layout page with no matching `PdfPage` is never measured, so
-its invisible text is omitted. A page cut short by a layout limit is handled locally: its text
+its invisible text is omitted. A candidate page image that cannot be judged is handled locally and never throws: a
+`PdfException` from PdfKit's sample decode, a decoder result without data, and an `InvalidDataException` from
+CanvasNet's codecs each make the image fail `HasPageContent`, so the page keeps no hidden text, which is the safe
+failure. An image whose paint the recorder could not match to it fails the opacity check the same way. A page cut
+short by a layout limit is handled locally: its text
 so far is written and the page is named in a note. A `PdfFormatException` from the layout analysis (an unreadable
-catalog or page tree) propagates to Core. Cancellation is observed by the layout analysis and per page, and
-propagates.
+catalog or page tree) propagates to Core. Cancellation is observed by the layout analysis, per page, by the content run
+that lists a page's images, and by the image decoder, and propagates.
 
 ### Dependencies
 
-- **PdfKit.Core** (OTS) - the open document and its pages, the image listing with each image's display bounds and
-  visibility, `PdfHiddenReasons`, `PdfTextExtractionOptions`, `PdfTextNormalizer`, and `PdfTextStatistics`.
+- **PdfKit.Core** (OTS) - the open document and its pages, the image listing with each image's display bounds,
+  quadrilateral, visibility, size, masks, color space, and decoded samples, the content interpreter and device events
+  that report the graphics state and clip each image is painted under (`PdfContentInterpreter`, `PdfContentDevice`),
+  `PdfHiddenReasons`, `PdfTextExtractionOptions`, `PdfTextNormalizer`, and `PdfTextStatistics`.
 - **PdfKit.Layout** (OTS) - `PdfLayoutAnalyzer`, `PdfLayoutOptions`, `PdfBlockTextOptions`, and the analyzed pages'
   items, blocks, lines, words, regions, figures, decorations, continuations, content kind, and statistics.
+- **CanvasNet.Pdf** (OTS) - `PdfImageDecoder`, `PdfImageDecodeOptions`, and `PdfImageDecodeStatus`, to decode a
+  candidate scanned-page image to a PNG or its own JPEG. See *CanvasNet.Pdf* in the OTS integration design.
+- **CanvasNet** (OTS) - `PngCodec.Load` and `JpegCodec.Load`, which decode that file to a `Surface`, and
+  `Surface.Luma` and `Rgba32`, which give a pixel's luma. See *CanvasNet* in the OTS integration design.
+- **System.Numerics.Tensors** (OTS, transitive) - used indirectly through CanvasNet's pixel processing. See
+  *System.Numerics.Tensors*.
 - **PdfRegionWriter** - writes tables and lists. See *PdfRegionWriter Design*.
 - **PdfIssueNotes** - words the bounded page lists of the notes and counts. See *PdfIssueNotes Design*.
 - **PdfExtractedImage**, **PdfImageDrawKey**, and **PdfFigureText** - the image links supplied by, and the figure

@@ -62,8 +62,11 @@ output. For a failed extraction it is printed on standard error; with
   [[#text-file]]).
 - An Office document nested too deeply: Its main part nests its XML more than 256 levels deep, which DocDown refuses so
   the process cannot crash. Save it again from its application, or print it to PDF.
-- An Office document with a DTD: It contains a DTD (a document type declaration), which DocDown refuses for
-  safety; no option turns this off. Save it again from its application, or print it to PDF.
+- An Office document with a DTD: Some part of it, read or not, contains a DTD (a document type declaration),
+  which DocDown refuses for safety; no option turns this off. Save it again from its application, or print it to
+  PDF.
+- An Office document too large to read safely: A worksheet, its main part, or its XML as a whole decompresses to
+  more than DocDown reads safely (256 MiB per part, 1 GiB in total). Split the document, or save the data as CSV.
 - A legacy format: .doc, .xls, .ppt, and .vsd must be saved as .docx, .xlsx, .pptx, or .vsdx first, or printed to PDF
   (example: [[#legacy-format]]).
 - The scratch folder was refused: It holds files that an earlier extraction did not write. Use a new folder (example:
@@ -93,7 +96,8 @@ There is no OCR. Text in a scanned page, a picture, or a drawing is only
 visible in a page image; render it with --pages and view the PNG (more in
 [[page-images]]). A scanned PDF page's own OCR text is kept when the page is
 one image with almost no visible text, whether that text is drawn invisibly
-over the image or under it (more in [[pdf]]).
+over the image or under it, and the image looks like a genuine scan (more in
+[[pdf]]).
 
 Some text is left out on purpose, with no note: in a PDF, hidden text and
 page decorations such as running headers, footers, and page numbers. The

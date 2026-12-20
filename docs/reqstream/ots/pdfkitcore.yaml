@@ -272,6 +272,29 @@ sections:
               - PdfTextExtractor_Extract_TextUnderRectangleOverEarlierPageImage_OmitsIt
               - DocDownPdf_Extract_TextUnderFullPageImage_KeepsItAndCountsOcrPage
 
+          - id: DocDown-OTS-PdfKitCore-ImagePaintState
+            title: >-
+              PdfKit.Core shall report, for each image a page draws, whether it is a stencil mask, its size
+              in samples, its own masks (soft mask, explicit or color-key mask, JPEG 2000 opacity), its
+              outline on the page, and its decoded samples through the general-purpose filters; and its
+              content interpreter shall pass a device every image painted with the graphics state in effect
+              (fill alpha, blend mode, soft mask), every clipping path applied, every stored save and
+              applied restore of the graphics state, and the invoking state of every form, each with the
+              location of its operation, in the order the image extractor lists the same images.
+            justification: |
+              DemaConsulting.DocDown.Pdf keeps hidden text over or under a page-sized image only when that
+              image looks like a genuine scan: a raster image of real resolution, fully opaque, drawn whole,
+              and showing content. The image listing gives the image's own properties, but not the
+              transparency and clip it was painted under, so DocDown runs the page once through a device
+              that passes every event to PdfKit's image extractor and records those facts for each painted
+              image, pairing them with the listing by drawing location. That depends on the interpreter
+              reporting the state and clip events faithfully and in the extractor's order.
+            tags: [ots]
+            tests:
+              - PdfTextExtractor_Extract_TextUnderImageThatIsNotAScan_OmitsIt
+              - PdfTextExtractor_Extract_TextUnderDecodedScan_KeepsItAsOcrLayer
+              - PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt
+              - DocDownPdf_Extract_TextUnderImageThatIsNotAScan_IsQuotedInNoArtifact
           - id: DocDown-OTS-PdfKitCore-TextNormalization
             title: >-
               PdfKit.Core shall expand ligature characters and normalize text to Unicode normalization

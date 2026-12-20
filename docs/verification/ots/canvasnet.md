@@ -9,7 +9,10 @@ CanvasNet is the managed canvas and codec library on which DocDown's PNG output 
 hold decoded and rasterized pixels in a `Surface` and to encode that surface as PNG bytes: for the embedded images
 `DemaConsulting.DocDown.Pdf`'s decoder (`CanvasNet.Pdf`'s `PdfImageDecoder`) decodes, and for the pages and slides
 `DemaConsulting.DocDown.Pdf.Rendering`, `DemaConsulting.DocDown.PowerPoint.Rendering`, and
-`DemaConsulting.DocDown.Visio.Rendering` rasterize and encode through `PngCodec.Save`. It must carry no native asset.
+`DemaConsulting.DocDown.Visio.Rendering` rasterize and encode through `PngCodec.Save`. It must also decode a PNG file,
+and a baseline or progressive JPEG file, to a surface of its pixels, and give the luma of a pixel, which
+`DemaConsulting.DocDown.Pdf`'s text extractor uses to judge whether a page-sized image shows a page's content. It must
+carry no native asset.
 
 ### Verification Approach
 
@@ -46,6 +49,20 @@ The decoder fills a CanvasNet surface with each image's pixels and encodes it wi
 tests decode the written PNG and check its size and, for the JPEG 2000 and inline images, its pixels against the known
 source; the system test checks the written file and its manifest entry end to end. Evidence for
 `DocDown-OTS-CanvasNet`.
+
+#### A candidate scanned-page image is decoded to a surface and its luma measured
+
+**Tests**: `PdfTextExtractor_Extract_TextUnderDecodedScan_KeepsItAsOcrLayer`,
+`PdfTextExtractor_Extract_TextUnderImageThatIsNotAScan_OmitsIt`
+
+The text extractor decodes the PNG or passed-through JPEG CanvasNet.Pdf's decoder returns for a page-sized image with
+CanvasNet's `PngCodec.Load` or `JpegCodec.Load` and measures the spread of the pixels' luma with `Surface.Luma`. The
+first test's rows, a 1-bit scan (decoded to a PNG) and a JPEG scan (passed through), are each read back to pixels
+whose luma spread shows a page's content, so the OCR text under them is kept. The second test proves the other side
+of the same luma rule: its blank 64-by-64 row has a luma spread of zero, so the text under it is left out. That
+image is 8-bit gray, so its samples are measured raw rather than decoded by CanvasNet; the test is cited for the
+luma rule the decoded pixels feed, and the first test is the evidence that CanvasNet decodes them. Evidence for
+`DocDown-OTS-CanvasNet-DecodesToSurface`.
 
 #### Managed PNG encoding of a rasterized PDF page
 

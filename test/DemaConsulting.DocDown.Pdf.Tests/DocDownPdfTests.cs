@@ -1825,7 +1825,7 @@ public class DocDownPdfTests
         Assert.Empty(result.Notes);
         var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
         Assert.Contains(
-            "1 page with OCR-layer text (page 1; 79 invisible OCR characters kept as the page text, only as accurate as that OCR)",
+            "1 page with OCR-layer text (page 1; 79 OCR-layer characters kept as the page text, only as accurate as that OCR)",
             summary,
             StringComparison.Ordinal);
         Assert.Contains("0 hidden characters omitted", summary, StringComparison.Ordinal);
@@ -1885,6 +1885,51 @@ public class DocDownPdfTests
         // Assert: the line is counted as covered, and no page keeps OCR text
         var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
         Assert.Contains("covered by something drawn over it", summary, StringComparison.Ordinal);
+        Assert.DoesNotContain("OCR-layer text", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves text hidden under, or drawn invisibly over, a page-sized image that does not look like
+    ///     a genuine scan is quoted in no artifact, names no file, and is counted as hidden, with no page
+    ///     counted as OCR-layer text.
+    /// </summary>
+    /// <param name="scenario">The way the image falls short of a scan.</param>
+    /// <remarks>
+    ///     The formal review's reproductions, end to end with page images requested: a stretched 1×1
+    ///     white image (also in a form, with a visible decoy, and over or under invisible text), a blank
+    ///     image, a soft-masked or 0.01-alpha image over a white fill, and an image clipped away over a
+    ///     white fill.
+    /// </remarks>
+    [Theory]
+    [InlineData(PdfBypassFixtures.FakeScan.StretchedDot)]
+    [InlineData(PdfBypassFixtures.FakeScan.StretchedDotInForm)]
+    [InlineData(PdfBypassFixtures.FakeScan.StretchedDotWithDecoy)]
+    [InlineData(PdfBypassFixtures.FakeScan.InvisibleUnderDot)]
+    [InlineData(PdfBypassFixtures.FakeScan.InvisibleOverDot)]
+    [InlineData(PdfBypassFixtures.FakeScan.BlankImage)]
+    [InlineData(PdfBypassFixtures.FakeScan.SoftMaskedOverFill)]
+    [InlineData(PdfBypassFixtures.FakeScan.FaintOverFill)]
+    [InlineData(PdfBypassFixtures.FakeScan.ClippedOverFill)]
+    [InlineData(PdfBypassFixtures.FakeScan.HoleClippedOverFill)]
+    public async Task DocDownPdf_Extract_TextUnderImageThatIsNotAScan_IsQuotedInNoArtifact(PdfBypassFixtures.FakeScan scenario)
+    {
+        // Arrange: the hidden lines and the page-sized image that only pretends to be their scan
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "fake-scan.pdf", PdfBypassFixtures.WithTextUnderFakeScan(scenario));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the token appears in no file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        await AssertQuotedNowhereAsync(scratch, result, PdfBypassFixtures.FakeScanToken);
+
+        // Assert: the payload is counted as hidden characters omitted, and no page keeps OCR text
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Matches(@"[1-9]\d* hidden characters omitted \(", summary);
         Assert.DoesNotContain("OCR-layer text", summary, StringComparison.Ordinal);
         ContractAssert.LayoutPresent(scratch);
     }

@@ -27,7 +27,8 @@ The system is flat: it has no subsystems. Seven units divide the work.
   tagged document declares (or, on an untagged page, the headings PdfKit infers from its font
   statistics), paragraphs joined across a column break (never across a page break),
   tables and lists through PdfRegionWriter, and image links placed at the figure that drew them. It
-  leaves hidden text (except the OCR layer of a page shaped like a scan) and page decorations out,
+  leaves hidden text (except the OCR layer of a page shaped like a scan whose page image looks like a genuine scan)
+  and page decorations out,
   expands ligatures, removes line-end hyphenation, normalizes to NFC, emits page markers, and counts
   what it wrote and what it left out on purpose: hidden characters by reason, page decorations, pages
   without a text layer, pages with OCR-layer text, and private-use characters. It notes unmapped
@@ -99,7 +100,8 @@ Additional interface constraints:
 - **DemaConsulting.DocDown.Core** - the extraction contract, sink interfaces, options, metadata model, note model,
   and output layout. See the *DemaConsulting.DocDown.Core System Design*.
 - **PdfKit.Core** (OTS) - managed PDF parsing (with repair), page access, the document-information
-  dictionary, annotations, the list of images each page draws with their bounds and visibility, the
+  dictionary, annotations, the list of images each page draws with their bounds, visibility, masks, and samples, the
+  content interpreter that reports the graphics state and clip each image is painted under, the
   lossless export of a PNG-compatible image's stored data into a PNG file, the stable issue codes, and
   the text normalizer. See *PdfKit.Core* in the OTS integration design.
 - **PdfKit.Layout** (OTS) - word, block, and reading-order analysis, the heading levels of tagged
@@ -111,8 +113,10 @@ Additional interface constraints:
 - **PdfKit.CJK** (OTS) - the predefined CJK CMaps, registered explicitly so the text of a CID font that
   has no ToUnicode map can be read. See *PdfKit.CJK* in the OTS integration design.
 - **CanvasNet.Pdf** (OTS) - `PdfImageDecoder`, which decodes one embedded image to a PNG or passes a
-  faithful JPEG through. See *CanvasNet.Pdf* in the OTS integration design.
-- **CanvasNet** (OTS) - the pixel and codec foundation of the image decoder. See *CanvasNet*.
+  faithful JPEG through, both for the image extractor and for the text extractor, which decodes a candidate
+  scanned-page image to judge whether it shows a page's content. See *CanvasNet.Pdf* in the OTS integration design.
+- **CanvasNet** (OTS) - the pixel and codec foundation of the image decoder, and the PNG and JPEG codecs and pixel
+  luma the text extractor decodes and measures a candidate scanned-page image with. See *CanvasNet*.
 - **System.Numerics.Tensors** (OTS, transitive) - shipped through CanvasNet. See
   *System.Numerics.Tensors*.
 
@@ -209,7 +213,10 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   does not examine (standard 14, Type 1, or not embedded), and glyphs that draw something other than their mapped text
   within the length limit; text, or part of a scanned page's image, covered only by later paint that is not an
   opaque axis-aligned rectangle or image, covered after the first 4,096 paints of a page, or outside a non-rectangular
-  clip but inside its bounding box; text inside a transparency group (a form XObject) that is drawn with a blend
+  clip but inside its bounding box; text under an opaque fill painted after 64 or more page-sized images, because
+  PdfKit combines at most 64 covers and stops tracking beyond that budget, so the fill is not seen as covering it;
+  text under a white stencil image mask (`/ImageMask`), which PdfKit does not treat as covering it; text inside a
+  transparency group (a form XObject) that is drawn with a blend
   mode other than Normal, which PdfKit does not evaluate, so black text in a group drawn with `/BM /Screen` on white is
   written; text whose glyphs overlap the glyph before them by up to half of their width (such as 12-point Courier at
   `-3 Tc`), which can still be hard to read, and overlapping glyphs that are not compared: punctuation and glyphs
@@ -229,7 +236,8 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   page-sized image apart as a background rather than a figure (an image PdfKit marks hidden does not count, and a
   visible one counts only for its bounds on the page weighted by the share of it inside the clip and not covered by
   later opaque paint, so a page-sized image clipped to a dot covers almost nothing, and one half painted over by a
-  later white fill covers half the page); and the page's visible letters, the letters DocDown would write
+  later white fill covers half the page); that image looks like a genuine scan (see *Scan-like page image* below);
+  and the page's visible letters, the letters DocDown would write
   (`IsVisibleLetter`, so no glyph DocDown leaves out itself counts), are fewer
   than 20 (`OcrPageVisibleLetterAllowance`) or at most 5 percent of its letters
   (`OcrPageMaxVisibleLetterShare`). Even then only a word whose sole hidden reason is the invisible
@@ -240,15 +248,40 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   pdf.js's issue12963). Such a letter is kept only under the same page conditions, with at least half of the
   page's letters under the image standing in for PdfKit's OCR-layer classification, and only when its only
   reason to be left out is that cover, alone or with the invisible rendering mode, and the cover is the page
-  image itself: PdfKit does not report what covers a glyph, so DocDown requires an image covering at least 80 percent
-  of the page whose bounds contain the letter and whose drawing operation comes after the letter's. Text
+  image itself: PdfKit does not report what covers a glyph, so DocDown requires a scan-like image covering at least
+  80 percent of the page whose bounds contain the letter and whose drawing operation comes after the letter's. Text
   covered by an opaque rectangle, by a smaller image, or by anything drawn over a page image painted before
   the text stays omitted, as does text hidden for any other reason (fully transparent text over a picture
   among them).
-  Residual risk: a document crafted as a page-sized image with an invisible text layer, or with text drawn
-  under the image, and almost no visible text still has that layer kept, because it is indistinguishable
-  from a genuine scan; its text is then exactly what the page claims to say, and the inventory states that
-  it came from OCR.
+  *Scan-like page image.* On both paths (text drawn invisibly over the image, and text under it) the image must
+  look like a genuine scan, because otherwise something other than a scan hides the text: (a) a raster image XObject
+  or inline image, not a stencil mask (`/ImageMask`); (b) at least 16 source pixels on each side
+  (`CoverMinSourcePixels`); (c) real content: its decoded samples, on a grid of at most 256 samples a side
+  (`CoverSampleGridSize`), have a luma standard deviation of at least 8 of 255 levels
+  (`CoverMinLumaStandardDeviation`) and at least 1 percent of them (`CoverMinFarFromModeShare`) more than 32 levels
+  (`CoverFarFromModeLevels`) from the most common luma; (d) fully opaque: no soft mask, no explicit or color-key mask,
+  no JPEG 2000 opacity, painted at fill alpha 1 in the Normal blend mode with no soft mask in the graphics state, also
+  through any form or transparency group it is drawn in; and (e) drawn whole: an axis-aligned rectangle, under
+  rectangular clips only (a curved, rotated, multi-part, or text clip disqualifies it), with at least 99.99 percent
+  of its part inside the crop box visible (`CoverUnclippedTolerance`), in addition to the 80 percent coverage. The
+  image's own properties come from PdfKit.Core's image listing; the graphics state and clip it was painted under,
+  which the listing does not carry, are recorded by running the page once through a content device that passes every
+  event to PdfKit's image extractor, so the listing is unchanged, and pairs each paint with the listed image by
+  content order and drawing location. The checks run cheapest first, so only an image that passes all the others is
+  decoded: 8-bit gray or RGB samples without a decode array are read as PdfKit decodes the stream, and every other
+  image is decoded by CanvasNet.Pdf's image decoder and CanvasNet's PNG or JPEG codec. An image that cannot be
+  decoded does not qualify. Each condition shuts out a crafted page that passed planted text as OCR text: a 1×1
+  white image stretched over the page (also inside a form, or beside a visible decoy), a large blank image, a
+  soft-masked or nearly transparent image over a white fill, and an image clipped to a strip or around a hole over a
+  white fill.
+  Residual risk: a document crafted as a page-sized image that looks like a genuine scan (raster, at least 16 pixels
+  a side, opaque, drawn whole, and with real varied content, such as noise or any unrelated picture) with an
+  invisible text layer, or with text drawn under the image, and almost no visible text still has that layer kept,
+  because it is indistinguishable from a genuine scan; its text is then exactly what the page claims to say, and the
+  inventory counts it as OCR-layer text. Up to 0.01 percent of the image's on-page area may be hidden by a clip or
+  later paint, a rounding allowance. The failures go the safe way: a genuine scan whose image is near-uniform (nearly
+  blank), smaller than 16 pixels a side, masked or translucent, clipped, or undecodable loses its OCR layer, which is
+  left out and counted as hidden text.
 - **Alternate descriptions are author text (accepted risk).** A tagged figure's `/Alt` is never painted
   on the page: it is the author's own description of the image, which is what assistive technology
   reads. Like the Word backend's picture descriptions, it is offered to Core's `ImageTextSelector` and
@@ -338,8 +371,10 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   non-device color space, a transparency mask, and the like), JPEG 2000, and every other encoding the
   decoder supports (including CMYK and YCCK JPEG data) are decoded to PNG, with any mask as the PNG's
   alpha channel. An image the decoder cannot deliver — including a JPEG coding it cannot read, which
-  typical viewers cannot show either — is not written and is reported with a note naming the
-  decoder's reason; its stored bytes are never written under a name that would misrepresent them.
+  typical viewers cannot show either — is not written and is reported with a note naming its encoding (a standard
+  filter by name, any other as an unrecognized filter) and the decoder's reason in DocDown's own words, never the
+  decoder's text, which can repeat names the document chose; its stored bytes are never written under a name that
+  would misrepresent them.
 - **Notes are reserved for incomplete steps.** A note is emitted only when DocDown attempted a step
   and could not complete it. An image decoded or passed through successfully is counted as extracted
   and carries no extra note, and text left out on purpose or a page read from an OCR layer is counted

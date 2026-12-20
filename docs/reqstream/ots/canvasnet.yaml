@@ -3,7 +3,8 @@
 #
 # Requirements for CanvasNet, the fully-managed canvas and codec library. The four packages that use
 # it reference it directly: DemaConsulting.DocDown.Pdf, whose embedded-image decoder (CanvasNet.Pdf's
-# PdfImageDecoder) produces its PNGs through CanvasNet's pixel surfaces and PNG codec, and
+# PdfImageDecoder) produces its PNGs through CanvasNet's pixel surfaces and PNG codec, and whose text
+# extractor decodes a candidate scanned-page image to pixels with CanvasNet's PNG and JPEG codecs, and
 # DemaConsulting.DocDown.Pdf.Rendering, DemaConsulting.DocDown.PowerPoint.Rendering, and
 # DemaConsulting.DocDown.Visio.Rendering, which encode their rasterized pages with CanvasNet's
 # PngCodec.Save. Like PdfKit, CanvasNet.Pdf, CanvasNet.Pptx, and CanvasNet.Vsdx, it is a runtime
@@ -48,6 +49,19 @@ sections:
               - DocDownVisioRendering_Render_ProbeDrawing_ProducesValidPngPages
               - DocDownTool_Package_CarriesNoNativeAssets
 
+          - id: DocDown-OTS-CanvasNet-DecodesToSurface
+            title: >-
+              CanvasNet shall decode a PNG file, and a baseline or progressive JPEG file, to a surface of
+              its pixels, and give the luma of a pixel.
+            justification: |
+              DemaConsulting.DocDown.Pdf judges whether a page-sized image shows a page's content before it
+              keeps hidden text over or under it, from the image's decoded pixels: CanvasNet.Pdf's decoder
+              returns a PNG or the image's own JPEG, which CanvasNet decodes to a surface, and the spread of
+              the pixels' luma decides.
+            tags: [ots]
+            tests:
+              - PdfTextExtractor_Extract_TextUnderDecodedScan_KeepsItAsOcrLayer
+              - PdfTextExtractor_Extract_TextUnderImageThatIsNotAScan_OmitsIt
           - id: DocDown-OTS-CanvasNet-UnsupportedImageFeatureToken
             title: >-
               CanvasNet shall identify an image feature its codecs refuse to decode by a short,

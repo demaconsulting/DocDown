@@ -1,6 +1,11 @@
 using System.Text;
 using DemaConsulting.PdfKit;
 using DemaConsulting.PdfKit.Objects;
+using JpegCodec = DemaConsulting.CanvasNet.Codecs.JpegCodec;
+using PngCodec = DemaConsulting.CanvasNet.Codecs.PngCodec;
+using PngColorType = DemaConsulting.CanvasNet.Codecs.PngColorType;
+using Rgba32 = DemaConsulting.CanvasNet.Canvas.Rgba32;
+using Surface = DemaConsulting.CanvasNet.Canvas.Surface;
 
 namespace DemaConsulting.DocDown.Pdf.Tests.TestData;
 
@@ -222,6 +227,9 @@ public static class PdfFidelityFixtures
     private const string PngBase64 =
         "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAF0lEQVR4nGNkYGhQYGDARCwgAhsYnBIAaG8CXsbfrCgAAAAASUVORK5CYII=";
 
+    /// <summary>The width and height, in pixels, of the scanned-page image <see cref="ScanPngBytes"/> makes.</summary>
+    public const int ScanImageSize = 64;
+
     /// <summary>
     ///     Builds a one-page PDF with a white word inside a visible line, a line painted entirely
     ///     white, and a closing visible line.
@@ -270,7 +278,7 @@ public static class PdfFidelityFixtures
     /// </remarks>
     public static byte[] WithOcrLayer() => Build("DocDown Ocr Layer", content =>
     {
-        content.DrawImage(PdfImage.FromPng(PngBytes()), 20, 20, 555, 800);
+        content.DrawImage(PdfImage.FromPng(ScanPngBytes()), 20, 20, 555, 800);
         string[] lines = [OcrLayerLine, "Total amount due 120 euros", "Payable within thirty days"];
         for (var index = 0; index < lines.Length; index++)
         {
@@ -1034,6 +1042,75 @@ public static class PdfFidelityFixtures
     /// <returns>A fresh copy of the PNG bytes.</returns>
     /// <remarks>Pure apart from the allocation.</remarks>
     public static byte[] PngBytes() => Convert.FromBase64String(PngBase64);
+
+    /// <summary>
+    ///     Gets a PNG shaped like a scanned page: opaque RGB pixels of off-white paper crossed by rows of dark words.
+    /// </summary>
+    /// <returns>A fresh PNG of <see cref="ScanImageSize"/> pixels a side.</returns>
+    /// <remarks>
+    ///     A scanned page's image has many pixels and mixes paper with ink, which is what DocDown
+    ///     requires of a page image before it keeps the OCR layer over or under it: at least 16 pixels
+    ///     a side, and a luma spread well above near-uniform. Three of every eight pixel rows carry
+    ///     dashes of ink, so about a sixth of the pixels are dark. Saved without an alpha channel, so
+    ///     the image is drawn opaque, with no soft mask. Pure apart from the allocation.
+    /// </remarks>
+    public static byte[] ScanPngBytes()
+    {
+        using var surface = new Surface(ScanImageSize, ScanImageSize);
+        var samples = ScanGraySamples();
+        for (var y = 0; y < ScanImageSize; y++)
+        {
+            for (var x = 0; x < ScanImageSize; x++)
+            {
+                var luma = samples[(y * ScanImageSize) + x];
+                surface[x, y] = new Rgba32(luma, luma, (byte)(luma - 5), 255);
+            }
+        }
+
+        using var stream = new MemoryStream();
+        PngCodec.Save(surface, stream, PngColorType.Rgb);
+        return stream.ToArray();
+    }
+
+    /// <summary>
+    ///     Gets a baseline JPEG shaped like a scanned page, of the same pixels as <see cref="ScanPngBytes"/>.
+    /// </summary>
+    /// <returns>A fresh JPEG of <see cref="ScanImageSize"/> pixels a side, three components.</returns>
+    /// <remarks>
+    ///     Scanners commonly store a page as a JPEG, which DocDown decodes through CanvasNet rather than
+    ///     reading raw samples, so a fixture of this kind exercises that path. Pure apart from the allocation.
+    /// </remarks>
+    public static byte[] ScanJpegBytes()
+    {
+        using var surface = PngCodec.Load(new MemoryStream(ScanPngBytes()));
+        using var stream = new MemoryStream();
+        JpegCodec.Save(surface, stream);
+        return stream.ToArray();
+    }
+    /// <summary>
+    ///     Gets the 8-bit gray samples of a scanned page: off-white paper crossed by rows of dark words.
+    /// </summary>
+    /// <returns>A fresh array of <see cref="ScanImageSize"/> by <see cref="ScanImageSize"/> samples, row by row.</returns>
+    /// <remarks>
+    ///     Three of every eight rows carry dashes of ink six samples long inside the margins, so about a
+    ///     sixth of the samples are dark: the luma spread of a page with text on it. Pure apart from
+    ///     the allocation.
+    /// </remarks>
+    public static byte[] ScanGraySamples()
+    {
+        var samples = new byte[ScanImageSize * ScanImageSize];
+        for (var y = 0; y < ScanImageSize; y++)
+        {
+            for (var x = 0; x < ScanImageSize; x++)
+            {
+                // Words: dashes six samples long on three rows of every eight, inside the margins
+                var ink = y % 8 is >= 2 and <= 4 && x is >= 4 and < ScanImageSize - 4 && x / 6 % 2 == 0;
+                samples[(y * ScanImageSize) + x] = ink ? (byte)30 : (byte)245;
+            }
+        }
+
+        return samples;
+    }
 
     /// <summary>
     ///     Draws one tagged line of text as the content of a structure element, and ends the element.

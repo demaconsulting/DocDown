@@ -257,7 +257,8 @@ sections:
           - id: DocDownPdf-PdfTextExtractor-KeepsOcrLayerText
             title: >-
               PdfTextExtractor shall keep hidden text only on a page whose displayed area is covered for at
-              least 80 percent by the part of one visible image a reader can see, whose visible letters
+              least 80 percent by the part a reader can see of one image that qualifies as a scan's page
+              image (DocDownPdf-PdfTextExtractor-RequiresScanLikePageImage), whose visible letters
               (the letters it would write, so no glyph it leaves out itself counts) are fewer than 20 or at
               most 5 percent of its letters, and that PdfKit classifies as an OCR layer or at least half of
               whose letters lie under such an image; only a word each of whose letters is hidden solely by
@@ -282,6 +283,7 @@ sections:
               so counting it as visible would let crafted glyphs take a genuine scan's OCR text away.
               Text hidden for any further reason on such a page is still left out.
             children:
+              - DocDownPdf-PdfTextExtractor-RequiresScanLikePageImage
               - DocDown-OTS-PdfKitLayout-ContentKind
               - DocDown-OTS-PdfKitCore-ImageBounds
               - DocDown-OTS-PdfKitCore-OcclusionAndDrawOrder
@@ -306,6 +308,40 @@ sections:
               - PdfTextExtractor_Extract_TextUnderRectangleOverEarlierPageImage_OmitsIt
               - PdfTextExtractor_Extract_VisibleTextBesideTextUnderPageImage_OmitsHiddenText
 
+          - id: DocDownPdf-PdfTextExtractor-RequiresScanLikePageImage
+            title: >-
+              PdfTextExtractor shall treat an image as a scan's page image, over or under which hidden text
+              may be kept, only when it is a raster image (an image XObject or inline image, not a stencil
+              mask) of at least 16 by 16 source pixels; fully opaque (no soft mask, explicit or color-key
+              mask, or JPEG 2000 opacity, painted at fill alpha 1 in the Normal blend mode with no soft mask
+              in effect, also through any form or group it is drawn in); drawn whole (an axis-aligned
+              rectangle under rectangular clips only, at least 99.99 percent of its part inside the crop box
+              visible); and whose decoded samples are not near-uniform (a luma standard deviation of at
+              least 8 of 255 levels, and at least 1 percent of the samples more than 32 levels from the most
+              common luma); an image that cannot be decoded shall not qualify.
+            justification: |
+              Hidden text is kept on a scan-shaped page only because a scan's OCR layer is drawn invisibly
+              over, or plainly under, the scanned image, so the exception is safe only when the image is
+              what a scan's page image is. A 1x1 white image stretched over the page, a large blank image,
+              or a stencil mask shows no page and only hides what is under it; an image with a mask or
+              alpha, or drawn translucently, does not cover what is under it, so a fill beneath it hides
+              that text; and an image clipped away (to a strip, or around a hole) or partly painted over
+              leaves the text under the clip or the paint hidden by something else. Each of these was shown
+              to pass planted text as OCR text; requiring a raster image of real resolution, opacity,
+              drawing it whole, and a spread of luma that only content gives, rules them out. The luma
+              thresholds sit far above the noise of a flat area and far below the spread of a page with a
+              line of text. A page image that cannot be judged is not trusted: losing a scan's OCR layer
+              is the safe failure.
+            children:
+              - DocDown-OTS-PdfKitCore-ImagePaintState
+              - DocDown-OTS-CanvasNetPdf-ImageDecoding
+              - DocDown-OTS-CanvasNet-DecodesToSurface
+            tests:
+              - PdfTextExtractor_Extract_TextUnderImageThatIsNotAScan_OmitsIt
+              - PdfTextExtractor_Extract_TextUnderDecodedScan_KeepsItAsOcrLayer
+              - PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt
+              - PdfTextExtractor_Extract_TextUnderFullPageImage_KeepsItAsOcrLayerAndCountsIt
+              - PdfTextExtractor_Extract_InvisibleTextOverTransparentPageImage_OmitsIt
           - id: DocDownPdf-PdfTextExtractor-WritesDrawnGlyphText
             title: >-
               PdfTextExtractor shall build the text of paragraphs, headings, table cells, table captions,

@@ -95,9 +95,11 @@ Per IEC 62304 Section 5.7.2, a system-level `DemaConsulting.DocDown.Pdf` test ru
   explanatory note.
 - A scanned document with no glyphs still produces useful output, with no note and the page counted in the
   `pages without a text layer` count, which states that DocDown performs no OCR; an OCR layer, drawn invisibly over
-  the page image or under it, is kept as the page's text only on a page shaped like a scan, with the page and the
-  characters kept counted in the `pages with OCR-layer text` count and no note; text covered by an opaque fill is
-  left out and quoted nowhere.
+  the page image or under it, is kept as the page's text only on a page shaped like a scan whose page image looks like
+  a genuine scan, with the page and the
+  characters kept counted in the `pages with OCR-layer text` count and no note; text covered by an opaque fill, and
+  text over or under a page-sized image that is not a genuine scan (a stretched dot, a blank image, a masked or
+  translucent image, or a clipped image), is left out and quoted nowhere.
 - Hidden text — white, clipped, in a layer that is off, drawn invisibly on a page that is not a scan, or hidden in a
   table cell, a table caption, a list item, or a figure caption; white inside a stroked box or a ruled cell, in Lab or
   spot colors, too faint against its background (0.95 gray on white), or drawn with glyphs that paint nothing — is
@@ -128,7 +130,8 @@ Per IEC 62304 Section 5.7.2, a system-level `DemaConsulting.DocDown.Pdf` test ru
   description; a paragraph split by a column break is joined and one split by a page break is not; ligatures are
   expanded and text normalized to NFC.
 - An undecodable image and a size-limited image each produce a plain factual note naming what
-  happened; a JPEG whose JPEG data the decoder does not support is written as its original bytes with a
+  happened, and a filter or color space name the document chose appears in no note or artifact; a JPEG whose JPEG
+  data the decoder does not support is written as its original bytes with a
   note saying so.
 - A document carrying reviewer annotations writes `review-comments.md`; a document with none writes
   no such artifact.
@@ -284,8 +287,17 @@ of DocDown), that it decodes to those pixels, that the manifest records it with 
 **Test**: `DocDownPdf_Extract_UndecodableImage_ReportsPlainNoteNamingEncoding`
 
 Proves a mixed document still produces its decodable image, reports the undecodable image (JBIG2 data that is
-malformed) with a one-sentence note naming the encoding, the decoder's reason, and the `n of m` count, and records the
-same note in the persisted artifacts. Evidence for `DocDownPdf-UndecodableImagesUseNotes`.
+malformed) with a one-sentence note naming the encoding, the decoder's reason in DocDown's words, and the `n of m`
+count, and records the same note in the persisted artifacts. Evidence for `DocDownPdf-UndecodableImagesUseNotes`.
+
+### An undecodable image's planted filter and color space names are quoted nowhere
+
+**Test**: `DocDownPdf_Extract_InstructionAsFilterName_IsQuotedInNoArtifact`
+
+Extracts, with page images requested, a document whose one image names a planted instruction as its filter and
+another as its color space. Proves the outcome is Produced, a note describes the image as `an unrecognized filter (`
+with a reason, and neither name appears in any file content, file name, or note. Evidence for
+`DocDownPdf-UndecodableImagesUseNotes`.
 
 ### A JBIG2 image is decoded to PNG with no note
 
@@ -589,7 +601,7 @@ one point apart on one baseline, and proves every column line and cell is in `co
 **Test**: `DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt`
 
 Proves the invisible text layer over a full-page image is written to `content.md`, no note is recorded, and
-`summary.txt` carries `1 page with OCR-layer text (page 1; 79 invisible OCR characters kept as the page text, only as
+`summary.txt` carries `1 page with OCR-layer text (page 1; 79 OCR-layer characters kept as the page text, only as
 accurate as that OCR)` and `0 hidden characters omitted`. Evidence for `DocDownPdf-OcrLayerTextKeptAndCounted`.
 
 ### An OCR layer under the page image is kept and counted
@@ -609,6 +621,19 @@ Draws a line carrying the token `badger` and then a page-sized opaque white rect
 image, and extracts it with page images requested. Proves the outcome is Produced, the token appears in no file
 content, file name, or note, `summary.txt` counts the line as `covered by something drawn over it`, and no page is
 counted as OCR-layer text. Evidence for `DocDownPdf-OcrLayerTextKeptAndCounted`.
+
+### Text under an image that is not a genuine scan is quoted nowhere
+
+**Test**: `DocDownPdf_Extract_TextUnderImageThatIsNotAScan_IsQuotedInNoArtifact`
+
+A theory over the same ten fake-scan pages the unit test uses (`PdfBypassFixtures.WithTextUnderFakeScan`): a 1×1
+white image stretched over the page (also inside a form XObject, beside a visible `Page 1` decoy, and with the text
+drawn invisibly after or before it), a 64-by-64 blank white image, a scan-like image behind an all-zero soft mask or
+painted at fill alpha 0.01 over a white fill, and a scan-like image clipped to the left 85 percent or around an
+even-odd hole over a white fill, each hiding a line carrying the token `manatee`. Each is extracted with page images
+requested. Proves the outcome is Produced, the token appears in no file content, file name, or note, `summary.txt`
+counts more than zero `hidden characters omitted`, and no page is counted as OCR-layer text. Evidence for
+`DocDownPdf-OcrLayerTextKeptAndCounted` and `DocDown-OTS-PdfKitCore-ImagePaintState`.
 
 ### Parser issues become one aggregated note
 

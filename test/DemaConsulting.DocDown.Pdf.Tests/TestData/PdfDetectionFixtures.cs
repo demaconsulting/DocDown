@@ -636,7 +636,7 @@ public static class PdfDetectionFixtures
         "DocDown Partly Covered Page Image",
         content =>
         {
-            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.PngBytes()), 0, 0, PageWidth, PageHeight);
+            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.ScanPngBytes()), 0, 0, PageWidth, PageHeight);
             content.SaveState().SetFillColor(PdfColor.White).Rectangle(0, 0, PageWidth, PageHeight / 2).Fill();
             content.RestoreState();
             for (var line = 0; line < 4; line++)
@@ -663,8 +663,8 @@ public static class PdfDetectionFixtures
         "DocDown Image Covered Page Image",
         content =>
         {
-            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.PngBytes()), 0, 0, PageWidth, PageHeight);
-            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.PngBytes()), 0, 0, PageWidth, PageHeight / 2);
+            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.ScanPngBytes()), 0, 0, PageWidth, PageHeight);
+            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.ScanPngBytes()), 0, 0, PageWidth, PageHeight / 2);
             for (var line = 0; line < 4; line++)
             {
                 content.BeginText().SetFont(PdfStandardFont.Helvetica, 12)
@@ -690,7 +690,7 @@ public static class PdfDetectionFixtures
         content =>
         {
             DrawLines(content, UnderPageImageLines, false);
-            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.PngBytes()), 20, 20, 555, 800);
+            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.ScanPngBytes()), 20, 20, 555, 800);
         });
 
     /// <summary>
@@ -710,7 +710,7 @@ public static class PdfDetectionFixtures
         content =>
         {
             DrawLines(content, InvisibleUnderPageImageLines, true);
-            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.PngBytes()), 20, 20, 555, 800);
+            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.ScanPngBytes()), 20, 20, 555, 800);
         });
 
     /// <summary>
@@ -727,7 +727,7 @@ public static class PdfDetectionFixtures
         content =>
         {
             DrawLines(content, [SmallImageCoveredPayload], false);
-            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.PngBytes()), 55, 650, 300, 70);
+            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.ScanPngBytes()), 55, 650, 300, 70);
         });
 
     /// <summary>
@@ -763,7 +763,7 @@ public static class PdfDetectionFixtures
         "DocDown Text Under Rectangle Over Page Image",
         content =>
         {
-            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.PngBytes()), 20, 20, 555, 800);
+            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.ScanPngBytes()), 20, 20, 555, 800);
             DrawLines(content, [RectangleOverImagePayload], false);
             content.SaveState().SetFillColor(PdfColor.White).Rectangle(55, 650, 300, 70).Fill();
             content.RestoreState();
@@ -784,7 +784,7 @@ public static class PdfDetectionFixtures
         content =>
         {
             DrawLines(content, [CoveredBesideVisiblePayload], false);
-            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.PngBytes()), 20, 20, 555, 800);
+            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.ScanPngBytes()), 20, 20, 555, 800);
             content.BeginText().SetFont(PdfStandardFont.Helvetica, 12)
                 .MoveText(60, 400).ShowText(VisibleOverPageImageParagraph).EndText();
         });
@@ -1476,11 +1476,16 @@ public static class PdfDetectionFixtures
     });
 
     /// <summary>
-    ///     Makes XObject resources whose <c>/Im1</c> is a two-by-two light gray picture.
+    ///     Makes XObject resources whose <c>/Im1</c> is a picture shaped like a scanned page: light gray
+    ///     paper crossed by rows of dark words.
     /// </summary>
     /// <param name="document">The document to add the picture to.</param>
     /// <returns>The <c>/XObject</c> resources.</returns>
-    /// <remarks>Side effect: adds the image XObject to the document.</remarks>
+    /// <remarks>
+    ///     Large enough and varied enough to qualify as a page's scanned image when drawn over the
+    ///     page (<see cref="PdfFidelityFixtures.ScanGraySamples"/>). Side effect: adds the image XObject
+    ///     to the document.
+    /// </remarks>
     private static PdfDictionary PictureXObjects(PdfDocument document) => new()
     {
         ["Im1"] = document.AddObject(new PdfStream(
@@ -1488,12 +1493,12 @@ public static class PdfDetectionFixtures
             {
                 ["Type"] = PdfName.Of("XObject"),
                 ["Subtype"] = PdfName.Of("Image"),
-                ["Width"] = new PdfInteger(2),
-                ["Height"] = new PdfInteger(2),
+                ["Width"] = new PdfInteger(PdfFidelityFixtures.ScanImageSize),
+                ["Height"] = new PdfInteger(PdfFidelityFixtures.ScanImageSize),
                 ["ColorSpace"] = PdfName.Of("DeviceGray"),
                 ["BitsPerComponent"] = new PdfInteger(8)
             },
-            new byte[] { 0xF0, 0xE0, 0xE0, 0xF0 }))
+            PdfFidelityFixtures.ScanGraySamples()))
     };
 
     /// <summary>

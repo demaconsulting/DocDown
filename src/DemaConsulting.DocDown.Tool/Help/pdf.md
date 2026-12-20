@@ -65,14 +65,15 @@ The "Contains" line of summary.txt counts what was left out on purpose; the text
   of each other; normal kerning is kept. A glyph whose font maps it to more than four characters
   (a period that reads as a sentence) is counted as glyph text longer than the glyph. The
   OCR text of a page that is one scanned image with almost no visible text, drawn invisibly or
-  under the image, is kept and counted as pages with OCR-layer text.
+  under the image, is kept and counted as pages with OCR-layer text if the image looks like a real
+  scan.
 - Page decorations: Running headers, footers, page numbers, and margin text, counted as page
   decoration blocks omitted.
 - Annotation appearances and form-field values: Not extracted yet, and not counted.
 
 The same line counts pages without a text layer and private-use characters. Notes say when table
 cells were flattened (merged or nested), when glyphs have no Unicode mapping, and when the PDF reader
-reported problems (one note per code, such as content.unknown-operator, with the pages).
+reported problems (one note per code, with the pages).
 
 ## Page range
 
@@ -89,13 +90,14 @@ shape, see-through paint, or a thick line over most of a letter rather than
 a solid fill, is faint but above the contrast limit, uses a standard,
 Type 1, or non-embedded font whose glyphs draw nothing or a font whose
 glyphs differ from their mapped text, is covered by a shape other than an
-opaque rectangle or picture or only after a page's first 4,096 drawing
-operations, sits inside the outline box of a curved clipping shape but
-outside the shape itself, is inside a group drawn with a blend mode
-other than Normal, has letters that overlap up to half of the letter
-before them, or uses a font that gives its glyphs no width. A figure's
-alternate description and the declared title are written as declared.
-These limits are tracked with the PDF library.
+opaque rectangle or picture, only after a page's first 4,096 drawing
+operations or 64 page-sized pictures, or by a white image mask, sits
+outside a curved clipping shape but inside its outline box, is inside a
+group drawn with a blend mode other than Normal, has letters that overlap
+up to half of the letter before them, or uses a font that gives its glyphs
+no width. A figure's alternate description and the declared title are
+written as declared. A crafted fake scan keeps its hidden text. These
+limits are tracked with the PDF library.
 
 There is no OCR. A scanned page without an OCR text layer has no text in
 content.md, and summary.txt counts it as a page without a text layer; render
@@ -105,10 +107,9 @@ A file that needs a password, uses a security handler or another PDF
 feature the reader does not support, or is so damaged that no page can be
 recovered cannot be read: the tool prints why and exits 1. An encrypted
 file that opens without a password is extracted as usual. A damaged file
-that can be repaired is extracted from the pages recovered, or with zero
-counts if it declares no pages, with a note saying so.
+that can be repaired is extracted from the pages recovered, with a note
+saying so.
 
-An embedded image of any width or height is decoded within a pixel budget:
-about 67 million pixels by default, or N x N with --max-image-dim N. A larger
-image is not written and is listed as a note. A JPEG copied unchanged is not
-affected.
+An embedded image of any shape is decoded within a pixel budget: about 67
+million pixels by default, or N x N with --max-image-dim N; a larger one is
+not written and is listed as a note. A JPEG copied unchanged is not affected.

@@ -22,7 +22,11 @@ normalize text to NFC on request; and report each glyph's mapped text, size, dra
 glyph below a requested minimum size as hidden. Its hidden-text detection must mark a glyph that matches its
 background in any convertible color space with no stroke taken as the background, one too faint against its
 background, and one whose glyph draws nothing; and an image's visible fraction must leave out the part later opaque
-paint covers.
+paint covers. For each image a page draws, it must report whether it is a stencil mask, its size in samples, its own
+masks, its outline on the page, and its samples decoded through the general-purpose filters, and its content
+interpreter must report to a device every image painted with the graphics state in effect, every clipping path, every
+stored save and applied restore, and the invoking state of every form, in the order its image extractor lists the
+same images.
 
 ### Verification Approach
 
@@ -259,7 +263,8 @@ the figure's caption is found under the listed image's key and describes it. Evi
 `DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact`
 
 DocDown keeps a page's invisible text as an OCR layer only when the image listing reports one visible image whose
-visible part covers at least 80 percent of the displayed page. A full-page image under an invisible text layer is
+visible part covers at least 80 percent of the displayed page (and that image also looks like a genuine scan; see
+*Image paint state*). A full-page image under an invisible text layer is
 reported with bounds that cover the page, so its OCR layer is kept and counted, at the unit and system level; an image
 covering about half of the page is reported with bounds short of that, so the invisible text over it is left out. A
 page-sized image clipped to a one-point square is reported with a visible fraction near zero, a page-sized image
@@ -283,6 +288,25 @@ which the second confirms; text under a page-sized opaque white fill is marked c
 the letters and of the page image order them as the page draws them: text drawn before the image is kept as OCR text,
 at the unit and system level, while text drawn over an earlier page image and covered by a later fill is left out,
 which only the order of the two locations tells apart. Evidence for `DocDown-OTS-PdfKitCore-OcclusionAndDrawOrder`.
+
+#### Image paint state
+
+**Tests**: `PdfTextExtractor_Extract_TextUnderImageThatIsNotAScan_OmitsIt`,
+`PdfTextExtractor_Extract_TextUnderDecodedScan_KeepsItAsOcrLayer`,
+`PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt`,
+`DocDownPdf_Extract_TextUnderImageThatIsNotAScan_IsQuotedInNoArtifact`
+
+DocDown keeps hidden text over or under a page-sized image only when the image looks like a genuine scan, judged
+from PdfKit's image properties and from the paint state PdfKit's content interpreter reports to a device that passes
+every event on to PdfKit's image extractor. The image listing reports a 1×1 image's size in samples, so the stretched
+white dot (drawn directly, inside a form XObject, or beside a visible decoy) is shut out; it reports the all-zero soft
+mask of a scan-like image, so that image is not opaque. The interpreter reports the fill alpha of 0.01 in effect when
+a scan-like image is painted, a strip clip as one rectangle (so the 85 percent visible fraction PdfKit measures from
+its bounds is exact and falls short), and an even-odd clip of two subpaths as an irregular clip; each of these images
+is shut out, at the unit and system level. A form's paint is paired with the listed image by content order and
+drawing path, so the dot inside a form is matched like one drawn directly. The genuine scan images, a 64-by-64 RGB
+PNG, a 1-bit image, and a JPEG drawn opaque and without a clip, are reported with no mask, full opacity, and no
+irregular clip, so their OCR text is kept. Evidence for `DocDown-OTS-PdfKitCore-ImagePaintState`.
 
 #### Text normalization
 

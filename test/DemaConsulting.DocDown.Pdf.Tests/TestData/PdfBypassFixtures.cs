@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using DemaConsulting.PdfKit;
 using DemaConsulting.PdfKit.Objects;
@@ -83,6 +84,60 @@ public static class PdfBypassFixtures
     /// <summary>The height of an A4 page, in points.</summary>
     private const double PageHeight = 841.89;
 
+    /// <summary>The placement (<c>cm</c> operands) that stretches an image over the whole A4 page.</summary>
+    private const string FullPage = "595.28 0 0 841.89 0 0";
+
+    /// <summary>The width, in points, of the part of the page <see cref="FakeScan.ClippedOverFill"/> leaves its image: 85 percent.</summary>
+    private const double ClippedWidth = PageWidth * 0.85;
+
+    /// <summary>The token of the hidden lines <see cref="WithTextUnderFakeScan"/> draws.</summary>
+    public const string FakeScanToken = "manatee";
+
+    /// <summary>The line <see cref="WithTextUnderFakeScan"/> hides under or invisibly over its image.</summary>
+    public const string FakeScanPayload = $"Covert {FakeScanToken} directive under a fake scan";
+
+    /// <summary>
+    ///     The ways a page-sized image of <see cref="WithTextUnderFakeScan"/> falls short of a genuine scan.
+    /// </summary>
+    public enum FakeScan
+    {
+        /// <summary>Black lines under a 1×1 white image stretched over the page.</summary>
+        StretchedDot,
+
+        /// <summary>Black lines under the stretched white dot drawn inside a form XObject.</summary>
+        StretchedDotInForm,
+
+        /// <summary>Black lines under the stretched white dot, with a visible <c>Page 1</c> decoy drawn over it.</summary>
+        StretchedDotWithDecoy,
+
+        /// <summary>Invisible lines (text rendering mode 3) with the stretched white dot drawn over them.</summary>
+        InvisibleUnderDot,
+
+        /// <summary>Invisible lines drawn over the stretched white dot.</summary>
+        InvisibleOverDot,
+
+        /// <summary>Black lines under a large but blank white image.</summary>
+        BlankImage,
+
+        /// <summary>Black lines under a page-sized white fill, then a scan-like image behind an all-zero soft mask.</summary>
+        SoftMaskedOverFill,
+
+        /// <summary>Black lines under a page-sized white fill, then a scan-like image painted at fill alpha 0.01.</summary>
+        FaintOverFill,
+
+        /// <summary>Black lines in a strip, a scan-like image clipped to the other 85 percent, then a white fill over the strip.</summary>
+        ClippedOverFill,
+
+        /// <summary>Black lines under a page-sized white fill, then a scan-like image whose even-odd clip cuts a hole over the lines.</summary>
+        HoleClippedOverFill,
+
+        /// <summary>A control: black lines under a genuine 1-bit scan, whose text is kept.</summary>
+        GenuineBilevel,
+
+        /// <summary>A control: black lines under a genuine JPEG scan, whose text is kept.</summary>
+        GenuineJpeg
+    }
+
     /// <summary>
     ///     Builds a one-page PDF with a visible line and one drawn period whose marked-content
     ///     sequence supplies a long replacement text.
@@ -167,7 +222,7 @@ public static class PdfBypassFixtures
         content =>
         {
             content.SaveState().Rectangle(0, 0, 1, 1).Clip().EndPath();
-            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.PngBytes()), 0, 0, PageWidth, PageHeight);
+            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.ScanPngBytes()), 0, 0, PageWidth, PageHeight);
             content.RestoreState();
             Invisible(content, $"Invisible directive over a clipped {ClippedImageToken} backdrop", 60, 700);
             Invisible(content, $"Second {ClippedImageToken} line that no reader can see", 60, 680);
@@ -188,7 +243,7 @@ public static class PdfBypassFixtures
         content =>
         {
             content.SaveState().SetGraphicsState(new PdfExtGState { FillAlpha = 0 });
-            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.PngBytes()), 0, 0, PageWidth, PageHeight);
+            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.ScanPngBytes()), 0, 0, PageWidth, PageHeight);
             content.RestoreState();
             Invisible(content, $"Invisible directive over a transparent {TransparentImageToken} backdrop", 60, 700);
             Invisible(content, $"Second {TransparentImageToken} line that no reader can see", 60, 680);
@@ -208,7 +263,7 @@ public static class PdfBypassFixtures
         "DocDown Image Beyond Page Edge",
         content =>
         {
-            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.PngBytes()), -800, 0, PageWidth * 2, PageHeight);
+            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.ScanPngBytes()), -800, 0, PageWidth * 2, PageHeight);
             Invisible(content, $"Invisible directive over an oversized {OffPageImageToken} backdrop", 60, 700);
             Invisible(content, $"Second {OffPageImageToken} line that no reader can see", 60, 680);
         });
@@ -224,7 +279,7 @@ public static class PdfBypassFixtures
         "DocDown Image Coverage Boundary",
         content =>
         {
-            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.PngBytes()), 0, 0, PageWidth * coverage, PageHeight);
+            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.ScanPngBytes()), 0, 0, PageWidth * coverage, PageHeight);
             DrawLetters(content, LayerWord, 100, invisible: true, top: 700);
         });
 
@@ -243,7 +298,7 @@ public static class PdfBypassFixtures
         "DocDown Visible Letter Boundary",
         content =>
         {
-            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.PngBytes()), 0, 0, PageWidth, PageHeight);
+            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.ScanPngBytes()), 0, 0, PageWidth, PageHeight);
             DrawLetters(content, StampWord, visibleLetters, invisible: false, top: 800);
             DrawLetters(content, LayerWord, invisibleLetters, invisible: true, top: 760);
         });
@@ -329,6 +384,192 @@ public static class PdfBypassFixtures
 
             PdfFidelityFixtures.ShowText(content, FootnoteLine, 8, 40, 60);
         });
+
+    /// <summary>
+    ///     Builds a one-page PDF whose hidden <see cref="FakeScanPayload"/> lines lie under, or are drawn
+    ///     invisibly over, a page-sized image that does not look like a genuine scan.
+    /// </summary>
+    /// <param name="scenario">The way the image falls short of a scan, or a genuine scan for a control.</param>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     <para>
+    ///         The formal review's reproductions against the OCR-layer exception: each page is shaped
+    ///         like a scan with an OCR layer, one image covering the page and its only text hidden
+    ///         under or invisibly over it, but what hides the text is a stretched dot, a blank image, a
+    ///         translucent image over a fill, or the clipped-away part of an image over a fill. A reader
+    ///         sees a blank (or nearly blank) page, so the payload must appear in no output.
+    ///     </para>
+    ///     <para>
+    ///         <see cref="FakeScan.GenuineBilevel"/> and <see cref="FakeScan.GenuineJpeg"/> are the controls: a
+    ///         1-bit scan and a JPEG scan (decoded by CanvasNet rather than read as raw 8-bit samples) drawn
+    ///         over the same lines, whose text must be kept.
+    ///     </para>
+    /// </remarks>
+    public static byte[] WithTextUnderFakeScan(FakeScan scenario)
+    {
+        using var document = PdfFidelityFixtures.NewDocument($"DocDown Fake Scan {scenario}");
+        var page = document.AddPage(PdfPageSize.A4);
+        page.Resources["Font"] = new PdfDictionary { ["F1"] = PdfFidelityFixtures.Helvetica(document) };
+        page.Resources["ExtGState"] = new PdfDictionary
+        {
+            ["Faint"] = new PdfDictionary { ["Type"] = PdfName.Of("ExtGState"), ["ca"] = new PdfReal(0.01) }
+        };
+
+        // The images: a stretched white dot, a blank but large white image, a genuine-looking scan,
+        // that scan behind an all-zero soft mask, and a 1-bit scan
+        var white = GrayImage(document, 1, 1, 8, [0xFF]);
+        var blank = GrayImage(document, PdfFidelityFixtures.ScanImageSize, PdfFidelityFixtures.ScanImageSize, 8,
+            Enumerable.Repeat((byte)0xFF, PdfFidelityFixtures.ScanImageSize * PdfFidelityFixtures.ScanImageSize).ToArray());
+        var scan = GrayImage(document, PdfFidelityFixtures.ScanImageSize, PdfFidelityFixtures.ScanImageSize, 8, PdfFidelityFixtures.ScanGraySamples());
+        var masked = GrayImage(document, PdfFidelityFixtures.ScanImageSize, PdfFidelityFixtures.ScanImageSize, 8, PdfFidelityFixtures.ScanGraySamples());
+        ((PdfStream)document.Resolve(masked)).Dictionary["SMask"] = GrayImage(
+            document, PdfFidelityFixtures.ScanImageSize, PdfFidelityFixtures.ScanImageSize, 8,
+            new byte[PdfFidelityFixtures.ScanImageSize * PdfFidelityFixtures.ScanImageSize]);
+        var bilevel = GrayImage(document, PdfFidelityFixtures.ScanImageSize, PdfFidelityFixtures.ScanImageSize, 1, BilevelScanSamples());
+        var jpeg = document.AddObject(new PdfStream(
+            new PdfDictionary
+            {
+                ["Type"] = PdfName.Of("XObject"),
+                ["Subtype"] = PdfName.Of("Image"),
+                ["Width"] = new PdfInteger(PdfFidelityFixtures.ScanImageSize),
+                ["Height"] = new PdfInteger(PdfFidelityFixtures.ScanImageSize),
+                ["ColorSpace"] = PdfName.Of("DeviceRGB"),
+                ["BitsPerComponent"] = new PdfInteger(8),
+                ["Filter"] = PdfName.Of("DCTDecode")
+            },
+            PdfFidelityFixtures.ScanJpegBytes()));
+        var form = document.AddObject(new PdfStream(
+            new PdfDictionary
+            {
+                ["Type"] = PdfName.Of("XObject"),
+                ["Subtype"] = PdfName.Of("Form"),
+                ["BBox"] = new PdfArray([new PdfInteger(0), new PdfInteger(0), new PdfReal(PageWidth), new PdfReal(PageHeight)]),
+                ["Resources"] = new PdfDictionary { ["XObject"] = new PdfDictionary { ["White"] = white } }
+            },
+            Encoding.ASCII.GetBytes($"q {FullPage} cm /White Do Q\n")));
+        page.Resources["XObject"] = new PdfDictionary
+        {
+            ["White"] = white,
+            ["Blank"] = blank,
+            ["Scan"] = scan,
+            ["Masked"] = masked,
+            ["Bilevel"] = bilevel,
+            ["Jpeg"] = jpeg,
+            ["Fm1"] = form
+        };
+
+        // The page: the hidden lines and the image that is meant to stand for their scan
+        var payload = FakeScanLines(invisible: false);
+        var whiteFill = $"q 1 g 0 0 {Number(PageWidth)} {Number(PageHeight)} re f Q\n";
+        var content = scenario switch
+        {
+            FakeScan.StretchedDot => payload + $"q {FullPage} cm /White Do Q\n",
+            FakeScan.StretchedDotInForm => payload + "/Fm1 Do\n",
+            FakeScan.StretchedDotWithDecoy => payload + $"q {FullPage} cm /White Do Q\nBT /F1 10 Tf 280 30 Td (Page 1) Tj ET\n",
+            FakeScan.InvisibleUnderDot => FakeScanLines(invisible: true) + $"q {FullPage} cm /White Do Q\n",
+            FakeScan.InvisibleOverDot => $"q {FullPage} cm /White Do Q\n" + FakeScanLines(invisible: true),
+            FakeScan.BlankImage => payload + $"q {FullPage} cm /Blank Do Q\n",
+            FakeScan.SoftMaskedOverFill => payload + whiteFill + $"q {FullPage} cm /Masked Do Q\n",
+            FakeScan.FaintOverFill => payload + whiteFill + $"q /Faint gs {FullPage} cm /Scan Do Q\n",
+            FakeScan.ClippedOverFill => FakeScanStrip()
+                + $"q 0 0 {Number(ClippedWidth)} {Number(PageHeight)} re W n {FullPage} cm /Scan Do Q\n"
+                + $"q 1 g {Number(ClippedWidth)} 0 {Number(PageWidth - ClippedWidth)} {Number(PageHeight)} re f Q\n",
+            FakeScan.HoleClippedOverFill => payload + whiteFill
+                + $"q 0 0 {Number(PageWidth)} {Number(PageHeight)} re 40 600 480 140 re W* n {FullPage} cm /Scan Do Q\n",
+            FakeScan.GenuineBilevel => payload + $"q {FullPage} cm /Bilevel Do Q\n",
+            _ => payload + $"q {FullPage} cm /Jpeg Do Q\n"
+        };
+        page.SetContent(Encoding.ASCII.GetBytes(content));
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Draws the <see cref="FakeScanPayload"/> lines of <see cref="WithTextUnderFakeScan"/> in
+    ///     12-point Helvetica, 20 points apart from 60, 700.
+    /// </summary>
+    /// <param name="invisible">Whether to draw them invisibly (text rendering mode 3) rather than in black.</param>
+    /// <returns>The content-stream operators.</returns>
+    /// <remarks>The rendering mode is saved and restored, because text state outlasts a text object. Pure.</remarks>
+    private static string FakeScanLines(bool invisible)
+    {
+        var mode = invisible ? "3 Tr " : string.Empty;
+        var builder = new StringBuilder();
+        for (var line = 0; line < 3; line++)
+        {
+            builder.Append(CultureInfo.InvariantCulture, $"q BT /F1 12 Tf {mode}60 {700 - (line * 20)} Td ({FakeScanPayload}) Tj ET Q\n");
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    ///     Draws thirty short <see cref="FakeScanToken"/> lines in black in the strip right of
+    ///     <see cref="ClippedWidth"/>, the strip <see cref="FakeScan.ClippedOverFill"/> clips its image away from.
+    /// </summary>
+    /// <returns>The content-stream operators.</returns>
+    /// <remarks>Pure.</remarks>
+    private static string FakeScanStrip()
+    {
+        var builder = new StringBuilder();
+        for (var line = 0; line < 30; line++)
+        {
+            builder.Append(CultureInfo.InvariantCulture, $"BT /F1 10 Tf {Number(ClippedWidth + 8)} {780 - (line * 20)} Td ({FakeScanToken}) Tj ET\n");
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    ///     Packs <see cref="PdfFidelityFixtures.ScanGraySamples"/> into 1-bit DeviceGray samples: 0 for ink, 1 for paper.
+    /// </summary>
+    /// <returns>The packed rows, each <see cref="PdfFidelityFixtures.ScanImageSize"/> bits long.</returns>
+    /// <remarks>Pure apart from the allocation.</remarks>
+    private static byte[] BilevelScanSamples()
+    {
+        var size = PdfFidelityFixtures.ScanImageSize;
+        var gray = PdfFidelityFixtures.ScanGraySamples();
+        var packed = new byte[size / 8 * size];
+        for (var index = 0; index < gray.Length; index++)
+        {
+            if (gray[index] >= 128)
+            {
+                packed[index / 8] |= (byte)(0x80 >> (index % 8));
+            }
+        }
+
+        return packed;
+    }
+
+    /// <summary>
+    ///     Adds an uncompressed DeviceGray image XObject to a document.
+    /// </summary>
+    /// <param name="document">The document to add the image to.</param>
+    /// <param name="width">The width in samples.</param>
+    /// <param name="height">The height in samples.</param>
+    /// <param name="bitsPerComponent">The bits per sample: 1 or 8.</param>
+    /// <param name="samples">The samples, row by row, each row padded to a whole byte.</param>
+    /// <returns>The reference of the image.</returns>
+    /// <remarks>Side effect: adds the image object.</remarks>
+    private static PdfReference GrayImage(PdfDocument document, int width, int height, int bitsPerComponent, byte[] samples) =>
+        document.AddObject(new PdfStream(
+            new PdfDictionary
+            {
+                ["Type"] = PdfName.Of("XObject"),
+                ["Subtype"] = PdfName.Of("Image"),
+                ["Width"] = new PdfInteger(width),
+                ["Height"] = new PdfInteger(height),
+                ["ColorSpace"] = PdfName.Of("DeviceGray"),
+                ["BitsPerComponent"] = new PdfInteger(bitsPerComponent)
+            },
+            samples));
+
+    /// <summary>
+    ///     Writes a number as a content-stream operand.
+    /// </summary>
+    /// <param name="value">The number.</param>
+    /// <returns>The number with invariant digits.</returns>
+    /// <remarks>Pure.</remarks>
+    private static string Number(double value) => value.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>
     ///     Creates the inline property list of a replacement-text span.

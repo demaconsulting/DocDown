@@ -6,7 +6,7 @@
 `DemaConsulting.DocDown.PowerPoint.Rendering`, and `DemaConsulting.DocDown.Visio.Rendering` use to encode a
 rasterized page or slide as PNG, and on which `DemaConsulting.DocDown.Pdf`'s embedded-image decoder produces its
 PNGs. It provides a
-mutable, span-based 32-bit RGBA pixel buffer (`Surface`) and codecs for common image formats; these
+mutable, span-based 32-bit RGBA pixel buffer (`Surface`) and codecs for common image formats; the rendering
 packages use only the `Surface` type `CanvasNet.Pdf`/`CanvasNet.Pptx`/`CanvasNet.Vsdx` return and the
 `PngCodec` they save through. It was chosen because it is fully managed with no native asset, its
 license (MIT for its code, SIL Open Font License 1.1 for the fonts it bundles; see *Licensing*) is compatible with this
@@ -18,7 +18,9 @@ image-encoding library.
 
 `DemaConsulting.DocDown.Pdf` also references `CanvasNet` directly, pinned in lockstep with `CanvasNet.Pdf`,
 because `CanvasNet.Pdf`'s single-image decoder is built on it: the decoder produces the PNG files of
-decoded embedded images. That package names no `CanvasNet` type itself. `CanvasNet` depends on the
+decoded embedded images. Its text extractor also uses `CanvasNet` itself, to decode a candidate scanned-page image
+(the PNG or JPEG the decoder returns) to pixels and measure their luma before it keeps hidden text over or under that
+image. `CanvasNet` depends on the
 Microsoft `System.Numerics.Tensors` package, which ships transitively with every package that references
 it (see *System.Numerics.Tensors*).
 
@@ -48,26 +50,40 @@ when they ship from the same maintainer in lockstep.
   write
 - `DemaConsulting.CanvasNet.Canvas.Surface.MaxDimension` — the largest width and height a surface can have
   (8,192 pixels); the three page-rendering packages' renderers fit each page's or slide's DPI to it before
-  rendering, so a large page is rendered at reduced resolution instead of failing
+  rendering, so a large page is rendered at reduced resolution instead of failing, and the shared page-rendering
+  pipeline names the same constant (rather than restating its value) in the reduced-resolution inventory detail
 - `DemaConsulting.CanvasNet.Codecs.UnsupportedImageFeatureException.Feature` and
   `DemaConsulting.CanvasNet.ImageSources.ImageSourceRefusedException.Code` — short, stable tokens the three
   page-rendering packages' renderers name as the reason a page or slide could not be rasterized, in place of a
   message that may quote document values
+- `DemaConsulting.CanvasNet.Codecs.PngCodec.Load(Stream)` and `JpegCodec.Load(Stream)` — decode, in
+  `DemaConsulting.DocDown.Pdf`'s `PdfTextExtractor`, the PNG or passed-through JPEG `CanvasNet.Pdf`'s decoder returns
+  for a candidate scanned-page image to a `Surface`, refusing a malformed file with an `InvalidDataException`, after
+  which the image does not qualify as a scan
+- `DemaConsulting.CanvasNet.Canvas.Surface.Luma(Rgba32)`, the `Surface` indexer, `Width`, and `Height`, and the
+  `Rgba32` constructor — give the luma of each sampled pixel of that surface, and of each raw 8-bit RGB sample
+  `PdfTextExtractor` reads without decoding, from which the spread of the image's luma decides whether it shows a
+  page's content
 
-No other `CanvasNet` surface is called from DocDown code: no BMP, TIFF, JPEG, GIF, or SVG codec, and no
-drawing or compositing API, because these packages only ever encode a page or slide `CanvasNet.Pdf`,
-`CanvasNet.Pptx`, or `CanvasNet.Vsdx` already rasterized. `DemaConsulting.DocDown.Pdf` calls no `CanvasNet`
-member itself, but relies on it all the same: `CanvasNet.Pdf`'s `PdfImageDecoder` decodes an embedded
-image into a `CanvasNet` `Surface` and encodes it with `CanvasNet`'s PNG codec, so every decoded embedded
-image is produced by `CanvasNet`.
+No other `CanvasNet` surface is called from DocDown code: no BMP, TIFF, or GIF codec, no JPEG or PNG encoding beyond
+the page PNGs, no SVG, and no drawing or compositing API, because these packages only ever encode a page or slide
+`CanvasNet.Pdf`, `CanvasNet.Pptx`, or `CanvasNet.Vsdx` already rasterized, or decode a candidate scanned-page image
+to judge it. `DemaConsulting.DocDown.Pdf` also relies on `CanvasNet` indirectly: `CanvasNet.Pdf`'s `PdfImageDecoder`
+decodes an embedded image into a `CanvasNet` `Surface` and encodes it with `CanvasNet`'s PNG codec, so every decoded
+embedded image is produced by `CanvasNet`.
 
 ### Integration Pattern
 
-`CanvasNet` is referenced as a real runtime dependency of the `DemaConsulting.DocDown.Pdf.Rendering`,
-`DemaConsulting.DocDown.PowerPoint.Rendering`, and `DemaConsulting.DocDown.Visio.Rendering` packages. Its usage is
+`CanvasNet` is referenced as a real runtime dependency of the `DemaConsulting.DocDown.Pdf`,
+`DemaConsulting.DocDown.Pdf.Rendering`,
+`DemaConsulting.DocDown.PowerPoint.Rendering`, and `DemaConsulting.DocDown.Visio.Rendering` packages. In the rendering
+packages its usage is
 confined to `PageRenderer` (in both the Pdf.Rendering and Visio.Rendering packages) and
 `SlideRenderer` (in PowerPoint.Rendering): one call to `PngCodec.Save` per rendered page or slide,
-with no retained configuration and no process-level state of any of these packages' own.
+with no retained configuration and no process-level state of any of these packages' own; the shared
+`PageRenderingPipeline`, compiled into each of the three, names only the constant `Surface.MaxDimension`. In
+`DemaConsulting.DocDown.Pdf` its usage is confined to `PdfTextExtractor`: at most one codec `Load` and one luma pass
+per candidate scanned-page image, disposed at once.
 
 **Version pinning.** The package reference is pinned to an exact version rather than a floating
 minimum, for the same reproducibility reason `DemaConsulting.DocDown.Pdf` pins PdfKit, and additionally because
@@ -76,10 +92,11 @@ agree on the same
 pixel-buffer layout — a floating reference on any of these packages independently could desynchronize
 the set.
 
-**Containment as a risk control.** `CanvasNet` types appear in exactly one source file per package —
-`PageRenderer.cs` in `DemaConsulting.DocDown.Pdf.Rendering`,
+**Containment as a risk control.** `CanvasNet` types appear in exactly one renderer source file per rendering
+package — `PageRenderer.cs` in `DemaConsulting.DocDown.Pdf.Rendering`,
 `SlideRenderer.cs` in `DemaConsulting.DocDown.PowerPoint.Rendering`, and
-`PageRenderer.cs` in `DemaConsulting.DocDown.Visio.Rendering` —
+`PageRenderer.cs` in `DemaConsulting.DocDown.Visio.Rendering` — besides the `Surface.MaxDimension` constant the shared
+`PageRenderingPipeline.cs` names, and in `PdfTextExtractor.cs` in `DemaConsulting.DocDown.Pdf`,
 and in no public signature of any of these packages. A reflection test over each package's exported types
 fails the build if `Surface`, `PngCodec`, or any other `CanvasNet` type reaches the public surface,
 so a host can reference the registration seam without those types entering its own compilation.
