@@ -644,6 +644,21 @@ public static class XlsxFixtures
         System.IO.Packaging.TargetMode.Internal);
 
     /// <summary>
+    ///     Builds a workbook whose workbook part opens with a document type declaration (DTD).
+    /// </summary>
+    /// <returns>The workbook bytes.</returns>
+    /// <remarks>
+    ///     The declaration defines one harmless internal entity and nothing references it: the presence
+    ///     of a DTD alone is what DocDown refuses.
+    /// </remarks>
+    public static byte[] WorkbookWithDtd() => OfficePackageEditor.ReplaceFirstPart(
+        TwoSheetWorkbook(),
+        WorkbookContentType,
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+        + "<!DOCTYPE x:workbook [<!ENTITY greeting \"hello\">]>"
+        + $"<x:workbook xmlns:x=\"{SpreadsheetNamespace}\"><x:sheets/></x:workbook>");
+
+    /// <summary>
     ///     Builds a workbook whose workbook part nests 301 levels deep.
     /// </summary>
     /// <returns>The workbook bytes.</returns>

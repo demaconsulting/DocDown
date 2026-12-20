@@ -348,3 +348,16 @@ sections:
           - DocDownExcel-Markdown-ExcelContentEmitter-ReportsPackageNotes
         tests:
           - DocDownExcel_Extract_RelationshipToMissingPart_ReadsWorkbookWithNote
+
+      - id: DocDownExcel-DtdRefusalExplained
+        title: >-
+          The subsystem shall report a workbook that carries a DTD as unreadable, with an explanation that
+          says it contains a DTD, which DocDown refuses for safety.
+        tags: [system]
+        justification: |
+          Refusing DTDs is deliberate protection against entities that read other files or expand without
+          limit, so the explanation must give that reason rather than the parser's advice to enable them.
+        children:
+          - DocDownExcel-OpenXml-ExcelOpenXmlReader-ExplainsDtdRefusal
+        tests:
+          - DocDownExcel_Extract_WorkbookWithDtd_IsUnreadableWithDtdExplanation

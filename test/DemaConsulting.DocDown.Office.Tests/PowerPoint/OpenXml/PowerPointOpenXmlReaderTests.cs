@@ -32,6 +32,27 @@ public class PowerPointOpenXmlReaderTests
     }
 
     /// <summary>
+    ///     Proves a deck carrying a DTD is refused with an <see cref="InvalidDataException"/> that says so,
+    ///     wrapping the parser's own error.
+    /// </summary>
+    [Fact]
+    public void PowerPointOpenXmlReader_Read_DeckWithDtd_ThrowsDtdRefusal()
+    {
+        // Arrange: a deck whose presentation part opens with a DTD
+        using var stream = new MemoryStream(PptxFixtures.DeckWithDtd());
+
+        // Act: read it
+        var exception = Assert.Throws<InvalidDataException>(() => PowerPointOpenXmlReader.Read(stream));
+
+        // Assert: the explanation names the DTD and the safety reason, and the cause is kept
+        Assert.StartsWith(
+            "The presentation contains a DTD (a document type declaration). DocDown refuses DTDs for safety",
+            exception.Message,
+            StringComparison.Ordinal);
+        Assert.NotNull(exception.InnerException);
+    }
+
+    /// <summary>
     ///     Proves a presentation part nested beyond the guard's limit is refused with an
     ///     <see cref="InvalidDataException"/> before the SDK loads it.
     /// </summary>

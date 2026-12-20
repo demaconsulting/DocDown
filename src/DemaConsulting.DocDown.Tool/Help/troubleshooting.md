@@ -62,6 +62,8 @@ output. For a failed extraction it is printed on standard error; with
   [[#text-file]]).
 - An Office document nested too deeply: Its main part nests its XML more than 256 levels deep, which DocDown refuses so
   the process cannot crash. Save it again from its application, or print it to PDF.
+- An Office document with a DTD: It contains a DTD (a document type declaration), which DocDown refuses for
+  safety; no option turns this off. Save it again from its application, or print it to PDF.
 - A legacy format: .doc, .xls, .ppt, and .vsd must be saved as .docx, .xlsx, .pptx, or .vsdx first, or printed to PDF
   (example: [[#legacy-format]]).
 - The scratch folder was refused: It holds files that an earlier extraction did not write. Use a new folder (example:

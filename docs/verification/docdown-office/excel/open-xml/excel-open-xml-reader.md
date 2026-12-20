@@ -235,3 +235,11 @@ readable sheet's cell, no cells on the deep sheet, and exactly one package note 
 that a workbook part nested 301 levels deep raises `InvalidDataException` naming the workbook's main part. The
 reader reaches the system's `OfficePackageGuard` through `Read`, a dependency documented in the unit design.
 Evidence for `DocDownExcel-OpenXml-ExcelOpenXmlReader-ContainsDeepNesting`.
+
+#### A DTD refusal is explained
+
+**Test**: `ExcelOpenXmlReader_Read_WorkbookWithDtd_ThrowsDtdRefusal`
+
+Proves reading a workbook whose main part opens with a DTD raises `InvalidDataException` whose message says the
+workbook contains a DTD, which DocDown refuses for safety, with the parser's original error kept as the inner
+exception. Evidence for `DocDownExcel-OpenXml-ExcelOpenXmlReader-ExplainsDtdRefusal`.

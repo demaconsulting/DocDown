@@ -669,6 +669,27 @@ public class WordOpenXmlReaderTests
     }
 
     /// <summary>
+    ///     Proves a document carrying a DTD is refused with an <see cref="InvalidDataException"/> that says
+    ///     so, wrapping the parser's own error.
+    /// </summary>
+    [Fact]
+    public void WordOpenXmlReader_Read_DocumentWithDtd_ThrowsDtdRefusal()
+    {
+        // Arrange: a document whose main part opens with a DTD
+        using var stream = new MemoryStream(DocxFixtures.DocumentWithDtd());
+
+        // Act: read it
+        var exception = Assert.Throws<InvalidDataException>(() => new WordOpenXmlReader().Read(stream));
+
+        // Assert: the explanation names the DTD and the safety reason, and the cause is kept
+        Assert.StartsWith(
+            "The document contains a DTD (a document type declaration). DocDown refuses DTDs for safety",
+            exception.Message,
+            StringComparison.Ordinal);
+        Assert.NotNull(exception.InnerException);
+    }
+
+    /// <summary>
     ///     Selects the single image reference from a model's body.
     /// </summary>
     /// <param name="model">The model to inspect.</param>

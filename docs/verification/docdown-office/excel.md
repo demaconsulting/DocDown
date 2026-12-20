@@ -260,3 +260,11 @@ the sheet parts. Evidence for `DocDownExcel-DeepNestingContained`.
 Extracts a two-sheet workbook whose workbook part declares a data-connections relationship to a missing
 `connections.xml` and proves the result is produced with exactly that one note and both sheet parts written.
 Evidence for `DocDownExcel-MissingPartsSkipped`.
+
+### A workbook with a DTD is unreadable with a DTD explanation
+
+**Test**: `DocDownExcel_Extract_WorkbookWithDtd_IsUnreadableWithDtdExplanation`
+
+Extracts a workbook whose main part opens with a document type declaration and proves the result is unreadable,
+with an explanation that says the workbook contains a DTD, which DocDown refuses for safety, and the output layout
+still written. Evidence for `DocDownExcel-DtdRefusalExplained`.

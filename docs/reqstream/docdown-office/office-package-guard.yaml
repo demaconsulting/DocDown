@@ -53,3 +53,17 @@ sections:
             tests:
               - OfficePackageGuard_Prepare_RelationshipToMissingPart_RemovesItAndReturnsNote
               - OfficePackageGuard_Prepare_ExternalRelationship_IsKept
+
+          - id: DocDownOffice-OfficePackageGuard-IdentifiesDtd
+            title: >-
+              OfficePackageGuard shall tell whether any XML entry of a package, including the content
+              types and relationship entries, declares a DTD, without processing it, and shall supply the
+              plain explanation for refusing such a document.
+            justification: |
+              A reader whose parse failed must be able to tell a deliberate DTD refusal from any other
+              fault, so the explanation can say what happened. Finding the DTD must not process it,
+              because processing it is the hazard. Keeping the explanation in one place makes the three
+              readers word it identically.
+            tests:
+              - OfficePackageGuard_ContainsDtd_PartWithDoctype_ReturnsTrue
+              - OfficePackageGuard_ContainsDtd_NoDoctype_ReturnsFalse

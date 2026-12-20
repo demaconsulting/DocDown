@@ -32,6 +32,27 @@ public class ExcelOpenXmlReaderTests
     }
 
     /// <summary>
+    ///     Proves a workbook carrying a DTD is refused with an <see cref="InvalidDataException"/> that says
+    ///     so, wrapping the parser's own error.
+    /// </summary>
+    [Fact]
+    public void ExcelOpenXmlReader_Read_WorkbookWithDtd_ThrowsDtdRefusal()
+    {
+        // Arrange: a workbook whose workbook part opens with a DTD
+        using var stream = new MemoryStream(XlsxFixtures.WorkbookWithDtd());
+
+        // Act: read it
+        var exception = Assert.Throws<InvalidDataException>(() => ExcelOpenXmlReader.Read(stream));
+
+        // Assert: the explanation names the DTD and the safety reason, and the cause is kept
+        Assert.StartsWith(
+            "The workbook contains a DTD (a document type declaration). DocDown refuses DTDs for safety",
+            exception.Message,
+            StringComparison.Ordinal);
+        Assert.NotNull(exception.InnerException);
+    }
+
+    /// <summary>
     ///     Proves a workbook part nested beyond the guard's limit is refused with an
     ///     <see cref="InvalidDataException"/> before the SDK loads it.
     /// </summary>

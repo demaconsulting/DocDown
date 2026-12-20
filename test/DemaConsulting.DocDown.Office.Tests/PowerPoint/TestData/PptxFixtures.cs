@@ -292,6 +292,21 @@ public static class PptxFixtures
         System.IO.Packaging.TargetMode.Internal);
 
     /// <summary>
+    ///     Builds a deck whose presentation part opens with a document type declaration (DTD).
+    /// </summary>
+    /// <returns>The deck bytes.</returns>
+    /// <remarks>
+    ///     The declaration defines one harmless internal entity and nothing references it: the presence
+    ///     of a DTD alone is what DocDown refuses.
+    /// </remarks>
+    public static byte[] DeckWithDtd() => OfficePackageEditor.ReplaceFirstPart(
+        DeckWithNotes(),
+        PresentationContentType,
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+        + "<!DOCTYPE p:presentation [<!ENTITY greeting \"hello\">]>"
+        + $"<p:presentation xmlns:p=\"{PresentationNamespace}\"><p:sldIdLst/></p:presentation>");
+
+    /// <summary>
     ///     Builds a deck whose presentation part nests 301 levels deep.
     /// </summary>
     /// <returns>The deck bytes.</returns>

@@ -50,7 +50,9 @@ used per document. The important state is:
 
 ### Key Methods
 
-- **`WordDocumentModel Read(Stream docx)`** — validates the stream, checks the OLE signature, has
+- **`WordDocumentModel Read(Stream docx)`** — validates the stream, checks the OLE signature, buffers the
+  package, and runs the private `ReadPackage()` on it, explaining a DTD refusal if that fails (see *Error
+  Handling*). `ReadPackage()` has
   `OfficePackageGuard.Prepare()` measure the package (see *OfficePackageGuard*), opens the prepared bytes
   read-only through `WordprocessingDocument.Open()`, rebuilds numbering and footnote
   indices, walks every top-level body element via `AppendBodyElement()`, then builds document
@@ -148,9 +150,13 @@ is malformed; that reference is skipped and the rest of the document is read. A 
 not contain is removed by the guard before the SDK opens the package, so the reference that used it becomes such an
 undeclared id and the guard's note says so. A main document part nested past the guard's limit surfaces as the guard's
 `InvalidDataException`, which explains the refusal; a header, footer, footnotes, or comments part nested past it reaches
-the SDK only as an empty part, so it reads as empty and the guard's note says so. Other faults propagate to Core, which
-renders them as unreadable output. The reader translates only what it can recognize better than the SDK; it never
-swallows adverse conditions and never rewrites the document's content to hide them.
+the SDK only as an empty part, so it reads as empty and the guard's note says so. When reading fails for any reason and
+the guard's `ContainsDtd()` finds a document type declaration in the package, `Read` replaces the failure with an
+`InvalidDataException` carrying the guard's `DtdRefusalMessage()` for the document, keeping the original error as the
+inner exception: the parser refuses DTDs on purpose, but its own message advises enabling DTD processing. The outcome is
+unchanged; only the explanation improves. `OperationCanceledException` is never replaced. Other faults propagate to
+Core, which renders them as unreadable output. The reader translates only what it can recognize better than the SDK; it
+never swallows adverse conditions and never rewrites the document's content to hide them.
 
 ### Dependencies
 

@@ -60,17 +60,15 @@ Charts and other graphic-frame content are not read as text.
 
 ### Key Methods
 
-- **`PowerPointDeckModel Read(Stream stream)`** — has `OfficePackageGuard.Prepare()` measure the package (see
-  *OfficePackageGuard*), because the SDK loads a part by recursion and a part nested past the guard's 256-level
-  limit would overflow the stack, which cannot be caught; opens the prepared bytes read-only, walks the
-  presentation's `SlideIdList` to order the slide parts by presentation order and assign 1-based
-  ordinals, resolves the embedded images through `PowerPointOpenXmlImageReader`, loads the
-  presentation's comment-author list, reads each slide, counts the modern comments each slide
-  carries, and
-  maps the OPC core properties to deck metadata, carrying the guard's notes as the model's `PackageNotes`.
-  Precondition: `stream` is non-null, readable, and
-  seekable. Throws `PowerPointExtractionException` when the package cannot be opened or carries no
-  presentation part.
+- **`PowerPointDeckModel Read(Stream stream)`** — buffers the package and runs the private `ReadPackage` on it,
+  explaining a DTD refusal if that fails (see *Error Handling*). `ReadPackage` has `OfficePackageGuard.Prepare()`
+  measure the package (see *OfficePackageGuard*), because the SDK loads a part by recursion and a part nested past the
+  guard's 256-level limit would overflow the stack, which cannot be caught; opens the prepared bytes read-only, walks
+  the presentation's `SlideIdList` to order the slide parts by presentation order and assign 1-based ordinals, resolves
+  the embedded images through `PowerPointOpenXmlImageReader`, loads the presentation's comment-author list, reads each
+  slide, counts the modern comments each slide carries, and maps the OPC core properties to deck metadata, carrying the
+  guard's notes as the model's `PackageNotes`. Precondition: `stream` is non-null, readable, and seekable. Throws
+  `PowerPointExtractionException` when the package cannot be opened or carries no presentation part.
 - **`ReadSlide`** (private) — reads one slide: the title from the first title placeholder, the text of every
   other shape, table, group shape, and SmartArt diagram as body lines (through `CollectShapeText`), the
   speaker notes, and the reviewer comments; returns the slide model with its ordinal and image references.
@@ -107,9 +105,13 @@ the other slides are still read. A presentation part nested past the guard's lim
 `InvalidDataException`, which explains the refusal; a slide or other part nested past it reaches the SDK only as an
 empty part, so a slide reads as a slide with no title or text, keeping its place, and the guard's note says so. A
 relationship to a part the package does not contain is removed by the guard before the SDK opens the package, so the
-item that used it is skipped like an undeclared id, and the guard's note says so. Every other fault propagates to Core.
-`ArgumentNullException` guards a null stream. The reader never truncates or reorders content: a run-split line is
-rejoined, but nothing is dropped except genuinely blank paragraphs and notes-slide furniture.
+item that used it is skipped like an undeclared id, and the guard's note says so. When reading fails for any reason and
+the guard's `ContainsDtd()` finds a document type declaration in the package, `Read` replaces the failure with an
+`InvalidDataException` carrying the guard's `DtdRefusalMessage()` for the presentation, keeping the original error as
+the inner exception: the parser refuses DTDs on purpose, but its own message advises enabling DTD processing. The
+outcome is unchanged; only the explanation improves. `OperationCanceledException` is never replaced. Every other fault
+propagates to Core. `ArgumentNullException` guards a null stream. The reader never truncates or reorders content: a
+run-split line is rejoined, but nothing is dropped except genuinely blank paragraphs and notes-slide furniture.
 
 ### Dependencies
 

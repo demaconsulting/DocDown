@@ -334,3 +334,11 @@ part and the 256-level limit, and that a document whose one header nests that de
 no Document Control section, and exactly one package note naming one header part. The reader reaches the
 system's `OfficePackageGuard` through `Read()`, a dependency documented in the unit design. Evidence for
 `DocDownWord-OpenXml-WordOpenXmlReader-ContainsDeepNesting`.
+
+#### A DTD refusal is explained
+
+**Test**: `WordOpenXmlReader_Read_DocumentWithDtd_ThrowsDtdRefusal`
+
+Proves reading a document whose main part opens with a DTD raises `InvalidDataException` whose message says the
+document contains a DTD, which DocDown refuses for safety, with the parser's original error kept as the inner
+exception. Evidence for `DocDownWord-OpenXml-WordOpenXmlReader-ExplainsDtdRefusal`.

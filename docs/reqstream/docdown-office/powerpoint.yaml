@@ -336,3 +336,16 @@ sections:
           - DocDownPowerPoint-Markdown-PowerPointContentEmitter-ReportsPackageNotes
         tests:
           - DocDownPowerPoint_Extract_RelationshipToMissingPart_ReadsDeckWithNote
+
+      - id: DocDownPowerPoint-DtdRefusalExplained
+        title: >-
+          The subsystem shall report a deck that carries a DTD as unreadable, with an explanation that
+          says it contains a DTD, which DocDown refuses for safety.
+        tags: [system]
+        justification: |
+          Refusing DTDs is deliberate protection against entities that read other files or expand without
+          limit, so the explanation must give that reason rather than the parser's advice to enable them.
+        children:
+          - DocDownPowerPoint-OpenXml-PowerPointOpenXmlReader-ExplainsDtdRefusal
+        tests:
+          - DocDownPowerPoint_Extract_DeckWithDtd_IsUnreadableWithDtdExplanation

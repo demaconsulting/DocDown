@@ -201,3 +201,17 @@ sections:
                 tests:
                   - ExcelOpenXmlReader_Read_DeeplyNestedWorksheet_ReadsSheetEmptyAndCarriesPackageNote
                   - ExcelOpenXmlReader_Read_DeeplyNestedWorkbookPart_ThrowsInvalidDataException
+
+              - id: DocDownExcel-OpenXml-ExcelOpenXmlReader-ExplainsDtdRefusal
+                title: >-
+                  ExcelOpenXmlReader shall, when reading a workbook fails and the package carries a DTD, raise
+                  an error whose message says the workbook contains a DTD, which DocDown refuses for
+                  safety, keeping the original error as its cause.
+                justification: |
+                  The parser refuses DTDs on purpose but explains its refusal as a setting to change.
+                  The reader is where that error surfaces, so it is where the message is replaced with
+                  the real reason; keeping the original error preserves the diagnosis.
+                children:
+                  - DocDownOffice-OfficePackageGuard-IdentifiesDtd
+                tests:
+                  - ExcelOpenXmlReader_Read_WorkbookWithDtd_ThrowsDtdRefusal

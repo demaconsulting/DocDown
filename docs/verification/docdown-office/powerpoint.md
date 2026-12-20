@@ -232,3 +232,11 @@ Evidence for `DocDownPowerPoint-DeepNestingContained`.
 Extracts a two-slide deck whose presentation part declares an image relationship to a missing part and proves
 the result is produced with exactly that one note and the text of both slides in `content.md`. Evidence for
 `DocDownPowerPoint-MissingPartsSkipped`.
+
+### A presentation with a DTD is unreadable with a DTD explanation
+
+**Test**: `DocDownPowerPoint_Extract_DeckWithDtd_IsUnreadableWithDtdExplanation`
+
+Extracts a presentation whose main part opens with a document type declaration and proves the result is unreadable,
+with an explanation that says the presentation contains a DTD, which DocDown refuses for safety, and the output layout
+still written. Evidence for `DocDownPowerPoint-DtdRefusalExplained`.

@@ -64,6 +64,8 @@ in the *OfficePackageGuard Verification Design*.
   and the rest of the document is produced.
 - A Word, Excel, or PowerPoint document that declares a relationship to a missing part is produced with one note
   counting the skipped relationship.
+- A Word, Excel, or PowerPoint document that carries a DTD is unreadable with an explanation that says it contains
+  a DTD, which DocDown refuses for safety.
 
 ## Test Scenarios
 
@@ -122,3 +124,12 @@ Extracts a document, a workbook, and a deck whose main part declares a relations
 not contain, the shape of a damaged real-world workbook that names a missing `connections.xml`, and proves each
 is produced with the one note counting the skipped relationship, and with its ordinary content present in the
 output. Evidence for `DocDownOffice-MissingPartRelationshipsSkipped`.
+
+### A document with a DTD is unreadable with a DTD explanation in every format
+
+**Test**: `OfficeContainment_DocumentWithDtd_IsUnreadableWithDtdExplanation`
+
+Extracts a document, a workbook, and a deck whose main part opens with a document type declaration and proves
+each is unreadable with an explanation that says it contains a DTD, which DocDown refuses for safety, and that
+the parser's advice naming its `DtdProcessing` setting does not appear. Evidence for
+`DocDownOffice-DtdRefusalExplained`.

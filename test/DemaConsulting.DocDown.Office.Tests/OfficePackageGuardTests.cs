@@ -163,6 +163,43 @@ public class OfficePackageGuardTests
     }
 
     /// <summary>
+    ///     Proves a package with a document type declaration in one of its parts is identified as
+    ///     carrying a DTD.
+    /// </summary>
+    [Fact]
+    public void OfficePackageGuard_ContainsDtd_PartWithDoctype_ReturnsTrue()
+    {
+        // Arrange: a document whose main part opens with a DTD
+        var package = DocxFixtures.DocumentWithDtd();
+
+        // Act: look for a DTD
+        var found = OfficePackageGuard.ContainsDtd(package);
+
+        // Assert: it is found
+        Assert.True(found);
+    }
+
+    /// <summary>
+    ///     Proves an ordinary package, and bytes that are not a package, are not identified as carrying
+    ///     a DTD, so another fault is never mislabeled as a DTD refusal.
+    /// </summary>
+    [Fact]
+    public void OfficePackageGuard_ContainsDtd_NoDoctype_ReturnsFalse()
+    {
+        // Arrange: an ordinary document and bytes that are not a package
+        var ordinary = DocxFixtures.CleanDocument();
+        var notPackage = "This is not a package."u8.ToArray();
+
+        // Act: look for a DTD in each
+        var foundInOrdinary = OfficePackageGuard.ContainsDtd(ordinary);
+        var foundInNotPackage = OfficePackageGuard.ContainsDtd(notPackage);
+
+        // Assert: none is found
+        Assert.False(foundInOrdinary);
+        Assert.False(foundInNotPackage);
+    }
+
+    /// <summary>
     ///     Lists the targets of the relationships the main part of a document package declares.
     /// </summary>
     /// <param name="package">The package bytes.</param>

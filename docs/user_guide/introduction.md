@@ -360,6 +360,11 @@ says what it refused and why:
   part that was never written, such as a data connection or an image. DocDown skips that one item and reads the
   rest, with a note such as "1 relationship in the package points to a part that is missing, so that item was
   skipped."
+- **A DTD (document type declaration).** A DTD can define entities that make a reader open other files or expand
+  text without limit, so DocDown refuses every Word, Excel, or PowerPoint document that carries one, on purpose,
+  for safety. The outcome is `Unreadable` and the explanation says that the document contains a DTD, which DocDown
+  refuses for safety. No option turns this off. Ordinary Office files never carry a DTD; one that does was usually
+  made by another tool or edited by hand, so save it again from its application, or print it to PDF.
 
 ## Installing the packages
 

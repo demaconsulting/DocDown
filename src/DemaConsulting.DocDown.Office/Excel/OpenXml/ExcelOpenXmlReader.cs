@@ -29,21 +29,49 @@ internal static class ExcelOpenXmlReader
     /// <exception cref="ExcelExtractionException">Thrown when the package cannot be opened or carries no workbook part.</exception>
     /// <exception cref="InvalidDataException">
     ///     Thrown when the workbook part nests its XML beyond <see cref="OfficePackageGuard.MaxElementDepth"/>,
-    ///     which the Open XML SDK cannot load without exhausting the stack.
+    ///     which the Open XML SDK cannot load without exhausting the stack, or when reading fails and the
+    ///     package carries a DTD, which DocDown refuses for safety; the message then says so and the
+    ///     original error is the inner exception.
     /// </exception>
     /// <remarks>
     ///     Read-only over the stream. Before the SDK sees the package, <see cref="OfficePackageGuard"/>
-    ///     measures it: a too-deep secondary part (a worksheet, for example) is read as empty and
-    ///     reported through <see cref="ExcelWorkbookModel.PackageNotes"/>. Any Open XML fault is wrapped
-    ///     so Core sees a structured failure.
+    ///     measures it: a too-deep secondary part (a worksheet, for example) is read as empty and a
+    ///     relationship to a missing part is removed, each reported through
+    ///     <see cref="ExcelWorkbookModel.PackageNotes"/>. Any Open XML fault is wrapped so Core sees a
+    ///     structured failure.
     /// </remarks>
     public static ExcelWorkbookModel Read(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
 
+        var bytes = OfficePackageGuard.ReadAllBytes(stream);
+        try
+        {
+            return ReadPackage(bytes);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException && OfficePackageGuard.ContainsDtd(bytes))
+        {
+            // The parser refuses DTDs on purpose, but its message advises enabling them; say why instead
+            throw new InvalidDataException(OfficePackageGuard.DtdRefusalMessage("workbook"), exception);
+        }
+    }
+
+    /// <summary>
+    ///     Reads the buffered workbook bytes into the model.
+    /// </summary>
+    /// <param name="bytes">The whole workbook package.</param>
+    /// <returns>The workbook model with its worksheets and cells in document order.</returns>
+    /// <exception cref="ExcelExtractionException">Thrown when the package cannot be opened or carries no workbook part.</exception>
+    /// <exception cref="InvalidDataException">Thrown when the workbook part nests too deeply to read safely.</exception>
+    /// <remarks>
+    ///     The body of <see cref="Read"/>, separated so that <see cref="Read"/> can explain a DTD refusal
+    ///     for any failure here. Read-only.
+    /// </remarks>
+    private static ExcelWorkbookModel ReadPackage(byte[] bytes)
+    {
         // Measure the package before the SDK builds any DOM: a part nested too deeply would overflow
         // the stack inside the SDK's recursive loader, which no catch can contain
-        var prepared = OfficePackageGuard.Prepare(OfficePackageGuard.ReadAllBytes(stream), "workbook");
+        var prepared = OfficePackageGuard.Prepare(bytes, "workbook");
         using var packageStream = prepared.OpenRead();
 
         SpreadsheetDocument document;

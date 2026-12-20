@@ -125,6 +125,40 @@ public class OfficeContainmentTests
     }
 
     /// <summary>
+    ///     Proves a document, workbook, or presentation carrying a document type declaration is reported
+    ///     as unreadable with an explanation that says it contains a DTD, which DocDown refuses for
+    ///     safety, rather than the parser's advice on how to enable DTDs.
+    /// </summary>
+    /// <param name="name">The input file name, whose extension selects the format.</param>
+    /// <param name="noun">The noun the explanation uses for the document.</param>
+    [Theory]
+    [InlineData("dtd.docx", "document")]
+    [InlineData("dtd.xlsx", "workbook")]
+    [InlineData("dtd.pptx", "presentation")]
+    public async Task OfficeContainment_DocumentWithDtd_IsUnreadableWithDtdExplanation(string name, string noun)
+    {
+        // Arrange / Act: extract a package whose main part opens with a DTD
+        using var temp = new TempScratch();
+        var bytes = Path.GetExtension(name) switch
+        {
+            ".docx" => DocxFixtures.DocumentWithDtd(),
+            ".xlsx" => XlsxFixtures.WorkbookWithDtd(),
+            _ => PptxFixtures.DeckWithDtd()
+        };
+        var (scratch, result) = await ExtractAsync(temp, name, bytes);
+
+        // Assert: unreadable, explained as a DTD refusal, never as a setting to change
+        Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
+        Assert.NotNull(result.Failure);
+        Assert.Contains(
+            $"The {noun} contains a DTD (a document type declaration). DocDown refuses DTDs for safety",
+            result.Failure.Explanation,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("DtdProcessing", result.Failure.Explanation, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Extracts a fixture through an engine carrying every Office backend.
     /// </summary>
     /// <param name="temp">The temporary folder that holds the input and the output.</param>

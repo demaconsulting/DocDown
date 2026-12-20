@@ -271,6 +271,25 @@ public class DocDownPowerPointTests
     }
 
     /// <summary>
+    ///     Proves a deck carrying a DTD is reported as unreadable with an explanation that says it
+    ///     contains a DTD, which DocDown refuses for safety.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPowerPoint_Extract_DeckWithDtd_IsUnreadableWithDtdExplanation()
+    {
+        // Arrange / Act: extract a deck whose presentation part opens with a DTD
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(temp, "dtd.pptx", PptxFixtures.DeckWithDtd(), new ExtractionOptions());
+
+        // Assert: unreadable, explained as a DTD refusal, and the layout still written
+        Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
+        Assert.NotNull(result.Failure);
+        Assert.Contains("The presentation contains a DTD", result.Failure.Explanation, StringComparison.Ordinal);
+        Assert.Contains("DocDown refuses DTDs for safety", result.Failure.Explanation, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Extracts a fixture through the full PowerPoint subsystem and returns the folder and result.
     /// </summary>
     private static async Task<(string Folder, ExtractionResult Result)> ExtractAsync(

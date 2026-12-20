@@ -175,3 +175,11 @@ second with no title or text, and exactly one package note naming one slide part
 nested 301 levels deep raises `InvalidDataException` naming the presentation's main part. The reader reaches the
 system's `OfficePackageGuard` through `Read`, a dependency documented in the unit design. Evidence for
 `DocDownPowerPoint-OpenXml-PowerPointOpenXmlReader-ContainsDeepNesting`.
+
+#### A DTD refusal is explained
+
+**Test**: `PowerPointOpenXmlReader_Read_DeckWithDtd_ThrowsDtdRefusal`
+
+Proves reading a presentation whose main part opens with a DTD raises `InvalidDataException` whose message says the
+presentation contains a DTD, which DocDown refuses for safety, with the parser's original error kept as the inner
+exception. Evidence for `DocDownPowerPoint-OpenXml-PowerPointOpenXmlReader-ExplainsDtdRefusal`.

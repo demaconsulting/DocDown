@@ -14,10 +14,12 @@ exhausts the thread's stack. A stack overflow cannot be caught in .NET: it ends 
 every other extraction the host was running. The only defense is to measure the nesting before the SDK
 loads the part and to refuse what is too deep.
 
-The SDK also fails the whole relationship map of a part on first access when one of the part's relationships
-names a part the package does not contain, so one dangling item in a damaged file costs the whole document. The
-guard removes such relationships in the same pass. The three SDK-based readers share this unit so that they make
-the same decisions in one place.
+The SDK also fails the whole relationship map of a part on first access when one of the part's relationships names a
+part the package does not contain, so one dangling item in a damaged file costs the whole document. The guard removes
+such relationships in the same pass. Finally, when a reader's parse has already failed, the guard tells it whether a
+document type declaration (DTD) is the reason, so the reader can explain DocDown's deliberate DTD refusal rather than
+pass on the parser's advice to enable DTD processing. The three SDK-based readers share this unit so that they make the
+same decisions in one place.
 
 ### Data Model
 
@@ -74,6 +76,15 @@ the same decisions in one place.
      relationships, for example "1 relationship in the package points to a part that is missing, so that item
      was skipped." It names neither the parts nor the relationship types. Once a relationship is gone, any
      reference to its id is undeclared, which every reader already skips.
+- **`static bool ContainsDtd(byte[] package)`** — reads the Zip container directly, so `[Content_Types].xml`
+  and the relationship entries are covered as well as the parts, and inspects every `.xml` and `.rels` entry up
+  to its root element: first with DTDs prohibited and, only when that fails, again with the DTD skipped unparsed
+  and no resolver. A DTD is present exactly when the second read reaches the root and the first did not, so no DTD
+  is ever processed. Bytes that are not a readable Zip container carry no identifiable DTD. A reader calls it only
+  after reading has failed, so ordinary documents pay nothing for it.
+- **`static string DtdRefusalMessage(string documentNoun)`** — the one explanation every reader uses: "The {noun}
+  contains a DTD (a document type declaration). DocDown refuses DTDs for safety, because they can define
+  entities that read other files or expand without limit, so it does not read this {noun}." It names no part.
 - **`static bool ExceedsDepthLimit(Stream xml, out XmlQualifiedRoot? root)`** — streams one part through an
   `XmlReader`, which keeps only the current element path, and returns at the first element deeper than the
   limit, so measuring can neither recurse nor read the rest of a deep part. Its reader skips a document type
@@ -102,6 +113,8 @@ and the input array is never modified.
   same order and fails at the same point, before it could reach any nesting the measurement did not see.
 - **A main-part relationship whose target is not a part name** — no main part is assumed, so a too-deep part is
   emptied rather than refused; either way it never reaches the SDK.
+- **DTD detection over a damaged container** — any fault while reading the container or an entry means no DTD
+  is identified, so the reader's original error stands unchanged.
 - Null or blank arguments are rejected with `ArgumentNullException` or `ArgumentException`.
 
 ### Dependencies
@@ -109,13 +122,16 @@ and the input array is never modified.
 - **System.IO.Packaging** (OTS) — `Package.Open` read-only to list and stream the parts, and read-write on a copy to
   replace a part's content and delete a relationship; `GetRelationships` and `PartExists` to find a relationship whose
   target part is missing; `PackUriHelper` to resolve and compare part names. See the *System.IO.Packaging* OTS design.
-- **System.Xml** (.NET runtime) — `XmlReader` to measure a part without building a tree, and `XmlWriter` to write
-  an empty root element.
+- **System.Xml** (.NET runtime) — `XmlReader` to measure a part without building a tree and to look for a DTD
+  without processing it, and `XmlWriter` to write an empty root element.
+- **System.IO.Compression** (.NET runtime) — `ZipArchive` to read every entry of the container, including the
+  content types and relationship entries, when looking for a DTD.
 
 ### Callers
 
-`WordOpenXmlReader.Read()`, `ExcelOpenXmlReader.Read()`, and `PowerPointOpenXmlReader.Read()` call
-`ReadAllBytes()` and `Prepare()` right after their own pre-checks, open the SDK on `PreparedPackage.OpenRead()`,
-and carry `PreparedPackage.Notes` on their models as `PackageNotes`, which the matching content emitter reports
-as extraction notes. The Visio backend does not call it: it parses with LINQ to XML, which reads iteratively and
-does not exhaust the stack on deep nesting (see *VisioPackageReader*).
+`WordOpenXmlReader.Read()`, `ExcelOpenXmlReader.Read()`, and `PowerPointOpenXmlReader.Read()` call `ReadAllBytes()` and
+`Prepare()` right after their own pre-checks, call `ContainsDtd()` and `DtdRefusalMessage()` only when reading has
+failed, open the SDK on `PreparedPackage.OpenRead()`, and carry `PreparedPackage.Notes` on their models as
+`PackageNotes`, which the matching content emitter reports as extraction notes. The Visio backend does not call it: it
+parses with LINQ to XML, which reads iteratively and does not exhaust the stack on deep nesting (see
+*VisioPackageReader*).

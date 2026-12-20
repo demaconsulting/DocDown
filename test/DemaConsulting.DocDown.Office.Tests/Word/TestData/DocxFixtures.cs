@@ -1340,6 +1340,22 @@ public static partial class DocxFixtures
         System.IO.Packaging.TargetMode.Internal);
 
     /// <summary>
+    ///     Builds a document whose main part opens with a document type declaration (DTD).
+    /// </summary>
+    /// <returns>The document bytes.</returns>
+    /// <remarks>
+    ///     The declaration defines one harmless internal entity and nothing references it: the presence
+    ///     of a DTD alone is what DocDown refuses. Invented text only.
+    /// </remarks>
+    public static byte[] DocumentWithDtd() => OfficePackageEditor.ReplaceFirstPart(
+        CleanDocument(),
+        DocumentContentType,
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+        + "<!DOCTYPE w:document [<!ENTITY greeting \"hello\">]>"
+        + $"<w:document xmlns:w=\"{WordprocessingNamespace}\"><w:body><w:p><w:r><w:t>Body text</w:t></w:r></w:p>"
+        + "</w:body></w:document>");
+
+    /// <summary>
     ///     Builds an ordinary document whose main part declares an external hyperlink relationship.
     /// </summary>
     /// <returns>The document bytes.</returns>

@@ -564,6 +564,25 @@ public partial class DocDownWordTests
     }
 
     /// <summary>
+    ///     Proves a document carrying a DTD is reported as unreadable with an explanation that says it
+    ///     contains a DTD, which DocDown refuses for safety.
+    /// </summary>
+    [Fact]
+    public async Task DocDownWord_Extract_DocumentWithDtd_IsUnreadableWithDtdExplanation()
+    {
+        // Arrange / Act: extract a document whose main part opens with a DTD
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(temp, "dtd.docx", DocxFixtures.DocumentWithDtd());
+
+        // Assert: unreadable, explained as a DTD refusal, and the layout still written
+        Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
+        Assert.NotNull(result.Failure);
+        Assert.Contains("The document contains a DTD", result.Failure.Explanation, StringComparison.Ordinal);
+        Assert.Contains("DocDown refuses DTDs for safety", result.Failure.Explanation, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Extracts a fixture through the full Word subsystem and returns the folder and result.
     /// </summary>
     /// <param name="temp">The owning temporary folder.</param>

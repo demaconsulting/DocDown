@@ -399,3 +399,11 @@ Extracts an ordinary document whose main part declares an image relationship to 
 result is produced with exactly that one note, with the body text and the Document Control section still in
 `content.md`. Without the guard the Open XML SDK fails every relationship of the main part, and the document is
 unreadable. Evidence for `DocDownWord-MissingPartsSkipped`.
+
+### A document with a DTD is unreadable with a DTD explanation
+
+**Test**: `DocDownWord_Extract_DocumentWithDtd_IsUnreadableWithDtdExplanation`
+
+Extracts a document whose main part opens with a document type declaration and proves the result is unreadable,
+with an explanation that says the document contains a DTD, which DocDown refuses for safety, and the output layout
+still written. Evidence for `DocDownWord-DtdRefusalExplained`.

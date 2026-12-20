@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.IO.Packaging;
 using System.Text;
 using System.Xml;
@@ -33,6 +34,11 @@ namespace DemaConsulting.DocDown.Office;
 ///         relationship on first access, so one dangling item in a damaged file would otherwise cost
 ///         the whole document; once it is removed, the item is simply absent and is skipped like any
 ///         undeclared reference, and one note reports how many relationships were removed.
+///     </para>
+///     <para>
+///         Finally, when reading has already failed, <see cref="ContainsDtd"/> tells a reader whether a
+///         document type declaration is the reason, so the reader can explain DocDown's deliberate DTD
+///         refusal instead of passing on the parser's advice to enable DTD processing.
 ///     </para>
 ///     <para>
 ///         A package that needs no change is returned byte-for-byte, so ordinary documents read
@@ -217,6 +223,117 @@ internal static class OfficePackageGuard
         }
 
         return new PreparedPackage(rewritten, notes);
+    }
+
+    /// <summary>
+    ///     Decides whether any XML entry of a package carries a document type declaration (DTD).
+    /// </summary>
+    /// <param name="package">The package bytes. Must not be null.</param>
+    /// <returns>
+    ///     <see langword="true"/> when at least one <c>.xml</c> or <c>.rels</c> entry of the Zip
+    ///     container declares a DTD before its root element; <see langword="false"/> otherwise,
+    ///     including when the bytes are not a readable Zip container.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="package"/> is <see langword="null"/>.</exception>
+    /// <remarks>
+    ///     <para>
+    ///         DocDown refuses every DTD, because a DTD can define entities that read other files or
+    ///         expand without limit; the Open XML SDK and <c>System.IO.Packaging</c> enforce that by
+    ///         prohibiting DTDs while parsing. Their error, though, explains how to enable DTD
+    ///         processing, which misleads a reader. A reader calls this only once reading has already
+    ///         failed, to tell whether a DTD is the reason, so the explanation can say so plainly. It
+    ///         changes no outcome: a document with a DTD was unreadable before and still is.
+    ///     </para>
+    ///     <para>
+    ///         The Zip container is read directly, so <c>[Content_Types].xml</c> and the relationship
+    ///         entries are covered as well as the parts. Each entry is read only up to its root element:
+    ///         first with DTDs prohibited, and, only when that fails, again with the DTD skipped
+    ///         unparsed. A DTD is present exactly when the second read reaches the root and the first
+    ///         did not; no DTD is ever processed. Pure apart from allocation; thread-safe.
+    ///     </para>
+    /// </remarks>
+    public static bool ContainsDtd(byte[] package)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+
+        try
+        {
+            using var stream = new MemoryStream(package, writable: false);
+            using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+            foreach (var entry in archive.Entries)
+            {
+                if ((entry.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)
+                        || entry.FullName.EndsWith(".rels", StringComparison.OrdinalIgnoreCase))
+                    && EntryDeclaresDtd(entry))
+                {
+                    return true;
+                }
+            }
+        }
+#pragma warning disable CA1031 // A container that cannot be read carries no identifiable DTD; the original fault stands
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return false;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     Composes the explanation for a document refused because it carries a DTD.
+    /// </summary>
+    /// <param name="documentNoun">The plain noun for the document: <c>document</c>, <c>workbook</c>, or <c>presentation</c>.</param>
+    /// <returns>
+    ///     The sentence "The {noun} contains a DTD (a document type declaration). DocDown refuses DTDs for
+    ///     safety, because they can define entities that read other files or expand without limit, so it
+    ///     does not read this {noun}."
+    /// </returns>
+    /// <remarks>Names no part, because part names are text the document controls. Pure.</remarks>
+    public static string DtdRefusalMessage(string documentNoun) =>
+        $"The {documentNoun} contains a DTD (a document type declaration). DocDown refuses DTDs for safety, because "
+        + $"they can define entities that read other files or expand without limit, so it does not read this {documentNoun}.";
+
+    /// <summary>
+    ///     Decides whether one Zip entry declares a DTD before its root element.
+    /// </summary>
+    /// <param name="entry">The entry to inspect.</param>
+    /// <returns><see langword="true"/> when the entry's root is reachable only by skipping a DTD.</returns>
+    /// <remarks>Side effect: decompresses the start of the entry, twice at most.</remarks>
+    private static bool EntryDeclaresDtd(ZipArchiveEntry entry) =>
+        !ReachesRootElement(entry, DtdProcessing.Prohibit) && ReachesRootElement(entry, DtdProcessing.Ignore);
+
+    /// <summary>
+    ///     Reads one Zip entry up to its root element under the given DTD handling.
+    /// </summary>
+    /// <param name="entry">The entry to read.</param>
+    /// <param name="dtdProcessing">Whether a DTD is prohibited or skipped; never parsed.</param>
+    /// <returns>
+    ///     <see langword="true"/> when the root element was reached; <see langword="false"/> when the entry
+    ///     ended first or was not well-formed before it.
+    /// </returns>
+    /// <remarks>No resolver is set, so nothing outside the entry is ever read. Side effect: decompresses the entry's start.</remarks>
+    private static bool ReachesRootElement(ZipArchiveEntry entry, DtdProcessing dtdProcessing)
+    {
+        try
+        {
+            using var stream = entry.Open();
+            using var reader = XmlReader.Create(
+                stream, new XmlReaderSettings { DtdProcessing = dtdProcessing, XmlResolver = null });
+            while (reader.Read())
+            {
+                if (reader.NodeType == XmlNodeType.Element)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+        catch (XmlException)
+        {
+            return false;
+        }
     }
     /// <summary>
     ///     Measures whether an XML stream nests its elements deeper than <see cref="MaxElementDepth"/>.

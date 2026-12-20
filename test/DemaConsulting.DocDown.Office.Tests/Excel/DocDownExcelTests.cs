@@ -214,6 +214,25 @@ public class DocDownExcelTests
     }
 
     /// <summary>
+    ///     Proves a workbook carrying a DTD is reported as unreadable with an explanation that says it
+    ///     contains a DTD, which DocDown refuses for safety.
+    /// </summary>
+    [Fact]
+    public async Task DocDownExcel_Extract_WorkbookWithDtd_IsUnreadableWithDtdExplanation()
+    {
+        // Arrange / Act: extract a workbook whose workbook part opens with a DTD
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(temp, "dtd.xlsx", XlsxFixtures.WorkbookWithDtd(), FixedOptions());
+
+        // Assert: unreadable, explained as a DTD refusal, and the layout still written
+        Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
+        Assert.NotNull(result.Failure);
+        Assert.Contains("The workbook contains a DTD", result.Failure.Explanation, StringComparison.Ordinal);
+        Assert.Contains("DocDown refuses DTDs for safety", result.Failure.Explanation, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Extracts a fixture through the full Excel subsystem and returns the folder and result.
     /// </summary>
     private static async Task<(string Folder, ExtractionResult Result)> ExtractAsync(

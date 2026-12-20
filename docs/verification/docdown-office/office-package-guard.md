@@ -32,9 +32,11 @@ Per IEC 62304 §5.5.2, an `OfficePackageGuard` test run passes when:
 - a secondary part nested 257 levels deep is replaced by its empty root element in a rewritten copy, reported in
   one note by role and not by part name, and the copy needs no further change;
 - a main part nested 257 levels deep raises `InvalidDataException` with an explanation that names the document
-  noun and the limit; and
+  noun and the limit;
 - an internal relationship to a missing part is removed from a rewritten copy and counted in one note that names
-  no part, while an external relationship is left alone.
+  no part, while an external relationship is left alone; and
+- a package with a DTD in one of its parts is identified, while an ordinary package and bytes that are not a
+  package are not.
 
 ### Test Scenarios
 
@@ -92,3 +94,17 @@ copy again reports nothing. Evidence for `DocDownOffice-OfficePackageGuard-Remov
 Proves a document whose main part declares an external hyperlink, whose target is never a part of the package,
 comes back as the same array with no notes. Evidence for
 `DocDownOffice-OfficePackageGuard-RemovesDanglingRelationships`.
+
+#### A document type declaration is identified
+
+**Test**: `OfficePackageGuard_ContainsDtd_PartWithDoctype_ReturnsTrue`
+
+Proves a document whose main part opens with a DTD is identified as carrying one. Evidence for
+`DocDownOffice-OfficePackageGuard-IdentifiesDtd`.
+
+#### An ordinary package or a non-package is not mistaken for a DTD
+
+**Test**: `OfficePackageGuard_ContainsDtd_NoDoctype_ReturnsFalse`
+
+Proves an ordinary document, and bytes that are not a package, are not identified as carrying a DTD, so another
+fault is never relabeled as a DTD refusal. Evidence for `DocDownOffice-OfficePackageGuard-IdentifiesDtd`.

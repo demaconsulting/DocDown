@@ -223,3 +223,17 @@ sections:
                 tests:
                   - PowerPointOpenXmlReader_Read_DeeplyNestedSlide_CarriesPackageNote
                   - PowerPointOpenXmlReader_Read_DeeplyNestedPresentationPart_ThrowsInvalidDataException
+
+              - id: DocDownPowerPoint-OpenXml-PowerPointOpenXmlReader-ExplainsDtdRefusal
+                title: >-
+                  PowerPointOpenXmlReader shall, when reading a deck fails and the package carries a DTD, raise
+                  an error whose message says the deck contains a DTD, which DocDown refuses for
+                  safety, keeping the original error as its cause.
+                justification: |
+                  The parser refuses DTDs on purpose but explains its refusal as a setting to change.
+                  The reader is where that error surfaces, so it is where the message is replaced with
+                  the real reason; keeping the original error preserves the diagnosis.
+                children:
+                  - DocDownOffice-OfficePackageGuard-IdentifiesDtd
+                tests:
+                  - PowerPointOpenXmlReader_Read_DeckWithDtd_ThrowsDtdRefusal

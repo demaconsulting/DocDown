@@ -88,6 +88,10 @@ runtime-identifier agnostic end to end.
   removed by `OfficePackageGuard` before the SDK loads the package, because the SDK would otherwise fail every
   relationship of the part that declares it. The item is skipped and a note gives the count, without naming the
   part.
+- **DTDs stay refused, and the refusal is explained.** The Open XML SDK and the package reader prohibit DTDs,
+  because a DTD can define entities that read other files or expand without limit. When a Word, Excel, or
+  PowerPoint read fails and the package carries a DTD, the reader reports that the document contains a DTD, which
+  DocDown refuses for safety, instead of the parser's advice to enable DTD processing.
 
 ## Data Flow
 

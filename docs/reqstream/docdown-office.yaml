@@ -97,3 +97,22 @@ sections:
           - DocDownPowerPoint-MissingPartsSkipped
         tests:
           - OfficeContainment_RelationshipToMissingPart_IsProducedWithNote
+
+      - id: DocDownOffice-DtdRefusalExplained
+        title: >-
+          The system shall report a Word, Excel, or PowerPoint document that carries a DTD (a document
+          type declaration) as unreadable, with an explanation that says the document contains a DTD,
+          which DocDown refuses for safety.
+        tags: [system, security]
+        justification: |
+          A DTD can define entities that read other files or expand without limit, so refusing every
+          DTD is a deliberate safety decision and the outcome must stay unreadable. The parser's own
+          error, though, advises enabling DTD processing, which tells a user to switch off the very
+          protection that refused the document. The explanation must name the real reason instead.
+        children:
+          - DocDownOffice-OfficePackageGuard-IdentifiesDtd
+          - DocDownWord-DtdRefusalExplained
+          - DocDownExcel-DtdRefusalExplained
+          - DocDownPowerPoint-DtdRefusalExplained
+        tests:
+          - OfficeContainment_DocumentWithDtd_IsUnreadableWithDtdExplanation

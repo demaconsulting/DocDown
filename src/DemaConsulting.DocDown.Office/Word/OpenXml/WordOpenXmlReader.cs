@@ -147,22 +147,50 @@ internal sealed class WordOpenXmlReader
     /// <exception cref="WordExtractionException">Thrown when the stream is a password-protected (OLE compound file) document.</exception>
     /// <exception cref="InvalidDataException">
     ///     Thrown when the main document part nests its XML beyond <see cref="OfficePackageGuard.MaxElementDepth"/>,
-    ///     which the Open XML SDK cannot load without exhausting the stack.
+    ///     which the Open XML SDK cannot load without exhausting the stack, or when reading fails and the
+    ///     package carries a DTD, which DocDown refuses for safety; the message then says so and the
+    ///     parser's error is the inner exception.
     /// </exception>
     /// <remarks>
     ///     Read-only. Before the SDK sees the package, <see cref="OfficePackageGuard"/> measures it: a
-    ///     too-deep secondary part (a header, footer, footnotes, or comments part) is read as empty and
-    ///     reported through <see cref="WordDocumentModel.PackageNotes"/>. Adverse documents other than
-    ///     the detected encrypted and too-deep cases are left to the SDK, which Core wraps.
+    ///     too-deep secondary part (a header, footer, footnotes, or comments part) is read as empty and a
+    ///     relationship to a missing part is removed, each reported through
+    ///     <see cref="WordDocumentModel.PackageNotes"/>. Adverse documents other than the detected
+    ///     encrypted, too-deep, and DTD cases are left to the SDK, which Core wraps.
     /// </remarks>
     public WordDocumentModel Read(Stream docx)
     {
         ArgumentNullException.ThrowIfNull(docx);
         ThrowIfPasswordProtected(docx);
 
+        var bytes = OfficePackageGuard.ReadAllBytes(docx);
+        try
+        {
+            return ReadPackage(bytes);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException && OfficePackageGuard.ContainsDtd(bytes))
+        {
+            // The parser refuses DTDs on purpose, but its message advises enabling them; say why instead
+            throw new InvalidDataException(OfficePackageGuard.DtdRefusalMessage("document"), exception);
+        }
+    }
+
+    /// <summary>
+    ///     Reads the buffered document bytes into the model.
+    /// </summary>
+    /// <param name="bytes">The whole document package.</param>
+    /// <returns>The document model.</returns>
+    /// <exception cref="WordExtractionException">Thrown when the package has no main document part.</exception>
+    /// <exception cref="InvalidDataException">Thrown when the main document part nests too deeply to read safely.</exception>
+    /// <remarks>
+    ///     The body of <see cref="Read"/>, separated so that <see cref="Read"/> can explain a DTD refusal
+    ///     for any failure here. Resets and then fills the per-read state of this instance.
+    /// </remarks>
+    private WordDocumentModel ReadPackage(byte[] bytes)
+    {
         // Measure the package before the SDK builds any DOM: a part nested too deeply would overflow
         // the stack inside the SDK's recursive loader, which no catch can contain
-        var prepared = OfficePackageGuard.Prepare(OfficePackageGuard.ReadAllBytes(docx), "document");
+        var prepared = OfficePackageGuard.Prepare(bytes, "document");
         using var packageStream = prepared.OpenRead();
         using var document = WordprocessingDocument.Open(packageStream, false);
         var mainPart = document.MainDocumentPart

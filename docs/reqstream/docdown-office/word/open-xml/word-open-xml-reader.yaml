@@ -330,3 +330,17 @@ sections:
                 tests:
                   - WordOpenXmlReader_Read_DeeplyNestedBody_ThrowsInvalidDataException
                   - WordOpenXmlReader_Read_DeeplyNestedHeader_ReadsBodyAndCarriesPackageNote
+
+              - id: DocDownWord-OpenXml-WordOpenXmlReader-ExplainsDtdRefusal
+                title: >-
+                  WordOpenXmlReader shall, when reading a document fails and the package carries a DTD, raise
+                  an error whose message says the document contains a DTD, which DocDown refuses for
+                  safety, keeping the original error as its cause.
+                justification: |
+                  The parser refuses DTDs on purpose but explains its refusal as a setting to change.
+                  The reader is where that error surfaces, so it is where the message is replaced with
+                  the real reason; keeping the original error preserves the diagnosis.
+                children:
+                  - DocDownOffice-OfficePackageGuard-IdentifiesDtd
+                tests:
+                  - WordOpenXmlReader_Read_DocumentWithDtd_ThrowsDtdRefusal
