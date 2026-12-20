@@ -32,9 +32,8 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         background, clipped away, in a layer that is off, drawn invisibly, smaller than
 ///         <see cref="MinimumLegibleSize"/>, drawn with a glyph that paints nothing, and so on)
 ///         is left out word by word, and a glyph whose own text is longer than
-///         <see cref="MaxGlyphTextLength"/>, that is squeezed narrower than
-///         <see cref="MinimumLegibleSize"/>, or that is drawn under a soft mask PdfKit cannot
-///         evaluate (<see cref="OmittedUndeterminedReasons"/>) is left out letter by letter; all
+///         <see cref="MaxGlyphTextLength"/>, or that is drawn under a soft mask PdfKit cannot
+///         evaluate (<see cref="OmittedUndeterminedReasons"/>), is left out letter by letter; all
 ///         are counted, by reason, in the content inventory, without ever quoting them.
 ///         The one exception is the invisible OCR text layer of a scanned page, which is that page's
 ///         only text: it is kept only on a page that one image nearly covers and that carries almost
@@ -208,12 +207,12 @@ internal static class PdfTextExtractor
     /// <remarks>
     ///     Body text is 8 points or more and footnotes rarely go below 6, while text a reader sees
     ///     only as a smudge or a hairline is a way to plant content no one reads. PdfKit compares the
-    ///     glyph's height on the page with this size (<see cref="PdfTextExtractionOptions.MinimumVisibleFontSize"/>),
-    ///     and its advance width with a quarter of it, which catches a glyph squeezed to a sliver.
-    ///     The font size along the baseline, which horizontal scaling (<c>Tz</c>) and the text matrix
-    ///     can squeeze without changing the height, is compared with the full size here (see
-    ///     <see cref="PageTextReader"/>), because a quarter of it lets a moderate squeeze through.
-    ///     Text below it is left out and counted under <see cref="PdfHiddenReasons.BelowMinimumSize"/>.
+    ///     smaller of the glyph's two em sizes on the page with this size
+    ///     (<see cref="PdfTextExtractionOptions.MinimumVisibleFontSize"/>): the vertical one, its
+    ///     height, and the horizontal one, which includes horizontal scaling (<c>Tz</c>) and the text
+    ///     matrix, so a glyph squeezed along its baseline to a sliver is caught although it keeps its
+    ///     full height. Text below it is left out and counted under
+    ///     <see cref="PdfHiddenReasons.BelowMinimumSize"/>.
     /// </remarks>
     internal const double MinimumLegibleSize = 3;
 
@@ -1035,16 +1034,9 @@ internal static class PdfTextExtractor
     ///         Other glyphs are left out here, letter by letter, because PdfKit does not
     ///         mark them hidden and they can sit inside an otherwise visible word: a glyph whose text is
     ///         longer than <see cref="MaxGlyphTextLength"/> (a ToUnicode map can give one visible
-    ///         period a whole sentence), counted as text longer than the glyph; and a glyph squeezed
-    ///         along its baseline below <see cref="MinimumLegibleSize"/> (horizontal scaling or a
-    ///         text matrix that leaves its height alone), counted under
-    ///         <see cref="PdfHiddenReasons.BelowMinimumSize"/> as PdfKit counts glyphs too small to
-    ///         read. PdfKit flags a squeezed glyph only when its own advance is below a quarter of
-    ///         the minimum, so twelve-point text at 10 or 20 percent horizontal scaling, 1.2 or 2.4
-    ///         points along its baseline, would otherwise be written in part or in full. A glyph
-    ///         whose visibility PdfKit leaves undetermined for a reason in
-    ///         <see cref="OmittedUndeterminedReasons"/> (a soft mask) is left out the same way and
-    ///         counted under that reason.
+    ///         period a whole sentence), counted as text longer than the glyph; and a glyph whose
+    ///         visibility PdfKit leaves undetermined for a reason in
+    ///         <see cref="OmittedUndeterminedReasons"/> (a soft mask), counted under that reason.
     ///     </para>
     ///     <para>
     ///         Invisible text is kept only on a page that is shaped like a scan with an OCR layer, and
@@ -1146,9 +1138,8 @@ internal static class PdfTextExtractor
         ///         PdfKit has no equivalent for the two remaining cases, so their block is rebuilt here
         ///         from its visible words, line by line, with the same joining, de-hyphenation,
         ///         ligature, and normalization rules: a block holding a glyph this unit leaves out itself
-        ///         (text longer than <see cref="MaxGlyphTextLength"/>, squeezed narrower than
-        ///         <see cref="MinimumLegibleSize"/>, or of undetermined visibility that is left out), and
-        ///         a block of a scanned page that mixes kept OCR
+        ///         (text longer than <see cref="MaxGlyphTextLength"/>, or of undetermined visibility that
+        ///         is left out), and a block of a scanned page that mixes kept OCR
         ///         words with hidden words that are left out. Side effect: tallies.
         ///     </para>
         /// </remarks>
@@ -1317,19 +1308,6 @@ internal static class PdfTextExtractor
         ///         rather than grapheme clusters are counted, because one cluster can carry an unbounded
         ///         run of invisible tag characters.
         ///     </para>
-        ///     <para>
-        ///         A letter is too narrow when its size along the baseline is below
-        ///         <see cref="MinimumLegibleSize"/>. That size is the glyph box's advance (the length
-        ///         of its baseline edge on the page) divided by the glyph's width at font size 1, so it
-        ///         is the font size as horizontal scaling, the text matrix, and the page transformation
-        ///         leave it along the baseline, the same measure PdfKit's size check makes across it; a
-        ///         narrow glyph (an <c>i</c>, a period) is therefore measured by its font size, not by
-        ///         its own width. It is not measured for a glyph PdfKit already found too small or of
-        ///         zero size, for vertical text, or for a glyph whose font states no width. PdfKit's own
-        ///         width rule is weaker: it compares the glyph's advance itself with a quarter of the
-        ///         minimum, so it flags only the narrowest glyphs of a moderately squeezed line, or none
-        ///         of them, and this check stays. Pure.
-        ///     </para>
         /// </remarks>
         public static GlyphOmissions OmissionOf(PdfLetter letter)
         {
@@ -1337,24 +1315,6 @@ internal static class PdfTextExtractor
             if (letter.Text is { Length: > MaxGlyphTextLength } text && text.EnumerateRunes().Count() > MaxGlyphTextLength)
             {
                 omissions |= GlyphOmissions.TextLongerThanGlyph;
-            }
-
-            if ((letter.HiddenReasons & (PdfHiddenReasons.BelowMinimumSize | PdfHiddenReasons.ZeroSize)) != 0
-                || letter.IsVertical)
-            {
-                return omissions;
-            }
-
-            var width = letter.Font.GetWidth(letter.CharacterCode);
-            if (width > 0)
-            {
-                var quad = letter.Quad;
-                var advance = Math.Sqrt(
-                    Math.Pow(quad.BottomRight.X - quad.BottomLeft.X, 2) + Math.Pow(quad.BottomRight.Y - quad.BottomLeft.Y, 2));
-                if (advance / width < MinimumLegibleSize)
-                {
-                    omissions |= GlyphOmissions.TooNarrow;
-                }
             }
 
             return omissions;
@@ -1380,10 +1340,8 @@ internal static class PdfTextExtractor
         /// <remarks>
         ///     Explicit spaces are not counted. Only the reasons that leave text out
         ///     (<see cref="OmittedReasons"/>) are counted, so an undetermined flag that keeps text, such
-        ///     as an unknown backdrop, is never listed as a reason for an omission. A glyph too narrow
-        ///     to read is counted under <see cref="PdfHiddenReasons.BelowMinimumSize"/>, as PdfKit
-        ///     counts one too short to read, and a glyph whose text is too long under its own reason.
-        ///     Side effect: updates the tally.
+        ///     as an unknown backdrop, is never listed as a reason for an omission. A glyph whose text
+        ///     is too long is counted under its own reason. Side effect: updates the tally.
         /// </remarks>
         private void TallyLetters(IEnumerable<PdfLetter> letters)
         {
@@ -1396,11 +1354,6 @@ internal static class PdfTextExtractor
 
                 var omissions = OmissionOf(letter);
                 var reasons = letter.HiddenReasons & OmittedReasons;
-                if ((omissions & GlyphOmissions.TooNarrow) != 0)
-                {
-                    reasons |= PdfHiddenReasons.BelowMinimumSize;
-                }
-
                 HiddenCharacterCount++;
                 foreach (var reason in SingleReasons(reasons))
                 {
@@ -1512,14 +1465,11 @@ internal static class PdfTextExtractor
         /// <summary>The glyph's text is longer than <see cref="MaxGlyphTextLength"/>.</summary>
         TextLongerThanGlyph = 1,
 
-        /// <summary>The glyph is squeezed along its baseline below <see cref="MinimumLegibleSize"/>.</summary>
-        TooNarrow = 2,
-
         /// <summary>
         ///     PdfKit leaves the glyph's visibility undetermined for a reason in
         ///     <see cref="OmittedUndeterminedReasons"/>, so it is not hidden to PdfKit but is left out.
         /// </summary>
-        VisibilityUndetermined = 4
+        VisibilityUndetermined = 2
     }
 
     /// <summary>

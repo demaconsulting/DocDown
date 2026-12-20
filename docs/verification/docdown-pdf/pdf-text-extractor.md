@@ -396,12 +396,12 @@ and `DocDown-OTS-PdfKitLayout-HiddenText`.
 
 **Test**: `PdfTextExtractor_Extract_ModeratelySqueezedText_OmitsItAndCountsIt`
 
-The regression test for the size check along the baseline. A theory over twelve-point capitals
-(`SQUASH ROGUE ORDERS NOW`) squeezed by horizontal scaling to 10 and 20 percent of their width, a font size along the
-baseline of 1.2 and 2.4 points. Each row first confirms that PdfKit alone, with the 3-point minimum, flags the line as
-hidden (it measures the smaller of the vertical and horizontal em sizes, horizontal scaling included), then proves
-`ROGUE` is not written, the visible line is,
-the `hidden characters omitted` detail is only `too small to read: N; page 1`, and no note is recorded. Evidence for
+The regression test for PdfKit's size check along the baseline, which DocDown relies on alone. A theory over
+twelve-point capitals (`SQUASH ROGUE ORDERS NOW`) squeezed by horizontal scaling to 10 and 20 percent of their width, a
+font size along the baseline of 1.2 and 2.4 points. Each row first confirms that PdfKit alone, with the 3-point minimum,
+flags the line as hidden (it measures the smaller of the vertical and horizontal em sizes, horizontal scaling included),
+then proves `ROGUE` is not written, the visible line is, the `hidden characters omitted` detail is only
+`too small to read: N; page 1`, and no note is recorded. Evidence for
 `DocDownPdf-PdfTextExtractor-OmitsTextTooSmallToRead` and `DocDown-OTS-PdfKitCore-GlyphMetrics`.
 
 #### Text hidden in ways PdfKit once missed is left out and counted by reason

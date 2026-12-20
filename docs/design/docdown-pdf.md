@@ -168,11 +168,10 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   is three) is therefore left out of every text built from the page, letter by letter so the rest of its word is
   kept, and counted among the hidden characters as glyph text longer than the glyph.
 - **Readable size only.** Text drawn smaller than 3 points (`MinimumLegibleSize`) is left out and counted as too
-  small to read, measured both across the baseline (PdfKit's minimum visible size) and along it: the glyph box's
-  drawn advance divided by the font's width at size 1, so text squeezed to a hairline by horizontal scaling (`Tz`) or
-  the text matrix, which keeps its full height, is caught too. PdfKit's own width rule flags a glyph only when its
-  advance is below a quarter of the minimum, which lets twelve-point text at 10 or 20 percent horizontal scaling
-  through, so DocDown's along-baseline check stays. Footnotes and fine print are well above the limit.
+  small to read. PdfKit's minimum visible size compares the smaller of the glyph's vertical and horizontal em sizes
+  with it, horizontal scaling (`Tz`) and the text matrix included, so text squeezed along its baseline, which keeps
+  its full height, is caught too, from a squeeze to a hairline to twelve-point text at 10 or 20 percent horizontal
+  scaling. Footnotes and fine print are well above the limit.
 - **Readable contrast only.** Text whose WCAG contrast ratio with its background is below 1.12
   (`MinimumLegibleContrast`) is left out and counted as too faint against the background. On white that is gray
   lighter than about 0.949, which a reader sees at most as a faint tint; 0.94 gray, light watermarks, and 0.60 to 0.70

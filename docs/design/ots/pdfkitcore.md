@@ -30,10 +30,8 @@ typed annotations, a raw-letter text extractor, and a document writer used to ge
   aggregates them into one note per code and describes a damaged document's issues by code, and no DocDown note or
   failure explanation quotes `Message`
 - `PdfHiddenReasons` (its `Definite` mask included), `PdfLetter` (`IsHidden`, `IsVisibilityUndetermined`,
-  `HiddenReasons`, `Text`, `CharacterCode`, `IsVertical`, `Quad`, `PointSize`, and `Font`), `PdfDocumentFont.GetWidth`,
-  `PdfQuadrilateral` (`BottomLeft` and `BottomRight`, whose distance is the glyph's advance as drawn),
-  `PdfTextExtractionOptions` (every member, stated explicitly for the layout analysis, with
-  `HiddenText = PdfHiddenTextHandling.Mark`, `MinimumVisibleFontSize` at DocDown's legible minimum, and
+  `HiddenReasons`, `Text`, and `PointSize`), `PdfTextExtractionOptions` (every member, stated explicitly for the layout
+  analysis, with `HiddenText = PdfHiddenTextHandling.Mark`, `MinimumVisibleFontSize` at DocDown's legible minimum, and
   `MinimumContrast` at DocDown's legible contrast), `PdfTextNormalizer.Normalize` with `PdfUnicodeNormalization.NFC`,
   and `PdfTextStatistics` (`PrivateUseCount` and `UnmappedGlyphCount`)
 - PdfKit's hidden-text detection behind `PdfHiddenReasons`: `SameColorAsBackground` (colors compared in sRGB from
@@ -41,7 +39,8 @@ typed annotations, a raw-letter text extractor, and a document writer used to ge
   stroke never taken as a covering background, while a glyph a stroke crosses does not have its background judged
   and is not flagged), `LowContrast` (WCAG contrast ratio below `MinimumContrast`),
   `GlyphDrawsNothing` (a Type 3 glyph procedure, or an embedded TrueType or CFF glyph, that paints nothing), and
-  `BelowMinimumSize` (height below the minimum, or advance below a quarter of it); each reason is named in plain words
+  `BelowMinimumSize` (the smaller of the vertical and horizontal em sizes, horizontal scaling `Tz` and the text matrix
+  included, below the minimum); each reason is named in plain words
   in the content inventory. `IsHidden` covers the definite reasons only; a letter with only undetermined reasons is
   not hidden and is flagged `IsVisibilityUndetermined` instead: `SoftMasked` (a soft mask is in effect, which PdfKit
   does not evaluate), whose text `PdfTextExtractor` leaves out and counts as possibly hidden by a soft mask, and

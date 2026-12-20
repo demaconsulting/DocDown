@@ -71,13 +71,12 @@ document tally live only for the duration of one call.
   Scalar values rather than grapheme clusters are counted, because a single cluster can carry an unbounded run of
   invisible tag characters.
 - **`MinimumLegibleSize`** (`internal const double`, 3) - the smallest size, in points, at which drawn text is
-  treated as readable, both across the baseline (PdfKit's `MinimumVisibleFontSize`, which compares
-  `PdfLetter.PointSize`) and along it (DocDown's own check, because horizontal scaling and the text matrix can squeeze
-  a glyph to a hairline without changing its point size). Body text is 8 points or more and footnotes rarely go
-  below 6. PdfKit also measures width, but only by comparing the glyph's own advance with a quarter of the minimum
-  (0.75 points): that catches a 1 percent squeeze, yet lets twelve-point capitals at 10 percent horizontal scaling
-  (font size along the baseline 1.2 points) and almost any glyph at 20 percent (2.4 points) through, so DocDown's
-  along-baseline check, which compares the font size along the baseline with the full minimum, stays.
+  treated as readable, both across the baseline and along it. It is PdfKit's `MinimumVisibleFontSize`, which
+  compares the smaller of the glyph's vertical em size (`PdfLetter.PointSize`) and horizontal em size (the font size
+  times the horizontal scaling `Tz`, under the same matrices) with it, so a glyph squeezed to a hairline, or
+  twelve-point capitals at 10 or 20 percent horizontal scaling (1.2 or 2.4 points along the baseline), is marked
+  `BelowMinimumSize` although it keeps its full height. The glyph's advance width does not count, so a condensed
+  font at an ordinary size is kept. Body text is 8 points or more and footnotes rarely go below 6.
 - **`MinimumLegibleContrast`** (`internal const double`, 1.12) - the smallest WCAG 2.x contrast ratio between a
   glyph's color and the color behind it at which text is treated as readable; PdfKit marks text below it
   `LowContrast`, and text the very color of its background `SameColorAsBackground` instead. The ratio runs from 1
@@ -95,8 +94,8 @@ document tally live only for the duration of one call.
   backdrop PdfKit cannot see) is not listed: that is ordinary text on pictures and diagrams, so it is kept, and the flag
   is never counted. **`OmittedReasons`** is `PdfHiddenReasons.Definite` with these reasons added: the reasons whose
   text is left out and counted.
-- **`GlyphOmissions`** (private `[Flags]` enum) - the glyph checks DocDown makes itself: `TextLongerThanGlyph`,
-  `TooNarrow`, and `VisibilityUndetermined`.
+- **`GlyphOmissions`** (private `[Flags]` enum) - the glyph checks DocDown makes itself: `TextLongerThanGlyph` and
+  `VisibilityUndetermined`.
 - **`UnmappedCharacter`** (private `const`, U+FFFD) - the text of a glyph without Unicode text, stated once so the
   layout options and a word rebuilt glyph by glyph write the same character.
 - **`PageTextReader`** (private nested class) - reads one page's visible text, decides once per page whether it keeps
@@ -213,18 +212,11 @@ document tally live only for the duration of one call.
 - **`PageTextReader.OmissionOf`** (private) - the glyph checks PdfKit's hidden-text marking does not settle.
   `VisibilityUndetermined`: PdfKit leaves the letter's visibility undetermined (`IsVisibilityUndetermined`) and one of
   its reasons is in `OmittedUndeterminedReasons`; the letter is counted under that reason ("possibly hidden by a soft
-  mask"). `TextLongerThanGlyph`: the letter's `Text` holds more than `MaxGlyphTextLength` Unicode scalar values.
-  `TooNarrow`: the letter's size along the baseline is below `MinimumLegibleSize`, where that size is the length of the
-  glyph box's baseline edge (`Quad.BottomLeft` to `Quad.BottomRight`, the advance as drawn) divided by
-  `Font.GetWidth(CharacterCode)` (the glyph's width at font size 1). The quotient is the font size as horizontal scaling
-  (`Tz`), the text matrix, and the page transformation leave it along the baseline, the counterpart of PdfKit's
-  `PointSize` across it, so a narrow glyph such as `i` or a period is measured by its font size rather than its own
-  width. It is not measured for a glyph PdfKit already marked `BelowMinimumSize` or `ZeroSize`, for vertical text, or
-  when the font states no width. A narrow glyph is counted under `BelowMinimumSize` ("too small to read"); a glyph with
-  text too long under its own reason, "glyph text longer than the glyph". Character spacing (`Tc`) is not part of the
-  glyph box, so it does not affect the measure. `TooNarrow` is kept although PdfKit now measures width too, because
-  PdfKit's rule (advance below a quarter of the minimum) is not an equivalent guarantee: a regression test proves
-  twelve-point text at 10 and 20 percent horizontal scaling passes PdfKit's check and is left out only by this one.
+  mask"). `TextLongerThanGlyph`: the letter's `Text` holds more than `MaxGlyphTextLength` Unicode scalar values; it
+  is counted under its own reason, "glyph text longer than the glyph". Text squeezed along its baseline needs no check
+  here: PdfKit's minimum visible size measures the horizontal em size, horizontal scaling included, and a regression
+  test proves twelve-point text at 10 and 20 percent horizontal scaling is marked `BelowMinimumSize` by PdfKit and
+  left out as too small to read.
 - **`TextJoiner.JoinParts`** - a soft hyphen at the end of the earlier piece is removed and the pieces touch; a
   hyphen after a letter is removed before a lowercase letter and kept, touching, before any other letter; anything
   else is joined with one space. This is the core of PdfKit's rule, not all of it: PdfKit also weighs the document's

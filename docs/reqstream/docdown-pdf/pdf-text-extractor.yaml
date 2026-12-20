@@ -291,11 +291,11 @@ sections:
             justification: |
               Text drawn at one point, or squeezed by horizontal scaling (Tz) or the text matrix into a
               hairline while keeping its full height, is drawn but cannot be read, so it is a way to
-              plant content no one reads. PdfKit measures the size across the baseline, and flags a
-              squeezed glyph only when its own advance is below a quarter of the minimum, which lets
-              twelve-point text at 10 or 20 percent horizontal scaling through; measuring the font size
-              along the baseline against the full minimum closes the squeeze. Three points stays well
-              below the smallest footnote text, so readable text is kept.
+              plant content no one reads. Measuring the size along the baseline as well as across it,
+              horizontal scaling and the text matrix included, against the full minimum catches
+              twelve-point text squeezed to 10 or 20 percent of its width as well as a squeeze to a
+              hairline. Three points stays well below the smallest footnote text, so readable text is
+              kept.
             children:
               - DocDown-OTS-PdfKitCore-GlyphMetrics
               - DocDown-OTS-PdfKitLayout-HiddenText
