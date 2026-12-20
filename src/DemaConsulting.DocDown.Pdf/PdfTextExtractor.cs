@@ -28,8 +28,10 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         The markdown is the text a reader of the page sees: the text of the glyphs the page
 ///         draws, never a replacement text the PDF supplies for them (<c>/ActualText</c>), which
 ///         is not drawn. Text PdfKit marks as hidden (white on white, also inside a stroked box or
-///         a ruled cell, crossed by a line, under any blend mode, and in any color space PdfKit can
-///         convert, too faint against its background, clipped away, in a layer that is off, drawn
+///         a ruled cell or crossed by a line, made the color of the page by a blend mode — such as
+///         white text under Multiply, while black text under Multiply stays readable and is kept —
+///         and in any color space PdfKit can convert, too faint against its background, clipped
+///         away, in a layer that is off, drawn
 ///         invisibly, smaller than <see cref="MinimumLegibleSize"/>, drawn with a glyph that paints
 ///         nothing, and so on) is left out word by word. A glyph whose own text is longer than
 ///         <see cref="MaxGlyphTextLength"/>, that is drawn under a soft mask or a blend mode PdfKit
