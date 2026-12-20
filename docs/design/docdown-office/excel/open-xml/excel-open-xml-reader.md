@@ -83,8 +83,9 @@ order, because a conversation read out of order misstates who answered whom.
 A package it cannot open (`OpenXmlPackageException`, `FileFormatException`) — an encrypted, malformed, or
 non-spreadsheet file — and a missing workbook part are wrapped in an `ExcelExtractionException` whose
 message names the condition, so Core sees a structured failure rather than a raw SDK error and still
-writes the full layout. Every other fault propagates to Core for the same treatment. A null stream is
-rejected with `ArgumentNullException`.
+writes the full layout. A sheet whose relationship id the workbook does not declare is malformed and reads as
+a sheet with no cells, keeping its name and position. Every other fault propagates to Core for the same
+treatment. A null stream is rejected with `ArgumentNullException`.
 
 ### Dependencies
 
