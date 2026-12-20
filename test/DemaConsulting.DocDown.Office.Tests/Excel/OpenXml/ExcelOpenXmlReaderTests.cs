@@ -278,6 +278,56 @@ public class ExcelOpenXmlReaderTests
     }
 
     /// <summary>
+    ///     Proves a picture whose embed id the drawing does not declare is skipped instead of failing the
+    ///     workbook (a fuzz finding: the dangling <c>r:embed</c> made the whole workbook unreadable).
+    /// </summary>
+    [Fact]
+    public void ExcelOpenXmlReader_Read_UndeclaredImageRelationship_SkipsImage()
+    {
+        // Arrange: the image workbook, edited so the picture names an undeclared relationship id
+        var bytes = Edit(XlsxFixtures.ImageWorkbook(), document =>
+        {
+            var drawing = document.WorkbookPart!.WorksheetParts.Single().DrawingsPart!.WorksheetDrawing!;
+            foreach (var blip in drawing.Descendants<DocumentFormat.OpenXml.Drawing.Blip>())
+            {
+                blip.Embed = "rIdUndeclared";
+            }
+        });
+        using var stream = new MemoryStream(bytes);
+
+        // Act: read the edited workbook
+        var model = ExcelOpenXmlReader.Read(stream);
+
+        // Assert: the sheet is read; the image part, now named by no picture, no longer takes the picture's description
+        Assert.Single(model.Sheets);
+        Assert.All(model.Images, image => Assert.NotEqual("Sales chart", image.Description));
+    }
+
+    /// <summary>
+    ///     Proves a sheet whose relationship id the workbook does not declare reads as an empty sheet
+    ///     instead of failing the workbook (a fuzz finding: the dangling id made the whole workbook
+    ///     unreadable).
+    /// </summary>
+    [Fact]
+    public void ExcelOpenXmlReader_Read_UndeclaredSheetRelationship_ReadsEmptySheet()
+    {
+        // Arrange: the two-sheet workbook, edited so the first sheet names an undeclared relationship id
+        var bytes = Edit(XlsxFixtures.TwoSheetWorkbook(), document =>
+        {
+            var first = document.WorkbookPart!.Workbook!.Sheets!.Elements<DocumentFormat.OpenXml.Spreadsheet.Sheet>().First();
+            first.Id = "rIdUndeclared";
+        });
+        using var stream = new MemoryStream(bytes);
+
+        // Act: read the edited workbook
+        var model = ExcelOpenXmlReader.Read(stream);
+
+        // Assert: both sheets are listed; the first has no cells and the second keeps its cells
+        Assert.Equal(2, model.Sheets.Count);
+        Assert.Empty(model.Sheets[0].Cells);
+        Assert.NotEmpty(model.Sheets[1].Cells);
+    }
+    /// <summary>
     ///     Proves bytes that are not an Open XML package raise <see cref="ExcelExtractionException"/>.
     /// </summary>
     [Fact]
@@ -377,5 +427,23 @@ public class ExcelOpenXmlReaderTests
         Assert.Equal("Quarterly figures", fields["title"]);
         Assert.Equal("2024-03-05T10:30:00Z", fields["created"]);
         Assert.All(model.Metadata.Fields, field => Assert.Equal(MetadataProvenance.OpcCoreProperties, field.Source));
+    }
+
+    /// <summary>
+    ///     Applies an edit to a copy of a workbook and returns the saved bytes.
+    /// </summary>
+    /// <param name="bytes">The workbook bytes.</param>
+    /// <param name="edit">The edit to apply to the opened, editable workbook.</param>
+    /// <returns>The bytes of the edited workbook.</returns>
+    private static byte[] Edit(byte[] bytes, Action<DocumentFormat.OpenXml.Packaging.SpreadsheetDocument> edit)
+    {
+        using var stream = new MemoryStream();
+        stream.Write(bytes);
+        using (var document = DocumentFormat.OpenXml.Packaging.SpreadsheetDocument.Open(stream, true))
+        {
+            edit(document);
+        }
+
+        return stream.ToArray();
     }
 }

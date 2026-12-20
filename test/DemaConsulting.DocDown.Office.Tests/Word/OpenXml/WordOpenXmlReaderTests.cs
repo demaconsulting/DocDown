@@ -54,6 +54,31 @@ public class WordOpenXmlReaderTests
     }
 
     /// <summary>
+    ///     Proves a section that references a header through a relationship id the main part does not
+    ///     declare skips that header and still reads the body (a fuzz finding: the dangling id made the
+    ///     whole document unreadable).
+    /// </summary>
+    [Fact]
+    public void WordOpenXmlReader_Read_UndeclaredHeaderRelationship_SkipsHeaderAndReadsBody()
+    {
+        // Arrange: a document with a header, edited so every header reference names an undeclared id
+        var bytes = Edit(DocxFixtures.EngineeringStyleDocument(), document =>
+        {
+            foreach (var reference in document.MainDocumentPart!.Document!.Descendants<DocumentFormat.OpenXml.Wordprocessing.HeaderReference>())
+            {
+                reference.Id = "rIdUndeclared";
+            }
+        });
+
+        // Act: read the edited document
+        var model = Read(bytes);
+
+        // Assert: the body is read and no header section is produced
+        Assert.NotEmpty(model.Body);
+        Assert.DoesNotContain(model.DocumentControl, control => control.Label == "Header");
+    }
+
+    /// <summary>
     ///     Proves an identical header referenced by two sections is emitted once.
     /// </summary>
     [Fact]
@@ -411,6 +436,24 @@ public class WordOpenXmlReaderTests
     {
         using var stream = new MemoryStream(bytes);
         return new WordOpenXmlReader().Read(stream);
+    }
+
+    /// <summary>
+    ///     Applies an edit to a copy of a document and returns the saved bytes.
+    /// </summary>
+    /// <param name="bytes">The document bytes.</param>
+    /// <param name="edit">The edit to apply to the opened, editable document.</param>
+    /// <returns>The bytes of the edited document.</returns>
+    private static byte[] Edit(byte[] bytes, Action<DocumentFormat.OpenXml.Packaging.WordprocessingDocument> edit)
+    {
+        using var stream = new MemoryStream();
+        stream.Write(bytes);
+        using (var document = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(stream, true))
+        {
+            edit(document);
+        }
+
+        return stream.ToArray();
     }
 
     /// <summary>

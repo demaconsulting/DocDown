@@ -1,0 +1,9 @@
+--input
+memo.docx
+--scratch
+out
+--no-images
+--max-image-dim
+2048
+--max-image-bytes
+1048576

@@ -1604,6 +1604,87 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
+    ///     Proves a word whose every glyph is a redraw of the one before it is composed as one letter,
+    ///     even when PdfKit's text writes every glyph and nothing else of the word is left out.
+    /// </summary>
+    /// <remarks>
+    ///     The regression for issue #68: the word was read as PdfKit gives it whenever DocDown left
+    ///     no glyph of it out, which bypassed the redraw rule. The PdfKit text passed in writes the
+    ///     whole run, so the assertion can only pass when DocDown applies its own redraw decision.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_ComposeWordText_WholeWordRedrawRun_WritesOneLetter()
+    {
+        // Arrange: the glyphs of a Courier run of capital A, each drawn exactly over the one before it
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithWholeWordRedrawRunInRebuiltLine());
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        var letters = WordLetters(layout, letters => letters.Count > 1 && letters.All(letter => letter.Text == "A"));
+        var pdfKitText = new string('A', letters.Count);
+
+        // Act: compose the word with nothing else of it left out
+        var text = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.ComposeWordText(pdfKitText, letters, false);
+
+        // Assert: the run is written as one letter
+        Assert.Equal("A", text);
+    }
+
+    /// <summary>
+    ///     Proves a word with no glyph left out and no redraw is composed as PdfKit gives it.
+    /// </summary>
+    /// <remarks>
+    ///     The control for issue #68: a sentinel stands in for PdfKit's text, so the assertion proves
+    ///     the text is passed through untouched rather than rebuilt from the glyphs.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_ComposeWordText_NoRedrawOrOmission_KeepsPdfKitText()
+    {
+        // Arrange: the glyphs of the lead word the fixture draws at 0 Tc as its own word ("word " before
+        // the redraw run), on the same rebuilt Courier line as the run, so the control differs from the
+        // regression only in having no redraw; the letter check proves the ordinary glyphs were selected
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithWholeWordRedrawRunInRebuiltLine());
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        var letters = WordLetters(
+            layout,
+            letters => string.Concat(letters.Select(letter => letter.Text)) == PdfDetectionFixtures.WholeWordRedrawLead);
+        Assert.Equal(PdfDetectionFixtures.WholeWordRedrawLead.Length, letters.Count);
+        const string Sentinel = "sentinel";
+
+        // Act: compose the word with nothing left out
+        var text = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.ComposeWordText(Sentinel, letters, false);
+
+        // Assert: PdfKit's text is kept as given
+        Assert.Equal(Sentinel, text);
+    }
+
+    /// <summary>
+    ///     Proves a whole-word redraw run in a line DocDown rebuilds word by word is written as one letter.
+    /// </summary>
+    /// <remarks>
+    ///     The regression for issue #68 through the page reader: the overlapped word on the same line
+    ///     makes DocDown rebuild the line, and the run has nothing of its own to leave out. The current
+    ///     PdfKit already collapses such a run in its own word text, so this test passes before and after
+    ///     the fix; it pins the contract that a redraw is written once whatever PdfKit gives.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_WholeWordRedrawRunInRebuiltLine_WritesOneLetter()
+    {
+        // Arrange: a visible line and a Courier line with a whole-word redraw run and an overlapped word
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithWholeWordRedrawRunInRebuiltLine());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the run is written as one letter after its lead word, and the overlapped word is not written
+        Assert.Matches($@"\b{PdfDetectionFixtures.WholeWordRedrawLead} A\b", result.Markdown);
+        Assert.DoesNotContain("AA", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(PdfDetectionFixtures.WholeWordRedrawOverlapped, result.Markdown, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Proves text drawn twice a fraction of a point apart for a bold effect is written once, also
     ///     in a word rebuilt from its kept glyphs, and double letters at normal tracking are kept.
     /// </summary>
@@ -2480,6 +2561,25 @@ public class PdfTextExtractorTests
         Assert.DoesNotContain(PdfBypassFixtures.LayerWord, result.Markdown, StringComparison.Ordinal);
         Assert.Null(Feature(result, "pages with OCR-layer text"));
         Assert.Equal($"drawn invisibly: {count}; page 1", Feature(result, "hidden characters omitted")?.Detail);
+    }
+
+    /// <summary>
+    ///     Finds the glyphs of the first word of a layout that matches a condition on its non-whitespace glyphs.
+    /// </summary>
+    /// <param name="layout">The analyzed document.</param>
+    /// <param name="match">The condition the word's non-whitespace glyphs must meet.</param>
+    /// <returns>The non-whitespace glyphs of the matching word, in drawing order.</returns>
+    /// <remarks>Fails the test when no word matches. Pure.</remarks>
+    private static IReadOnlyList<PdfLetter> WordLetters(PdfLayoutDocument layout, Func<IReadOnlyList<PdfLetter>, bool> match)
+    {
+        var word = layout.Pages
+            .SelectMany(page => page.Blocks)
+            .SelectMany(block => block.Lines)
+            .SelectMany(line => line.Words)
+            .Select(candidate => (IReadOnlyList<PdfLetter>)candidate.Letters.Where(letter => !string.IsNullOrWhiteSpace(letter.Text)).ToList())
+            .FirstOrDefault(match);
+        Assert.NotNull(word);
+        return word;
     }
 
     /// <summary>

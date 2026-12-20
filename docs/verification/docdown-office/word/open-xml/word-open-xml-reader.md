@@ -35,7 +35,8 @@ tables map into structured blocks; when a table's first row is recognized as a h
 spelling Word writes and is not recognized for a value outside the valid spellings; when a header carrying a
 revision and classification builds a
 Document Control section; when a footer carrying only page-number fields is omitted from that
-section and counted on the model; when an identical header shared across sections is emitted once;
+section and counted on the model; when an identical header shared across sections is emitted once; when a
+header reference that names an undeclared relationship id is skipped and the body is still read;
 when tracked changes render as redline markup by default and as the accepted view on request,
 with strike and underline carried only in redline mode; when a deleted paragraph mark merges the
 paragraphs; when a formatting-only change is counted without marking content; when the preview
@@ -90,6 +91,15 @@ count is zero. Evidence for
 
 Proves the Document Control collection carries one entry, and that the found-parts count is at
 least two. Evidence for `DocDownWord-OpenXml-WordOpenXmlReader-DeduplicatesHeaders`.
+
+#### An undeclared header relationship is skipped and the body is read
+
+**Test**: `WordOpenXmlReader_Read_UndeclaredHeaderRelationship_SkipsHeaderAndReadsBody`
+
+Proves that a document whose header references name a relationship id the main part does not declare is read:
+the body has blocks and no `Header` section is produced. A regression test for a fuzz finding, in which the
+dangling id made the whole document unreadable; the fuzz seed `docx/regression-undeclared-header-relationship.seed`
+replays it through the engine.
 
 #### Tracked changes render as redline markup
 

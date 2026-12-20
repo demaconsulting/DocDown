@@ -70,7 +70,8 @@ public class ImageDimensionsTests
     }
 
     /// <summary>
-    ///     Proves a BMP whose stored height is <c>int.MinValue</c> is reported as unknown instead of throwing.
+    ///     Proves a BMP whose stored height is <c>int.MinValue</c> is reported as unknown instead of throwing,
+    ///     with both dimensions zero as documented.
     /// </summary>
     [Fact]
     public void ImageDimensions_TryRead_BmpMinValueHeight_ReturnsFalseWithoutThrowing()
@@ -79,7 +80,31 @@ public class ImageDimensionsTests
 
         Assert.False(ok);
         Assert.Equal(0, height);
-        Assert.Equal(30, width);
+        Assert.Equal(0, width);
+    }
+
+    /// <summary>
+    ///     Proves a BMP with a zero width and a non-zero height is reported as unknown with both dimensions zero,
+    ///     not with the height it read.
+    /// </summary>
+    /// <remarks>
+    ///     The regression for the fuzz finding kept as <c>fuzz/corpus/image-dimensions/regression-bmp-zero-width.seed</c>:
+    ///     the reader returned <see langword="false"/> but left the absolute value of the stored height (2) in the
+    ///     height, against its documented contract of zero for both dimensions on failure.
+    /// </remarks>
+    [Fact]
+    public void ImageDimensions_TryRead_BmpZeroWidth_ReturnsFalseWithZeroSize()
+    {
+        // Arrange: a BMP header with a zero width and a top-down height of two rows
+        var bmp = Bmp(0, -2);
+
+        // Act: read the dimensions
+        var ok = ImageDimensions.TryRead(bmp, out var width, out var height);
+
+        // Assert: the read fails and reports zero for both dimensions, not the height it read
+        Assert.False(ok);
+        Assert.Equal(0, width);
+        Assert.Equal(0, height);
     }
 
     /// <summary>

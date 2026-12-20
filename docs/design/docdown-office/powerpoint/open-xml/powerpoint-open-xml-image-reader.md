@@ -45,8 +45,8 @@ and the per-slide ordered `PowerPointSlideImageRef` occurrences for inline linki
 
 Image bytes are a passthrough — never re-encoded — so the reader introduces no image faults. A part that
 cannot be read propagates its I/O fault to Core through the calling reader. `ArgumentNullException` guards
-the two arguments. A picture that references no resolvable part contributes nothing rather than a
-fabricated entry.
+the two arguments. A picture that references no resolvable part, including one whose `r:embed` id its part does
+not declare, contributes nothing rather than a fabricated entry or an exception.
 
 ### Dependencies
 

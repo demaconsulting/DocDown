@@ -170,3 +170,22 @@ sections:
           - DocDown-OTS-SbomMark-Verify
           - DocDown-OTS-SbomMark-Check
           - DocDown-OTS-SbomMark-Report
+
+      - id: Quality-FuzzTesting
+        title: >-
+          The document and command-line entry points shall be exercised by continuous coverage-guided fuzz testing,
+          and every defect found shall be kept as a regression test.
+        tags: [quality]
+        justification: |
+          DocDown reads documents that it does not control (PDF and Office files of any origin) with its own code
+          and with third-party parsers, and a defect in either can crash or stall the agent pipeline that feeds the
+          output to a model, or write outside the scratch folder. Hand-written tests only cover the inputs that
+          someone thought of. Fuzzing generates inputs guided by the code they reach, repeatedly, against the same
+          entry points that the tool uses, and keeping every input that exposed a defect as a regression test makes
+          sure that the defect cannot return. The evidence is the scheduled fuzz campaign and the replay of the kept
+          inputs in every build.
+          This requirement is satisfied by its children: it is a non-requirement grouping
+          node, and verification evidence is carried by each atomic child requirement's tests.
+        children:
+          - DocDown-OTS-SharpFuzz-Instrumentation
+          - DocDown-OTS-LibFuzzer-CrashDetection

@@ -16,6 +16,7 @@
 #                                             ignores) unless their configuration changed (.yamllint.yaml or
 #                                             the tool manifest; .lintmark.yaml or .editorconfig; project or
 #                                             build files) or more than 200 files changed: then the whole repository
+#                                             (the fuzz harness, outside the solution, is always formatted whole)
 #   pwsh ./fix.ps1 -Check lintmark,format     Only the named fixers, in full; with -Changed, only when their
 #                                             inputs changed, and then limited as above
 #   Add -DryRun to any scope to print which fixers would run without running them.
@@ -317,6 +318,16 @@ if ($run.format) {
 }
 
 # [PROJECT-SPECIFIC] Add additional language-specific auto-formatters here.
+# The fuzz harness is outside the solution, so the dotnet format above never sees it; format it here as a whole
+# (see lint.ps1 for why the TargetFrameworks property is passed).
+if ($run.format) {
+    Write-Host "Fixing: dotnet format (fuzz harness)..."
+    $fuzzProject = 'fuzz/DemaConsulting.DocDown.Fuzz/DemaConsulting.DocDown.Fuzz.csproj'
+    dotnet restore $fuzzProject -p:TargetFrameworks=net10.0 > $null 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        dotnet format $fuzzProject --no-restore 2>$null
+    }
+}
 # Example (C/C++ with clang-format):
 #   Get-ChildItem -Recurse -Include "*.cpp","*.hpp","*.h" |
 #       ForEach-Object { clang-format -i $_.FullName } 2>$null

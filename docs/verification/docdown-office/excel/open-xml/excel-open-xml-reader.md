@@ -22,20 +22,20 @@ of empty cells. Every value, sheet name, and image in the fixtures is synthetic.
 
 ### Acceptance Criteria
 
-Per IEC 62304 §5.5.2, an `ExcelOpenXmlReader` unit test run passes when a long prose cell is preserved
-verbatim at full length; when a numeric cell is read exactly as stored; when a formula cell keeps its
-formula, its value, and its address; when a two-sheet workbook returns its sheets in workbook order with
-their tab names; when an image workbook yields the embedded image and records its sheet association; and
-when an empty sheet yields a sheet with no cells; when inline-string cells resolve to their full text,
-including rich-text runs; when error and date-serial cells are read as stored; when the package's core
-properties are mapped into the model's metadata; when bytes that are not a package, a null stream, and a
-package with no workbook part are each rejected; when a legacy-only comment is read with its author, a
-threaded-only comment is read with its person resolved, a cell carrying both grammars keeps only the
-threaded comment, a multi-reply thread keeps every reply in order, a threaded-only cell is appended
-after the legacy-ordered cells, comments stay with their owning sheet, and a workbook with no comment parts
-yields no comments, and a comment whose legacy author index or threaded person identifier names nobody is
-reported with no author and its text intact. Any truncated value, reformatted number, dropped formula,
-lost sheet name, lost image association, or lost, duplicated, or misattributed comment is a failure.
+Per IEC 62304 §5.5.2, an `ExcelOpenXmlReader` unit test run passes when a long prose cell is preserved verbatim at full
+length; when a numeric cell is read exactly as stored; when a formula cell keeps its formula, its value, and its
+address; when a two-sheet workbook returns its sheets in workbook order with their tab names; when an image workbook
+yields the embedded image and records its sheet association; and when an empty sheet yields a sheet with no cells; when
+a sheet or a picture that names a relationship id the workbook or drawing does not declare is skipped (the sheet kept,
+empty) and the rest of the workbook is read; when inline-string cells resolve to their full text, including rich-text
+runs; when error and date-serial cells are read as stored; when the package's core properties are mapped into the
+model's metadata; when bytes that are not a package, a null stream, and a package with no workbook part are each
+rejected; when a legacy-only comment is read with its author, a threaded-only comment is read with its person resolved,
+a cell carrying both grammars keeps only the threaded comment, a multi-reply thread keeps every reply in order, a
+threaded-only cell is appended after the legacy-ordered cells, comments stay with their owning sheet, and a workbook
+with no comment parts yields no comments, and a comment whose legacy author index or threaded person identifier names
+nobody is reported with no author and its text intact. Any truncated value, reformatted number, dropped formula, lost
+sheet name, lost image association, or lost, duplicated, or misattributed comment is a failure.
 
 ### Test Scenarios
 
@@ -76,6 +76,24 @@ Proves a computed cell reaches the model with its formula, cached value, and A1 
 
 Proves the worksheets come out in workbook order, each carrying its tab name. Evidence for
 `DocDownExcel-OpenXml-ExcelOpenXmlReader-PreservesSheetIdentity`.
+
+#### An undeclared sheet relationship reads as an empty sheet
+
+**Test**: `ExcelOpenXmlReader_Read_UndeclaredSheetRelationship_ReadsEmptySheet`
+
+Proves that a workbook whose first sheet names a relationship id the workbook does not declare still lists both
+sheets, the first with no cells and the second with its cells. A regression test for a fuzz finding, in which the
+dangling id made the whole workbook unreadable; the fuzz seed `xlsx/regression-undeclared-sheet-relationship.seed`
+replays it through the engine.
+
+#### An undeclared image relationship is skipped
+
+**Test**: `ExcelOpenXmlReader_Read_UndeclaredImageRelationship_SkipsImage`
+
+Proves that a workbook whose picture names an `r:embed` id the drawing does not declare is read, and that no
+image takes the picture's description. A regression test for a fuzz finding, in which the dangling id made the
+whole workbook unreadable; the fuzz seed `xlsx/regression-undeclared-image-relationship.seed` replays it through
+the engine.
 
 #### An empty sheet yields a sheet with no cells
 

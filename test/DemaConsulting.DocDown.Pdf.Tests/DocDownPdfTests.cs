@@ -1557,6 +1557,37 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves a whole-word redraw run in a line DocDown rebuilds word by word is written to
+    ///     content.md as one letter.
+    /// </summary>
+    /// <remarks>
+    ///     The system regression for issue #68. The current PdfKit already collapses such a run in its
+    ///     own word text, so this test passes before and after the fix; it pins the contract that a
+    ///     redraw for a bold effect is written once whatever PdfKit gives.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_WholeWordRedrawRunInRebuiltLine_WritesOneLetter()
+    {
+        // Arrange: a visible line and a Courier line with a whole-word redraw run and an overlapped word
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "whole-word-redraw.pdf", PdfDetectionFixtures.WithWholeWordRedrawRunInRebuiltLine());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions(), Ct);
+
+        // Assert: the run is written as one letter after its lead word, and the overlapped word is not written
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, content, StringComparison.Ordinal);
+        Assert.Matches($@"\b{PdfDetectionFixtures.WholeWordRedrawLead} A\b", content);
+        Assert.DoesNotContain("AA", content, StringComparison.Ordinal);
+        Assert.DoesNotContain(PdfDetectionFixtures.WholeWordRedrawOverlapped, content, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves text drawn twice a fraction of a point apart for a bold effect is written to
     ///     content.md once, and double letters at normal tracking are kept.
     /// </summary>

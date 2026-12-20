@@ -64,8 +64,10 @@ internal static class PowerPointOpenXmlReader
             var ordinal = 1;
             foreach (var slideId in slideIds)
             {
+                // A slide whose relationship id the presentation does not declare is skipped, like any non-slide target
                 if (slideId.RelationshipId?.Value is { } relationshipId
-                    && presentationPart.GetPartById(relationshipId) is SlidePart slidePart)
+                    && presentationPart.TryGetPartById(relationshipId, out var part)
+                    && part is SlidePart slidePart)
                 {
                     slideOrdinals[slidePart] = ordinal;
                     slideParts.Add((slidePart, ordinal));

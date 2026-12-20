@@ -569,6 +569,7 @@ sections:
           - DocDownPdf_Extract_RepeatedLetterOverlappedGlyphs_IsQuotedInNoArtifactAndCounted
           - DocDownPdf_Extract_RepeatedLettersWithinRedrawDistance_WritesAtMostOneLetterPerRun
           - DocDownPdf_Extract_FauxBoldRedrawAndDoubleLetters_IsKeptOnce
+          - DocDownPdf_Extract_WholeWordRedrawRunInRebuiltLine_WritesOneLetter
           - DocDownPdf_Extract_OverlappedGlyphsOnePerTextObject_IsQuotedInNoArtifactAndCounted
           - DocDownPdf_Extract_AstralLetterOverlappedGlyphs_IsQuotedInNoArtifactAndCounted
           - DocDownPdf_Extract_OmittedGlyphOverLetter_KeepsCoveredLetter

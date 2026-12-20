@@ -63,8 +63,10 @@ internal static class ExcelOpenXmlImageReader
         var sheetIndex = 1;
         foreach (var sheet in workbookPart.Workbook?.Sheets?.Elements<S.Sheet>() ?? [])
         {
+            // A sheet whose relationship id the workbook does not declare has no drawings to collect
             var worksheetPart = sheet.Id?.Value is { } relationshipId
-                && workbookPart.GetPartById(relationshipId) is WorksheetPart part
+                && workbookPart.TryGetPartById(relationshipId, out var resolved)
+                && resolved is WorksheetPart part
                 ? part
                 : null;
             if (worksheetPart?.DrawingsPart is { } drawingsPart)
@@ -156,7 +158,9 @@ internal static class ExcelOpenXmlImageReader
         {
             foreach (var embedId in EmbedIds(picture))
             {
-                if (drawingsPart.GetPartById(embedId) is ImagePart imagePart
+                // An embed id the drawing does not declare is malformed and names no image
+                if (drawingsPart.TryGetPartById(embedId, out var part)
+                    && part is ImagePart imagePart
                     && seen.Add(imagePart.Uri.ToString()))
                 {
                     ordered.Add(imagePart.Uri.ToString());
@@ -187,7 +191,8 @@ internal static class ExcelOpenXmlImageReader
             var candidates = CandidatesFor(picture);
             foreach (var embedId in EmbedIds(picture))
             {
-                if (drawingsPart.GetPartById(embedId) is ImagePart imagePart)
+                // An embed id the drawing does not declare is malformed and names no image
+                if (drawingsPart.TryGetPartById(embedId, out var part) && part is ImagePart imagePart)
                 {
                     map.TryAdd(imagePart.Uri.ToString(), candidates);
                 }

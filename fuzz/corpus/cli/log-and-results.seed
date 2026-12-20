@@ -1,0 +1,8 @@
+--silent
+--log
+logs/run.log
+--validate
+--results
+results.trx
+--depth
+2

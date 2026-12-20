@@ -99,7 +99,9 @@ Charts and other graphic-frame content are not read as text.
 
 An `OpenXmlPackageException` or `FileFormatException` from opening the package, and a missing
 presentation part, are wrapped in a `PowerPointExtractionException` with a message that names the
-likely cause. Every other fault propagates to Core. `ArgumentNullException` guards a null stream. The
+likely cause. A slide whose relationship id the presentation does not declare is malformed and is skipped,
+like a slide id that names a part other than a slide, so the other slides are still read. Every other fault
+propagates to Core. `ArgumentNullException` guards a null stream. The
 reader never truncates or reorders content: a run-split line is rejoined, but nothing is dropped except
 genuinely blank paragraphs and notes-slide furniture.
 

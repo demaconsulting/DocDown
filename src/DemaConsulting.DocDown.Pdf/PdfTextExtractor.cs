@@ -1153,6 +1153,49 @@ internal static class PdfTextExtractor
     }
 
     /// <summary>
+    ///     Composes the text of a word from the glyphs DocDown keeps, writing each redraw once.
+    /// </summary>
+    /// <param name="pdfKitText">The word's text as PdfKit gives it; must not be null.</param>
+    /// <param name="kept">The word's glyphs DocDown keeps, in drawing order; must not be null, may be empty.</param>
+    /// <param name="lettersOmitted">Whether DocDown left out any other glyph of the word letter by letter.</param>
+    /// <returns>
+    ///     <paramref name="pdfKitText"/> when no glyph was left out and no kept glyph is a redraw of the
+    ///     kept glyph written before it; otherwise each kept glyph's own text joined, a glyph without
+    ///     Unicode text written as <see cref="UnmappedCharacter"/> as PdfKit writes it, and a redraw
+    ///     (<see cref="GlyphGeometry.IsRedraw"/>) left out; empty when <paramref name="kept"/> is empty
+    ///     and a glyph was left out.
+    /// </returns>
+    /// <remarks>
+    ///     DocDown's rule that a redraw for a bold effect is written once must not depend on PdfKit
+    ///     collapsing the redraw itself: a word whose every glyph repeats the one before it within the
+    ///     redraw distance (a whole-word run such as <c>AAAAAAAA</c>) has nothing else to leave out,
+    ///     yet must be written as one letter. So the redraw decision is applied to every word, and
+    ///     PdfKit's text is kept only for a word with neither a glyph left out nor a redraw. Pure and
+    ///     thread-safe.
+    /// </remarks>
+    internal static string ComposeWordText(string pdfKitText, IReadOnlyList<PdfLetter> kept, bool lettersOmitted)
+    {
+        // Join the kept glyphs, skipping each redraw of the glyph written before it
+        var builder = new StringBuilder();
+        var collapsed = false;
+        PdfLetter? written = null;
+        foreach (var letter in kept)
+        {
+            if (written is not null && GlyphGeometry.IsRedraw(letter, written))
+            {
+                collapsed = true;
+                continue;
+            }
+
+            builder.Append(letter.Text ?? UnmappedCharacter);
+            written = letter;
+        }
+
+        // Keep PdfKit's own text for a word DocDown changed nothing in
+        return !lettersOmitted && !collapsed ? pdfKitText : builder.ToString();
+    }
+
+    /// <summary>
     ///     Reads the visible text of a page's blocks and tallies the hidden text it leaves out.
     /// </summary>
     /// <remarks>
@@ -1438,12 +1481,13 @@ internal static class PdfTextExtractor
         /// <param name="overlapped">The letters of the word's page drawn over the glyph before them (<see cref="GlyphGeometry.OverlappedLetters(PdfLayoutPage)"/>).</param>
         /// <returns>The word's text without the glyphs left out letter by letter; empty when none is left.</returns>
         /// <remarks>
-        ///     A word with no glyph to leave out is read as PdfKit gives it. Otherwise each kept
-        ///     glyph's own text is joined, a glyph without Unicode text written as
+        ///     A word with no glyph to leave out and no redraw is read as PdfKit gives it. Otherwise
+        ///     each kept glyph's own text is joined, a glyph without Unicode text written as
         ///     <see cref="UnmappedCharacter"/> as PdfKit writes it, and a redraw of the kept glyph
         ///     written last (<see cref="GlyphGeometry.IsRedraw"/>) is not written again, so text drawn
-        ///     twice for a bold effect is written once, as PdfKit writes it. Side effect: tallies the
-        ///     glyphs left out and the invisible characters kept.
+        ///     twice for a bold effect is written once, also when every glyph of the word is such a
+        ///     redraw (<see cref="ComposeWordText"/>). Side effect: tallies the glyphs left out and
+        ///     the invisible characters kept.
         /// </remarks>
         private string WordText(PdfLayoutWord word, IReadOnlySet<PdfLetter> overlapped)
         {
@@ -1460,25 +1504,7 @@ internal static class PdfTextExtractor
                 KeptOcrCharacterCount += CountHiddenLetters(kept);
             }
 
-            if (omitted.Count == 0)
-            {
-                return word.Text;
-            }
-
-            var builder = new StringBuilder();
-            PdfLetter? written = null;
-            foreach (var letter in kept)
-            {
-                if (written is not null && GlyphGeometry.IsRedraw(letter, written))
-                {
-                    continue;
-                }
-
-                builder.Append(letter.Text ?? UnmappedCharacter);
-                written = letter;
-            }
-
-            return builder.ToString();
+            return ComposeWordText(word.Text, kept, omitted.Count > 0);
         }
 
         /// <summary>

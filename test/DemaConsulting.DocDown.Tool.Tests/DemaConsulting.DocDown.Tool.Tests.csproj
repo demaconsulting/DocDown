@@ -83,6 +83,15 @@
     <ProjectReference Include="..\DemaConsulting.DocDown.TestSupport\DemaConsulting.DocDown.TestSupport.csproj" />
   </ItemGroup>
 
+  <!-- Fuzz Targets -->
+  <ItemGroup>
+    <!-- The targets of the fuzz harness (fuzz/DemaConsulting.DocDown.Fuzz, outside the solution), compiled in so
+         Fuzz/FuzzCorpusReplayTests.cs replays every committed seed through them on every test run. Only the Targets
+         folder is linked: the harness entry point and its seed builders depend on SharpFuzz and the test fixtures,
+         and are not part of the replay. The seeds themselves are read from fuzz/corpus under the repository root. -->
+    <Compile Include="..\..\fuzz\DemaConsulting.DocDown.Fuzz\Targets\**\*.cs" LinkBase="Fuzz\Targets" />
+  </ItemGroup>
+
   <!-- Test Data -->
   <ItemGroup>
     <!-- The input documents of the help card examples, copied to TestData/HelpExamples in the test

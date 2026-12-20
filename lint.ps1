@@ -13,7 +13,8 @@
 #                                             (default origin/main, else main) plus uncommitted changes;
 #                                             a selected check runs over the whole repository (read-only),
 #                                             except dotnet format, which is limited to the changed .cs files
-#                                             unless project or build configuration files changed
+#                                             unless project or build configuration files changed (the fuzz
+#                                             harness, outside the solution, is always verified as a whole)
 #   pwsh ./lint.ps1 -Check lintmark,textlint  Only the named checks, in full; with -Changed, only the named
 #                                             checks whose inputs changed
 #   Add -DryRun to any scope to print which checks would run without running them.
@@ -319,6 +320,20 @@ if ($run.format) {
 }
 
 # [PROJECT-SPECIFIC] Add additional format verification checks here.
+# The fuzz harness is outside the solution, so the solution-wide dotnet format above never sees it. It is verified
+# here, always as a whole (it is small). The TargetFrameworks property is needed to restore the multi-targeted
+# DocDown projects that it references on a machine without the .NET 11 SDK.
+if ($run.format) {
+    Write-Host "Linting: dotnet format (fuzz harness)..."
+    $fuzzProject = 'fuzz/DemaConsulting.DocDown.Fuzz/DemaConsulting.DocDown.Fuzz.csproj'
+    dotnet restore $fuzzProject -p:TargetFrameworks=net10.0 > $null
+    if ($LASTEXITCODE -ne 0) {
+        $lintError = $true
+    } else {
+        dotnet format $fuzzProject --verify-no-changes --no-restore
+        if ($LASTEXITCODE -ne 0) { $lintError = $true }
+    }
+}
 # Example (clang-format check for C/C++):
 #   Get-ChildItem -Recurse -Include "*.cpp","*.hpp","*.h" | ForEach-Object {
 #       $result = clang-format --dry-run --Werror $_.FullName 2>&1

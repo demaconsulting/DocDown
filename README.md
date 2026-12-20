@@ -138,7 +138,9 @@ Generated documentation, attached to each release on the [DocDown releases page]
 
 Contributions are welcome. See [CONTRIBUTING.md][link-contributing] for development setup, coding
 standards, and the pull request process, and review our [Code of Conduct][link-code-of-conduct]. For bug
-reports, feature requests, and questions, use [GitHub Issues][link-issues].
+reports, feature requests, and questions, use [GitHub Issues][link-issues]. The extraction entry points are also
+fuzz tested; see the [fuzz testing guide][link-fuzzing] for how to run the fuzzer and how to keep a finding as a
+regression test.
 
 ## Security
 
@@ -162,6 +164,7 @@ By contributing to this project, you agree that your contributions will be licen
 [link-contributing]: https://github.com/demaconsulting/DocDown/blob/main/CONTRIBUTING.md
 [link-code-of-conduct]: https://github.com/demaconsulting/DocDown/blob/main/CODE_OF_CONDUCT.md
 [link-issues]: https://github.com/demaconsulting/DocDown/issues
+[link-fuzzing]: https://github.com/demaconsulting/DocDown/blob/main/fuzz/README.md
 [link-security-policy]: https://github.com/demaconsulting/DocDown/blob/main/SECURITY.md
 [link-guide]: https://github.com/demaconsulting/DocDown/blob/main/docs/user_guide/introduction.md
 [link-guide-quick-start]: https://github.com/demaconsulting/DocDown/blob/main/docs/user_guide/introduction.md#quick-start

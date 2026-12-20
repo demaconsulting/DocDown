@@ -70,6 +70,24 @@ public class WordOpenXmlImageReaderTests
     }
 
     /// <summary>
+    ///     Proves a relationship id that the container does not declare yields no reference instead of
+    ///     failing the document (a fuzz finding: a dangling <c>r:embed</c> made the whole document unreadable).
+    /// </summary>
+    [Fact]
+    public void WordOpenXmlImageReader_Resolve_UndeclaredRelationshipId_ReturnsNull()
+    {
+        // Arrange: a document with one image, and a relationship id its main part does not declare
+        using var document = Open(DocxFixtures.DocumentWithImage());
+        var mainPart = document.MainDocumentPart!;
+
+        // Act: resolve the undeclared id
+        var image = WordOpenXmlImageReader.Resolve(mainPart, "rIdUndeclared", []);
+
+        // Assert: no reference, and no exception
+        Assert.Null(image);
+    }
+
+    /// <summary>
     ///     Proves an image scoped to a header part resolves against that part, not the main part.
     /// </summary>
     [Fact]

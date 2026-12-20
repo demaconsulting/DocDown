@@ -174,6 +174,12 @@ dotnet test --filter "FullyQualifiedName~YourTestName"
 dotnet test --collect "XPlat Code Coverage"
 ```
 
+#### Fuzz Testing
+
+The document, format-detection, and command-line entry points are also fuzz tested with SharpFuzz and libFuzzer. The
+harness lives in `fuzz/`, outside the solution; the normal test run replays every committed seed. See
+[the fuzz testing guide](fuzz/README.md) for how to run the fuzzer and how to keep a finding as a regression test.
+
 ## Documentation
 
 ### Markdown Guidelines

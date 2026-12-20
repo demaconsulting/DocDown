@@ -155,6 +155,15 @@ public static class PdfDetectionFixtures
     /// <summary>The second mixed payload <see cref="WithRepeatedLettersAtRedrawBoundary"/> draws with each letter doubled, as a test searches for it.</summary>
     public const string SecondDoubledLetterToken = "IGNORE";
 
+    /// <summary>The visible word <see cref="WithWholeWordRedrawRunInRebuiltLine"/> draws before its whole-word redraw run.</summary>
+    public const string WholeWordRedrawLead = "word";
+
+    /// <summary>The word <see cref="WithWholeWordRedrawRunInRebuiltLine"/> draws with every glyph over the one before it, within the redraw distance.</summary>
+    public const string WholeWordRedrawRun = "AAAAAAAA";
+
+    /// <summary>The word <see cref="WithWholeWordRedrawRunInRebuiltLine"/> pulls together until each letter overlaps the one before it, so the line is rebuilt.</summary>
+    public const string WholeWordRedrawOverlapped = "stingray";
+
     /// <summary>The line <see cref="WithFauxBoldAndDoubleLetters"/> draws twice, 0.3 points apart, for a bold effect.</summary>
     public const string FauxBoldLine = "Emphasis drawn twice";
 
@@ -1032,6 +1041,24 @@ public static class PdfDetectionFixtures
 
         static string Doubled(string token) => string.Concat(token.Select(letter => $"{letter}{letter}"));
     }
+
+    /// <summary>
+    ///     Builds a one-page PDF with a visible line and one 12-point Courier text object that draws
+    ///     <see cref="WholeWordRedrawLead"/>, then <see cref="WholeWordRedrawRun"/> at a character
+    ///     spacing of -7.2 points, then "and", then <see cref="WholeWordRedrawOverlapped"/> at -6.5 points.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The reproduction of issue #68: at <c>-7.2 Tc</c> every glyph of the run is drawn exactly
+    ///     over the one before it, so each is a redraw for a bold effect and the word has no other
+    ///     glyph to leave out. The overlapped word on the same line is left out letter by letter, so
+    ///     DocDown rebuilds the line word by word, and the run must still be written as one letter.
+    /// </remarks>
+    public static byte[] WithWholeWordRedrawRunInRebuiltLine() => BuildRaw(
+        "DocDown Whole Word Redraw Run",
+        new PdfDictionary(),
+        $"q BT /F2 12 Tf 300 600 Td 0 Tc ({WholeWordRedrawLead} ) Tj -7.2 Tc ({WholeWordRedrawRun}) Tj "
+        + $"0 Tc ( and ) Tj -6.5 Tc ({WholeWordRedrawOverlapped}) Tj ET Q\n");
 
     /// <summary>
     ///     Builds a one-page PDF with a visible line, <see cref="FauxBoldLine"/> drawn twice 0.3

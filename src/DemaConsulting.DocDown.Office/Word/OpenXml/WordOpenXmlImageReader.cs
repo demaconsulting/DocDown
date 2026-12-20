@@ -36,8 +36,9 @@ internal static class WordOpenXmlImageReader
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="container"/> or <paramref name="candidates"/> is <see langword="null"/>.</exception>
     /// <remarks>
     ///     Scoping to the container matters because a header or footer references its own image parts,
-    ///     not the main part's. Read-only. A relationship that does not resolve to an image part
-    ///     yields <see langword="null"/> rather than throwing. The shared
+    ///     not the main part's. Read-only. A relationship id that the container does not declare, or
+    ///     one that does not resolve to an image part, yields <see langword="null"/> rather than
+    ///     throwing. The shared
     ///     <see cref="ImageTextSelector"/> chooses the naming hint, alt text, and manifest description
     ///     so a heading helps name the file yet is never asserted as its description.
     /// </remarks>
@@ -51,7 +52,8 @@ internal static class WordOpenXmlImageReader
             return null;
         }
 
-        if (container.GetPartById(embedId) is not ImagePart imagePart)
+        // A relationship id the document names but its part does not declare is malformed; it yields no image
+        if (!container.TryGetPartById(embedId, out var part) || part is not ImagePart imagePart)
         {
             return null;
         }

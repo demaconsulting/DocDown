@@ -1,0 +1,9 @@
+--input
+deck.pptx
+--scratch
+out
+--pages
+--dpi
+72
+--page-range
+1-3

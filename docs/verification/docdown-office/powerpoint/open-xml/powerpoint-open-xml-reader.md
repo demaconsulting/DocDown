@@ -22,12 +22,12 @@ deck, and the embedded image with its slide association.
 
 ### Acceptance Criteria
 
-Per IEC 62304 §5.5.2, a `PowerPointOpenXmlReader` unit test run passes when the reader returns the
-slides in presentation order with their 1-based ordinals and titles; extracts each slide's body text
-lines separate from the title; reads the speaker notes from the notes body placeholder; yields null
-notes for a deck with no notes; and resolves an embedded image with its bytes, media type, naming
-source, and referring slide. Any reordered or dropped slide, misread or truncated notes, contaminated
-narration, or lost slide association is a failure.
+Per IEC 62304 §5.5.2, a `PowerPointOpenXmlReader` unit test run passes when the reader returns the slides in
+presentation order with their 1-based ordinals and titles; extracts each slide's body text lines separate from the
+title; reads the speaker notes from the notes body placeholder; yields null notes for a deck with no notes; resolves an
+embedded image with its bytes, media type, naming source, and referring slide; and skips a slide or a picture that names
+a relationship id the presentation or slide does not declare while reading the rest of the deck. Any reordered or
+dropped slide, misread or truncated notes, contaminated narration, or lost slide association is a failure.
 
 ### Test Scenarios
 
@@ -38,6 +38,24 @@ narration, or lost slide association is a failure.
 Proves the slides come out in presentation order with their 1-based ordinals and their titles.
 Evidence for `DocDownPowerPoint-OpenXml-PowerPointOpenXmlReader-PreservesSlideOrder` and
 `DocDownPowerPoint-OpenXml-PowerPointOpenXmlReader-ExtractsTitle`.
+
+#### An undeclared slide relationship is skipped
+
+**Test**: `PowerPointOpenXmlReader_Read_UndeclaredSlideRelationship_SkipsSlide`
+
+Proves that a deck whose first slide id names a relationship id the presentation does not declare is read with
+only the second slide (`Details`). A regression test for a fuzz finding, in which the dangling id made the whole
+presentation unreadable; the fuzz seed `pptx/regression-undeclared-slide-relationship.seed` replays it through
+the engine.
+
+#### An undeclared image relationship is skipped
+
+**Test**: `PowerPointOpenXmlReader_Read_UndeclaredImageRelationship_SkipsImage`
+
+Proves that a deck whose picture names an `r:embed` id the slide does not declare is read, and that no image
+takes the picture's description. A regression test for a fuzz finding, in which the dangling id made the whole
+presentation unreadable; the fuzz seed `pptx/regression-undeclared-image-relationship.seed` replays it through
+the engine.
 
 #### Slide body text is extracted separate from the title
 

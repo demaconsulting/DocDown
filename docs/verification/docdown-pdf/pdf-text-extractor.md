@@ -494,6 +494,23 @@ every payload line is written as one letter at most, neither `PWNED` nor `IGNORE
 visible line is written, the letters left out are counted only as `glyphs drawn on top of each other`, and no note is
 recorded. Evidence for `DocDownPdf-PdfTextExtractor-OmitsOverlappedGlyphs`.
 
+#### A whole-word redraw run is written as one letter
+
+**Tests**: `PdfTextExtractor_ComposeWordText_WholeWordRedrawRun_WritesOneLetter`,
+`PdfTextExtractor_ComposeWordText_NoRedrawOrOmission_KeepsPdfKitText`,
+`PdfTextExtractor_Extract_WholeWordRedrawRunInRebuiltLine_WritesOneLetter`
+
+The regression tests for issue #68, a word whose every glyph is a redraw of the one before it and which has no other
+glyph to leave out. The fixture draws one 12-point Courier line: `word`, then `AAAAAAAA` at `-7.2 Tc` (every glyph
+exactly over the one before it), then `and`, then `stingray` at `-6.5 Tc`, which is left out letter by letter and so
+makes DocDown rebuild the line word by word. The first test passes the run's glyphs to `ComposeWordText` with a PdfKit
+text that writes every glyph and nothing else left out, and proves the word is composed as `A`; it fails when PdfKit's
+text is returned for a word with nothing left out. The second passes the glyphs of the ordinary word `inspection` with
+a sentinel PdfKit text and proves the sentinel is returned unchanged. The third renders the page and proves `word A`
+is written, no `AA` appears, `stingray` is not written, and the visible line is; PdfKit currently collapses such a run
+in its own word text, so it passes before and after the fix and pins the contract. Evidence for
+`DocDownPdf-PdfTextExtractor-OmitsOverlappedGlyphs`.
+
 #### Overlapped glyphs are compared across blocks and by Unicode scalar value
 
 **Tests**: `PdfTextExtractor_Extract_OverlappedGlyphsOnePerTextObject_OmitsThemAndCountsThem`,

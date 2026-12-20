@@ -188,7 +188,9 @@ internal static class PowerPointOpenXmlImageReader
         {
             foreach (var embedId in EmbedIds(picture))
             {
-                if (slidePart.GetPartById(embedId) is ImagePart imagePart
+                // An embed id the slide does not declare is malformed and names no image
+                if (slidePart.TryGetPartById(embedId, out var part)
+                    && part is ImagePart imagePart
                     && seen.Add(imagePart.Uri.ToString()))
                 {
                     ordered.Add(imagePart.Uri.ToString());
@@ -225,7 +227,8 @@ internal static class PowerPointOpenXmlImageReader
             var candidates = CandidatesFor(picture);
             foreach (var embedId in EmbedIds(picture))
             {
-                if (container.GetPartById(embedId) is ImagePart imagePart)
+                // An embed id the part does not declare is malformed and names no image
+                if (container.TryGetPartById(embedId, out var embedded) && embedded is ImagePart imagePart)
                 {
                     map.TryAdd(imagePart.Uri.ToString(), candidates);
                 }

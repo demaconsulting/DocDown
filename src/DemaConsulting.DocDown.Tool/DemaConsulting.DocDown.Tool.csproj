@@ -154,6 +154,9 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="DemaConsulting.DocDown.Tool.Tests" />
+    <!-- The fuzz harness (fuzz/DemaConsulting.DocDown.Fuzz, outside the solution) drives the internal command-line
+         parser (Cli/Context) with fuzzed arguments. -->
+    <InternalsVisibleTo Include="DemaConsulting.DocDown.Fuzz" />
   </ItemGroup>
 
   <!-- Project References -->

@@ -36,9 +36,11 @@ package.
 
 ### Error Handling
 
-A null workbook part is rejected with `ArgumentNullException`. There is no other local error path: reading
-a part is read-only I/O over an already-open package, and any package fault propagates to the reader and
-thence to Core as a structured failure.
+A null workbook part is rejected with `ArgumentNullException`. A sheet or picture that names a relationship id
+its part does not declare is malformed and contributes nothing: the id is looked up without the exception the
+SDK raises for an undeclared id, so one dangling reference cannot make the workbook unreadable. There is no
+other local error path: reading a part is read-only I/O over an already-open package, and any package fault
+propagates to the reader and thence to Core as a structured failure.
 
 ### Dependencies
 

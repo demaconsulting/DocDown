@@ -64,8 +64,10 @@ internal static class ExcelOpenXmlReader
             foreach (var sheet in sheetElements)
             {
                 var name = sheet.Name?.Value ?? "Sheet";
+                // A sheet whose relationship id the workbook does not declare reads as an empty sheet
                 var worksheetPart = sheet.Id?.Value is { } relationshipId
-                    && workbookPart.GetPartById(relationshipId) is WorksheetPart part
+                    && workbookPart.TryGetPartById(relationshipId, out var resolved)
+                    && resolved is WorksheetPart part
                     ? part
                     : null;
                 var cells = worksheetPart is not null ? ReadCells(worksheetPart, sharedStrings) : [];

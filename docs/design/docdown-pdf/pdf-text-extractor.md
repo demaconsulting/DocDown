@@ -291,7 +291,10 @@ document tally live only for the duration of one call.
   check is left out on its own and the word is rebuilt from the text of the glyphs it keeps (a glyph without Unicode
   text as `UnmappedCharacter`), because a crafted period sits inside the visible word it ends; a kept glyph that is a
   redraw (`GlyphGeometry.IsRedraw`) of the glyph written just before it is not written again, so a word drawn twice
-  for a bold effect is written once, as PdfKit writes its own word text. The same reader
+  for a bold effect is written once, as PdfKit writes its own word text. That redraw decision
+  (`ComposeWordText`) is applied to every kept word, also one with no glyph left out, so a word whose every glyph is
+  a redraw of the one before it (a whole-word run such as `AAAAAAAA`) is written as one letter whatever text PdfKit
+  gives it; PdfKit's own word text is kept only for a word with neither a glyph left out nor a redraw. The same reader
   supplies the text of table cells, table captions, list items, and figure captions, so hidden text is left out of
   each of them exactly as from a paragraph. Each hidden letter left out (explicit spaces excluded) is counted once in
   the total and once per reason within `OmittedReasons`; each kept invisible letter is counted as OCR text kept. A
@@ -308,6 +311,11 @@ document tally live only for the duration of one call.
   the glyph before it, of undetermined visibility, or carrying text longer than the glyph, which DocDown never
   writes, can neither make a heading look large nor make a scanned page look like a page of visible text and take its
   OCR layer away.
+- **`ComposeWordText`** (internal, pure, so the redraw rule can be tested without PdfKit's own collapsing) - given
+  a word's text as PdfKit gives it, the glyphs the reader keeps, and whether any other glyph of the word was left out,
+  joins the kept glyphs' own text (a glyph without Unicode text as `UnmappedCharacter`) and skips each glyph that
+  `GlyphGeometry.IsRedraw` finds to be a redraw of the glyph written before it. It returns PdfKit's text only when no
+  glyph was left out and no redraw was skipped, so a word is never written with a redraw repeated.
 - **`PageTextReader.OmissionOf`** (internal, so that `VisibleStyle` counts only the letters the reader writes) - the
   glyph checks PdfKit's hidden-text marking does not settle, given the letter and its page's
   `GlyphGeometry.OverlappedLetters` (computed once per page by `PageTextReader` and shared with `VisibleStyle`): the

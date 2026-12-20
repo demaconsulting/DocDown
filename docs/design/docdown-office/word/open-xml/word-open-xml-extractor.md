@@ -54,7 +54,7 @@ extraction.
 Null arguments are rejected with `ArgumentNullException` as caller errors. The only fault the
 extractor names intentionally is the one the reader can recognize better than the SDK: the OLE
 compound-file signature of a password-protected `.docx`, which the reader raises as
-`WordExtractionException`. Other faults such as malformed packages, missing relationships,
+`WordExtractionException`. Other faults such as malformed packages, relationships to missing parts,
 truncation, and `OperationCanceledException` propagate to Core. Core converts adverse extraction
 exceptions into `ExtractionOutcome.Unreadable` output. The self-test cases are the one exception: a
 self-test reports every fault as a result rather than throwing.

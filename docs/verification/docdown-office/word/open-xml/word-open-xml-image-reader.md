@@ -18,8 +18,9 @@ passthrough scenario asserts byte identity against the fixture's
 retained source PNG (`DocxFixtures.PngBytes()`), so an image reader that silently re-encoded while
 still reporting a passthrough would fail on the bytes, not on the label. The vector scenario
 asserts the media type carries `emf` case-insensitively, so downstream reporting records the image
-type truthfully. The four `Resolve_*` scenarios drive `Resolve()` directly: one confirms null arguments are rejected,
-one that a missing or non-image relationship resolves to nothing, one that an image scoped to a header
+type truthfully. The five `Resolve_*` scenarios drive `Resolve()` directly: one confirms null arguments are rejected,
+one that a missing or non-image relationship resolves to nothing, one that an id the part does not declare
+resolves to nothing instead of throwing, one that an image scoped to a header
 part resolves against that part and yields the fixture PNG bytes, and one that naming candidates are
 ranked with alt text gated. The passthrough and vector scenarios supply no text candidates.
 
@@ -38,7 +39,8 @@ Per IEC 62304 §5.5.2, a `WordOpenXmlImageReader` test run passes when a PNG ima
 once with the passthrough transform (as built by `HintFor()`), unstated width and height, the
 `image/png` media type, and bytes byte-identical to the fixture's retained source PNG; when an
 EMF image part resolves with a media type identifying the vector metafile truthfully; when null arguments are
-rejected; when a missing or non-image relationship resolves to no reference; when a header-scoped image resolves
+rejected; when a missing or non-image relationship, or an id the part does not declare, resolves to no reference
+without an exception; when a header-scoped image resolves
 against its header part; and when naming candidates are ranked and alt text is asserted only for an authored
 description.
 
@@ -76,6 +78,15 @@ Evidence for `DocDownWord-ArgumentAndCancellationHandling`.
 Proves a null id, an empty id, and an id naming a header part (not an image) each yield no
 reference. Evidence for `DocDownWord-OpenXml-WordOpenXmlImageReader-IgnoresInvalidRelationships`
 and `DocDownWord-ImageRelationshipValidation`.
+
+#### An undeclared relationship id resolves to nothing
+
+**Test**: `WordOpenXmlImageReader_Resolve_UndeclaredRelationshipId_ReturnsNull`
+
+Proves an id that the main part declares no relationship for yields no reference instead of an exception. A
+regression test for a fuzz finding, in which a dangling `r:embed` made the whole document unreadable; the fuzz
+seed `docx/regression-undeclared-image-relationship.seed` replays it through the engine. Evidence for
+`DocDownWord-OpenXml-WordOpenXmlImageReader-IgnoresInvalidRelationships`.
 
 #### A header-scoped image resolves against the header part
 
