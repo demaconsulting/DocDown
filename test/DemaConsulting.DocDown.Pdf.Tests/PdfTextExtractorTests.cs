@@ -1017,6 +1017,153 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
+    ///     Proves the OCR layer of a scanned page drawn under its page image, so that PdfKit marks it
+    ///     covered rather than invisible, is kept as the page's text and counted as OCR-layer text.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_TextUnderFullPageImage_KeepsItAsOcrLayerAndCountsIt()
+    {
+        // Arrange: three black lines and a page image drawn over them, which PdfKit marks covered alone
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithTextUnderPageImage());
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        Assert.All(
+            layout.Pages[0].Blocks.SelectMany(block => block.Letters).Where(letter => !string.IsNullOrWhiteSpace(letter.Text)),
+            letter => Assert.Equal(PdfHiddenReasons.Occluded, letter.HiddenReasons));
+        var letters = PdfDetectionFixtures.UnderPageImageLines.Sum(line => line.Count(character => !char.IsWhiteSpace(character)));
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: every line is the page's text, nothing is counted as omitted, and no note is recorded
+        foreach (var line in PdfDetectionFixtures.UnderPageImageLines)
+        {
+            Assert.Contains(line, result.Markdown, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(0, Feature(result, "hidden characters omitted")?.Count);
+        Assert.Empty(sink.Notes);
+
+        // Assert: the page is counted as an OCR page with every letter kept
+        var ocr = Feature(result, "pages with OCR-layer text");
+        Assert.NotNull(ocr);
+        Assert.Equal(1, ocr.Count);
+        Assert.Equal(
+            $"page 1; {letters} invisible OCR characters kept as the page text, only as accurate as that OCR",
+            ocr.Detail);
+    }
+
+    /// <summary>
+    ///     Proves an invisible OCR layer drawn under its page image, which PdfKit marks both invisible
+    ///     and covered, is kept as the page's text.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_InvisibleTextUnderFullPageImage_KeepsItAsOcrLayer()
+    {
+        // Arrange: three invisible lines and a page image drawn over them
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithInvisibleTextUnderPageImage());
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        Assert.Contains(
+            layout.Pages[0].Blocks.SelectMany(block => block.Letters),
+            letter => letter.HiddenReasons == (PdfHiddenReasons.InvisibleRenderMode | PdfHiddenReasons.Occluded));
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: every line is the page's text, nothing is omitted, and the page is an OCR page
+        foreach (var line in PdfDetectionFixtures.InvisibleUnderPageImageLines)
+        {
+            Assert.Contains(line, result.Markdown, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(0, Feature(result, "hidden characters omitted")?.Count);
+        Assert.Equal(1, Feature(result, "pages with OCR-layer text")?.Count);
+    }
+
+    /// <summary>
+    ///     Proves text covered by a picture too small to be a scan is left out and counted as covered.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_TextUnderSmallImage_OmitsIt()
+    {
+        // Arrange: a black line and a picture covering about 5 percent of the page drawn over it
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithTextUnderSmallImage());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the line is omitted and counted as covered, and the page is not an OCR page
+        Assert.DoesNotContain("heron", result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+        Assert.StartsWith("covered by something drawn over it:", Feature(result, "hidden characters omitted")?.Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves text covered by a page-sized opaque rectangle, on a page with no image, is left out
+    ///     and counted as covered.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_TextUnderOpaqueRectangle_OmitsIt()
+    {
+        // Arrange: a black line and a page-sized opaque white fill drawn over it
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithTextUnderOpaqueRectangle());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the line is omitted and counted as covered, and the page is not an OCR page
+        Assert.DoesNotContain("badger", result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+        Assert.StartsWith("covered by something drawn over it:", Feature(result, "hidden characters omitted")?.Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves text covered by an opaque rectangle is left out although a page image drawn before
+    ///     the text contains it and covers most of the page, because the image does not cover it.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_TextUnderRectangleOverEarlierPageImage_OmitsIt()
+    {
+        // Arrange: a page image, a black line over it, and an opaque white fill over the line
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithTextUnderRectangleOverEarlierPageImage());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the line is omitted and counted as covered, and the page is not an OCR page
+        Assert.DoesNotContain("mongoose", result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+        Assert.StartsWith("covered by something drawn over it:", Feature(result, "hidden characters omitted")?.Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves text under a page image is left out on a page that also carries a meaningful visible
+    ///     paragraph, which is written.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_VisibleTextBesideTextUnderPageImage_OmitsHiddenText()
+    {
+        // Arrange: a black line under a page image and a visible paragraph drawn over the image
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithVisibleTextBesideTextUnderPageImage());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the visible paragraph is written, the covered line is omitted and counted, and the page is not an OCR page
+        Assert.Contains(PdfDetectionFixtures.VisibleOverPageImageParagraph, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("wombat", result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+        Assert.StartsWith("covered by something drawn over it:", Feature(result, "hidden characters omitted")?.Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Proves the replacement text a drawn glyph's marked-content sequence supplies is not written:
     ///     the markdown holds only the glyphs the page draws.
     /// </summary>

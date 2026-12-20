@@ -45,31 +45,33 @@ page) is left out word by word and counted by reason and page in the `hidden cha
 while light but readable gray text is kept; when invisible text is kept only on a page PdfKit classifies as an OCR layer
 whose displayed area the visible part of one image covers for at least 80 percent and that carries fewer than 20 visible
 letters or at most 5 percent visible letters, the page counted in the `pages with OCR-layer text` count with the
-characters kept, and any word hidden for a further reason still left out; when invisible instructions beside a visible
-line with no image, invisible text over an image too small to be a scan, over a page image clipped to a dot,
-transparent, mostly beyond the page edge, or half painted over, and invisible text beside a visible paragraph on a scan
-are all left out; when only the glyphs a page draws are written and a replacement text (`/ActualText`) appears in no
-paragraph or figure caption; when a glyph whose text holds more than four characters is left out of its word and figure
-caption and counted as glyph text longer than the glyph, while a three-letter ligature glyph is written as its letters;
-when text smaller than 3 points, in height perpendicular to its baseline (drawn at one point, or sheared by its text
-matrix to 2.4 points high or to a hairline) or squeezed along its baseline (at 1, 10, or 20 percent horizontal scaling),
-is left out and counted as too small to read while an eight-point footnote and 10-point text slanted 12 degrees are
-kept; when a letter or digit drawn over more than half of the glyph before it (12-point Courier at `-6.5 Tc`) is left
-out and counted as one of the glyphs drawn on top of each other while tightly tracked, kerned, and double-drawn text is
-kept; when text under a soft mask, or under a blend mode PdfKit cannot evaluate (an unknown mode, or any standard mode
-other than Normal over a picture), is left out and counted, while dark text over a backdrop PdfKit cannot see is kept;
-when scanned pages without text are counted once in the `pages without a text layer` count, naming at most twenty pages;
-when page decorations, page numbers, and margin text are left out and counted in the `page decoration blocks omitted`
-count; when tables and lists are written as markdown where they are read, counted, and not repeated as paragraphs, with
-flattened cells noted; when a figure's caption is collected under its image's drawing operation and the image is linked
-at the figure; when a paragraph split by a column break is joined and one split by a page break is not; when ligatures
-are expanded, accents composed, and superscripts kept; when private-use characters are counted in the
-`private-use characters` count and glyphs without a Unicode mapping are stated in one document note; and when text found
-only in an annotation's appearance is not written. Any raw-page-text output, misplaced image link, body text promoted to
-a heading, hidden text or decoration in the body, invisible text kept on a page that is not a scan, replacement text in
-the output, the text of a glyph longer than a ligature, text too small to read, or overlapped glyphs in the output,
-quoted hidden or decoration text, deliberate omission reported as a note, or annotation appearance text in the body is a
-failure.
+characters kept, and any word hidden for a further reason still left out; when text drawn under such a page image is
+kept on the same conditions, with at least half of the page's letters under the image, while text covered by a small
+picture, an opaque fill, or a fill over an earlier page image, or beside a visible paragraph, is left out; when
+invisible instructions beside a visible line with no image, invisible text over an image too small to be a scan, over a
+page image clipped to a dot, transparent, mostly beyond the page edge, or half painted over, and invisible text beside a
+visible paragraph on a scan are all left out; when only the glyphs a page draws are written and a replacement text
+(`/ActualText`) appears in no paragraph or figure caption; when a glyph whose text holds more than four characters is
+left out of its word and figure caption and counted as glyph text longer than the glyph, while a three-letter ligature
+glyph is written as its letters; when text smaller than 3 points, in height perpendicular to its baseline (drawn at one
+point, or sheared by its text matrix to 2.4 points high or to a hairline) or squeezed along its baseline (at 1, 10, or
+20 percent horizontal scaling), is left out and counted as too small to read while an eight-point footnote and 10-point
+text slanted 12 degrees are kept; when a letter or digit drawn over more than half of the glyph before it (12-point
+Courier at `-6.5 Tc`) is left out and counted as one of the glyphs drawn on top of each other while tightly tracked,
+kerned, and double-drawn text is kept; when text under a soft mask, or under a blend mode PdfKit cannot evaluate (an
+unknown mode, or any standard mode other than Normal over a picture), is left out and counted, while dark text over a
+backdrop PdfKit cannot see is kept; when scanned pages without text are counted once in the `pages without a text layer`
+count, naming at most twenty pages; when page decorations, page numbers, and margin text are left out and counted in the
+`page decoration blocks omitted` count; when tables and lists are written as markdown where they are read, counted, and
+not repeated as paragraphs, with flattened cells noted; when a figure's caption is collected under its image's drawing
+operation and the image is linked at the figure; when a paragraph split by a column break is joined and one split by a
+page break is not; when ligatures are expanded, accents composed, and superscripts kept; when private-use characters are
+counted in the `private-use characters` count and glyphs without a Unicode mapping are stated in one document note; and
+when text found only in an annotation's appearance is not written. Any raw-page-text output, misplaced image link, body
+text promoted to a heading, hidden text or decoration in the body, invisible text kept on a page that is not a scan,
+replacement text in the output, the text of a glyph longer than a ligature, text too small to read, or overlapped glyphs
+in the output, quoted hidden or decoration text, deliberate omission reported as a note, or annotation appearance text
+in the body is a failure.
 
 ### Test Scenarios
 
@@ -379,6 +381,36 @@ confirms PdfKit classifies the page as an OCR layer and leaves the sheared paylo
 `Recognized invoice number 4711 for Acme` is written, the page is counted under `pages with OCR-layer text`, neither
 token nor `directive` is written, and the payload is counted as too small to read and as glyphs drawn on top of each
 other. Evidence for `DocDownPdf-PdfTextExtractor-KeepsOcrLayerText` and `DocDown-OTS-PdfKitLayout-ContentKind`.
+
+#### An OCR layer under the page image is kept
+
+**Tests**: `PdfTextExtractor_Extract_TextUnderFullPageImage_KeepsItAsOcrLayerAndCountsIt`,
+`PdfTextExtractor_Extract_InvisibleTextUnderFullPageImage_KeepsItAsOcrLayer`
+
+The first draws three black lines and then a page image covering about 89 percent of the page over them, the shape
+of pdf.js's issue12963. It first confirms PdfKit marks every letter covered by later paint (`Occluded`) and nothing
+else, then proves every line is written, no hidden character is counted, no note is recorded, and the page is
+counted under `pages with OCR-layer text` with every letter of the lines kept. The second draws the lines invisibly
+before the image, confirms PdfKit marks the letters both invisible and covered, and proves the lines are written, no
+hidden character is counted, and the page is counted under `pages with OCR-layer text`. Evidence for
+`DocDownPdf-PdfTextExtractor-KeepsOcrLayerText` and `DocDown-OTS-PdfKitCore-OcclusionAndDrawOrder`.
+
+#### Text covered by anything but the page image is left out
+
+**Tests**: `PdfTextExtractor_Extract_TextUnderSmallImage_OmitsIt`,
+`PdfTextExtractor_Extract_TextUnderOpaqueRectangle_OmitsIt`,
+`PdfTextExtractor_Extract_TextUnderRectangleOverEarlierPageImage_OmitsIt`,
+`PdfTextExtractor_Extract_VisibleTextBesideTextUnderPageImage_OmitsHiddenText`
+
+Each draws a covered line carrying its own token and proves the token is not written, no page is counted under
+`pages with OCR-layer text`, and the hidden characters are counted as `covered by something drawn over it`. The
+covers are a picture over about 5 percent of the page (`heron`); a page-sized opaque white fill on a page with no image
+(`badger`); and an opaque fill over a line drawn on top of an earlier page image (`mongoose`), where the page image
+contains the line and still covers over 80 percent of the page but is drawn before it, so only the drawing order
+tells it from text under the image. The last draws a line under a page image (`wombat`) and a visible paragraph over
+the image, and proves the paragraph is written while the covered line is left out, because the page carries
+meaningful visible text. Evidence for `DocDownPdf-PdfTextExtractor-KeepsOcrLayerText` and
+`DocDown-OTS-PdfKitCore-OcclusionAndDrawOrder`.
 
 #### Replacement text is never written, only the glyphs a page draws
 

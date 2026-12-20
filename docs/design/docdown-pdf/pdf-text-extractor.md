@@ -52,13 +52,23 @@ document tally live only for the duration of one call.
   mixes hidden and visible words read exactly as a block with nothing hidden. It drops every hidden letter, an OCR
   layer's included, and does not know DocDown's own glyph checks, so it is used only for a block that keeps no OCR
   word and holds no glyph DocDown leaves out itself.
-- **`OcrLayerReason`** (private `const`) - `InvisibleRenderMode`, the only hidden reason a kept OCR-layer word may
-  have; a word hidden for any further reason (clipped, occluded, white, in a layer that is off) is omitted even on a
-  scanned page.
+- **`OcrLayerReason`** (private `const`) - `InvisibleRenderMode`, the hidden reason of an OCR layer drawn invisibly
+  over a scan. A word whose letters are each hidden for this reason alone, or lie under the page image (see
+  `CoveredReason`), may be kept; a word hidden for any further reason (clipped, white, in a layer that is off, covered
+  by something other than the page image) is omitted even on a scanned page.
+- **`CoveredReason`** (private `const`) - `Occluded`, the hidden reason of an OCR layer some producers draw in an
+  ordinary rendering mode before the page image, so that PdfKit marks it covered by later paint rather than invisible
+  (the shape of pdf.js's issue12963). A letter whose reasons within `OmittedReasons` are exactly `CoveredReason`, or
+  `CoveredReason` and `OcrLayerReason`, may be kept, but only when a page image covers it (`CoveredLetters`).
 - **`OcrPageMinImageCoverage`** (`internal const double`, 0.8) - the smallest share of the displayed page (its crop
-  box after rotation) that the visible part of one drawn image must cover for the page's invisible text to be kept. A
+  box after rotation) that the visible part of one drawn image must cover for the page's OCR text to be kept. A
   scanner writes the whole page as one image; 80 percent leaves room for trimmed margins while a page carrying a
-  picture or a logo stays far below it.
+  picture or a logo stays far below it. The same share makes an image a cover image whose letters under it may be
+  kept.
+- **`CoverContainmentTolerance`** (`internal const double`, 0.5) - the distance, in points, by which a letter's box
+  may extend beyond a cover image's bounds and still lie under it. PdfKit marks a glyph covered only when the later
+  image's bounds contain its whole box, so a covered letter lies inside up to rounding; half a point absorbs the
+  rounding and stays far below the size of any letter.
 - **`OcrPageMaxVisibleLetterShare`** (`internal const double`, 0.05) and **`OcrPageVisibleLetterAllowance`**
   (`internal const int`, 20) - a page keeps its invisible text only when its visible letters (whitespace excluded,
   body, figures, and decorations alike) are fewer than 20 or at most 5 percent of all its letters. A stamp or a page
@@ -177,9 +187,17 @@ document tally live only for the duration of one call.
 - **`UnmappedCharacter`** (private `const`, U+FFFD) - the text of a glyph without Unicode text, stated once so the
   layout options and a word rebuilt glyph by glyph write the same character.
 - **`PageTextReader`** (private nested class) - reads one page's visible text, decides once per page whether it keeps
-  an OCR layer (all three conditions above plus PdfKit's `ContentKind == OcrLayer`), tallies the hidden characters it
-  leaves out, in total, by single `PdfHiddenReasons` flag, as glyphs whose text is longer than the glyph, and as glyphs
-  drawn on top of each other, and counts the invisible characters it keeps.
+  an OCR layer (the coverage and visible-letter conditions above, plus most of its letters being its OCR layer:
+  PdfKit's `ContentKind == OcrLayer`, or at least half of its letters under its page image, `IsMostlyCovered`),
+  tallies the hidden characters it leaves out, in total, by single `PdfHiddenReasons` flag, as glyphs whose text is
+  longer than the glyph, and as glyphs drawn on top of each other, and counts the OCR characters it keeps, drawn
+  invisibly or under the page image.
+- **`PageCover`** (private nested record) - what `MeasureCover` found on a page: the largest share of the page the
+  visible part of one image covers, and the cover images, those covering at least `OcrPageMinImageCoverage`.
+  `PageCover.None` stands for a page that was not measured, which keeps no hidden text.
+- **`CoverImage`** (private nested record) - one cover image: its bounds clipped to the displayed page, in display
+  space, and the path of the operation that drew it (`PdfContentLocation.GetPath`). `Contains` decides whether its
+  bounds contain a letter's `DisplayBounds` within `CoverContainmentTolerance`.
 - **`TextJoiner`** (private nested static class) - joins pieces of text by the core of PdfKit's line-joining rule
   (for the blocks DocDown rebuilds and for column continuations), and collapses whitespace.
 - **`DocumentTally`** (private nested class) - heading, paragraph, list-item, flattened-cell, and decoration counts,
@@ -209,13 +227,16 @@ document tally live only for the duration of one call.
   counts to the tally; then the document notes: unmapped glyphs, truncated pages, and flattened table cells. The
   title is the document's declared title metadata (`/Title`), not drawn text, and is written as the level-one heading
   unfiltered, as declared metadata is written to `metadata.json`; the system design records this as an accepted risk.
-  A page PdfKit classifies as an OCR layer is first measured with `LargestImageCoverage` on its `PdfPage` from `pages`;
-  no other page is measured, so the extra image listing costs nothing on an ordinary page. Every page's
+  A page PdfKit classifies as an OCR layer, or one with a letter PdfKit marks `Occluded` (`HasCoveredLetter`), is
+  first measured with `MeasureCover` on its `PdfPage` from `pages`; no other page is measured, so the extra image
+  listing costs nothing on an ordinary page. Every page's
   `PageTextReader` is made in a first pass, before any page is written, so each page's overlap set is computed once
   and serves both the page's text and the lazily measured body style.
-- **`LargestImageCoverage`** (private) - lists the page's drawn images with PdfKit.Core's image listing (PdfKit.Layout
+- **`MeasureCover`** (private) - lists the page's drawn images with PdfKit.Core's image listing (PdfKit.Layout
   sets a page-sized image apart as a page background, not a figure) and returns the largest share of the page area
-  that the visible part of one image covers. An image PdfKit marks hidden for any reason (`IsHidden`: clipped out
+  that the visible part of one image covers, with every image whose share is at least `OcrPageMinImageCoverage` as a
+  `CoverImage` (an image without a drawing location is never a cover). An image PdfKit marks hidden for any reason
+  (`IsHidden`: clipped out
   entirely, outside the crop box, transparent, in a layer that is off, wholly covered by later paint) is skipped. For
   each other image two areas are computed: its display bounds clipped to the displayed page, and its whole bounds' area
   weighted by `PdfPageImage.VisibleFraction`, the share of its bounds inside both the clip and the crop box that no
@@ -224,6 +245,16 @@ document tally live only for the duration of one call.
   only when nothing of it is inside the clip or one later cover contains all of it, so without the weighting a
   page-sized image clipped to a one-point square, or half painted over by a later white fill, would count as covering
   the whole page.
+- **`PageTextReader.CoveredLetters`** (private) - the letters of the page under one of its cover images, compared by
+  reference and found once, in the reader's constructor. PdfKit marks a glyph `Occluded` when a later opaque rectangle
+  or image contains its box, but does not report which, so the image that covers a letter is inferred from the
+  two facts that make an image cover it: the cover image's clipped bounds contain the letter's `DisplayBounds` within
+  `CoverContainmentTolerance`, and its drawing operation comes after the letter's (`IsDrawnAfter`, which compares the
+  two `PdfContentLocation.GetPath` paths index by index; equal paths and one path a prefix of the other are not
+  ordered, so they never count as drawn after). A letter qualifies only when its reasons within `OmittedReasons` are
+  exactly `CoveredReason` or `CoveredReason | OcrLayerReason`. A letter covered by an opaque rectangle, by an image
+  under 80 percent of the page, or by anything drawn over a page image painted before the text therefore never
+  qualifies.
 - **`AppendPage`** (private) - walks `PdfLayoutPage.Items` in reading order. Every item a region holds, and every
   caption block of a table, is consumed first, and each region is written where its first item, or its caption
   when the caption comes first, is read (`AppendRegions`). A figure links the extracted images whose `DrawKey`
@@ -276,32 +307,35 @@ document tally live only for the duration of one call.
   punctuation, a following regular block) are not repeated, so the check can only take an inferred heading away.
 - **`PageTextReader.VisibleText`** - the visible, cleaned text of a sequence of blocks, joined with spaces and
   collapsed. Each block is read one of three ways (`BlockText`). A block with nothing hidden, or whose hidden text is
-  all a kept OCR layer, and with no glyph that fails one of DocDown's glyph checks (`OmissionOf`) is read by PdfKit
-  with `BlockTextOptions`. A block whose hidden letters are all left out, with no such glyph and no kept OCR word, is
-  read by PdfKit with `VisibleBlockTextOptions`, which drops the hidden letters before joining and cleaning; its
-  hidden letters are counted. Only two kinds of block are rebuilt here, because PdfKit has no equivalent for them: a
-  block holding a glyph that fails a DocDown glyph check, and a block of a scanned page that mixes kept OCR words with
-  hidden words that are left out. Such a block is rebuilt line by line from its visible words, each separated as the
-  line's own text separates it (one space, or none for touching words), the lines joined by `TextJoiner.JoinLines`,
-  and the result normalized with `PdfTextNormalizer.Normalize(text, true, NFC)`. Under PdfKit's marking a word is
-  wholly hidden or wholly visible, so a rebuilt line leaves a hidden word out whole, unless the page keeps its OCR
-  layer and the word's only reason to be left out is `OcrLayerReason` (its reasons are compared within
-  `OmittedReasons`, so a `BackdropUnknown` flag raised by a visible stamp over a scan does not take an OCR word off
-  the page). Within a word that is kept, a glyph that fails a glyph
-  check is left out on its own and the word is rebuilt from the text of the glyphs it keeps (a glyph without Unicode
-  text as `UnmappedCharacter`), because a crafted period sits inside the visible word it ends; a kept glyph that is a
-  redraw (`GlyphGeometry.IsRedraw`) of the glyph written just before it is not written again, so a word drawn twice
-  for a bold effect is written once, as PdfKit writes its own word text. That redraw decision
-  (`ComposeWordText`) is applied to every kept word, also one with no glyph left out, so a word whose every glyph is
-  a redraw of the one before it (a whole-word run such as `AAAAAAAA`) is written as one letter whatever text PdfKit
-  gives it; PdfKit's own word text is kept only for a word with neither a glyph left out nor a redraw. The same reader
-  supplies the text of table cells, table captions, list items, and figure captions, so hidden text is left out of
-  each of them exactly as from a paragraph. Each hidden letter left out (explicit spaces excluded) is counted once in
-  the total and once per reason within `OmittedReasons`; each kept invisible letter is counted as OCR text kept. A
-  page's visible letters, which decide whether it keeps an OCR layer, are counted with `IsVisibleLetter` and the page's
-  overlapped letters, so every glyph the reader leaves out itself is excluded. The reader computes the page's
-  `GlyphGeometry.OverlappedLetters` once, in its constructor, and exposes it as `Overlapped`, the one overlap set that
-  the text it writes, the OCR-page qualification, and an inferred heading's visible style all read.
+  all a kept OCR layer, and with no glyph that fails one of DocDown's glyph checks (`OmissionOf`) is read by PdfKit with
+  `BlockTextOptions`. A block whose hidden letters are all left out, with no such glyph and no kept OCR word, is read by
+  PdfKit with `VisibleBlockTextOptions`, which drops the hidden letters before joining and cleaning; its hidden letters
+  are counted. Only two kinds of block are rebuilt here, because PdfKit has no equivalent for them: a block holding a
+  glyph that fails a DocDown glyph check, and a block of a scanned page that mixes kept OCR words with hidden words that
+  are left out. Such a block is rebuilt line by line from its visible words, each separated as the line's own text
+  separates it (one space, or none for touching words), the lines joined by `TextJoiner.JoinLines`, and the result
+  normalized with `PdfTextNormalizer.Normalize(text, true, NFC)`. Under PdfKit's marking a word is wholly hidden or
+  wholly visible, so a rebuilt line leaves a hidden word out whole, unless the page keeps its OCR layer and the word is
+  kept (`IsKept`): its only reason to be left out is `OcrLayerReason`, or, on a page with letters under its image, each
+  of its letters has no reason to be left out, `OcrLayerReason` alone, or is one of `CoveredLetters` (`IsKeptLetter`).
+  The union of reasons is compared first, so a page with no letter under its image is decided exactly by the reasons
+  alone. Reasons are compared within `OmittedReasons`, so a `BackdropUnknown` flag raised by a visible stamp over a scan
+  does not take an OCR word off the page. A block with nothing hidden but kept OCR letters is decided the same way.
+  Within a word that is kept, a glyph that fails a glyph check is left out on its own and the word is rebuilt from the
+  text of the glyphs it keeps (a glyph without Unicode text as `UnmappedCharacter`), because a crafted period sits
+  inside the visible word it ends; a kept glyph that is a redraw (`GlyphGeometry.IsRedraw`) of the glyph written just
+  before it is not written again, so a word drawn twice for a bold effect is written once, as PdfKit writes its own word
+  text. That redraw decision (`ComposeWordText`) is applied to every kept word, also one with no glyph left out, so a
+  word whose every glyph is a redraw of the one before it (a whole-word run such as `AAAAAAAA`) is written as one letter
+  whatever text PdfKit gives it; PdfKit's own word text is kept only for a word with neither a glyph left out nor a
+  redraw. The same reader supplies the text of table cells, table captions, list items, and figure captions, so hidden
+  text is left out of each of them exactly as from a paragraph. Each hidden letter left out (explicit spaces excluded)
+  is counted once in the total and once per reason within `OmittedReasons`; each kept hidden letter (drawn invisibly or
+  under the page image) is counted as OCR text kept. A page's visible letters, which decide whether it keeps an OCR
+  layer, are counted with `IsVisibleLetter` and the page's overlapped letters, so every glyph the reader leaves out
+  itself is excluded. The reader computes the page's `GlyphGeometry.OverlappedLetters` once, in its constructor, and
+  exposes it as `Overlapped`, the one overlap set that the text it writes, the OCR-page qualification, and an inferred
+  heading's visible style all read.
 - **`PageTextReader.IsVisibleLetter`** (internal, the single check of visible text) - a letter is visible text when it
   has text other than whitespace, PdfKit does not mark it hidden, and `OmissionOf` finds no glyph check it fails. The
   reader writes exactly the letters that are not hidden (or are a kept OCR layer) and pass `OmissionOf`;
@@ -348,7 +382,8 @@ document tally live only for the duration of one call.
   is longer than the glyph, then the glyphs drawn on top of each other, and the pages
   (`same color as the background: 42; page 1`, `glyph text longer than the glyph: 2; page 1`,
   `glyphs drawn on top of each other: 30; page 1`). `page decoration blocks omitted`, `pages without a text layer`,
-  `pages with OCR-layer text` (with the number of invisible characters kept), and `private-use characters` are stated
+  `pages with OCR-layer text` (with the number of invisible characters kept, text under the page image included,
+  which a reader cannot see either), and `private-use characters` are stated
   only when not zero. None quotes the page's text.
 - **`ReportUnmappedGlyphsNote`**, **`ReportTruncatedPagesNote`**, **`ReportFlattenedTableCellsNote`** (private) -
   one note each for the document: the glyphs without a Unicode mapping, from `PdfLayoutPage.Statistics`; the pages a

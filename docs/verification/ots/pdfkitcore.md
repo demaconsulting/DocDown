@@ -269,6 +269,21 @@ white fill or a later opaque image covers is reported visible with a visible fra
 invisible text over each is left out, at the unit and (for the half-covered images) system level. Evidence for
 `DocDown-OTS-PdfKitCore-ImageBounds`.
 
+#### Occlusion and drawing order
+
+**Tests**: `PdfTextExtractor_Extract_TextUnderFullPageImage_KeepsItAsOcrLayerAndCountsIt`,
+`PdfTextExtractor_Extract_InvisibleTextUnderFullPageImage_KeepsItAsOcrLayer`,
+`PdfTextExtractor_Extract_TextUnderOpaqueRectangle_OmitsIt`,
+`PdfTextExtractor_Extract_TextUnderRectangleOverEarlierPageImage_OmitsIt`,
+`DocDownPdf_Extract_TextUnderFullPageImage_KeepsItAndCountsOcrPage`
+
+Black text drawn before a page image is marked covered by later paint and nothing else, which the first test
+confirms on the layout before rendering; invisible text drawn before the image is marked both invisible and covered,
+which the second confirms; text under a page-sized opaque white fill is marked covered too. The drawing locations of
+the letters and of the page image order them as the page draws them: text drawn before the image is kept as OCR text,
+at the unit and system level, while text drawn over an earlier page image and covered by a later fill is left out,
+which only the order of the two locations tells apart. Evidence for `DocDown-OTS-PdfKitCore-OcclusionAndDrawOrder`.
+
 #### Text normalization
 
 **Tests**: `PdfTextExtractor_Extract_OverlongGlyphWithLigatureAndHyphen_CleansRebuiltText`,

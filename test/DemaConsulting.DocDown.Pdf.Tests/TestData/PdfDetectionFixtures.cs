@@ -225,6 +225,37 @@ public static class PdfDetectionFixtures
     /// <summary>The word of the overlapped payload of <see cref="WithOcrLayerAndOmittedPayloadLetters"/>.</summary>
     public const string OcrOverlappedToken = "barracuda";
 
+    /// <summary>The lines <see cref="WithTextUnderPageImage"/> draws under its page image, like a scan's OCR layer.</summary>
+    public static readonly IReadOnlyList<string> UnderPageImageLines =
+    [
+        "Scanned walrus invoice 4711 for Acme",
+        "Total amount due 120 euros",
+        "Payable within thirty days"
+    ];
+
+    /// <summary>The lines <see cref="WithInvisibleTextUnderPageImage"/> draws invisibly under its page image.</summary>
+    public static readonly IReadOnlyList<string> InvisibleUnderPageImageLines =
+    [
+        "Scanned puffin receipt 815 for Acme",
+        "Delivered to the north warehouse",
+        "Signed by the receiving clerk"
+    ];
+
+    /// <summary>The line <see cref="WithTextUnderSmallImage"/> draws under a picture too small to be a scan.</summary>
+    public const string SmallImageCoveredPayload = "Covered heron directive under a picture";
+
+    /// <summary>The line <see cref="WithTextUnderOpaqueRectangle"/> draws under a page-sized opaque white fill.</summary>
+    public const string RectangleCoveredPayload = "Covered badger directive under a fill";
+
+    /// <summary>The line <see cref="WithTextUnderRectangleOverEarlierPageImage"/> draws over its page image and under a fill.</summary>
+    public const string RectangleOverImagePayload = "Covered mongoose directive on a scan";
+
+    /// <summary>The line <see cref="WithVisibleTextBesideTextUnderPageImage"/> draws under its page image.</summary>
+    public const string CoveredBesideVisiblePayload = "Covered wombat directive under a scan";
+
+    /// <summary>The visible paragraph <see cref="WithVisibleTextBesideTextUnderPageImage"/> draws over its page image.</summary>
+    public const string VisibleOverPageImageParagraph = "This visible paragraph describes the attached drawing set.";
+
     /// <summary>The width of an A4 page, in points.</summary>
     private const double PageWidth = 595.28;
 
@@ -641,6 +672,142 @@ public static class PdfDetectionFixtures
                     .MoveText(60, 760 - (line * 20)).ShowText(ImageCoveredPayload).EndText();
             }
         });
+
+    /// <summary>
+    ///     Builds a one-page PDF shaped like a scanned page whose OCR layer is drawn under the page
+    ///     image: <see cref="UnderPageImageLines"/> in ordinary black Helvetica, then the page image
+    ///     over them.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The shape of pdf.js's issue12963: the image covers about 89 percent of the page and is drawn
+    ///     after every letter and contains it, so PdfKit marks each letter covered by later paint
+    ///     (<see cref="PdfHiddenReasons.Occluded"/>) and nothing else, and classifies the page as a
+    ///     text page. The lines are the page's only text and must be kept as its OCR text.
+    /// </remarks>
+    public static byte[] WithTextUnderPageImage() => PdfFidelityFixtures.Build(
+        "DocDown Text Under Page Image",
+        content =>
+        {
+            DrawLines(content, UnderPageImageLines, false);
+            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.PngBytes()), 20, 20, 555, 800);
+        });
+
+    /// <summary>
+    ///     Builds a one-page PDF shaped like a scanned page whose invisible OCR layer is drawn under
+    ///     the page image: <see cref="InvisibleUnderPageImageLines"/> in text rendering mode 3, then the
+    ///     page image over them.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     PdfKit marks each letter both invisible (<see cref="PdfHiddenReasons.InvisibleRenderMode"/>)
+    ///     and covered by the later image (<see cref="PdfHiddenReasons.Occluded"/>), so the reasons are
+    ///     not the invisible rendering mode alone; the image covers the letters, so they must be kept
+    ///     as the page's OCR text.
+    /// </remarks>
+    public static byte[] WithInvisibleTextUnderPageImage() => PdfFidelityFixtures.Build(
+        "DocDown Invisible Text Under Page Image",
+        content =>
+        {
+            DrawLines(content, InvisibleUnderPageImageLines, true);
+            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.PngBytes()), 20, 20, 555, 800);
+        });
+
+    /// <summary>
+    ///     Builds a one-page PDF with <see cref="SmallImageCoveredPayload"/> drawn in black and a
+    ///     picture drawn over it that covers about 5 percent of the page.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     PdfKit marks the line covered by later paint, as under a page image, but the picture is far
+    ///     too small to be a scan, so the line must be left out and counted.
+    /// </remarks>
+    public static byte[] WithTextUnderSmallImage() => PdfFidelityFixtures.Build(
+        "DocDown Text Under Small Image",
+        content =>
+        {
+            DrawLines(content, [SmallImageCoveredPayload], false);
+            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.PngBytes()), 55, 650, 300, 70);
+        });
+
+    /// <summary>
+    ///     Builds a one-page PDF with <see cref="RectangleCoveredPayload"/> drawn in black and a
+    ///     page-sized opaque white rectangle filled over it.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     PdfKit marks the line covered by later paint, but what covers it is a fill, not an image,
+    ///     and the page has no image at all, so the line must be left out and counted.
+    /// </remarks>
+    public static byte[] WithTextUnderOpaqueRectangle() => PdfFidelityFixtures.Build(
+        "DocDown Text Under Opaque Rectangle",
+        content =>
+        {
+            DrawLines(content, [RectangleCoveredPayload], false);
+            content.SaveState().SetFillColor(PdfColor.White).Rectangle(0, 0, PageWidth, PageHeight).Fill();
+            content.RestoreState();
+        });
+
+    /// <summary>
+    ///     Builds a one-page PDF with a page image, <see cref="RectangleOverImagePayload"/> drawn in
+    ///     black over it, and an opaque white rectangle filled over the line.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The page image contains the line and still covers over 80 percent of the page, but it is
+    ///     drawn before the line, so what covers the line is the rectangle, not the image: the line
+    ///     must be left out and counted, which only the draw order tells apart from text under the
+    ///     image.
+    /// </remarks>
+    public static byte[] WithTextUnderRectangleOverEarlierPageImage() => PdfFidelityFixtures.Build(
+        "DocDown Text Under Rectangle Over Page Image",
+        content =>
+        {
+            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.PngBytes()), 20, 20, 555, 800);
+            DrawLines(content, [RectangleOverImagePayload], false);
+            content.SaveState().SetFillColor(PdfColor.White).Rectangle(55, 650, 300, 70).Fill();
+            content.RestoreState();
+        });
+
+    /// <summary>
+    ///     Builds a one-page PDF with <see cref="CoveredBesideVisiblePayload"/> drawn in black under
+    ///     a page image and <see cref="VisibleOverPageImageParagraph"/> drawn visibly over the image.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The covered line is under the page image, as on a scan, but the page also carries a
+    ///     meaningful visible paragraph (more than 20 visible letters and more than 5 percent of the
+    ///     page's letters), so it is a text page and the covered line must be left out and counted.
+    /// </remarks>
+    public static byte[] WithVisibleTextBesideTextUnderPageImage() => PdfFidelityFixtures.Build(
+        "DocDown Visible Text Beside Text Under Page Image",
+        content =>
+        {
+            DrawLines(content, [CoveredBesideVisiblePayload], false);
+            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.PngBytes()), 20, 20, 555, 800);
+            content.BeginText().SetFont(PdfStandardFont.Helvetica, 12)
+                .MoveText(60, 400).ShowText(VisibleOverPageImageParagraph).EndText();
+        });
+
+    /// <summary>
+    ///     Draws lines of 12-point Helvetica 20 points apart, the first at 60, 700.
+    /// </summary>
+    /// <param name="content">The page content to draw on.</param>
+    /// <param name="lines">The lines to draw.</param>
+    /// <param name="invisible">Whether to draw them invisibly (text rendering mode 3) rather than in black.</param>
+    private static void DrawLines(PdfContentBuilder content, IReadOnlyList<string> lines, bool invisible)
+    {
+        for (var index = 0; index < lines.Count; index++)
+        {
+            var text = content.BeginText().SetFont(PdfStandardFont.Helvetica, 12);
+            if (invisible)
+            {
+                text = text.SetTextRenderingMode(PdfTextRenderingMode.Invisible);
+            }
+
+            text.MoveText(60, 700 - (index * 20)).ShowText(lines[index]).EndText();
+        }
+    }
 
     /// <summary>
     ///     Builds a one-page PDF with a visible line and <see cref="SqueezedPayload"/> drawn at twelve

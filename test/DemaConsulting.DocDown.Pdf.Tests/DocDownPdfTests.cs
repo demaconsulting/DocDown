@@ -1809,6 +1809,63 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves the OCR layer of a scanned page drawn under its page image is kept as its text, and
+    ///     the page is counted in the content inventory as a page with OCR-layer text, with no note.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_TextUnderFullPageImage_KeepsItAndCountsOcrPage()
+    {
+        // Arrange: black lines with a page image drawn over them
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "under-image.pdf", PdfDetectionFixtures.WithTextUnderPageImage());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the lines are in content.md, and the inventory counts the page as OCR-layer text
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        foreach (var line in PdfDetectionFixtures.UnderPageImageLines)
+        {
+            Assert.Contains(line, content, StringComparison.Ordinal);
+        }
+
+        Assert.Empty(result.Notes);
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains("1 page with OCR-layer text (page 1; ", summary, StringComparison.Ordinal);
+        Assert.Contains("0 hidden characters omitted", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves text covered by a page-sized opaque rectangle is quoted in no artifact, names no file,
+    ///     and is counted as covered, with no page counted as OCR-layer text.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_TextUnderOpaqueRectangle_IsQuotedInNoArtifact()
+    {
+        // Arrange: a black line with a page-sized opaque white fill drawn over it
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "under-fill.pdf", PdfDetectionFixtures.WithTextUnderOpaqueRectangle());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the token appears in no file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        await AssertQuotedNowhereAsync(scratch, result, "badger");
+
+        // Assert: the line is counted as covered, and no page keeps OCR text
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains("covered by something drawn over it", summary, StringComparison.Ordinal);
+        Assert.DoesNotContain("OCR-layer text", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves 500 identical parser warnings on one page become one note with a count.
     /// </summary>
     [Fact]

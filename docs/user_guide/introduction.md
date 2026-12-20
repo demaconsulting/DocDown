@@ -564,14 +564,18 @@ out. Leaving it out is a choice, not a failure, so it is counted in the content 
   spacing, and text drawn twice a fraction of a point apart to look bold (written once) are kept. A drawn glyph
   whose font says it stands for more than four characters, such as a period that reads as a whole sentence, is left
   out the same way and counted as `glyph text longer than the glyph`; a real ligature such as "ffi" is kept. The one
-  exception is the invisible OCR text of a scanned page, which is that page's only text. It is kept only when the page
+  exception is the OCR text of a scanned page, which is that page's only text. Most producers draw it invisibly over
+  the page image; some draw it under the page image, so the image covers it. It is kept only when the page
   is one image whose visible part covers at least 80 percent of the page (an image that is hidden, clipped to a small
   area, mostly off the page, or partly painted over does not count, or counts only for the part you can see) with
   almost no visible text (fewer than 20 visible letters, or at most 5 percent of the page's letters; letters DocDown
   leaves out itself, such as squeezed or flattened ones, are not visible text), and only where
-  being drawn invisibly is its only hidden reason; such pages are counted as `pages with OCR-layer text`, with the
-  number of characters kept. Invisible text on any other page, such as invisible instructions beside a visible
-  paragraph, is left out and counted like any other hidden text.
+  being drawn invisibly, or lying under that page image (drawn before it), is its only hidden reason; such pages are
+  counted as `pages with OCR-layer text`, with the number of characters kept. Invisible text on any other page, such
+  as invisible instructions beside a visible paragraph, is left out and counted like any other hidden text, and so is
+  text covered by anything other than the page image (an opaque box, a small picture, or something drawn over a page
+  image that was painted first), counted as `covered by something drawn over it`. Fully transparent text over a
+  picture is also left out, counted as `fully transparent`, even when it is a scan's OCR text.
 - **Page decorations** — running headers and footers, page numbers, margin text, and other page
   furniture the PDF marks or repeats on page after page, counted as `page decoration blocks omitted`.
 - **Annotation appearances and form-field values** — not extracted yet. Text that exists only in how
@@ -703,8 +707,8 @@ Other facts about how the pages were read are counts on the Contains line rather
 - **`pages without a text layer`** — pages that appear to be scanned images with no text. DocDown
   performs no OCR, so such a page has no text in `content.md`; its images are still extracted (and its
   page image rendered, with the rendering package).
-- **`pages with OCR-layer text`** — scanned pages whose invisible OCR text was kept (see above); the
-  text is only as accurate as the OCR.
+- **`pages with OCR-layer text`** — scanned pages whose OCR text, drawn invisibly over the page image or
+  under it, was kept (see above); the text is only as accurate as the OCR.
 - **`hidden characters omitted`** and **`page decoration blocks omitted`** — what was left out on
   purpose (see above).
 - **`private-use characters`** — characters with no standard meaning, which symbol fonts often use

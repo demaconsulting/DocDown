@@ -40,9 +40,10 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         drawn over most of the glyph before it (<see cref="MaxGlyphOverlapShare"/>) is left out
 ///         letter by letter. All are counted, by reason, in the content inventory, without ever
 ///         quoting them.
-///         The one exception is the invisible OCR text layer of a scanned page, which is that page's
-///         only text: it is kept only on a page that one image nearly covers and that carries almost
-///         no visible text, and only where its sole hidden reason is the invisible rendering mode.
+///         The one exception is the OCR text layer of a scanned page, which is that page's only
+///         text: it is kept only on a page that one image nearly covers and that carries almost
+///         no visible text, and only where its sole hidden reason is the invisible rendering mode
+///         or lying under that page image, drawn after it.
 ///         Running headers, footers, page numbers, and <c>/Artifact</c> content are page furniture
 ///         rather than document text, so they are left out and counted in the inventory too, as are
 ///         the pages with no text layer, the pages whose text came from an OCR layer, and the
@@ -122,9 +123,20 @@ internal static class PdfTextExtractor
     ///     Such a layer is drawn invisibly (text rendering mode 3). Only text hidden for this one
     ///     reason, and for no other, can be kept, and only on a page that qualifies as a scanned page
     ///     (see <see cref="PageTextReader"/>); text with any other hidden reason is omitted there as
-    ///     on any other page.
+    ///     on any other page, except text a scan's page image covers (<see cref="CoveredReason"/>).
     /// </remarks>
     private const PdfHiddenReasons OcrLayerReason = PdfHiddenReasons.InvisibleRenderMode;
+
+    /// <summary>The hidden reason of the text layer a producer draws under a scanned page's image.</summary>
+    /// <remarks>
+    ///     Some producers draw a scanned page's recognized text first, in an ordinary rendering mode,
+    ///     and the page image over it, so PdfKit marks every letter covered by later opaque paint
+    ///     (<see cref="PdfHiddenReasons.Occluded"/>) rather than invisible. Text hidden for this
+    ///     reason alone, or for it and <see cref="OcrLayerReason"/>, is kept only on a page that
+    ///     qualifies as a scanned page and only when that page's image is what covers it (see
+    ///     <see cref="PageTextReader"/>).
+    /// </remarks>
+    private const PdfHiddenReasons CoveredReason = PdfHiddenReasons.Occluded;
 
     /// <summary>
     ///     The undetermined hidden-text reasons whose text is left out as if it were hidden.
@@ -172,6 +184,18 @@ internal static class PdfTextExtractor
     ///     picture or a logo stays far below it. Without such an image, invisible text is never kept.
     /// </remarks>
     internal const double OcrPageMinImageCoverage = 0.8;
+
+    /// <summary>
+    ///     The distance, in points, by which a letter's box may extend beyond a scanned page's image
+    ///     and still count as lying under it.
+    /// </summary>
+    /// <remarks>
+    ///     PdfKit marks a glyph covered only when the bounds of the later image contain its whole box,
+    ///     and both boxes are computed from the same transformations, so a letter the page image
+    ///     covers lies inside it up to rounding; half a point absorbs that rounding while staying far
+    ///     below the size of any letter, so a letter beside the image never counts as under it.
+    /// </remarks>
+    internal const double CoverContainmentTolerance = 0.5;
 
     /// <summary>
     ///     The largest share of the page's letters that may be visible on a page whose invisible
@@ -527,7 +551,7 @@ internal static class PdfTextExtractor
 
         foreach (var page in layout.Pages)
         {
-            var reader = new PageTextReader(page, 0);
+            var reader = new PageTextReader(page, PageCover.None);
             foreach (var figure in page.Figures)
             {
                 if (figure.Image is not { } image || PdfImageDrawKey.Of(page.PageIndex, image) is not { } key)
@@ -604,13 +628,14 @@ internal static class PdfTextExtractor
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            // Only a page PdfKit classifies as an OCR layer can keep invisible text, so only such a
-            // page is measured for the scanned image that must lie under it
-            var coverage = page.ContentKind == PdfLayoutContentKind.OcrLayer
-                           && sourcePages.TryGetValue(page.PageIndex, out var sourcePage)
-                ? LargestImageCoverage(sourcePage, cancellationToken)
-                : 0;
-            readers.Add(new PageTextReader(page, coverage));
+            // Only a page PdfKit classifies as an OCR layer, or one with text covered by later paint,
+            // can keep hidden text, so only such a page is measured for the scanned image that must
+            // lie over or under that text
+            var cover = (page.ContentKind == PdfLayoutContentKind.OcrLayer || HasCoveredLetter(page))
+                        && sourcePages.TryGetValue(page.PageIndex, out var sourcePage)
+                ? MeasureCover(sourcePage, cancellationToken)
+                : PageCover.None;
+            readers.Add(new PageTextReader(page, cover));
         }
 
         // The visible body style walks every letter of the analyzed pages, but only an inferred
@@ -1013,14 +1038,49 @@ internal static class PdfTextExtractor
     }
 
     /// <summary>
-    ///     Measures the largest share of a page's visible area that the visible part of one drawn
-    ///     image covers.
+    ///     Decides whether any letter of a page is covered by paint drawn after it.
+    /// </summary>
+    /// <param name="page">The analyzed page.</param>
+    /// <returns>
+    ///     <see langword="true"/> when PdfKit marks a letter of the page
+    ///     <see cref="PdfHiddenReasons.Occluded"/>, whatever its other reasons.
+    /// </returns>
+    /// <remarks>
+    ///     Such a page may carry an OCR layer drawn under its scanned image, so it is measured for that
+    ///     image (<see cref="MeasureCover"/>); a page with no covered letter and no OCR layer is not,
+    ///     which keeps the extra walk of its images off ordinary pages. Pure.
+    /// </remarks>
+    private static bool HasCoveredLetter(PdfLayoutPage page) =>
+        PageLetters(page).Any(letter => (letter.HiddenReasons & CoveredReason) != 0);
+
+    /// <summary>
+    ///     Lists every letter of a page: its body blocks, its decorations, and its figures.
+    /// </summary>
+    /// <param name="page">The analyzed page.</param>
+    /// <returns>The page's letters, whitespace included.</returns>
+    /// <remarks>
+    ///     The one list the scanned-page qualification counts (see <see cref="PageTextReader"/>), so
+    ///     its visible letters, its letters under the page image, and its covered letters are counted
+    ///     from the same letters. Pure.
+    /// </remarks>
+    private static IEnumerable<PdfLetter> PageLetters(PdfLayoutPage page) =>
+        page.Blocks
+            .Concat(page.Decorations.Select(decoration => decoration.Block))
+            .SelectMany(block => block.Letters)
+            .Concat(page.Figures.SelectMany(figure => figure.Letters));
+
+    /// <summary>
+    ///     Measures the images of a page that could be its scanned image: the largest share of its
+    ///     visible area the visible part of one drawn image covers, and every image that covers at
+    ///     least <see cref="OcrPageMinImageCoverage"/>.
     /// </summary>
     /// <param name="page">The page to measure.</param>
     /// <param name="cancellationToken">A token to observe for cancellation; it is passed into the image listing.</param>
     /// <returns>
     ///     The share, from 0 to 1, of the displayed page (its crop box) the visible part of the largest
-    ///     visible image covers.
+    ///     visible image covers, and the images whose visible part covers at least
+    ///     <see cref="OcrPageMinImageCoverage"/> of it, each with its bounds on the displayed page and
+    ///     the location of the operation that drew it.
     /// </returns>
     /// <remarks>
     ///     <para>
@@ -1039,20 +1099,26 @@ internal static class PdfTextExtractor
     ///         opaque fill counts only for the other half; PdfKit marks such an image hidden only when
     ///         nothing of it is inside the clip or one later cover contains all of it.
     ///         The smaller of the two areas is used, because the visible fraction already leaves out
-    ///         the part beyond the crop box and the clipped bounds alone ignore the clip. Pure apart
-    ///         from reading the page.
+    ///         the part beyond the crop box and the clipped bounds alone ignore the clip.
+    ///     </para>
+    ///     <para>
+    ///         A qualifying image is kept with its bounds clipped to the displayed page and the path of
+    ///         its drawing operation (<see cref="PdfContentLocation.GetPath"/>), so the text it covers
+    ///         can be told from text something else covers (see <see cref="PageTextReader"/>). An
+    ///         image without a drawing location is never kept. Pure apart from reading the page.
     ///     </para>
     /// </remarks>
-    private static double LargestImageCoverage(PdfPage page, CancellationToken cancellationToken)
+    private static PageCover MeasureCover(PdfPage page, CancellationToken cancellationToken)
     {
         var pageWidth = page.DisplayWidth;
         var pageHeight = page.DisplayHeight;
         if (pageWidth <= 0 || pageHeight <= 0)
         {
-            return 0;
+            return PageCover.None;
         }
 
         var largest = 0.0;
+        var covers = new List<CoverImage>();
         foreach (var image in PdfKitImageExtractor.Extract(page, null, cancellationToken))
         {
             // A hidden image shows a reader nothing, so it is not a scan whatever its size
@@ -1062,8 +1128,12 @@ internal static class PdfTextExtractor
             }
 
             // The part of the image's bounds on the displayed page
-            var width = Math.Min(bounds.Right, pageWidth) - Math.Max(bounds.X, 0);
-            var height = Math.Min(bounds.Bottom, pageHeight) - Math.Max(bounds.Y, 0);
+            var left = Math.Max(bounds.X, 0);
+            var top = Math.Max(bounds.Y, 0);
+            var right = Math.Min(bounds.Right, pageWidth);
+            var bottom = Math.Min(bounds.Bottom, pageHeight);
+            var width = right - left;
+            var height = bottom - top;
             if (width <= 0 || height <= 0)
             {
                 continue;
@@ -1072,10 +1142,15 @@ internal static class PdfTextExtractor
             // The part a reader can see: no more than the share of the image inside the clip and crop box
             var onPage = width * height;
             var visible = Math.Clamp(image.VisibleFraction, 0, 1) * bounds.Width * bounds.Height;
-            largest = Math.Max(largest, Math.Min(onPage, visible) / (pageWidth * pageHeight));
+            var coverage = Math.Min(onPage, visible) / (pageWidth * pageHeight);
+            largest = Math.Max(largest, coverage);
+            if (coverage >= OcrPageMinImageCoverage && image.Location is { Scope: not null } location)
+            {
+                covers.Add(new CoverImage(left, top, right, bottom, location.GetPath()));
+            }
         }
 
-        return largest;
+        return new PageCover(largest, covers);
     }
 
     /// <summary>
@@ -1196,6 +1271,51 @@ internal static class PdfTextExtractor
     }
 
     /// <summary>
+    ///     The images of a page that could be its scanned image, as <see cref="MeasureCover"/> measures them.
+    /// </summary>
+    /// <param name="LargestCoverage">
+    ///     The share, from 0 to 1, of the displayed page the visible part of the largest visible image
+    ///     covers; 0 when the page was not measured.
+    /// </param>
+    /// <param name="Images">The images whose visible part covers at least <see cref="OcrPageMinImageCoverage"/> of the page.</param>
+    /// <remarks>Immutable.</remarks>
+    private sealed record PageCover(double LargestCoverage, IReadOnlyList<CoverImage> Images)
+    {
+        /// <summary>Gets the measurement of a page that was not measured: no coverage and no images, which keeps no hidden text.</summary>
+        public static PageCover None { get; } = new(0, []);
+    }
+
+    /// <summary>
+    ///     One image that covers at least <see cref="OcrPageMinImageCoverage"/> of its page.
+    /// </summary>
+    /// <param name="Left">The left edge of its bounds on the displayed page, in points from the page's left edge.</param>
+    /// <param name="Top">The top edge of its bounds on the displayed page, in points from the page's top edge.</param>
+    /// <param name="Right">The right edge of its bounds on the displayed page.</param>
+    /// <param name="Bottom">The bottom edge of its bounds on the displayed page.</param>
+    /// <param name="Path">The path of the operation that drew it (<see cref="PdfContentLocation.GetPath"/>).</param>
+    /// <remarks>
+    ///     The bounds are clipped to the displayed page, in display space (origin top-left, y downward),
+    ///     the space of <see cref="PdfLetter.DisplayBounds"/>. The path is not copied and is never changed.
+    /// </remarks>
+    private sealed record CoverImage(double Left, double Top, double Right, double Bottom, int[] Path)
+    {
+        /// <summary>
+        ///     Decides whether the image's bounds contain a letter's box.
+        /// </summary>
+        /// <param name="box">The letter's bounds on the displayed page (<see cref="PdfLetter.DisplayBounds"/>).</param>
+        /// <returns>
+        ///     <see langword="true"/> when every edge of <paramref name="box"/> lies inside the image's
+        ///     bounds, or beyond them by at most <see cref="CoverContainmentTolerance"/>.
+        /// </returns>
+        /// <remarks>Pure.</remarks>
+        public bool Contains(PdfDisplayRectangle box) =>
+            box.X >= Left - CoverContainmentTolerance
+            && box.Y >= Top - CoverContainmentTolerance
+            && box.Right <= Right + CoverContainmentTolerance
+            && box.Bottom <= Bottom + CoverContainmentTolerance;
+    }
+
+    /// <summary>
     ///     Reads the visible text of a page's blocks and tallies the hidden text it leaves out.
     /// </summary>
     /// <remarks>
@@ -1218,22 +1338,36 @@ internal static class PdfTextExtractor
     ///         before it, counted as one of the glyphs drawn on top of each other.
     ///     </para>
     ///     <para>
-    ///         Invisible text is kept only on a page that is shaped like a scan with an OCR layer, and
-    ///         every condition must hold, because invisible text on any other page is the shape of a
-    ///         planted instruction: PdfKit classifies the page as an OCR layer (at least half of its
-    ///         letters are invisible); the visible part of one drawn image covers at least
-    ///         <see cref="OcrPageMinImageCoverage"/> of the page; and the page's visible letters, the
+    ///         Hidden text is kept only on a page that is shaped like a scan with an OCR layer, and
+    ///         every condition must hold, because hidden text on any other page is the shape of a
+    ///         planted instruction: the visible part of one drawn image covers at least
+    ///         <see cref="OcrPageMinImageCoverage"/> of the page; the page's visible letters, the
     ///         letters this reader would write (<see cref="IsVisibleLetter"/>), are
     ///         fewer than <see cref="OcrPageVisibleLetterAllowance"/> or at most
-    ///         <see cref="OcrPageMaxVisibleLetterShare"/> of its letters. Even then, only a word
-    ///         whose sole hidden reason is <see cref="OcrLayerReason"/> is kept, and none of its
-    ///         glyphs left out letter by letter is. Not thread-safe.
+    ///         <see cref="OcrPageMaxVisibleLetterShare"/> of its letters; and most of its letters are
+    ///         its OCR layer — PdfKit classifies the page as an OCR layer (at least half of its
+    ///         letters are invisible), or at least half of its letters lie under that page image
+    ///         (<see cref="CoveredLetters"/>). Even then, only a word each of whose letters is
+    ///         hidden for <see cref="OcrLayerReason"/> alone or lies under the page image is kept,
+    ///         and none of its glyphs left out letter by letter is. Not thread-safe.
+    ///     </para>
+    ///     <para>
+    ///         A letter lies under the page image when its only reason to be left out is
+    ///         <see cref="CoveredReason"/>, alone or with <see cref="OcrLayerReason"/>, and an image
+    ///         covering at least <see cref="OcrPageMinImageCoverage"/> of the page contains its box
+    ///         (within <see cref="CoverContainmentTolerance"/>) and is drawn after it. PdfKit does not
+    ///         say what covers a glyph, and those two facts are what makes that image cover it, so a
+    ///         letter covered by an opaque rectangle, by a small image, or by anything drawn over a
+    ///         page image painted before the text stays left out.
     ///     </para>
     /// </remarks>
     private sealed class PageTextReader
     {
-        /// <summary>Whether the page qualifies as a scanned page whose invisible OCR text is kept.</summary>
+        /// <summary>Whether the page qualifies as a scanned page whose OCR text is kept.</summary>
         private readonly bool _keepsOcrLayer;
+
+        /// <summary>The letters of the page that lie under its scanned image (<see cref="CoveredLetters"/>), compared by reference.</summary>
+        private readonly HashSet<PdfLetter> _coveredLetters;
 
         /// <summary>The hidden characters left out, by single reason, in reason order.</summary>
         private readonly SortedDictionary<PdfHiddenReasons, int> _hiddenByReason = [];
@@ -1242,20 +1376,22 @@ internal static class PdfTextExtractor
         ///     Initializes a new instance of the <see cref="PageTextReader"/> class.
         /// </summary>
         /// <param name="page">The page whose blocks are read.</param>
-        /// <param name="imageCoverage">
-        ///     The share of the displayed page the largest visible image covers, from 0 to 1; 0 when
-        ///     it was not measured, which keeps no invisible text.
+        /// <param name="cover">
+        ///     The page's images that could be its scanned image (<see cref="MeasureCover"/>);
+        ///     <see cref="PageCover.None"/> when they were not measured, which keeps no hidden text.
         /// </param>
         /// <remarks>
-        ///     Compares the page's glyphs for overlap once (<see cref="GlyphGeometry.OverlappedLetters(PdfLayoutPage)"/>)
-        ///     and reads its content kind and letters to decide whether it is a scanned page.
+        ///     Compares the page's glyphs for overlap once (<see cref="GlyphGeometry.OverlappedLetters(PdfLayoutPage)"/>),
+        ///     finds the letters under the page image once (<see cref="CoveredLetters"/>), and reads its
+        ///     content kind and letters to decide whether it is a scanned page.
         /// </remarks>
-        public PageTextReader(PdfLayoutPage page, double imageCoverage)
+        public PageTextReader(PdfLayoutPage page, PageCover cover)
         {
             Overlapped = GlyphGeometry.OverlappedLetters(page);
-            _keepsOcrLayer = page.ContentKind == PdfLayoutContentKind.OcrLayer
-                             && imageCoverage >= OcrPageMinImageCoverage
-                             && HasNoMeaningfulVisibleText(page, Overlapped);
+            _coveredLetters = CoveredLetters(page, cover.Images);
+            _keepsOcrLayer = cover.LargestCoverage >= OcrPageMinImageCoverage
+                             && HasNoMeaningfulVisibleText(page, Overlapped)
+                             && (page.ContentKind == PdfLayoutContentKind.OcrLayer || IsMostlyCovered(page, _coveredLetters));
         }
 
         /// <summary>
@@ -1284,9 +1420,120 @@ internal static class PdfTextExtractor
         /// <remarks>Each is also counted in <see cref="HiddenCharacterCount"/>, once.</remarks>
         public int OverlappedGlyphCount { get; private set; }
 
-        /// <summary>Gets the number of invisible OCR-layer characters kept so far.</summary>
+        /// <summary>Gets the number of OCR-layer characters kept so far, drawn invisibly or under the page image.</summary>
         /// <remarks>Always zero on a page that does not qualify as a scanned page.</remarks>
         public int KeptOcrCharacterCount { get; private set; }
+
+        /// <summary>
+        ///     Finds the letters of a page that lie under one of its scanned-page images.
+        /// </summary>
+        /// <param name="page">The analyzed page.</param>
+        /// <param name="covers">The page's images that cover at least <see cref="OcrPageMinImageCoverage"/> of it (<see cref="MeasureCover"/>).</param>
+        /// <returns>
+        ///     The letters, compared by reference, whose reasons to be left out
+        ///     (<see cref="OmittedReasons"/>) are exactly <see cref="CoveredReason"/> or
+        ///     <see cref="CoveredReason"/> and <see cref="OcrLayerReason"/>, and that one of
+        ///     <paramref name="covers"/> contains and is drawn after; empty when there are no covers.
+        /// </returns>
+        /// <remarks>
+        ///     PdfKit marks a glyph covered when a later opaque rectangle or image contains its box, but
+        ///     does not say which, so the image that covers a letter is inferred from the two facts
+        ///     that make an image cover it: its bounds on the displayed page contain the letter's box,
+        ///     within <see cref="CoverContainmentTolerance"/>, and its drawing operation comes after the
+        ///     letter's (<see cref="IsDrawnAfter"/>). A letter without a drawing location is never
+        ///     under the image. Pure.
+        /// </remarks>
+        private static HashSet<PdfLetter> CoveredLetters(PdfLayoutPage page, IReadOnlyList<CoverImage> covers)
+        {
+            var covered = new HashSet<PdfLetter>(ReferenceEqualityComparer.Instance);
+            if (covers.Count == 0)
+            {
+                return covered;
+            }
+
+            foreach (var letter in PageLetters(page))
+            {
+                var reasons = letter.HiddenReasons & OmittedReasons;
+                if ((reasons != CoveredReason && reasons != (CoveredReason | OcrLayerReason)) || letter.Location.Scope is null)
+                {
+                    continue;
+                }
+
+                var path = letter.Location.GetPath();
+                var box = letter.DisplayBounds;
+                if (covers.Any(cover => cover.Contains(box) && IsDrawnAfter(cover.Path, path)))
+                {
+                    covered.Add(letter);
+                }
+            }
+
+            return covered;
+        }
+
+        /// <summary>
+        ///     Decides whether one drawing operation comes after another in the page's content.
+        /// </summary>
+        /// <param name="later">The path of the operation expected to come later (<see cref="PdfContentLocation.GetPath"/>).</param>
+        /// <param name="earlier">The path of the operation expected to come earlier.</param>
+        /// <returns>
+        ///     <see langword="true"/> when the first index at which the paths differ is larger in
+        ///     <paramref name="later"/>; <see langword="false"/> when the paths are equal or one is a prefix
+        ///     of the other.
+        /// </returns>
+        /// <remarks>
+        ///     A path runs from the page's operation down to the operation inside the form that operation
+        ///     drew, so comparing the paths index by index orders operations as the page runs them. One
+        ///     path that is a prefix of the other names an operation and the content it runs itself (a
+        ///     form, or a Type 3 glyph's procedure), which is neither before nor after it, so it is not
+        ///     ordered and never counts as drawn after. Pure.
+        /// </remarks>
+        private static bool IsDrawnAfter(int[] later, int[] earlier)
+        {
+            var length = Math.Min(later.Length, earlier.Length);
+            for (var index = 0; index < length; index++)
+            {
+                if (later[index] != earlier[index])
+                {
+                    return later[index] > earlier[index];
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        ///     Decides whether at least half of a page's letters lie under its scanned image.
+        /// </summary>
+        /// <param name="page">The analyzed page.</param>
+        /// <param name="covered">The page's letters under its scanned image (<see cref="CoveredLetters"/>).</param>
+        /// <returns>
+        ///     <see langword="true"/> when the letters of <paramref name="covered"/> that are not
+        ///     whitespace are at least one and at least half of the page's letters that are not whitespace.
+        /// </returns>
+        /// <remarks>
+        ///     DocDown's counterpart, for text under the page image, of PdfKit's rule that a page whose
+        ///     letters are at least half invisible is an OCR layer
+        ///     (<see cref="PdfLayoutContentKind.OcrLayer"/>): PdfKit classifies a page whose OCR layer
+        ///     is drawn under its image as a text page, because covered letters are not invisible.
+        ///     Whitespace is not counted, as in <see cref="HasNoMeaningfulVisibleText"/>. Pure.
+        /// </remarks>
+        private static bool IsMostlyCovered(PdfLayoutPage page, IReadOnlySet<PdfLetter> covered)
+        {
+            if (covered.Count == 0)
+            {
+                return false;
+            }
+
+            var letters = 0;
+            var under = 0;
+            foreach (var letter in PageLetters(page).Where(letter => !string.IsNullOrWhiteSpace(letter.Text)))
+            {
+                letters++;
+                under += covered.Contains(letter) ? 1 : 0;
+            }
+
+            return under > 0 && 2 * under >= letters;
+        }
 
         /// <summary>
         ///     Decides whether a page carries no meaningful visible text.
@@ -1310,13 +1557,9 @@ internal static class PdfTextExtractor
         /// </remarks>
         private static bool HasNoMeaningfulVisibleText(PdfLayoutPage page, IReadOnlySet<PdfLetter> overlapped)
         {
-            var pageLetters = page.Blocks
-                .Concat(page.Decorations.Select(decoration => decoration.Block))
-                .SelectMany(block => block.Letters)
-                .Concat(page.Figures.SelectMany(figure => figure.Letters));
             var letters = 0;
             var visible = 0;
-            foreach (var letter in pageLetters.Where(letter => !string.IsNullOrWhiteSpace(letter.Text)))
+            foreach (var letter in PageLetters(page).Where(letter => !string.IsNullOrWhiteSpace(letter.Text)))
             {
                 letters++;
                 visible += IsVisibleLetter(letter, overlapped) ? 1 : 0;
@@ -1383,7 +1626,7 @@ internal static class PdfTextExtractor
             if (!block.Letters.Any(letter => OmissionOf(letter, overlapped) != GlyphOmissions.None))
             {
                 // Nothing hidden, or only a kept OCR layer: PdfKit's text as it stands
-                if (!block.IsHidden || IsKept(block.HiddenReasons))
+                if (!block.IsHidden || IsKept(block.HiddenReasons, block.Letters))
                 {
                     if (block.IsHidden)
                     {
@@ -1411,7 +1654,7 @@ internal static class PdfTextExtractor
         /// <param name="block">The block to inspect.</param>
         /// <returns>
         ///     <see langword="true"/> when the page keeps its OCR layer and a word of the block is hidden
-        ///     for that layer's reason alone.
+        ///     only as that layer is (<see cref="IsKept"/>).
         /// </returns>
         /// <remarks>
         ///     Such a block cannot be read with <see cref="VisibleBlockTextOptions"/>, which would drop
@@ -1419,7 +1662,7 @@ internal static class PdfTextExtractor
         /// </remarks>
         private bool HoldsKeptWord(PdfLayoutBlock block) =>
             _keepsOcrLayer
-            && block.Lines.SelectMany(line => line.Words).Any(word => word.IsHidden && IsKept(word.HiddenReasons));
+            && block.Lines.SelectMany(line => line.Words).Any(word => word.IsHidden && IsKept(word.HiddenReasons, word.Letters));
 
         /// <summary>
         ///     Rebuilds one line from its visible words.
@@ -1449,7 +1692,7 @@ internal static class PdfTextExtractor
                     position = start + word.Text.Length;
                 }
 
-                if (word.IsHidden && !IsKept(word.HiddenReasons))
+                if (word.IsHidden && !IsKept(word.HiddenReasons, word.Letters))
                 {
                     TallyLetters(
                         word.Letters.Where(letter => letter.IsHidden || OmissionOf(letter, overlapped) != GlyphOmissions.None),
@@ -1508,19 +1751,44 @@ internal static class PdfTextExtractor
         }
 
         /// <summary>
-        ///     Decides whether text hidden for the given reasons is kept.
+        ///     Decides whether hidden text is kept as OCR text.
         /// </summary>
         /// <param name="reasons">The union of the reasons the text's letters are hidden or undetermined.</param>
+        /// <param name="letters">The text's letters.</param>
         /// <returns>
         ///     <see langword="true"/> only on a page that qualifies as a scanned page, for text whose
-        ///     sole reason to be left out is the invisible rendering mode of an OCR layer.
+        ///     sole reason to be left out is the invisible rendering mode of an OCR layer, or each of
+        ///     whose letters is visible, hidden for that reason alone, or under the page image
+        ///     (<see cref="IsKeptLetter"/>).
         /// </returns>
         /// <remarks>
-        ///     An undetermined reason that does not leave text out (a backdrop PdfKit cannot see,
-        ///     which a visible stamp or signature over a scan can raise) is not compared, so it
-        ///     never takes an OCR word off the scanned page. Pure.
+        ///     The reasons of the whole text are compared first, so text with no letter under the page
+        ///     image is decided exactly as by the reasons alone; the letters are compared one by one
+        ///     only on a page with letters under its image, because their union of reasons
+        ///     (<see cref="CoveredReason"/> beside <see cref="OcrLayerReason"/> on different letters)
+        ///     does not say which letter is covered by what. An undetermined reason that does not
+        ///     leave text out (a backdrop PdfKit cannot see, which a visible stamp or signature over a
+        ///     scan can raise) is not compared, so it never takes an OCR word off the scanned page. Pure.
         /// </remarks>
-        private bool IsKept(PdfHiddenReasons reasons) => _keepsOcrLayer && (reasons & OmittedReasons) == OcrLayerReason;
+        private bool IsKept(PdfHiddenReasons reasons, IEnumerable<PdfLetter> letters) =>
+            _keepsOcrLayer
+            && ((reasons & OmittedReasons) == OcrLayerReason || (_coveredLetters.Count > 0 && letters.All(IsKeptLetter)));
+
+        /// <summary>
+        ///     Decides whether a letter of hidden text on a scanned page may be kept with it.
+        /// </summary>
+        /// <param name="letter">The letter to check.</param>
+        /// <returns>
+        ///     <see langword="true"/> when the letter has no reason to be left out
+        ///     (<see cref="OmittedReasons"/>), has <see cref="OcrLayerReason"/> alone, or lies under the
+        ///     page image (<see cref="CoveredLetters"/>).
+        /// </returns>
+        /// <remarks>Pure.</remarks>
+        private bool IsKeptLetter(PdfLetter letter)
+        {
+            var reasons = letter.HiddenReasons & OmittedReasons;
+            return reasons == PdfHiddenReasons.None || reasons == OcrLayerReason || _coveredLetters.Contains(letter);
+        }
 
         /// <summary>
         ///     Counts the hidden letters of kept text, without its whitespace.

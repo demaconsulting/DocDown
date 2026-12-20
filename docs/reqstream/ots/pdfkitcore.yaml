@@ -252,6 +252,26 @@ sections:
               - DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt
               - DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact
 
+          - id: DocDown-OTS-PdfKitCore-OcclusionAndDrawOrder
+            title: >-
+              PdfKit.Core shall mark a glyph covered by later paint when an opaque rectangle or an opaque
+              image drawn after it contains its box, and shall report, for each glyph and each drawn image,
+              the location of the operation that drew it, so that the two locations order the page's
+              drawing operations as the page runs them.
+            justification: |
+              DemaConsulting.DocDown.Pdf keeps the OCR layer some producers draw under a scanned page's
+              image, which PdfKit marks covered rather than invisible. PdfKit does not say what covers a
+              glyph, so DocDown ties a covered letter to the page image by comparing the letter's drawing
+              location with the image's and the letter's bounds with the image's; that depends on the
+              covered marking and on the two locations being comparable.
+            tags: [ots]
+            tests:
+              - PdfTextExtractor_Extract_TextUnderFullPageImage_KeepsItAsOcrLayerAndCountsIt
+              - PdfTextExtractor_Extract_InvisibleTextUnderFullPageImage_KeepsItAsOcrLayer
+              - PdfTextExtractor_Extract_TextUnderOpaqueRectangle_OmitsIt
+              - PdfTextExtractor_Extract_TextUnderRectangleOverEarlierPageImage_OmitsIt
+              - DocDownPdf_Extract_TextUnderFullPageImage_KeepsItAndCountsOcrPage
+
           - id: DocDown-OTS-PdfKitCore-TextNormalization
             title: >-
               PdfKit.Core shall expand ligature characters and normalize text to Unicode normalization

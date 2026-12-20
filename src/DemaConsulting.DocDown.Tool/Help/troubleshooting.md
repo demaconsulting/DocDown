@@ -91,7 +91,9 @@ reader reported.
 
 There is no OCR. Text in a scanned page, a picture, or a drawing is only
 visible in a page image; render it with --pages and view the PNG (more in
-[[page-images]]).
+[[page-images]]). A scanned PDF page's own OCR text is kept when the page is
+one image with almost no visible text, whether that text is drawn invisibly
+over the image or under it (more in [[pdf]]).
 
 Some text is left out on purpose, with no note: in a PDF, hidden text and
 page decorations such as running headers, footers, and page numbers. The

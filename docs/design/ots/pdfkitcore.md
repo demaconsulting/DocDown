@@ -53,12 +53,18 @@ typed annotations, a raw-letter text extractor, and a document writer used to ge
   gives `BlendModeUnevaluated`, another undetermined reason, whose text `PdfTextExtractor` leaves out and counts as
   possibly hidden by a blend mode. A transparency group drawn with a blend mode is not evaluated; that residual limit is
   recorded with the other detection limits in the `PdfTextExtractor` and system designs
+- PdfKit's occlusion marking and drawing locations: `PdfHiddenReasons.Occluded` (a later opaque rectangle or image
+  without a mask or alpha whose axis-aligned bounds contain the glyph's box), with `PdfLetter.DisplayBounds` and
+  `PdfLetter.Location` (`PdfContentLocation.Scope` and `GetPath()`, the text-showing operation). PdfKit does not
+  report what covers a glyph, so `PdfTextExtractor` compares a covered letter's drawing path with a cover image's
+  (`PdfPageImage.Location`) and its display bounds with the image's to keep an OCR layer drawn under a scanned page's
+  image; the two paths come from the same interpreter run and order the page's operations as it runs them
 - `PdfImageExtractor.Extract(PdfPage, PdfImageExtractionOptions?, CancellationToken)`, and on each
   `PdfPageImage`: `Width`, `Height`, `Filters`, and `Location` (`PdfContentLocation.GetPath()`, the drawing
   operation that painted the image, which keys the image to the layout figure that reports the same location);
   `DisplayBounds`, `IsHidden`, and `VisibleFraction` (the share of the bounds inside the clip and the crop box that no
   later opaque rectangle or image covers), which `PdfTextExtractor` reads, with `PdfPage.DisplayWidth`
-  and `DisplayHeight`, to measure the visible part of the image under a possible OCR layer;
+  and `DisplayHeight`, to measure the visible part of the image over or under a possible OCR layer;
   the listed image and its document are handed to
   `CanvasNet.Pdf`'s image decoder, which reads the image's dictionary and stored data through them
 - `PdfPageImage.TryExportFile(out PdfExportedImage?, out string?, CancellationToken)` and the `PdfExportedImage` it

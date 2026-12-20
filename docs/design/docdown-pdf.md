@@ -235,9 +235,20 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   (`OcrPageMaxVisibleLetterShare`). Even then only a word whose sole hidden reason is the invisible
   rendering mode is kept; text hidden for any further reason is omitted and counted. The kept pages and
   characters are counted in the inventory, so a reader knows the text is only as accurate as the OCR.
-  Residual risk: a document crafted as a page-sized image with an invisible text layer and almost no
-  visible text still has that layer kept, because it is indistinguishable from a genuine scan; its
-  text is then exactly what the page claims to say, and the inventory states that it came from OCR.
+  The same exception covers an OCR layer a producer draws under the page image, so that PdfKit marks it
+  covered by later paint (`Occluded`) rather than invisible and classifies the page as text (the shape of
+  pdf.js's issue12963). Such a letter is kept only under the same page conditions, with at least half of the
+  page's letters under the image standing in for PdfKit's OCR-layer classification, and only when its only
+  reason to be left out is that cover, alone or with the invisible rendering mode, and the cover is the page
+  image itself: PdfKit does not report what covers a glyph, so DocDown requires an image covering at least 80 percent
+  of the page whose bounds contain the letter and whose drawing operation comes after the letter's. Text
+  covered by an opaque rectangle, by a smaller image, or by anything drawn over a page image painted before
+  the text stays omitted, as does text hidden for any other reason (fully transparent text over a picture
+  among them).
+  Residual risk: a document crafted as a page-sized image with an invisible text layer, or with text drawn
+  under the image, and almost no visible text still has that layer kept, because it is indistinguishable
+  from a genuine scan; its text is then exactly what the page claims to say, and the inventory states that
+  it came from OCR.
 - **Alternate descriptions are author text (accepted risk).** A tagged figure's `/Alt` is never painted
   on the page: it is the author's own description of the image, which is what assistive technology
   reads. Like the Word backend's picture descriptions, it is offered to Core's `ImageTextSelector` and

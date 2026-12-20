@@ -94,9 +94,10 @@ Per IEC 62304 Section 5.7.2, a system-level `DemaConsulting.DocDown.Pdf` test ru
 - A valid document that declares no pages reports zero counted content features rather than an
   explanatory note.
 - A scanned document with no glyphs still produces useful output, with no note and the page counted in the
-  `pages without a text layer` count, which states that DocDown performs no OCR; an OCR layer is kept as the page's
-  text only on a page shaped like a scan, with the page and the characters kept counted in the `pages with OCR-layer
-  text` count and no note.
+  `pages without a text layer` count, which states that DocDown performs no OCR; an OCR layer, drawn invisibly over
+  the page image or under it, is kept as the page's text only on a page shaped like a scan, with the page and the
+  characters kept counted in the `pages with OCR-layer text` count and no note; text covered by an opaque fill is
+  left out and quoted nowhere.
 - Hidden text — white, clipped, in a layer that is off, drawn invisibly on a page that is not a scan, or hidden in a
   table cell, a table caption, a list item, or a figure caption; white inside a stroked box or a ruled cell, in Lab or
   spot colors, too faint against its background (0.95 gray on white), or drawn with glyphs that paint nothing — is
@@ -590,6 +591,24 @@ one point apart on one baseline, and proves every column line and cell is in `co
 Proves the invisible text layer over a full-page image is written to `content.md`, no note is recorded, and
 `summary.txt` carries `1 page with OCR-layer text (page 1; 79 invisible OCR characters kept as the page text, only as
 accurate as that OCR)` and `0 hidden characters omitted`. Evidence for `DocDownPdf-OcrLayerTextKeptAndCounted`.
+
+### An OCR layer under the page image is kept and counted
+
+**Test**: `DocDownPdf_Extract_TextUnderFullPageImage_KeepsItAndCountsOcrPage`
+
+Draws three black lines and then a page image over them, the shape of a scanned page whose OCR layer lies under its
+image, and proves every line is written to `content.md`, no note is recorded, and `summary.txt` carries
+`1 page with OCR-layer text (page 1; ` and `0 hidden characters omitted`. Evidence for
+`DocDownPdf-OcrLayerTextKeptAndCounted` and `DocDown-OTS-PdfKitCore-OcclusionAndDrawOrder`.
+
+### Text under an opaque fill is quoted nowhere
+
+**Test**: `DocDownPdf_Extract_TextUnderOpaqueRectangle_IsQuotedInNoArtifact`
+
+Draws a line carrying the token `badger` and then a page-sized opaque white rectangle over it, on a page with no
+image, and extracts it with page images requested. Proves the outcome is Produced, the token appears in no file
+content, file name, or note, `summary.txt` counts the line as `covered by something drawn over it`, and no page is
+counted as OCR-layer text. Evidence for `DocDownPdf-OcrLayerTextKeptAndCounted`.
 
 ### Parser issues become one aggregated note
 

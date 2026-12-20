@@ -64,8 +64,8 @@ The "Contains" line of summary.txt counts what was left out on purpose; the text
   Letters squeezed until each covers most of the one before it are counted as glyphs drawn on top
   of each other; normal kerning is kept. A glyph whose font maps it to more than four characters
   (a period that reads as a sentence) is counted as glyph text longer than the glyph. The
-  invisible OCR text of a page that is one scanned image with almost no visible text is kept, and
-  counted as pages with OCR-layer text.
+  OCR text of a page that is one scanned image with almost no visible text, drawn invisibly or
+  under the image, is kept and counted as pages with OCR-layer text.
 - Page decorations: Running headers, footers, page numbers, and margin text, counted as page
   decoration blocks omitted.
 - Annotation appearances and form-field values: Not extracted yet, and not counted.
