@@ -38,9 +38,10 @@ painted interleaved are emitted column by column; when a page cut short by a tex
 and is named in a note, while an ordinary page records no note; when text-free or empty inputs yield zero heading and
 paragraph counts; when only the headings a tagged PDF declares are written at their declared level; when an untagged PDF
 gets the headings PdfKit infers from its font statistics at their ranked levels while its body text, a bold run-in label
-included, stays paragraphs, also over hidden filler that outnumbers the visible letters; when hidden text (white
-on white, also inside a stroked box or a ruled cell and in Lab or spot colors, too faint against its background, drawn
-with glyphs that paint nothing, clipped, in a layer that is off, or drawn invisibly on an ordinary page) is left out
+included, stays paragraphs, also over hidden or possibly hidden filler that outnumbers the visible letters; when hidden
+text (white on white, also inside a stroked box or a ruled cell and in Lab or spot colors, too faint against its
+background, drawn with glyphs that paint nothing, clipped, in a layer that is off, or drawn invisibly on an ordinary
+page) is left out
 word by word and counted by reason and page in the `hidden characters omitted` count, with no note, while light but
 readable gray text is kept; when invisible text is kept only on a page PdfKit classifies as an OCR layer whose displayed
 area the visible part of one image covers for at least 80 percent and that carries fewer than 20 visible letters or at
@@ -167,6 +168,19 @@ of white 4-point filler, first that PdfKit, taking the body size from the visibl
 paragraph with no heading written or counted, and that the filler is left out, counted as the same color as the
 background, and never quoted. Evidence for `DocDownPdf-PdfTextExtractor-RendersInferredHeadings` and
 `DocDown-OTS-PdfKitLayout-InferredHeadings`.
+
+#### Filler left out as possibly hidden does not turn visible body text into headings
+
+**Test**: `PdfTextExtractor_Extract_UndeterminedFillerUnderBodyText_EmitsNoHeading`
+
+The regression test for the inferred-heading check (`IsVisiblyHeading`). A theory over the page of the hidden-filler
+case with its forty lines of 4-point filler drawn in black under a luminosity soft mask that hides them, and under a
+blend mode whose name is not one of the PDF standard's. Each row first confirms that PdfKit reports every filler letter
+as undetermined rather than hidden and, counting them toward the body size, infers a heading level
+(`HeadingSource = FontStatistics`) for the visible short lines, and then proves every visible line is written as a
+plain paragraph with no heading written or counted, and that the filler is left out, counted as possibly hidden by a
+soft mask or by a blend mode, and never quoted. With the check removed both rows fail. Evidence for
+`DocDownPdf-PdfTextExtractor-RendersInferredHeadings` and `DocDown-OTS-PdfKitLayout-InferredHeadings`.
 
 #### Genuine untagged headings survive hidden filler
 

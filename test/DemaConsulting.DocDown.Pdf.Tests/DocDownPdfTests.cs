@@ -379,6 +379,59 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves text left out as possibly hidden cannot turn visible body text into headings: a PDF
+    ///     whose visible lines are all in the body style, over forty lines of 4-point filler drawn
+    ///     under a soft mask or under a blend mode that cannot be evaluated, is written with no
+    ///     heading, and the filler is quoted in no artifact or file name.
+    /// </summary>
+    /// <param name="scenario">The way the filler is drawn.</param>
+    /// <param name="reason">The plain reason the filler must be counted under in summary.txt.</param>
+    /// <remarks>
+    ///     The filler's visibility is undetermined rather than hidden, so it is left out of the output
+    ///     as possibly hidden; it must have no say in heading inference either, so the short 12-point
+    ///     body lines stay paragraphs.
+    /// </remarks>
+    [Theory]
+    [InlineData("soft-mask", "possibly hidden by a soft mask")]
+    [InlineData("unknown-blend-mode", "possibly hidden by a blend mode")]
+    public async Task DocDownPdf_Extract_UndeterminedFillerUnderBodyText_WritesNoHeadingAndQuotesFillerNowhere(string scenario, string reason)
+    {
+        // Arrange: the untagged filler page, its filler drawn the scenario's way
+        var bytes = scenario switch
+        {
+            "unknown-blend-mode" => PdfDetectionFixtures.WithBlendModeFillerUnderBodyText("NotABlendMode"),
+            _ => PdfDetectionFixtures.WithSoftMaskedFillerUnderBodyText()
+        };
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "filler.pdf", bytes);
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: every visible line is a plain paragraph
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        var lines = content.Split('\n');
+        Assert.All(PdfFidelityFixtures.FillerShortBodyLines, line => Assert.Contains(line, lines));
+        Assert.Contains(PdfFidelityFixtures.FillerBodyParagraph, lines);
+
+        // Assert: no heading is counted, the document title is the only heading line, and the filler appears nowhere
+        Assert.Single(lines, line => line.StartsWith('#'));
+        using var manifest = await ReadManifestAsync(scratch);
+        var headings = manifest.RootElement.GetProperty("contentFeatures").EnumerateArray()
+            .Single(feature => feature.GetProperty("label").GetString() == "headings");
+        Assert.Equal(0, headings.GetProperty("count").GetInt32());
+        await AssertQuotedNowhereAsync(scratch, result, PdfFidelityFixtures.HiddenFillerToken);
+
+        // Assert: the filler is counted as hidden characters omitted under its plain reason
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Matches($@"[1-9]\d* hidden characters omitted \({reason}: \d+; page 1\)", summary);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves a truncated PDF the parser can repair is extracted from the pages it recovered, with
     ///     a plain note saying it was repaired.
     /// </summary>

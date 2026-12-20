@@ -81,7 +81,7 @@ Per IEC 62304 Section 5.7.2, a system-level `DemaConsulting.DocDown.Pdf` test ru
 - A tagged document's declared headings, and only those, are written at their declared level, and an untagged
   document's headings, set apart from the body text by size or weight, at the levels that style ranks them, with its
   body text kept as paragraphs and the headings counted; a heading declared deeper than six is written at level six,
-  and hidden filler under visible body text promotes none of it and is quoted nowhere.
+  and hidden or possibly hidden filler under visible body text promotes none of it and is quoted nowhere.
 - Chinese, Japanese, or Korean text drawn with a CID font that names a predefined CJK CMap and has no
   ToUnicode map is written to the content document.
 - An unreadable document information dictionary leaves the content extracted, the metadata absent,
@@ -210,6 +210,16 @@ Proves an untagged page whose visible text is three short 12-point lines and a 1
 white 4-point filler that outnumber the visible letters, is written with every visible line as a plain paragraph, the
 document title as the only heading line, and zero headings counted, and that the filler's token appears in no file
 content, file name, or note, page images requested. Evidence for `DocDownPdf-Headings`.
+
+### Filler left out as possibly hidden does not turn visible body text into headings
+
+**Test**: `DocDownPdf_Extract_UndeterminedFillerUnderBodyText_WritesNoHeadingAndQuotesFillerNowhere`
+
+A theory over the same untagged page with its forty lines of 4-point filler drawn in black under a luminosity soft
+mask that hides them, and under a blend mode whose name is not one of the PDF standard's. Each row proves the page is
+written with every visible line as a plain paragraph, the document title as the only heading line, and zero headings
+counted, that the filler is counted as possibly hidden by a soft mask or by a blend mode in `summary.txt`, and that its
+token appears in no file content, file name, or note, page images requested. Evidence for `DocDownPdf-Headings`.
 
 ### CJK text of a predefined-CMap font without a ToUnicode map is extracted
 

@@ -174,10 +174,12 @@ document tally live only for the duration of one call.
   not ending in sentence punctuation, not a list label, table cell, caption, or decoration, outside the top and
   bottom bands of the page, and either at least 1.15 times the body size or a bold body-sized line that introduces
   regular text; the levels are ranked by size and weight across the analyzed pages. A bold run-in label at the start
-  of a paragraph is part of that paragraph. PdfKit takes the body size from every letter, hidden ones included, so
-  forty lines of white 4-point filler make 12-point body text three times the body size; an inferred level
-  (`FontStatistics`) is therefore kept only when `IsVisiblyHeading` confirms it, and a declared level always is. With
-  that check, body text is never promoted, whatever hidden text the page carries.
+  of a paragraph is part of that paragraph. PdfKit takes the body size from the letters it does not mark hidden, so
+  white filler leaves it alone, but it counts the letters whose visibility it leaves undetermined: forty lines of
+  4-point filler under a soft mask that hides them, which DocDown leaves out itself, make 12-point body text three
+  times the body size. An inferred level (`FontStatistics`) is therefore kept only when `IsVisiblyHeading` confirms
+  it, and a declared level always is. With that check, body text is never promoted, whatever hidden text the page
+  carries.
 - **`IsVisiblyHeading`** (private) - confirms an inferred heading from the visible letters alone. `VisibleStyle.Of`
   measures the body style once over every block of the analyzed pages (the scope PdfKit's body size has), and the
   block's own style. The body style is measured lazily, when the first inferred heading is checked, so a document
@@ -212,7 +214,8 @@ document tally live only for the duration of one call.
   the total and once per reason within `OmittedReasons`; each kept invisible letter is counted as OCR text kept. A
   page's visible letters, which decide whether it keeps an OCR layer, exclude the letters left out for an undetermined
   reason.
-- **`PageTextReader.OmissionOf`** (private) - the glyph checks PdfKit's hidden-text marking does not settle.
+- **`PageTextReader.OmissionOf`** (internal, so that `VisibleStyle` counts only the letters the reader writes) - the
+  glyph checks PdfKit's hidden-text marking does not settle.
   `VisibilityUndetermined`: PdfKit leaves the letter's visibility undetermined (`IsVisibilityUndetermined`) and one of
   its reasons is in `OmittedUndeterminedReasons`; the letter is counted under that reason ("possibly hidden by a soft
   mask", "possibly hidden by a blend mode"). `TextLongerThanGlyph`: the letter's `Text` holds more than

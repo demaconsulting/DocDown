@@ -589,14 +589,7 @@ public static class PdfDetectionFixtures
     public static byte[] WithBlendModeText(string blendMode, double gray, string line) => BuildRaw(
         "DocDown Blend Mode Text",
         _ => new PdfDictionary(),
-        _ => new PdfDictionary
-        {
-            ["GS1"] = new PdfDictionary
-            {
-                ["Type"] = PdfName.Of("ExtGState"),
-                ["BM"] = PdfName.Of(blendMode)
-            }
-        },
+        _ => BlendModeStates(blendMode),
         string.Create(CultureInfo.InvariantCulture, $"q /GS1 gs BT /F1 12 Tf {gray} g 50 700 Td ({line}) Tj ET Q\n"));
 
     /// <summary>
@@ -624,32 +617,38 @@ public static class PdfDetectionFixtures
     public static byte[] WithSoftMaskedText() => BuildRaw(
         "DocDown Soft Masked Text",
         _ => new PdfDictionary(),
-        document => new PdfDictionary
-        {
-            ["GS1"] = new PdfDictionary
-            {
-                ["Type"] = PdfName.Of("ExtGState"),
-                ["SMask"] = new PdfDictionary
-                {
-                    ["Type"] = PdfName.Of("Mask"),
-                    ["S"] = PdfName.Of("Luminosity"),
-                    ["G"] = document.AddObject(new PdfStream(
-                        new PdfDictionary
-                        {
-                            ["Type"] = PdfName.Of("XObject"),
-                            ["Subtype"] = PdfName.Of("Form"),
-                            ["BBox"] = new PdfArray([new PdfInteger(0), new PdfInteger(0), new PdfInteger(596), new PdfInteger(842)]),
-                            ["Group"] = new PdfDictionary
-                            {
-                                ["S"] = PdfName.Of("Transparency"),
-                                ["CS"] = PdfName.Of("DeviceGray")
-                            }
-                        },
-                        Encoding.ASCII.GetBytes("0 g 0 0 596 842 re f\n")))
-                }
-            }
-        },
+        SoftMaskStates,
         $"q /GS1 gs BT /F1 12 Tf 0 g 50 700 Td ({SoftMaskPayload}) Tj ET Q\n");
+
+    /// <summary>
+    ///     Builds the page of <see cref="PdfFidelityFixtures.WithHiddenFillerUnderBodyText"/> with its
+    ///     forty lines of 4-point filler drawn in black under a luminosity soft mask that hides them,
+    ///     instead of in white.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     PdfKit leaves the filler's visibility undetermined (<see cref="PdfHiddenReasons.SoftMasked"/>)
+    ///     rather than marking it hidden, so it counts the filler toward the body size it infers
+    ///     headings against and the visible 12-point short lines look three times larger than the
+    ///     body. DocDown leaves the filler out, so the short lines must stay paragraphs, and the
+    ///     filler must appear nowhere.
+    /// </remarks>
+    public static byte[] WithSoftMaskedFillerUnderBodyText() =>
+        FillerUnderBodyText("DocDown Soft Masked Filler", SoftMaskStates);
+
+    /// <summary>
+    ///     Builds the page of <see cref="PdfFidelityFixtures.WithHiddenFillerUnderBodyText"/> with its
+    ///     forty lines of 4-point filler drawn in black under the given blend mode, instead of in white.
+    /// </summary>
+    /// <param name="blendMode">The name of the blend mode (<c>/BM</c>) the filler is drawn under.</param>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     A name that is not a blend mode of the PDF standard cannot be evaluated, so PdfKit leaves
+    ///     the filler's visibility undetermined (<see cref="PdfHiddenReasons.BlendModeUnevaluated"/>)
+    ///     and counts it toward the body size, as for <see cref="WithSoftMaskedFillerUnderBodyText"/>.
+    /// </remarks>
+    public static byte[] WithBlendModeFillerUnderBodyText(string blendMode) =>
+        FillerUnderBodyText("DocDown Blend Mode Filler", _ => BlendModeStates(blendMode));
 
     /// <summary>
     ///     Builds a one-page PDF with a visible line and <see cref="CurvedFillLine"/> drawn in black
@@ -715,7 +714,29 @@ public static class PdfDetectionFixtures
         string title,
         Func<PdfDocument, PdfDictionary> colorSpaces,
         Func<PdfDocument, PdfDictionary>? graphicsStates,
-        string payload)
+        string payload) =>
+        BuildPage(title, colorSpaces, graphicsStates, $"BT /F1 12 Tf 50 760 Td ({VisibleLine}) Tj ET\n" + payload);
+
+    /// <summary>
+    ///     Builds a one-page PDF from raw content-stream operators alone, with Helvetica (<c>/F1</c>)
+    ///     and the given color spaces and graphics states as resources.
+    /// </summary>
+    /// <param name="title">The document title to record.</param>
+    /// <param name="colorSpaces">
+    ///     Makes the page's <c>/ColorSpace</c> resources, adding to the document any stream they refer to.
+    /// </param>
+    /// <param name="graphicsStates">
+    ///     Makes the page's <c>/ExtGState</c> resources, adding to the document any stream they refer
+    ///     to; <see langword="null"/> for a page with none.
+    /// </param>
+    /// <param name="content">The content-stream operators that draw the whole page.</param>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>Used where the page must hold only the text the fixture draws.</remarks>
+    private static byte[] BuildPage(
+        string title,
+        Func<PdfDocument, PdfDictionary> colorSpaces,
+        Func<PdfDocument, PdfDictionary>? graphicsStates,
+        string content)
     {
         using var document = PdfFidelityFixtures.NewDocument(title);
         var page = document.AddPage(PdfPageSize.A4);
@@ -726,9 +747,92 @@ public static class PdfDetectionFixtures
             page.Resources["ExtGState"] = graphicsStates(document);
         }
 
-        page.SetContent(Encoding.ASCII.GetBytes($"BT /F1 12 Tf 50 760 Td ({VisibleLine}) Tj ET\n" + payload));
+        page.SetContent(Encoding.ASCII.GetBytes(content));
         return document.ToArray();
     }
+
+    /// <summary>
+    ///     Builds the page of <see cref="PdfFidelityFixtures.WithHiddenFillerUnderBodyText"/> with its
+    ///     forty lines of 4-point filler drawn in black under the graphics state <c>/GS1</c>.
+    /// </summary>
+    /// <param name="title">The document title to record.</param>
+    /// <param name="graphicsStates">Makes the page's <c>/ExtGState</c> resources, which define <c>/GS1</c>.</param>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The visible lines are drawn where the white-filler page draws them, in 12-point Helvetica,
+    ///     and the filler lines 5 points apart below them, clear of the top and bottom bands of the
+    ///     page.
+    /// </remarks>
+    private static byte[] FillerUnderBodyText(string title, Func<PdfDocument, PdfDictionary> graphicsStates)
+    {
+        var content = new StringBuilder();
+        for (var index = 0; index < PdfFidelityFixtures.FillerShortBodyLines.Count; index++)
+        {
+            content.Append(
+                CultureInfo.InvariantCulture,
+                $"BT /F1 12 Tf 72 {720 - (index * 40)} Td ({PdfFidelityFixtures.FillerShortBodyLines[index]}) Tj ET\n");
+        }
+
+        content.Append($"BT /F1 12 Tf 72 600 Td ({PdfFidelityFixtures.FillerBodyParagraph}) Tj ET\n");
+        content.Append("q /GS1 gs\n");
+        for (var index = 0; index < 40; index++)
+        {
+            content.Append(
+                CultureInfo.InvariantCulture,
+                $"BT /F1 4 Tf 0 g 72 {420 - (index * 5)} Td ({PdfFidelityFixtures.HiddenFillerPayload}) Tj ET\n");
+        }
+
+        content.Append("Q\n");
+        return BuildPage(title, _ => new PdfDictionary(), graphicsStates, content.ToString());
+    }
+
+    /// <summary>
+    ///     Makes graphics-state resources whose <c>/GS1</c> sets the given blend mode.
+    /// </summary>
+    /// <param name="blendMode">The name of the blend mode (<c>/BM</c>).</param>
+    /// <returns>The <c>/ExtGState</c> resources.</returns>
+    /// <remarks>Pure.</remarks>
+    private static PdfDictionary BlendModeStates(string blendMode) => new()
+    {
+        ["GS1"] = new PdfDictionary
+        {
+            ["Type"] = PdfName.Of("ExtGState"),
+            ["BM"] = PdfName.Of(blendMode)
+        }
+    };
+
+    /// <summary>
+    ///     Makes graphics-state resources whose <c>/GS1</c> sets a luminosity soft mask whose group
+    ///     paints black over the whole page, which hides everything drawn under it.
+    /// </summary>
+    /// <param name="document">The document to add the soft mask's group to.</param>
+    /// <returns>The <c>/ExtGState</c> resources.</returns>
+    /// <remarks>Side effect: adds the group's form XObject to the document.</remarks>
+    private static PdfDictionary SoftMaskStates(PdfDocument document) => new()
+    {
+        ["GS1"] = new PdfDictionary
+        {
+            ["Type"] = PdfName.Of("ExtGState"),
+            ["SMask"] = new PdfDictionary
+            {
+                ["Type"] = PdfName.Of("Mask"),
+                ["S"] = PdfName.Of("Luminosity"),
+                ["G"] = document.AddObject(new PdfStream(
+                    new PdfDictionary
+                    {
+                        ["Type"] = PdfName.Of("XObject"),
+                        ["Subtype"] = PdfName.Of("Form"),
+                        ["BBox"] = new PdfArray([new PdfInteger(0), new PdfInteger(0), new PdfInteger(596), new PdfInteger(842)]),
+                        ["Group"] = new PdfDictionary
+                        {
+                            ["S"] = PdfName.Of("Transparency"),
+                            ["CS"] = PdfName.Of("DeviceGray")
+                        }
+                    },
+                    Encoding.ASCII.GetBytes("0 g 0 0 596 842 re f\n")))
+            }
+        }
+    };
 
     /// <summary>
     ///     Makes a function domain or range of unit intervals, <c>[0 1 0 1 …]</c>.

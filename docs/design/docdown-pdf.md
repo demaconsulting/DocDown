@@ -269,12 +269,14 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   document declares, and the structure always wins. An untagged page declares none, so its headings
   come from the levels PdfKit infers from the font statistics: a short line set clearly larger than
   the body text, or a bold body-sized line that introduces regular text, ranked by size and weight
-  across the selected pages. PdfKit counts hidden letters toward the body size, so hidden filler in a
-  small size would make visible body text look like headings; an inferred level is therefore kept
-  only when the block also stands out from the body size of the visible letters alone, by PdfKit's
-  own two rules (at least 1.15 times that size, or bold at that size over regular body text). Every
-  level is clamped to markdown's six, and body text, a bold run-in label included, is never promoted,
-  whatever hidden text the page carries; a missed heading is preferred to a false one.
+  across the selected pages. PdfKit leaves the letters it marks hidden out of the body size, but it
+  counts the letters whose visibility it leaves undetermined, which DocDown leaves out itself (text
+  under a soft mask, or under a blend mode PdfKit cannot evaluate), so such filler in a small size
+  would make visible body text look like headings; an inferred level is therefore kept only when the
+  block also stands out from the body size of the letters DocDown writes, by PdfKit's own two rules
+  (at least 1.15 times that size, or bold at that size over regular body text). Every level is
+  clamped to markdown's six, and body text, a bold run-in label included, is never promoted, whatever
+  hidden text the page carries; a missed heading is preferred to a false one.
 - **The visible page, not page furniture.** `content.md` carries the text a reader sees: hidden text
   and page decorations (running headers, footers, page numbers, margin text, and `/Artifact` content)
   are left out and counted rather than written.

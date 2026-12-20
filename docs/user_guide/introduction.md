@@ -488,10 +488,10 @@ for.
   largest style is level one, the next level two, and so on, the same on every page of one
   extraction. The rule is conservative: body text is never made a heading, a bold label at the
   start of a paragraph stays in its paragraph, and a heading set in the body's own style is not
-  found. Sizes are compared with the body text a reader sees, so hidden text cannot make visible
-  body text a heading. On a page read from its tags, only the declared headings are used. An
-  untagged heading that repeats the
-  declared title appears twice, once as the title and once where the page draws it.
+  found. Sizes are compared with the body text DocDown writes, so text left out as hidden or as
+  possibly hidden cannot make visible body text a heading. On a page read from its tags, only the
+  declared headings are used. An untagged heading that repeats the declared title appears twice,
+  once as the title and once where the page draws it.
 - **Tables** — written as Markdown tables where they are read, whether the PDF tags them or they are
   only drawn as a ruled grid or aligned columns. The first row is the header unless the PDF marks a
   header row; a caption is written on its own line just before the table. Markdown has no merged

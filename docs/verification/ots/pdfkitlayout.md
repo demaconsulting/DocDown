@@ -79,6 +79,7 @@ namespace. Evidence for `DocDown-OTS-PdfKitLayout-TaggedHeadings`.
 `PdfTextExtractor_Extract_UntaggedBodyTextOnly_EmitsNoHeading`,
 `PdfTextExtractor_Extract_HiddenFillerUnderBodyText_EmitsNoHeading`,
 `PdfTextExtractor_Extract_UntaggedHeadingsOverHiddenFiller_KeepsGenuineHeadings`,
+`PdfTextExtractor_Extract_UndeterminedFillerUnderBodyText_EmitsNoHeading`,
 `PdfTextExtractor_Extract_BoldBodySizeLineOverRegularBody_WritesInferredHeading`,
 `PdfTextExtractor_Extract_BoldBodySizeLineOverBoldBody_EmitsNoHeading`,
 `DocDownPdf_Extract_UntaggedHeadings_WritesInferredHeadingsAndKeepsBodyText`,
@@ -88,11 +89,13 @@ An untagged page with an 18-point line over 12-point body text gets one level-on
 24-point bold title and 16-point bold section headings over 11-point body text gets levels one and two, while every body
 paragraph, one opening with a bold run-in label included, gets none; and an untagged page whose lines all share the body
 style, a short heading-shaped line included, gets no heading. Forty lines of white 4-point filler under 12-point body
-text leave the visible short body lines without an inferred level, which shows the body size counts visible letters
-only; the same filler under the headings page leaves its genuine levels in place. A standalone 11-point bold line
-followed by a regular paragraph over regular 11-point body text gets a level from its weight alone, at the unit and
-system level, while the same line over mostly bold body text gets none. Evidence for
-`DocDown-OTS-PdfKitLayout-InferredHeadings`.
+text leave the visible short body lines without an inferred level, which shows the body size leaves out the letters
+PdfKit marks hidden; the same filler under the headings page leaves its genuine levels in place. The same filler drawn
+in black under a soft mask that hides it, or under a blend mode PdfKit cannot evaluate, is reported as undetermined
+rather than hidden and still gives the visible short body lines an inferred level, which shows the body size counts
+the letters whose visibility PdfKit leaves undetermined. A standalone 11-point bold line followed by a regular
+paragraph over regular 11-point body text gets a level from its weight alone, at the unit and system level, while the
+same line over mostly bold body text gets none. Evidence for `DocDown-OTS-PdfKitLayout-InferredHeadings`.
 
 #### Hidden text is marked per word with its reasons
 

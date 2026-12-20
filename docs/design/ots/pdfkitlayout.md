@@ -52,10 +52,12 @@ measured through `PdfKit.Core`'s image listing instead. Heading inference is on:
 geometry gets the level PdfKit infers from the font statistics (`HeadingSource = FontStatistics`), conservatively
 and ranked by size and weight across the analyzed pages, while a tagged page keeps only the levels its structure
 declares (`HeadingSource = Structure`), because the structure always wins. PdfKit takes the body size it ranks against
-from every letter of the analyzed pages, hidden letters included, so hidden filler in a small size can make visible
-body text look like headings; `PdfTextExtractor` therefore keeps an inferred level only when the block's visible
-letters stand out from the body size of the visible letters by PdfKit's own two style rules, so body text is never
-promoted. A block whose hidden letters are all left
+from the letters of the analyzed pages it does not mark hidden, so white filler in a small size leaves it alone, but
+it counts the letters whose visibility it leaves undetermined, so filler under a soft mask or a blend mode it cannot
+evaluate, which `PdfTextExtractor` leaves out itself, can still make visible body text look like headings;
+`PdfTextExtractor` therefore keeps an inferred level only when the block's letters stand out from the body size of
+the letters it writes by PdfKit's own two style rules, so body text is never promoted. A block whose hidden letters
+are all left
 out is read with `ExcludeHiddenText = true`, so PdfKit drops them before it joins and cleans the visible words; a
 block holding a glyph DocDown leaves out itself, or mixing kept OCR words with hidden words that are left out, is
 rebuilt by DocDown instead, because the option drops every hidden letter and knows nothing of DocDown's own glyph

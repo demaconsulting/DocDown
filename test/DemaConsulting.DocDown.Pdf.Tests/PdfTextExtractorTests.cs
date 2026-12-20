@@ -359,6 +359,56 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
+    ///     Proves text left out as possibly hidden cannot turn visible body text into headings: an
+    ///     untagged page whose visible lines are all in the body style gets no heading, even when
+    ///     4-point filler drawn under a soft mask, or under a blend mode that cannot be evaluated,
+    ///     outnumbers its visible letters.
+    /// </summary>
+    /// <param name="scenario">The way the filler is drawn.</param>
+    /// <param name="reason">The plain reason the left-out filler must be counted under.</param>
+    /// <remarks>
+    ///     PdfKit leaves out of the body size only the letters it marks hidden. It leaves the filler's
+    ///     visibility undetermined instead, so it counts the filler and infers the visible 12-point
+    ///     short lines as headings; the arrange step confirms both, so the plain paragraphs in the
+    ///     output can only come from DocDown measuring the body size from the letters it writes. The
+    ///     filler itself must not be written.
+    /// </remarks>
+    [Theory]
+    [InlineData("soft-mask", "possibly hidden by a soft mask")]
+    [InlineData("unknown-blend-mode", "possibly hidden by a blend mode")]
+    public void PdfTextExtractor_Extract_UndeterminedFillerUnderBodyText_EmitsNoHeading(string scenario, string reason)
+    {
+        // Arrange: the filler page, confirmed to leave the filler undetermined to PdfKit and to make
+        // PdfKit infer headings from the visible body lines
+        using var document = PdfFixtures.Open(UndeterminedFillerScenario(scenario));
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        var filler = layout.Pages[0].Blocks.SelectMany(block => block.Letters)
+            .Where(letter => !string.IsNullOrWhiteSpace(letter.Text) && letter.PointSize < 5)
+            .ToList();
+        Assert.NotEmpty(filler);
+        Assert.All(filler, letter => Assert.True(letter.IsVisibilityUndetermined && !letter.IsHidden));
+        Assert.Contains(
+            layout.Pages[0].Blocks,
+            block => block.HeadingSource == PdfLayoutHeadingSource.FontStatistics
+                     && PdfFidelityFixtures.FillerShortBodyLines.Contains(block.Text));
+
+        // Act: render without a document title, so any heading present must have been inferred
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: every visible line is a plain paragraph and no heading is written or counted
+        var lines = result.Markdown.Split('\n');
+        Assert.All(PdfFidelityFixtures.FillerShortBodyLines, line => Assert.Contains(line, lines));
+        Assert.Contains(PdfFidelityFixtures.FillerBodyParagraph, lines);
+        Assert.DoesNotContain("# ", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(0, result.HeadingCount);
+
+        // Assert: the filler is left out and counted under its plain reason, never quoted
+        Assert.DoesNotContain(PdfFidelityFixtures.HiddenFillerToken, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Matches($@"^{reason}: \d+; page 1$", Feature(result, "hidden characters omitted")?.Detail);
+    }
+
+    /// <summary>
     ///     Proves a standalone bold line at the body size, followed by regular body text on an
     ///     untagged page, is written as the heading PdfKit infers for its weight alone.
     /// </summary>
@@ -1975,5 +2025,18 @@ public class PdfTextExtractorTests
     {
         "unknown-blend-mode" => (PdfDetectionFixtures.WithBlendModePayload("NotABlendMode", 0, "gibbon"), "gibbon", PdfHiddenReasons.BlendModeUnevaluated),
         _ => (PdfDetectionFixtures.WithSoftMaskedText(), "quokka", PdfHiddenReasons.SoftMasked)
+    };
+
+    /// <summary>
+    ///     Gets the hidden-filler page with its filler drawn in a way whose visibility PdfKit leaves
+    ///     undetermined.
+    /// </summary>
+    /// <param name="scenario">The scenario name used by the tests' data rows.</param>
+    /// <returns>The bytes of the page.</returns>
+    /// <remarks>Pure apart from building the document.</remarks>
+    private static byte[] UndeterminedFillerScenario(string scenario) => scenario switch
+    {
+        "unknown-blend-mode" => PdfDetectionFixtures.WithBlendModeFillerUnderBodyText("NotABlendMode"),
+        _ => PdfDetectionFixtures.WithSoftMaskedFillerUnderBodyText()
     };
 }

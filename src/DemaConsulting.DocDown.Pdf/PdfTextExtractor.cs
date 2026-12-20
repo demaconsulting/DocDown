@@ -55,10 +55,12 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         font statistics is used instead (<see cref="PdfLayoutOptions.InferHeadings"/>): a short
 ///         line set clearly larger than the body text, or a bold body-sized line that introduces
 ///         regular text, ranked by size across the analyzed pages. PdfKit's rule is deliberately
-///         conservative (a missed heading is better than a false one). PdfKit counts hidden letters
-///         toward the body size, so an inferred heading is kept only when the block also stands out
-///         from the body text of the visible letters alone (<see cref="IsVisiblyHeading"/>), and
-///         body text is never promoted, however much hidden text the page carries. Every level is
+///         conservative (a missed heading is better than a false one). PdfKit leaves the letters it
+///         marks hidden out of the body size but counts the letters whose visibility it leaves
+///         undetermined, which DocDown leaves out itself (text under a soft mask, or under a blend
+///         mode PdfKit cannot evaluate), so an inferred heading is kept only when the block also
+///         stands out from the body text of the letters DocDown writes (<see cref="IsVisiblyHeading"/>),
+///         and body text is never promoted, however much hidden text the page carries. Every level is
 ///         clamped to markdown's six.
 ///     </para>
 ///     <para>
@@ -87,9 +89,9 @@ internal static class PdfTextExtractor
     /// </summary>
     /// <remarks>
     ///     PdfKit's own "larger" rule, applied again to the visible letters only (see
-    ///     <see cref="IsVisiblyHeading"/>): PdfKit takes the body size from every letter, hidden ones
-    ///     included, so hidden filler in a small size makes visible body text look larger than the
-    ///     body.
+    ///     <see cref="IsVisiblyHeading"/>): PdfKit's body size counts the letters whose visibility it
+    ///     leaves undetermined, so filler in a small size that DocDown leaves out as possibly hidden
+    ///     makes visible body text look larger than the body.
     /// </remarks>
     internal const double InferredHeadingMinSizeRatio = 1.15;
 
@@ -860,13 +862,15 @@ internal static class PdfTextExtractor
     ///     letters bold); <see langword="false"/> when no letter of the analyzed pages is visible.
     /// </returns>
     /// <remarks>
-    ///     PdfKit takes the body size from every letter of the analyzed pages, hidden ones included,
-    ///     so forty lines of white 4-point filler make 12-point body text three times the body size
+    ///     PdfKit takes the body size from the letters of the analyzed pages it does not mark hidden,
+    ///     but counts the letters whose visibility it leaves undetermined, so forty lines of 4-point
+    ///     filler under a soft mask that hides them make 12-point body text three times the body size
     ///     and its short lines headings. These are PdfKit's own two style rules, the larger size and
-    ///     the bold line at body size, measured again with the hidden letters (and the glyphs
-    ///     <see cref="PageTextReader"/> leaves out itself) not counted, so hidden text can only take
-    ///     an inferred heading away, never add one. PdfKit's other conditions (a short line, no
-    ///     closing punctuation, a following regular block) are its own and are not repeated. Pure.
+    ///     the bold line at body size, measured again with the letters DocDown leaves out (those
+    ///     PdfKit marks hidden and those <see cref="PageTextReader"/> leaves out itself) not counted,
+    ///     so hidden text can only take an inferred heading away, never add one. PdfKit's other
+    ///     conditions (a short line, no closing punctuation, a following regular block) are its own
+    ///     and are not repeated. Pure.
     /// </remarks>
     private static bool IsVisiblyHeading(PdfLayoutBlock block, VisibleStyle visibleBody)
     {
@@ -1312,8 +1316,12 @@ internal static class PdfTextExtractor
         ///         rather than grapheme clusters are counted, because one cluster can carry an unbounded
         ///         run of invisible tag characters.
         ///     </para>
+        ///     <para>
+        ///         Internal so that <see cref="VisibleStyle"/> measures a heading from the same letters
+        ///         this reader writes. Pure.
+        ///     </para>
         /// </remarks>
-        public static GlyphOmissions OmissionOf(PdfLetter letter)
+        internal static GlyphOmissions OmissionOf(PdfLetter letter)
         {
             var omissions = IsOmittedUndetermined(letter) ? GlyphOmissions.VisibilityUndetermined : GlyphOmissions.None;
             if (letter.Text is { Length: > MaxGlyphTextLength } text && text.EnumerateRunes().Count() > MaxGlyphTextLength)

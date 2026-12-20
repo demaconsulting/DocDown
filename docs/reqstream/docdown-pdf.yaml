@@ -163,8 +163,8 @@ sections:
           or a bold body-sized line introducing regular text, is how a reader of the page sees a
           heading; inferring it conservatively recovers the outline, while a body paragraph written
           as a heading would assert structure the document does not have. Text a reader cannot see
-          must not shape that outline either, so hidden text that would make visible body text look
-          small cannot promote it.
+          must not shape that outline either, so text left out as hidden or as possibly hidden,
+          which would make the body size look small, cannot promote visible body text.
         children:
           - DocDownPdf-PdfTextExtractor-RendersTaggedHeadings
           - DocDownPdf-PdfTextExtractor-RendersInferredHeadings
@@ -178,6 +178,7 @@ sections:
           - DocDownPdf_Extract_BoldBodySizeLine_IsHeadingOnlyOverRegularBody
           - DocDownPdf_Extract_TaggedHeadingDeeperThanSix_WritesLevelSix
           - DocDownPdf_Extract_HiddenFillerUnderBodyText_WritesNoHeadingAndQuotesFillerNowhere
+          - DocDownPdf_Extract_UndeterminedFillerUnderBodyText_WritesNoHeadingAndQuotesFillerNowhere
 
       - id: DocDownPdf-CjkText
         title: >-
