@@ -172,7 +172,11 @@ out/
   Source, Detected, Extracted, Status, Backend, Environment, Document metadata, Layout, What WAS
   extracted, and Could not read. When an unreadable result is written to the layout, `summary.txt`
   also includes a Failure section. The Could not read section contains the recorded notes or the
-  sentence `Nothing was left incomplete.`
+  sentence `Nothing was left incomplete.` The Document metadata section shows the author and the
+  modified date. The author comes only from a field the document records as its author: a PDF's
+  author entry, or an Office document's creator property. A PDF's creator entry names the application
+  that produced the file, so it is never shown as the author; it stays in `metadata.json` as
+  `creator`. When the document records neither an author nor a modified date, the section says so.
 - **`manifest.json`** — the machine-readable twin of `summary.txt`. Its schema version is `3.3`.
   It carries a `notes` string array, a `reviewComments` array, and preserves the content inventory,
   image provenance, and

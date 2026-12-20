@@ -46,7 +46,12 @@ extraction steps that could not be completed.
 - **`AppendEnvironment`** — renders the runtime plus grouped environment facts, collapsing unused
   available candidates into a counted line pointing at `docdown --list-backends` (the manifest records only the
   backend that ran).
-- **`AppendDocumentMetadata`** — inlines author and modified date, then points at `metadata.json`.
+- **`AppendDocumentMetadata`** — inlines author and modified date, then points at `metadata.json`. The
+  author is the `author` field when present; otherwise the `creator` field is used only when its provenance
+  is `OpcCoreProperties`, because the OPC `dc:creator` core property is an Office document's author field.
+  A PDF `creator` (`/Creator`) names the producing application, so it is never shown as the author; it stays
+  in `metadata.json` under its own name. With neither an author nor a modified date, the block states that
+  the document supplied neither.
 - **`AppendLayout`** — lists the fixed artifact names and resource-folder presence facts, including
   the conditional `review-comments.md` line, which states either `PRESENT - N comments` or
   `not present - none were written` so its absence is never left to silence.

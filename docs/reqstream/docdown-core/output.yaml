@@ -124,6 +124,7 @@ sections:
               - OpcMetadataMapper_From_NullProperties_ThrowsArgumentNullException
               - SummaryWriter_WriteAsync_PdfShapedMetadata_InlinesHumanAuthorNotApplication
               - SummaryWriter_WriteAsync_OpcShapedMetadata_FallsBackToCreatorAsAuthor
+              - SummaryWriter_WriteAsync_PdfMetadataWithOnlyCreator_InlinesNoAuthor
 
           - id: DocDownCore-Output-ContentOutline
             title: >-

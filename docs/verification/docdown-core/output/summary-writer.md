@@ -17,12 +17,12 @@ golden tests in `SummaryWriterGoldenTests.cs`. The tests drive the real writer o
 
 #### Acceptance Criteria
 
-Per IEC 62304 §5.5.2, `SummaryWriter` passes when it emits the fixed reduced section set, states the
-absolute scratch path, names the selected backend, reports runtime and environment facts, lists notes
-under `Could not read`, reproduces unreadable failure prose verbatim, remains byte-identical for the
-same content, opens with a format-sensitive gist when one is justified, outlines counted content
-features including looked-for zero counts, aggregates image reporting, omits a gist for an unknown
-format, collapses unused available candidates into one counted summary line, and states in the layout
+Per IEC 62304 §5.5.2, `SummaryWriter` passes when it emits the fixed reduced section set, states the absolute scratch
+path, names the selected backend, reports runtime and environment facts, inlines as the author only a value the document
+records as its author (never a PDF producing application), lists notes under `Could not read`, reproduces unreadable
+failure prose verbatim, remains byte-identical for the same content, opens with a format-sensitive gist when one is
+justified, outlines counted content features including looked-for zero counts, aggregates image reporting, omits a gist
+for an unknown format, collapses unused available candidates into one counted summary line, and states in the layout
 block whether `review-comments.md` was written and how many comments it records.
 
 #### Test Scenarios
@@ -59,6 +59,17 @@ block whether `review-comments.md` was written and how many comments it records.
 
 **Tests**: `SummaryWriter_WriteAsync_PdfShapedMetadata_InlinesHumanAuthorNotApplication`,
 `SummaryWriter_WriteAsync_OpcShapedMetadata_FallsBackToCreatorAsAuthor`
+
+Proves the PDF author entry is preferred over the producing application, and that the OPC creator core
+property, which is an Office document's author field, is shown as the author.
+
+##### A PDF's producing application is never shown as the author
+
+**Tests**: `SummaryWriter_WriteAsync_PdfMetadataWithOnlyCreator_InlinesNoAuthor`,
+`SummaryWriter_WriteAsync_PdfMetadataWithOnlyCreatorAndNoDate_StatesNoAuthorOrDate`
+
+Proves a PDF that records only a creator entry gets no Author line: the modified date is still shown when
+present, and when it is absent the block states that the document supplied no author or modified date.
 
 ##### Content features drive the gist and inventory line
 
