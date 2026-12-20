@@ -304,8 +304,9 @@ and are left out as too small to read with no check of DocDown's own. Evidence f
 `DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact`,
 `DocDownPdf_Extract_LightGrayText_IsKept`
 
-White text inside a box stroked in white with a hairline, white text in an otherwise visible ruled table cell, text
-filled with Lab white (L = 100), at tint 0 of a Separation color, at tint 0 of every colorant of a DeviceN color, and
+White text inside a box stroked in white with a hairline, white text in an otherwise visible ruled table cell, white
+text on a white page crossed by a black half-point line (a stroke over less than half of each glyph), text filled with
+Lab white (L = 100), at tint 0 of a Separation color, at tint 0 of every colorant of a DeviceN color, and
 with white of an ICC-based space (compared through its alternate space), and 0.97 gray text on white are each marked
 the same color as the background; 0.95 gray text on white is marked too faint against the background at DocDown's
 contrast minimum; and lines drawn with a Type 3 font whose glyph procedures paint nothing, with an embedded TrueType

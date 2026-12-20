@@ -520,7 +520,8 @@ for.
 out. Leaving it out is a choice, not a failure, so it is counted in the content inventory of
 `summary.txt` and `manifest.json` rather than noted, and the text itself is never quoted:
 
-- **Hidden text** — text painted white on white (also inside an outlined box or a table's borders, and in any color
+- **Hidden text** — text painted white on white (also inside an outlined box or a table's borders or crossed by a
+  line, and in any color
   the PDF reader can convert, such as Lab or spot colors), too faint against its background (such as 0.95 gray on
   white; light gray that you can read, such as a 0.85 gray watermark, is kept), clipped out of view, in a layer that is
   turned off, drawn invisibly, drawn with a font whose glyphs paint nothing, drawn under a soft mask (a see-through
@@ -565,11 +566,10 @@ Hidden-text detection is a best-effort defense, not a guarantee: treat `content.
 PDF as untrusted input. DocDown decides what is hidden from the page content, without rendering it,
 so some text a reader cannot see is still written and not counted. The known limits are:
 
-- text over a background that is not a solid, opaque fill, such as white text on a white picture, a
-  gradient, or a pattern, whose color is not compared with what lies behind it;
-- text that a line passes through or under, such as a box border, a rule, or a hairline: white text
-  crossed by white lines, or the letter a white box border runs through, is written, because what
-  lies behind it is not compared;
+- text over a background the PDF reader cannot see, such as white text on a white picture, a
+  gradient, a pattern, a curved or rotated shape, see-through paint, or a thick line drawn over most
+  of each letter, whose color is not compared with what lies behind it (very light or very dark text
+  there is kept, because that is ordinary text on pictures and diagrams);
 - text that is faint but above the contrast limit, such as very small, very light text;
 - fonts whose glyphs draw nothing in a font the PDF reader does not examine (the standard fonts,
   Type 1 fonts, and fonts that are not embedded), and fonts whose glyphs draw something other than

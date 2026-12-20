@@ -35,9 +35,9 @@ typed annotations, a raw-letter text extractor, and a document writer used to ge
   `MinimumContrast` at DocDown's legible contrast), `PdfTextNormalizer.Normalize` with `PdfUnicodeNormalization.NFC`,
   and `PdfTextStatistics` (`PrivateUseCount` and `UnmappedGlyphCount`)
 - PdfKit's hidden-text detection behind `PdfHiddenReasons`: `SameColorAsBackground` (colors compared in sRGB from
-  DeviceGray, DeviceRGB, DeviceCMYK, CalGray, CalRGB, Lab, ICC-based, Indexed, Separation, and DeviceN spaces, a
-  stroke never taken as a covering background, while a glyph a stroke crosses does not have its background judged
-  and is not flagged), `LowContrast` (WCAG contrast ratio below `MinimumContrast`),
+  DeviceGray, DeviceRGB, DeviceCMYK, CalGray, CalRGB, Lab, ICC-based, Indexed, Separation, and DeviceN spaces, against
+  the solid fill under most of the glyph or the white page, a stroke ignored unless it covers more than half of the
+  glyph, so white text crossed by a hairline is flagged), `LowContrast` (WCAG contrast ratio below `MinimumContrast`),
   `GlyphDrawsNothing` (a Type 3 glyph procedure, or an embedded TrueType or CFF glyph, that paints nothing), and
   `BelowMinimumSize` (the smaller of the vertical and horizontal em sizes, horizontal scaling `Tz` and the text matrix
   included, below the minimum); each reason is named in plain words

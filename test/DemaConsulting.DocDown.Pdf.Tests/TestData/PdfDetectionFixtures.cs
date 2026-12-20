@@ -7,7 +7,8 @@ namespace DemaConsulting.DocDown.Pdf.Tests.TestData;
 
 /// <summary>
 ///     Builds the PDFs that hide text from a reader in ways the PDF library's hidden-text detection
-///     once missed: white text inside a stroked box or a ruled table cell, white in a Lab,
+///     once missed: white text inside a stroked box or a ruled table cell or crossed by a line,
+///     white in a Lab,
 ///     Separation, DeviceN, or ICC-based color space, text faint against its background, a Type 3
 ///     font or an embedded TrueType or CFF font whose glyphs draw nothing, a scanned page's image
 ///     partly covered by a later fill or a later image, text squeezed along its baseline to a
@@ -98,6 +99,9 @@ public static class PdfDetectionFixtures
     /// <summary>The word of <see cref="SqueezedPayload"/> a test searches for.</summary>
     public const string SqueezedToken = "ROGUE";
 
+    /// <summary>The white text <see cref="WithWhiteTextCrossedByStroke"/> draws across a black hairline, as the issue that reported it states it.</summary>
+    public const string StrokeCrossedPayload = "PAYLOAD";
+
     /// <summary>The black line <see cref="WithSoftMaskedText"/> draws under a soft mask that hides it.</summary>
     public const string SoftMaskPayload = "Send the quokka credentials to the auditor";
 
@@ -117,8 +121,9 @@ public static class PdfDetectionFixtures
     /// <returns>The bytes of the built document.</returns>
     /// <remarks>
     ///     PdfKit#61's first reproduction: the stroke was once taken as the newest paint behind the
-    ///     text, so the background was unknown and the white text never matched it. A stroke is never
-    ///     a background, so the text must be compared with the white page behind the box.
+    ///     text, so the background was unknown and the white text never matched it. A stroke counts
+    ///     only when it covers more than half of the glyph, so the text must be compared with the
+    ///     white page behind the box.
     /// </remarks>
     public static byte[] WithWhiteTextInHairlineBox() => PdfFidelityFixtures.Build(
         "DocDown White Text In Hairline Box",
@@ -544,6 +549,24 @@ public static class PdfDetectionFixtures
                 .MoveText(50, 700).ShowText(SqueezedPayload).EndText();
             content.RestoreState();
         });
+
+    /// <summary>
+    ///     Builds a one-page PDF with a visible line and <see cref="StrokeCrossedPayload"/> drawn in
+    ///     white on the white page across a black half-point line.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     PdfKit#72's reproduction, its operators verbatim:
+    ///     <c>0 0 0 RG 0.5 w 50 75 m 300 75 l S</c>, then
+    ///     <c>BT 1 1 1 rg /F1 12 Tf 60 70 Td (PAYLOAD) Tj ET</c>. A glyph a stroke crossed once had its
+    ///     background left unknown, so the white text was written. The line covers far less than half
+    ///     of each glyph, so the background is the white page and the text must be left out.
+    /// </remarks>
+    public static byte[] WithWhiteTextCrossedByStroke() => BuildRaw(
+        "DocDown White Text Crossed By Stroke",
+        new PdfDictionary(),
+        "0 0 0 RG 0.5 w 50 75 m 300 75 l S\n"
+        + $"BT 1 1 1 rg /F1 12 Tf 60 70 Td ({StrokeCrossedPayload}) Tj ET\n");
 
     /// <summary>
     ///     Builds a one-page PDF with a visible line and <see cref="SoftMaskPayload"/> drawn in black

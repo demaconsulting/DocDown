@@ -244,18 +244,18 @@ document tally live only for the duration of one call.
 **Hidden-text detection limits.** Hidden-text detection is a best-effort defense, not a guarantee, and the system
 design records these limits as residual risk. Whether a glyph is hidden is decided from the content alone, nothing is
 rasterized, and most of the decision is PdfKit's (`PdfLetter.HiddenReasons`), so its limits are inherited here. PdfKit
-now compares colors in sRGB from every convertible color space (Lab, Separation, and DeviceN included), does not
-treat a stroke as a covering background (so white text wholly inside a white-bordered box or a ruled table cell is
-judged against the fill behind it), flags low contrast and glyphs that draw nothing, and subtracts later opaque covers
-from an image's visible fraction. Text that a reader cannot see in the following cases is still written, and is not
-counted:
+now compares colors in sRGB from every convertible color space (Lab, Separation, and DeviceN included), takes as the
+background the solid fill under most (more than half) of the glyph and ignores a stroke unless it covers more than half
+of the glyph (so white text inside a white-bordered box or a ruled table cell, or crossed by a hairline, is judged
+against the fill behind it), flags low contrast and glyphs that draw nothing, and subtracts later opaque covers from an
+image's visible fraction. Text that a reader cannot see in the following cases is still written, and is not counted:
 
-- Text over a background that is not an opaque solid fill covering the whole glyph: an image, a shading, a pattern, a
-  translucent or soft-masked fill, or a fill that covers only part of the glyph. Its background is unknown, so neither
-  its color nor its contrast is judged; a pattern color is never judged either.
-- Text that a stroked line (a box border, a rule, or a hairline) passes through or under. The background of a glyph
-  a stroke crosses is not judged, so white text on a white page crossed by white hairlines a few points apart is
-  written in full, and a letter of white text that a white box border runs through is written.
+- Text over a backdrop PdfKit cannot see: an image, a shading, or a pattern; a curved or rotated shape; translucent
+  paint over more than a tenth of the glyph; a stroke over more than half of it; no single solid fill under more than
+  half of it; or a page with more paints than are tracked. Neither its color nor its contrast is judged. PdfKit flags
+  near-white and near-black text there as undetermined (`BackdropUnknown`), but it is kept (see
+  `OmittedUndeterminedReasons`), because that is ordinary text on pictures and diagrams. A pattern color is never
+  judged either.
 - Text whose contrast with its background is at or above `MinimumLegibleContrast` but that is still hard to read,
   for example small, light text.
 - Glyphs that draw nothing in a font PdfKit does not examine (the standard 14 fonts, Type 1 programs, and fonts with

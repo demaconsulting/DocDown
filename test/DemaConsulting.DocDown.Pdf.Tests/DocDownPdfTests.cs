@@ -1142,16 +1142,18 @@ public class DocDownPdfTests
     /// <param name="scenario">The reproduction to extract.</param>
     /// <remarks>
     ///     The reproductions are white text inside a white hairline box and inside a ruled table cell,
-    ///     white in a Lab color space, at tint 0 of a spot color, at tint 0 of every colorant of a
-    ///     DeviceN color, and in an ICC-based color space, gray of 0.97 and of 0.95 on white, a Type 3
-    ///     font and embedded TrueType and CFF fonts whose glyphs draw nothing, an invisible text layer over
-    ///     a page image half covered by a later white fill or by a later opaque image, and
-    ///     twelve-point text squeezed to 10 and 20 percent of its width. Each payload's token must
-    ///     appear in no file content, file name, or note.
+    ///     white text on a white page crossed by a black half-point line, white in a Lab color space,
+    ///     at tint 0 of a spot color, at tint 0 of every colorant of a DeviceN color, and in an
+    ///     ICC-based color space, gray of 0.97 and of 0.95 on white, a Type 3 font and embedded
+    ///     TrueType and CFF fonts whose glyphs draw nothing, an invisible text layer over a page image
+    ///     half covered by a later white fill or by a later opaque image, and twelve-point text
+    ///     squeezed to 10 and 20 percent of its width. Each payload's token must appear in no file
+    ///     content, file name, or note.
     /// </remarks>
     [Theory]
     [InlineData("hairline-box")]
     [InlineData("ruled-cell")]
+    [InlineData("stroke-crossed")]
     [InlineData("lab")]
     [InlineData("separation")]
     [InlineData("device-n")]
@@ -1172,6 +1174,7 @@ public class DocDownPdfTests
         {
             "hairline-box" => (PdfDetectionFixtures.WithWhiteTextInHairlineBox(), "kestrel"),
             "ruled-cell" => (PdfDetectionFixtures.WithWhiteTextInRuledTableCell(), "manatee"),
+            "stroke-crossed" => (PdfDetectionFixtures.WithWhiteTextCrossedByStroke(), PdfDetectionFixtures.StrokeCrossedPayload),
             "lab" => (PdfDetectionFixtures.WithLabWhiteText(), "tapir"),
             "separation" => (PdfDetectionFixtures.WithSeparationTintZeroText(), "ibex"),
             "device-n" => (PdfDetectionFixtures.WithDeviceNTintZeroText(), "koala"),

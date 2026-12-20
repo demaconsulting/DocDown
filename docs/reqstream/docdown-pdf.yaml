@@ -387,7 +387,8 @@ sections:
           captions, and shall count the characters left out by reason in the content inventory.
         tags: [system]
         justification: |
-          Text painted white on white (also inside a stroked box or a ruled table cell, and in any
+          Text painted white on white (also inside a stroked box or a ruled table cell or crossed by a
+          line, and in any
           color space, Lab and spot colors included), too faint against its background, clipped
           away, placed in a layer that is off, drawn invisibly, drawn with glyphs that paint
           nothing, or drawn under a soft mask that can hide it is not what the page says to a reader,

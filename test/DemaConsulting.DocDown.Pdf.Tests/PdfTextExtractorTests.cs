@@ -1113,16 +1113,17 @@ public class PdfTextExtractorTests
     /// <param name="reason">The plain reason the hidden characters must be counted under.</param>
     /// <remarks>
     ///     The reproductions are white text inside a white hairline box and inside a ruled table cell,
-    ///     white in a Lab color space, at tint 0 of a spot color, at tint 0 of every colorant of a
-    ///     DeviceN color, and in an ICC-based color space through its alternate space, gray of 0.97
-    ///     (the same color as the page within PdfKit's tolerance) and of 0.95 (outside it, but too
-    ///     faint to read), and a Type 3 font and embedded TrueType and CFF fonts whose glyphs draw nothing.
-    ///     Each payload must be absent and counted under its reason alone, while the page's visible
-    ///     line is kept.
+    ///     white text on a white page crossed by a black half-point line, white in a Lab color space,
+    ///     at tint 0 of a spot color, at tint 0 of every colorant of a DeviceN color, and in an
+    ///     ICC-based color space through its alternate space, gray of 0.97 (the same color as the page
+    ///     within PdfKit's tolerance) and of 0.95 (outside it, but too faint to read), and a Type 3
+    ///     font and embedded TrueType and CFF fonts whose glyphs draw nothing. Each payload must be
+    ///     absent and counted under its reason alone, while the page's visible line is kept.
     /// </remarks>
     [Theory]
     [InlineData("hairline-box", "same color as the background")]
     [InlineData("ruled-cell", "same color as the background")]
+    [InlineData("stroke-crossed", "same color as the background")]
     [InlineData("lab", "same color as the background")]
     [InlineData("separation", "same color as the background")]
     [InlineData("device-n", "same color as the background")]
@@ -1908,6 +1909,7 @@ public class PdfTextExtractorTests
     {
         "hairline-box" => (PdfDetectionFixtures.WithWhiteTextInHairlineBox(), "kestrel"),
         "ruled-cell" => (PdfDetectionFixtures.WithWhiteTextInRuledTableCell(), "manatee"),
+        "stroke-crossed" => (PdfDetectionFixtures.WithWhiteTextCrossedByStroke(), PdfDetectionFixtures.StrokeCrossedPayload),
         "lab" => (PdfDetectionFixtures.WithLabWhiteText(), "tapir"),
         "separation" => (PdfDetectionFixtures.WithSeparationTintZeroText(), "ibex"),
         "device-n" => (PdfDetectionFixtures.WithDeviceNTintZeroText(), "koala"),

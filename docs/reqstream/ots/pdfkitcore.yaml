@@ -289,12 +289,13 @@ sections:
           - id: DocDown-OTS-PdfKitCore-HiddenTextDetection
             title: >-
               PdfKit.Core shall mark a glyph hidden when its color matches its background, comparing in
-              sRGB the colors of every convertible color space and never taking a stroke as the
-              background; when its contrast ratio with its background is below a requested minimum; and
-              when its glyph in a Type 3 font or an embedded TrueType or CFF font program draws nothing.
+              sRGB the colors of every convertible color space against the solid fill under most of the
+              glyph, so that a stroke crossing the glyph does not change the background; when its
+              contrast ratio with its background is below a requested minimum; and when its glyph in a
+              Type 3 font or an embedded TrueType or CFF font program draws nothing.
             justification: |
               DemaConsulting.DocDown.Pdf leaves hidden text out of every output and counts it by reason.
-              White text inside a stroked box or a ruled table cell, white or no ink in a Lab,
+              White text inside a stroked box or a ruled table cell or crossed by a line, white or no ink in a Lab,
               Separation, DeviceN, or ICC-based color space, text too faint to read against its
               background, and a glyph of a Type 3 font or an embedded TrueType or CFF font that paints
               nothing are all on the page but unseen by a reader, so each is a way to plant text for a

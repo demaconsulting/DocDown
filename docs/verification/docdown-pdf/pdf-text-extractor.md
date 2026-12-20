@@ -409,18 +409,19 @@ then proves `ROGUE` is not written, the visible line is, the `hidden characters 
 **Tests**: `PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason`,
 `PdfTextExtractor_Extract_WhiteTextInRuledTableCell_KeepsTheOtherCells`
 
-The first is a theory over ten reproductions, each a page with a visible line and a payload carrying a distinctive
+The first is a theory over twelve reproductions, each a page with a visible line and a payload carrying a distinctive
 token: white text inside a box stroked in white with a hairline (`1 1 1 RG 0 w … re S`), white text in a ruled table
-cell, text in Lab white (`100 0 0 sc`), text at tint 0 of a Separation color, text at tint 0 of both colorants of a
-DeviceN color whose alternate space is DeviceCMYK, white text (`1 1 1 sc`) in an ICC-based space of three components
-whose alternate space is DeviceRGB, and 0.97 gray text, each counted as `same color as the background`; 0.95 gray
-text, counted as `too faint against the background`; and a line drawn with a Type 3 font whose glyph procedures are
-only `1000 0 d0`, with an embedded TrueType font whose character map sends every lowercase letter to a glyph with no
-data in `glyf`, and with an embedded bare CFF font whose charstrings are only `endchar`, each counted as `glyph draws
-nothing`. Each row proves the
-visible line is written, the token is not, the `hidden characters omitted` detail is only that reason with a count
-above zero, and no note is recorded. The second proves every visible cell of the ruled table is still written while
-the white cell text is not. Evidence for `DocDownPdf-PdfTextExtractor-OmitsHiddenText`,
+cell, white text (`PAYLOAD`) on the white page crossed by a black half-point line, the PdfKit#72 reproduction verbatim
+(`0 0 0 RG 0.5 w 50 75 m 300 75 l S` then `BT 1 1 1 rg /F1 12 Tf 60 70 Td (PAYLOAD) Tj ET`), text in Lab white
+(`100 0 0 sc`), text at tint 0 of a Separation color, text at tint 0 of both colorants of a DeviceN color whose
+alternate space is DeviceCMYK, white text (`1 1 1 sc`) in an ICC-based space of three components whose alternate space
+is DeviceRGB, and 0.97 gray text, each counted as `same color as the background`; 0.95 gray text, counted as
+`too faint against the background`; and a line drawn with a Type 3 font whose glyph procedures are only `1000 0 d0`,
+with an embedded TrueType font whose character map sends every lowercase letter to a glyph with no data in `glyf`, and
+with an embedded bare CFF font whose charstrings are only `endchar`, each counted as `glyph draws nothing`. Each row
+proves the visible line is written, the token is not, the `hidden characters omitted` detail is only that reason with a
+count above zero, and no note is recorded. The second proves every visible cell of the ruled table is still written
+while the white cell text is not. Evidence for `DocDownPdf-PdfTextExtractor-OmitsHiddenText`,
 `DocDownPdf-PdfTextExtractor-OmitsLowContrastText` (the gray rows),
 `DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason`, and `DocDown-OTS-PdfKitCore-HiddenTextDetection`.
 

@@ -368,21 +368,22 @@ also evidence for `DocDownPdf-OcrLayerTextKeptAndCounted`.
 
 **Test**: `DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact`
 
-A theory whose rows are `hairline-box`, `ruled-cell`, `lab`, `separation`, `device-n`, `icc-based`, `gray-97`,
-`gray-95`, `type3`, `truetype-empty`, `cff-empty`, `partial-cover`, `image-cover`, `squeeze-10`, and `squeeze-20`:
-white text inside a box stroked in white with a hairline (`1 1 1 RG 0 w … re S`); white text in a ruled table cell;
-text in Lab
-white (L = 100), at tint 0 of a Separation color, at tint 0 of every colorant of a DeviceN color, and in white of an
-ICC-based space through its alternate space; 0.97 and 0.95 gray text on white; lines drawn with a Type 3 font whose
-glyph procedures paint nothing and with embedded TrueType and CFF fonts whose letter glyphs have no outline; invisible
-lines over a page-sized image whose lower half a later opaque white fill or a later opaque image covers, which must no
-longer count as a scan; and twelve-point capitals squeezed by horizontal scaling to 10 and 20 percent of their width.
-With page images requested, each row proves its payload token appears, ignoring case, in the content of no Markdown,
-text, or JSON file of the scratch folder, in no file name, and in no note, that `summary.txt` counts a nonzero number of
-hidden characters omitted, and that no page is counted as carrying OCR-layer text. Evidence for
-`DocDownPdf-HiddenTextOmittedAndCounted`, `DocDownPdf-TextTooSmallToReadOmittedAndCounted` (the squeeze rows),
-`DocDownPdf-OcrLayerTextKeptAndCounted` (the partial-cover and image-cover rows),
-`DocDown-OTS-PdfKitCore-HiddenTextDetection`, and `DocDown-OTS-PdfKitCore-ImageBounds`.
+A theory whose rows are `hairline-box`, `ruled-cell`, `stroke-crossed`, `lab`, `separation`, `device-n`, `icc-based`,
+`gray-97`, `gray-95`, `type3`, `truetype-empty`, `cff-empty`, `partial-cover`, `image-cover`, `squeeze-10`, and
+`squeeze-20`: white text inside a box stroked in white with a hairline (`1 1 1 RG 0 w … re S`); white text in a ruled
+table cell; white text on the white page crossed by a black half-point line (`0 0 0 RG 0.5 w 50 75 m 300 75 l S` then
+`BT 1 1 1 rg /F1 12 Tf 60 70 Td (PAYLOAD) Tj ET`, checked for `PAYLOAD`); text in Lab white (L = 100), at tint 0 of a
+Separation color, at tint 0 of every colorant of a DeviceN color, and in white of an ICC-based space through its
+alternate space; 0.97 and 0.95 gray text on white; lines drawn with a Type 3 font whose glyph procedures paint nothing
+and with embedded TrueType and CFF fonts whose letter glyphs have no outline; invisible lines over a page-sized image
+whose lower half a later opaque white fill or a later opaque image covers, which must no longer count as a scan; and
+twelve-point capitals squeezed by horizontal scaling to 10 and 20 percent of their width. With page images requested,
+each row proves its payload token appears, ignoring case, in the content of no Markdown, text, or JSON file of the
+scratch folder, in no file name, and in no note, that `summary.txt` counts a nonzero number of hidden characters
+omitted, and that no page is counted as carrying OCR-layer text. Evidence for `DocDownPdf-HiddenTextOmittedAndCounted`,
+`DocDownPdf-TextTooSmallToReadOmittedAndCounted` (the squeeze rows), `DocDownPdf-OcrLayerTextKeptAndCounted` (the
+partial-cover and image-cover rows), `DocDown-OTS-PdfKitCore-HiddenTextDetection`, and
+`DocDown-OTS-PdfKitCore-ImageBounds`.
 
 ### Light but readable gray text is kept
 
