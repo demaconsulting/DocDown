@@ -1,6 +1,7 @@
 using System.Text;
 using DemaConsulting.DocDown.Excel.OpenXml;
 using DemaConsulting.DocDown.Office.Tests.Excel.TestData;
+using DemaConsulting.DocDown.Office.Tests.TestData;
 using DocumentFormat.OpenXml.Packaging;
 
 namespace DemaConsulting.DocDown.Office.Tests.Excel.OpenXml;
@@ -15,6 +16,21 @@ namespace DemaConsulting.DocDown.Office.Tests.Excel.OpenXml;
 /// </remarks>
 public class ExcelChartReaderTests
 {
+    /// <summary>
+    ///     Proves chart XML that declares a DTD is refused with an <see cref="System.Xml.XmlException"/>
+    ///     rather than parsed, so the entity it defines never becomes the chart's title.
+    /// </summary>
+    [Fact]
+    public void ExcelChartReader_ReadChartData_ChartWithDtd_ThrowsXmlException()
+    {
+        // Arrange: chart XML whose title is an entity its own DTD defines
+        var xml = OfficePackageEditor.WithDtd(XlsxFixtures.ChartPartXml.Replace(
+            "Tank Pressure Trend", OfficePackageEditor.EntityReference, StringComparison.Ordinal));
+
+        // Act / Assert: the DTD is prohibited, so reading fails instead of expanding the entity
+        Assert.Throws<System.Xml.XmlException>(() => ExcelChartReader.ReadChartData(ToStream(xml)));
+    }
+
     /// <summary>
     ///     Proves a single-series line chart yields its authored title, axis titles, categories, and
     ///     values, which is the whole reason cached data beats a picture of the plot.

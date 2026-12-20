@@ -627,8 +627,9 @@ sections:
 
       - id: DocDownWord-DtdRefusalExplained
         title: >-
-          The subsystem shall report a document that carries a DTD as unreadable, with an explanation that
-          says it contains a DTD, which DocDown refuses for safety.
+          The subsystem shall report a document that carries a DTD in any of its XML entries, including a
+          part the reader never loads, as unreadable, with an explanation that says it contains a DTD,
+          which DocDown refuses for safety.
         tags: [system]
         justification: |
           Refusing DTDs is deliberate protection against entities that read other files or expand without
@@ -637,3 +638,4 @@ sections:
           - DocDownWord-OpenXml-WordOpenXmlReader-ExplainsDtdRefusal
         tests:
           - DocDownWord_Extract_DocumentWithDtd_IsUnreadableWithDtdExplanation
+          - DocDownWord_Extract_WebSettingsWithDtd_IsUnreadableWithDtdExplanation

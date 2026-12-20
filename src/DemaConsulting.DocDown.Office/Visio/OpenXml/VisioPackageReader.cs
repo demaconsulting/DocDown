@@ -1,6 +1,8 @@
 using System.IO.Packaging;
+using System.Xml;
 using System.Xml.Linq;
 using DemaConsulting.DocDown.Core;
+using DemaConsulting.DocDown.Office;
 
 namespace DemaConsulting.DocDown.Visio.OpenXml;
 
@@ -83,15 +85,32 @@ internal static class VisioPackageReader
     /// <param name="stream">A readable, seekable stream over the <c>.vsdx</c> or <c>.vsdm</c> bytes.</param>
     /// <returns>The document model with its pages, shapes, and directed connections in document order.</returns>
     /// <exception cref="VisioExtractionException">Thrown when the package is not a valid Visio drawing.</exception>
-    /// <remarks>Read-only over the stream. Any packaging or XML fault is wrapped so Core sees a structured failure.</remarks>
+    /// <exception cref="InvalidDataException">
+    ///     Thrown, with the plain explanation of DocDown's DTD refusal as its message, when any XML entry
+    ///     of the package (a page, the document properties, the content types, a relationship entry, or
+    ///     any other) declares a DTD.
+    /// </exception>
+    /// <remarks>
+    ///     Read-only over the stream. The package is buffered and handed to
+    ///     <see cref="OfficePackageGuard.ThrowIfDtd"/> before <see cref="System.IO.Packaging"/> or LINQ to
+    ///     XML parses any of it, so a DTD is refused up front with DocDown's own explanation rather than
+    ///     the package reader's advice to enable DTD processing. No depth guard is needed: every loader
+    ///     here reads iteratively. Any other packaging or XML fault is wrapped so Core sees a structured
+    ///     failure.
+    /// </remarks>
     public static VisioDocumentModel Read(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
 
+        // Refuse a DTD anywhere in the package before anything parses an entry of it
+        var bytes = OfficePackageGuard.ReadAllBytes(stream);
+        OfficePackageGuard.ThrowIfDtd(bytes, "drawing");
+        using var packageStream = new MemoryStream(bytes, writable: false);
+
         Package package;
         try
         {
-            package = Package.Open(stream, FileMode.Open, FileAccess.Read);
+            package = Package.Open(packageStream, FileMode.Open, FileAccess.Read);
         }
         catch (Exception exception) when (exception is FileFormatException or InvalidDataException or IOException)
         {
@@ -589,14 +608,22 @@ internal static class VisioPackageReader
     /// <param name="part">The part to load.</param>
     /// <returns>The parsed XML document.</returns>
     /// <exception cref="VisioExtractionException">Thrown when the part is not well-formed XML.</exception>
+    /// <remarks>
+    ///     Reads through an <see cref="XmlReader"/> that prohibits DTDs and has no resolver, so no entity
+    ///     is ever expanded even if a DTD were to reach it (<see cref="Read"/> has already refused any),
+    ///     and that ignores insignificant whitespace, as <see cref="XDocument.Load(Stream)"/> does. LINQ to
+    ///     XML builds the tree iteratively, so deep nesting cannot exhaust the stack.
+    /// </remarks>
     private static XDocument LoadXml(PackagePart part)
     {
         try
         {
             using var stream = part.GetStream(FileMode.Open, FileAccess.Read);
-            return XDocument.Load(stream);
+            using var reader = XmlReader.Create(
+                stream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, IgnoreWhitespace = true });
+            return XDocument.Load(reader);
         }
-        catch (System.Xml.XmlException exception)
+        catch (XmlException exception)
         {
             throw new VisioExtractionException(
                 $"A part of the drawing ('{part.Uri}') is not well-formed XML and could not be read.", exception);

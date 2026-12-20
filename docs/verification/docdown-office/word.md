@@ -407,3 +407,11 @@ unreadable. Evidence for `DocDownWord-MissingPartsSkipped`.
 Extracts a document whose main part opens with a document type declaration and proves the result is unreadable,
 with an explanation that says the document contains a DTD, which DocDown refuses for safety, and the output layout
 still written. Evidence for `DocDownWord-DtdRefusalExplained`.
+
+### A DTD in a part the reader never loads refuses the document
+
+**Test**: `DocDownWord_Extract_WebSettingsWithDtd_IsUnreadableWithDtdExplanation`
+
+Extracts a document whose web settings part, which the reader never loads, declares a DTD whose entity the part
+uses, and proves the result is unreadable with the DTD explanation, that the entity's expansion text appears in no
+output file, and that the output layout is still written. Evidence for `DocDownWord-DtdRefusalExplained`.

@@ -51,9 +51,9 @@ used per document. The important state is:
 ### Key Methods
 
 - **`WordDocumentModel Read(Stream docx)`** — validates the stream, checks the OLE signature, buffers the
-  package, and runs the private `ReadPackage()` on it, explaining a DTD refusal if that fails (see *Error
-  Handling*). `ReadPackage()` has
-  `OfficePackageGuard.Prepare()` measure the package (see *OfficePackageGuard*), opens the prepared bytes
+  package, and runs the private `ReadPackage()` on it. `ReadPackage()` has
+  `OfficePackageGuard.Prepare()` inspect the package before the SDK parses any of it (see *OfficePackageGuard*),
+  which refuses a DTD in any XML entry and caps decompressed size and nesting depth, opens the prepared bytes
   read-only through `WordprocessingDocument.Open()`, rebuilds numbering and footnote
   indices, walks every top-level body element via `AppendBodyElement()`, then builds document
   control and comments. Returns a model carrying the body, document-control content, comments with
@@ -115,7 +115,8 @@ used per document. The important state is:
 - **`CollectObjectImages()`** and **`CollectAlternateContentImages()`** (private) — extract the
   preview picture of a `w:object` or `w:pict` (the `r:id` of its VML `v:imagedata`) and of an
   `mc:AlternateContent` run child, taking the first choice or else the fallback so one picture is not
-  extracted twice. The branch is read as plain XML because the SDK leaves those elements untyped.
+  extracted twice. The branch is read as plain XML because the SDK leaves those elements untyped, through an
+  `XmlReader` that prohibits DTDs and has no resolver, like every other XML path in the package.
   Only the preview image is extracted, typically EMF or WMF; the embedded OLE payload is not.
   Relationships resolve against the containing part, so previews in headers, footers, and
   footnotes are extracted like those in the body. These elements were previously ignored, which silently
@@ -149,14 +150,15 @@ the same reason. A section that references a header or footer through a relation
 is malformed; that reference is skipped and the rest of the document is read. A relationship to a part the package does
 not contain is removed by the guard before the SDK opens the package, so the reference that used it becomes such an
 undeclared id and the guard's note says so. A main document part nested past the guard's limit surfaces as the guard's
-`InvalidDataException`, which explains the refusal; a header, footer, footnotes, or comments part nested past it reaches
-the SDK only as an empty part, so it reads as empty and the guard's note says so. When reading fails for any reason and
-the guard's `ContainsDtd()` finds a document type declaration in the package, `Read` replaces the failure with an
-`InvalidDataException` carrying the guard's `DtdRefusalMessage()` for the document, keeping the original error as the
-inner exception: the parser refuses DTDs on purpose, but its own message advises enabling DTD processing. The outcome is
-unchanged; only the explanation improves. `OperationCanceledException` is never replaced. Other faults propagate to
-Core, which renders them as unreadable output. The reader translates only what it can recognize better than the SDK; it
-never swallows adverse conditions and never rewrites the document's content to hide them.
+`InvalidDataException`, which explains the refusal, and so does a main part or package over the guard's
+decompressed-size caps; any other part (a header, footer, footnotes, endnotes, comments, styles, or numbering part, or
+any other part) nested past the limit or over the per-part cap reaches the SDK only as an empty part, so it reads as
+empty and the guard's note says so. A DTD in any XML entry of the package, including a part the reader never loads,
+surfaces as the guard's `InvalidDataException` carrying `DtdRefusalMessage()` for the document, decided before the SDK
+parses anything, so the parser's advice to enable DTD processing never reaches the user and no other failure is ever
+explained as a DTD. Other faults propagate to Core, which renders them as unreadable output. The reader translates only
+what it can recognize better than the SDK; it never swallows adverse conditions and never rewrites the document's
+content to hide them.
 
 ### Dependencies
 
@@ -169,8 +171,9 @@ never swallows adverse conditions and never rewrites the document's content to h
 - **`WordRevisionScanner`** — finds the tracked changes before the walk decides whether to render markup.
 - **`WordDocumentModel` and the Markdown subsystem record types** — the model this unit populates.
 - **`WordExtractionException`** — the exception type it raises for encrypted or main-part-less packages.
-- **`OfficePackageGuard`** — a direct unit of the Office system, outside this subsystem: measures the
-  package before the SDK opens it and supplies the bytes to open and the package notes. The reader's unit
+- **`OfficePackageGuard`** — a direct unit of the Office system, outside this subsystem: inspects the
+  package before the SDK opens it, refusing a DTD and what exceeds its limits, and supplies the bytes to open
+  and the package notes. The reader's unit
   tests exercise it through `Read()`, as a documented dependency. See *OfficePackageGuard*.
 
 ### Callers

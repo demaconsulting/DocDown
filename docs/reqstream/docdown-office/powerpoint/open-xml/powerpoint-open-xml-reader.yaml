@@ -226,14 +226,19 @@ sections:
 
               - id: DocDownPowerPoint-OpenXml-PowerPointOpenXmlReader-ExplainsDtdRefusal
                 title: >-
-                  PowerPointOpenXmlReader shall, when reading a deck fails and the package carries a DTD, raise
-                  an error whose message says the deck contains a DTD, which DocDown refuses for
-                  safety, keeping the original error as its cause.
+                  PowerPointOpenXmlReader shall have every XML entry of the package checked for a DTD before the Open XML
+                  SDK parses any of it, including a relationship entry, and shall refuse a package that carries one
+                  with an error whose message says the presentation contains a DTD, which DocDown refuses for
+                  safety, and shall give that message for no other failure.
                 justification: |
-                  The parser refuses DTDs on purpose but explains its refusal as a setting to change.
-                  The reader is where that error surfaces, so it is where the message is replaced with
-                  the real reason; keeping the original error preserves the diagnosis.
+                  The SDK parses parts lazily and prohibits a DTD only in a part it loads, explaining its
+                  refusal as a setting to change, so a DTD in a part never loaded would be accepted and one
+                  in a loaded part explained as a setting to change. Deciding up front, through OfficePackageGuard, refuses
+                  every DTD on one rule; because the decision is made before any parse, the DTD message is
+                  given exactly when a DTD was found, never for a depth refusal, an encrypted file, or a
+                  damaged container.
                 children:
-                  - DocDownOffice-OfficePackageGuard-IdentifiesDtd
+                  - DocDownOffice-OfficePackageGuard-RefusesDtd
                 tests:
                   - PowerPointOpenXmlReader_Read_DeckWithDtd_ThrowsDtdRefusal
+                  - PowerPointOpenXmlReader_Read_RelationshipsWithDtd_ThrowsDtdRefusal

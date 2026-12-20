@@ -1,10 +1,11 @@
 ---
 # Software Unit Requirements for OfficePackageGuard
 #
-# OfficePackageGuard is a direct unit of the DemaConsulting.DocDown.Office system. Before the Open XML
-# SDK loads a Word, Excel, or PowerPoint package, it measures every XML part with a streaming reader
-# and sets aside what the SDK cannot read safely, so the three SDK-based readers share one decision
-# about what reaches the SDK.
+# OfficePackageGuard is a direct unit of the DemaConsulting.DocDown.Office system. Before anything parses
+# a Word, Excel, or PowerPoint package, it reads every Zip entry, refuses any DTD and any XML beyond its
+# size caps, measures the element nesting of every XML part with a streaming reader, and sets aside what
+# the Open XML SDK cannot read safely, so the three SDK-based readers share one decision about what
+# reaches the SDK. The Visio reader uses its DTD refusal alone.
 
 sections:
   - title: DocDownOffice Requirements
@@ -13,15 +14,16 @@ sections:
         requirements:
           - id: DocDownOffice-OfficePackageGuard-LimitsNestingDepth
             title: >-
-              OfficePackageGuard shall measure the element nesting of every XML part of a package
-              without loading it, refuse the package when its main part nests more than 256 levels
-              deep, replace any other part that does with an empty part of the same root element,
-              report each kind of replaced part by role in one note, and return every other package
-              unchanged.
+              OfficePackageGuard shall measure the element nesting of every part of a package whose
+              content is XML, without loading it, refuse the package when its main part nests more than
+              256 levels deep, replace any other part that does with an empty part of the same root
+              element, report each kind of replaced part by role in one note, and return every other
+              package unchanged.
             justification: |
               A stack overflow inside the SDK's recursive loader cannot be caught, so the depth must
               be known before the SDK sees a part, and measuring it must not itself recurse or build
-              a tree. Refusing only the main part, and emptying any other, keeps as much of a
+              a tree. A part is XML by its content, not its content type, so no mislabeled part escapes
+              the measurement. Refusing only the main part, and emptying any other, keeps as much of a
               document readable as is safe. Ordinary documents must read exactly as before, so a
               package that needs nothing, or that cannot be opened or measured, is handed on
               untouched and the SDK reports its own error. A role, not a part name, is reported,
@@ -54,16 +56,53 @@ sections:
               - OfficePackageGuard_Prepare_RelationshipToMissingPart_RemovesItAndReturnsNote
               - OfficePackageGuard_Prepare_ExternalRelationship_IsKept
 
-          - id: DocDownOffice-OfficePackageGuard-IdentifiesDtd
+          - id: DocDownOffice-OfficePackageGuard-RefusesDtd
             title: >-
-              OfficePackageGuard shall tell whether any XML entry of a package, including the content
-              types and relationship entries, declares a DTD, without processing it, and shall supply the
-              plain explanation for refusing such a document.
+              OfficePackageGuard shall refuse a package, before anything parses it, with the plain
+              explanation that the document contains a DTD, which DocDown refuses for safety, when any
+              Zip entry is XML by its content (after an optional UTF-8, UTF-16, or UTF-32 byte order
+              mark and whitespace, it starts with a less-than sign) and declares a DTD before its first
+              element, whatever the entry's name, and shall find the DTD without processing it.
             justification: |
-              A reader whose parse failed must be able to tell a deliberate DTD refusal from any other
-              fault, so the explanation can say what happened. Finding the DTD must not process it,
-              because processing it is the hazard. Keeping the explanation in one place makes the three
-              readers word it identically.
+              A DTD can define entities that read other files or expand without limit. The SDK and the
+              package reader parse parts lazily, so a DTD in a part no reader loads, or in a part that
+              would only be set aside, would otherwise never be refused, and the readers DocDown writes
+              itself would expand it; deciding up front, over every entry including the content types
+              and relationship entries, makes one rule hold everywhere. Identifying XML by content
+              rather than by name or content type leaves no mislabeled entry unchecked. Finding the DTD
+              must not process it, because processing it is the hazard. Deciding before any parse is
+              also what lets the explanation be given exactly when a DTD was found and never for an
+              unrelated fault. Keeping the explanation in one place makes every reader word it
+              identically.
             tests:
               - OfficePackageGuard_ContainsDtd_PartWithDoctype_ReturnsTrue
               - OfficePackageGuard_ContainsDtd_NoDoctype_ReturnsFalse
+              - OfficePackageGuard_ContainsDtd_DtdInAnyEntry_ReturnsTrue
+              - OfficePackageGuard_ContainsDtd_EncodedEntryWithPrologBeforeDtd_ReturnsTrue
+              - OfficePackageGuard_ContainsDtd_DoctypeTextOutsideProlog_ReturnsFalse
+              - OfficePackageGuard_Prepare_DtdInAnyPart_ThrowsDtdRefusal
+              - OfficePackageGuard_ThrowIfDtd_DtdInEntry_ThrowsDtdRefusalElsePasses
+
+          - id: DocDownOffice-OfficePackageGuard-LimitsDecompressedSize
+            title: >-
+              OfficePackageGuard shall count, while streaming each Zip entry that is XML by its content,
+              its decompressed size, and shall refuse the package when its XML entries together exceed
+              1 GiB, or when its main part, a worksheet, the content types entry, or a relationship
+              entry exceeds 256 MiB, and shall replace any other part over 256 MiB with an empty part of
+              the same root element, without decompressing it again, reporting each kind of replaced
+              part by role in one note.
+            justification: |
+              The SDK materializes a part whole, so a highly compressed part is a memory bomb that no
+              later text limit can stop; only a size measured before the SDK sees the part bounds it.
+              Counting while streaming, and stopping one byte past the cap, keeps the measurement
+              itself bounded, and counting every XML entry towards the total bounds the whole first
+              pass. Replacing a part at the Zip level avoids the package reader's update mode, which
+              would load the whole oversized entry into memory to replace it. The structure entries
+              cannot be set aside and the main part and worksheets carry the content, so those are
+              refused; any other part is set aside like a too-deep part. Binary entries are not
+              parsed as XML, so they do not count.
+            children:
+              - DocDown-OTS-SystemIoPackaging-PartRewrite
+            tests:
+              - OfficePackageGuard_Prepare_SecondaryPartAroundSizeCap_KeptAtCapBlankedAbove
+              - OfficePackageGuard_Prepare_EssentialXmlBeyondSizeCap_ThrowsInvalidDataException

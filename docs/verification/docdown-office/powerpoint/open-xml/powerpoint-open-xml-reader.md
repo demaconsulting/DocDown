@@ -181,5 +181,13 @@ system's `OfficePackageGuard` through `Read`, a dependency documented in the uni
 **Test**: `PowerPointOpenXmlReader_Read_DeckWithDtd_ThrowsDtdRefusal`
 
 Proves reading a presentation whose main part opens with a DTD raises `InvalidDataException` whose message says the
-presentation contains a DTD, which DocDown refuses for safety, with the parser's original error kept as the inner
-exception. Evidence for `DocDownPowerPoint-OpenXml-PowerPointOpenXmlReader-ExplainsDtdRefusal`.
+presentation contains a DTD, which DocDown refuses for safety, with no inner exception: the package guard decided
+before any parser ran. Evidence for `DocDownPowerPoint-OpenXml-PowerPointOpenXmlReader-ExplainsDtdRefusal`.
+
+#### A DTD in a relationship entry is refused before any parser runs
+
+**Test**: `PowerPointOpenXmlReader_Read_RelationshipsWithDtd_ThrowsDtdRefusal`
+
+Proves reading a deck whose package relationships entry, which the package reader parses on opening, declares a DTD
+raises `InvalidDataException` with exactly the DTD explanation for a presentation. Evidence for
+`DocDownPowerPoint-OpenXml-PowerPointOpenXmlReader-ExplainsDtdRefusal`.

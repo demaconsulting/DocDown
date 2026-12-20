@@ -1,6 +1,7 @@
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.Excel;
 using DemaConsulting.DocDown.Office.Tests.Excel.TestData;
+using DemaConsulting.DocDown.Office.Tests.TestData;
 using DemaConsulting.DocDown.TestSupport;
 
 namespace DemaConsulting.DocDown.Office.Tests.Excel;
@@ -229,6 +230,69 @@ public class DocDownExcelTests
         Assert.NotNull(result.Failure);
         Assert.Contains("The workbook contains a DTD", result.Failure.Explanation, StringComparison.Ordinal);
         Assert.Contains("DocDown refuses DTDs for safety", result.Failure.Explanation, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a workbook whose chart part carries a DTD is reported as unreadable with the DTD
+    ///     explanation, even though the chart reader, not the Open XML SDK, would parse that part.
+    /// </summary>
+    [Fact]
+    public async Task DocDownExcel_Extract_ChartWithDtd_IsUnreadableWithDtdExplanation()
+    {
+        // Arrange / Act: extract a workbook whose chart part declares a DTD
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(temp, "chart-dtd.xlsx", XlsxFixtures.ChartWorkbookWithDtd(), FixedOptions());
+
+        // Assert: unreadable, explained as a DTD refusal, the entity never expanded, and the layout written
+        Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
+        Assert.NotNull(result.Failure);
+        Assert.Contains("The workbook contains a DTD", result.Failure.Explanation, StringComparison.Ordinal);
+        var allText = string.Concat(Directory.GetFiles(scratch, "*", SearchOption.AllDirectories).Select(File.ReadAllText));
+        Assert.DoesNotContain(OfficePackageEditor.EntityExpansionText, allText, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a workbook whose worksheet decompresses to more than 256 MiB of XML is reported as
+    ///     unreadable with an explanation naming the cap, before the sheet is materialized.
+    /// </summary>
+    [Fact]
+    public async Task DocDownExcel_Extract_OversizedWorksheet_IsUnreadableWithExplanation()
+    {
+        // Arrange / Act: extract a small workbook whose first worksheet holds more than 256 MiB of cells
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(temp, "oversized.xlsx", XlsxFixtures.OversizedSheetWorkbook(), FixedOptions());
+
+        // Assert: unreadable, with a plain explanation naming the worksheet and the cap
+        Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
+        Assert.NotNull(result.Failure);
+        Assert.Contains(
+            "A worksheet of the workbook decompresses to more than 256 MiB of XML",
+            result.Failure.Explanation,
+            StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a workbook whose comments part decompresses to more than 256 MiB of XML is still
+    ///     produced, with the comments set aside and one note saying so.
+    /// </summary>
+    [Fact]
+    public async Task DocDownExcel_Extract_OversizedComments_ReadsWorkbookWithNote()
+    {
+        // Arrange / Act: extract a workbook whose comments part holds more than 256 MiB of comments
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(
+            temp, "oversized-comments.xlsx", XlsxFixtures.OversizedCommentsWorkbook(), FixedOptions());
+
+        // Assert: produced, the cell still extracted, and the comments part reported by role
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Contains(
+            result.Notes,
+            note => note.Message.StartsWith("1 comments part was not read because its XML decompresses to more than 256 MiB", StringComparison.Ordinal));
+        var allText = string.Concat(Directory.GetFiles(scratch, "*.md", SearchOption.AllDirectories).Select(File.ReadAllText));
+        Assert.Contains("40 psi", allText, StringComparison.Ordinal);
         ContractAssert.LayoutPresent(scratch);
     }
 

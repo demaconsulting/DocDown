@@ -1,16 +1,21 @@
 ## OfficePackageGuard Verification Design
 
 This document describes the unit-level verification strategy for `OfficePackageGuard`, the direct unit of the
-Office system that measures a Word, Excel, or PowerPoint package before the Open XML SDK loads it.
+Office system that inspects an Office package before anything parses it: it refuses a DTD in any XML entry,
+caps decompressed size, and measures nesting before the Open XML SDK loads a Word, Excel, or PowerPoint package.
 
 ### Verification Approach
 
 `OfficePackageGuard` is verified through `OfficePackageGuardTests.cs` in `DemaConsulting.DocDown.Office.Tests`.
-Each test builds a `.docx` in code with `TestData/DocxFixtures.cs`, whose deep parts are written as raw XML with
-`TestData/OfficePackageEditor.cs` so the exact nesting depth is known, and calls `Prepare` directly. Nothing is
-mocked: the guard's only collaborator is `System.IO.Packaging`, a documented dependency, and the tests use the
-same library to read back a rewritten part. No Open XML SDK reader is involved, so each test observes exactly
-the bytes and notes the guard hands on.
+Each test builds a package in code with the format fixtures (`DocxFixtures.cs`, `XlsxFixtures.cs`,
+`VsdxFixtures.cs`), whose deep parts, DTDs, and raw Zip entries are written with `TestData/OfficePackageEditor.cs`
+so the exact nesting depth, encoding, and entry are known, or builds a single-entry Zip container in the test, and
+calls `Prepare`, `ContainsDtd`, or `ThrowIfDtd` directly. The size-cap tests pass small caps through the guard's
+internal `Prepare` overload, so a few kilobytes stand for the hundreds of megabytes the production caps allow; the
+production caps themselves are proven at system level. Nothing is mocked: the guard's collaborators are
+`System.IO.Packaging` and `System.IO.Compression`, documented dependencies, and the tests use the same libraries to
+read back a rewritten part. No Open XML SDK reader is involved, so each test observes exactly the bytes, notes, and
+refusals the guard hands on.
 
 The behavior of the three readers that call the guard, and of the whole system, is verified in the reader,
 subsystem, and system verification documents.
@@ -18,7 +23,8 @@ subsystem, and system verification documents.
 ### Test Environment
 
 - **Framework**: xUnit v3 under the .NET SDK, targeting net10.0 and net11.0
-- **Inputs**: WordprocessingML packages generated at test time, and bytes that are not a package
+- **Inputs**: Word, Excel, and Visio packages generated at test time, single-entry Zip containers in several text
+  encodings, and bytes that are not a package
 - **Filesystem**: none; every package is handled in memory
 - **Mocking**: none
 - **Isolation**: each test builds and prepares its own package
@@ -35,8 +41,19 @@ Per IEC 62304 §5.5.2, an `OfficePackageGuard` test run passes when:
   noun and the limit;
 - an internal relationship to a missing part is removed from a rewritten copy and counted in one note that names
   no part, while an external relationship is left alone; and
-- a package with a DTD in one of its parts is identified, while an ordinary package and bytes that are not a
-  package are not.
+- a DTD is identified in any Zip entry that is XML by its content, including a part no reader loads, the
+  relationships entry, and the content types entry, in UTF-8 with or without a byte order mark, UTF-16 in either
+  byte order, and UTF-32, after an XML declaration, a comment, and a processing instruction, and even when the root
+  element uses the DTD's entity in an attribute; while an ordinary package, bytes that are not a package, a
+  declaration inside a comment or after the root element starts, and a binary entry that merely contains the text
+  are not;
+- `Prepare` refuses a DTD in a part no reader loads, and in a part nested too deeply, with exactly the DTD
+  explanation and no inner parser error, and `ThrowIfDtd` refuses a drawing with a DTD in its relationships entry
+  and passes an ordinary drawing;
+- a part exactly at the per-part size cap is kept unchanged, and one byte over it is emptied and reported in one
+  note by role naming the cap; and
+- a main part, a worksheet, or the content types entry over the per-part cap, or XML over the package cap,
+  raises `InvalidDataException` with an explanation naming what was too large and the cap.
 
 ### Test Scenarios
 
@@ -100,11 +117,71 @@ comes back as the same array with no notes. Evidence for
 **Test**: `OfficePackageGuard_ContainsDtd_PartWithDoctype_ReturnsTrue`
 
 Proves a document whose main part opens with a DTD is identified as carrying one. Evidence for
-`DocDownOffice-OfficePackageGuard-IdentifiesDtd`.
+`DocDownOffice-OfficePackageGuard-RefusesDtd`.
 
 #### An ordinary package or a non-package is not mistaken for a DTD
 
 **Test**: `OfficePackageGuard_ContainsDtd_NoDoctype_ReturnsFalse`
 
 Proves an ordinary document, and bytes that are not a package, are not identified as carrying a DTD, so another
-fault is never relabeled as a DTD refusal. Evidence for `DocDownOffice-OfficePackageGuard-IdentifiesDtd`.
+fault is never relabeled as a DTD refusal. Evidence for `DocDownOffice-OfficePackageGuard-RefusesDtd`.
+
+#### A DTD is found in any entry, whatever its name
+
+**Test**: `OfficePackageGuard_ContainsDtd_DtdInAnyEntry_ReturnsTrue`
+
+Proves a DTD is found in a web settings part no reader ever loads, in the package relationships entry, and in the
+content types entry, none of which a parser-failure check would ever see. Evidence for
+`DocDownOffice-OfficePackageGuard-RefusesDtd`.
+
+#### An entry is XML by its content, in any supported encoding
+
+**Test**: `OfficePackageGuard_ContainsDtd_EncodedEntryWithPrologBeforeDtd_ReturnsTrue`
+
+Proves an entry named `custom/data.bin`, encoded as UTF-8 with and without a byte order mark, UTF-16 little- and
+big-endian, and UTF-32, whose DTD follows an XML declaration, a comment containing dashes, and a processing
+instruction, and whose root element uses the DTD's entity in an attribute, is identified as carrying a DTD. These are
+the boundary cases of the content sniffing and of the prolog scan. Evidence for
+`DocDownOffice-OfficePackageGuard-RefusesDtd`.
+
+#### Text that only resembles a DTD is not one
+
+**Test**: `OfficePackageGuard_ContainsDtd_DoctypeTextOutsideProlog_ReturnsFalse`
+
+Proves a declaration inside a comment, an escaped declaration after the root element starts, and a binary entry
+that merely contains the text are not identified as DTDs, so the refusal never fires on content alone. Evidence for
+`DocDownOffice-OfficePackageGuard-RefusesDtd`.
+
+#### A DTD refuses the package before anything parses it
+
+**Test**: `OfficePackageGuard_Prepare_DtdInAnyPart_ThrowsDtdRefusal`
+
+Proves `Prepare` raises `InvalidDataException` with exactly `DtdRefusalMessage("document")`, and no inner exception,
+for a DTD in a web settings part and for a DTD in a header nested past the depth limit, which would otherwise only
+be set aside. Evidence for `DocDownOffice-OfficePackageGuard-RefusesDtd`.
+
+#### The Visio refusal throws for a DTD and passes a drawing without one
+
+**Test**: `OfficePackageGuard_ThrowIfDtd_DtdInEntry_ThrowsDtdRefusalElsePasses`
+
+Proves `ThrowIfDtd` raises `InvalidDataException` with `DtdRefusalMessage("drawing")` for a drawing whose
+relationships entry carries a DTD, and returns normally for an ordinary drawing. Evidence for
+`DocDownOffice-OfficePackageGuard-RefusesDtd`.
+
+#### The size cap is inclusive, and a part over it is emptied and reported by role
+
+**Test**: `OfficePackageGuard_Prepare_SecondaryPartAroundSizeCap_KeptAtCapBlankedAbove`
+
+Proves a document whose header is its largest XML entry comes back unchanged when the per-part cap equals the
+header's decompressed size, and, with the cap one byte lower, comes back with the header emptied to its `w:hdr` root
+and one note, "1 header part was not read because its XML decompresses to more than {cap} bytes, beyond what DocDown
+reads safely.". This is the boundary value on both sides. Evidence for
+`DocDownOffice-OfficePackageGuard-LimitsDecompressedSize`.
+
+#### An oversized main part, worksheet, structure entry, or package is refused
+
+**Test**: `OfficePackageGuard_Prepare_EssentialXmlBeyondSizeCap_ThrowsInvalidDataException`
+
+Proves a main part and a worksheet over a 16,384-byte cap, the content types entry over a 64-byte cap, and XML over
+a 1,024-byte package cap each raise `InvalidDataException` with the explanation for what was too large, naming the
+cap. Evidence for `DocDownOffice-OfficePackageGuard-LimitsDecompressedSize`.

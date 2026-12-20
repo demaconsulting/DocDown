@@ -39,6 +39,12 @@ internal static class ExcelOpenXmlReader
     ///         12,000 cells is only 1 MiB to decode but 12 GiB of text to write out. Every reference is
     ///         therefore charged its full length, however many cells share the string.
     ///     </para>
+    ///     <para>
+    ///         The budget bounds text, not the XML the SDK loads to find it: each worksheet's object
+    ///         model, with its inline strings, formulas, and comments, is materialized before its cells
+    ///         are charged. What bounds that is <see cref="OfficePackageGuard.MaxPartXmlBytes"/>, which
+    ///         refuses a worksheet that decompresses to more XML than this budget could ever need.
+    ///     </para>
     /// </remarks>
     internal const int MaxWorkbookTextCharacters = 16_000_000;
 
@@ -72,19 +78,22 @@ internal static class ExcelOpenXmlReader
     /// <returns>The workbook model with its worksheets and cells in document order.</returns>
     /// <exception cref="ExcelExtractionException">Thrown when the package cannot be opened or carries no workbook part.</exception>
     /// <exception cref="InvalidDataException">
-    ///     Thrown when the workbook part nests its XML beyond <see cref="OfficePackageGuard.MaxElementDepth"/>,
-    ///     which the Open XML SDK cannot load without exhausting the stack, or when reading fails and the
-    ///     package carries a DTD, which DocDown refuses for safety; the message then says so and the
-    ///     original error is the inner exception.
+    ///     Thrown, before the Open XML SDK parses anything, when <see cref="OfficePackageGuard"/> refuses
+    ///     the package: any XML entry declares a DTD, which DocDown refuses for safety (the message then
+    ///     says so); the workbook part nests its XML beyond <see cref="OfficePackageGuard.MaxElementDepth"/>,
+    ///     which the SDK cannot load without exhausting the stack; the workbook part or a worksheet
+    ///     decompresses to more than <see cref="OfficePackageGuard.MaxPartXmlBytes"/>; or the package's
+    ///     XML exceeds <see cref="OfficePackageGuard.MaxPackageXmlBytes"/>.
     /// </exception>
     /// <remarks>
     ///     Read-only over the stream. Before the SDK sees the package, <see cref="OfficePackageGuard"/>
-    ///     measures it: a too-deep secondary part (a worksheet, for example) is read as empty and a
-    ///     relationship to a missing part is removed, each reported through
-    ///     <see cref="ExcelWorkbookModel.PackageNotes"/>. The workbook's text is bounded by
-    ///     <see cref="MaxSharedStringItems"/> and <see cref="MaxWorkbookTextCharacters"/>; cells beyond
-    ///     either limit are counted in <see cref="ExcelWorkbookModel.CellValuesNotExtracted"/>. Any Open
-    ///     XML fault is wrapped so Core sees a structured failure.
+    ///     inspects it: a too-deep secondary part (a worksheet, for example) or an oversized part other
+    ///     than a worksheet (a comments or chart part, for example) is read as empty and a relationship
+    ///     to a missing part is removed, each reported through <see cref="ExcelWorkbookModel.PackageNotes"/>.
+    ///     The workbook's text is bounded by <see cref="MaxSharedStringItems"/> and
+    ///     <see cref="MaxWorkbookTextCharacters"/>; cells beyond either limit are counted in
+    ///     <see cref="ExcelWorkbookModel.CellValuesNotExtracted"/>. Any Open XML fault is wrapped so Core
+    ///     sees a structured failure.
     /// </remarks>
     public static ExcelWorkbookModel Read(Stream stream) =>
         Read(stream, MaxSharedStringItems, MaxWorkbookTextCharacters);
@@ -102,8 +111,8 @@ internal static class ExcelOpenXmlReader
     /// <exception cref="ArgumentOutOfRangeException">Thrown when either limit is less than 1.</exception>
     /// <exception cref="ExcelExtractionException">Thrown when the package cannot be opened or carries no workbook part.</exception>
     /// <exception cref="InvalidDataException">
-    ///     Thrown when the workbook part nests too deeply to read safely, or when reading fails and the
-    ///     package carries a DTD.
+    ///     Thrown when <see cref="OfficePackageGuard"/> refuses the package: a DTD, a too-deep workbook
+    ///     part, or XML beyond the decompressed-size caps.
     /// </exception>
     /// <remarks>
     ///     The production path passes <see cref="MaxSharedStringItems"/> and
@@ -116,16 +125,7 @@ internal static class ExcelOpenXmlReader
         ArgumentOutOfRangeException.ThrowIfLessThan(maxSharedStringItems, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxWorkbookTextCharacters, 1);
 
-        var bytes = OfficePackageGuard.ReadAllBytes(stream);
-        try
-        {
-            return ReadPackage(bytes, maxSharedStringItems, maxWorkbookTextCharacters);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException && OfficePackageGuard.ContainsDtd(bytes))
-        {
-            // The parser refuses DTDs on purpose, but its message advises enabling them; say why instead
-            throw new InvalidDataException(OfficePackageGuard.DtdRefusalMessage("workbook"), exception);
-        }
+        return ReadPackage(OfficePackageGuard.ReadAllBytes(stream), maxSharedStringItems, maxWorkbookTextCharacters);
     }
 
     /// <summary>
@@ -136,15 +136,13 @@ internal static class ExcelOpenXmlReader
     /// <param name="maxWorkbookTextCharacters">The character budget for the shared-string table and for cell text.</param>
     /// <returns>The workbook model with its worksheets and cells in document order.</returns>
     /// <exception cref="ExcelExtractionException">Thrown when the package cannot be opened or carries no workbook part.</exception>
-    /// <exception cref="InvalidDataException">Thrown when the workbook part nests too deeply to read safely.</exception>
-    /// <remarks>
-    ///     The body of <see cref="Read(Stream, int, int)"/>, separated so that it can explain a DTD refusal
-    ///     for any failure here. Read-only.
-    /// </remarks>
+    /// <exception cref="InvalidDataException">Thrown when <see cref="OfficePackageGuard"/> refuses the package.</exception>
+    /// <remarks>The body of <see cref="Read(Stream, int, int)"/> once the package is buffered. Read-only.</remarks>
     private static ExcelWorkbookModel ReadPackage(byte[] bytes, int maxSharedStringItems, int maxWorkbookTextCharacters)
     {
-        // Measure the package before the SDK builds any DOM: a part nested too deeply would overflow
-        // the stack inside the SDK's recursive loader, which no catch can contain
+        // Inspect the package before the SDK parses any of it: a DTD anywhere refuses it, a part nested
+        // too deeply would overflow the stack inside the SDK's recursive loader, which no catch can
+        // contain, and an oversized part would be materialized whole
         var prepared = OfficePackageGuard.Prepare(bytes, "workbook");
         using var packageStream = prepared.OpenRead();
 

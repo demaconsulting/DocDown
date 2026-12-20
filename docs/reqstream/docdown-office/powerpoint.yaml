@@ -339,8 +339,9 @@ sections:
 
       - id: DocDownPowerPoint-DtdRefusalExplained
         title: >-
-          The subsystem shall report a deck that carries a DTD as unreadable, with an explanation that
-          says it contains a DTD, which DocDown refuses for safety.
+          The subsystem shall report a deck that carries a DTD in any of its XML entries, including a
+          relationship entry, as unreadable, with an explanation that says it contains a DTD, which
+          DocDown refuses for safety.
         tags: [system]
         justification: |
           Refusing DTDs is deliberate protection against entities that read other files or expand without
@@ -349,3 +350,4 @@ sections:
           - DocDownPowerPoint-OpenXml-PowerPointOpenXmlReader-ExplainsDtdRefusal
         tests:
           - DocDownPowerPoint_Extract_DeckWithDtd_IsUnreadableWithDtdExplanation
+          - DocDownPowerPoint_Extract_RelationshipsWithDtd_IsUnreadableWithDtdExplanation

@@ -85,6 +85,11 @@ no native asset.
 - **Reporting stays factual.** The content emitter reports looked-for counts for pages, labeled
   shapes, and connections, including zero. When DocDown attempted a step and could not complete it,
   it records a short note rather than inventing a judgment about the document.
+- **Any DTD refuses the drawing.** `VisioPackageReader` has the system's `OfficePackageGuard` check every Zip entry
+  of the drawing (pages, document properties, content types, relationship entries) for a DTD before the package
+  reader or LINQ to XML parses any of it, so a DTD is refused with DocDown's own explanation and no entity it
+  defines is expanded into shape text or metadata. Every part is also parsed with DTDs prohibited. No depth guard
+  is needed, because LINQ to XML reads iteratively. See the *OfficePackageGuard* design.
 - **Unreadable failures are contained.** Packaging faults, including a corrupt package, propagate to
   Core, which converts them into `Unreadable` results with the full output layout still present.
   Cancellation is not a fault: it propagates to the caller as `OperationCanceledException`.

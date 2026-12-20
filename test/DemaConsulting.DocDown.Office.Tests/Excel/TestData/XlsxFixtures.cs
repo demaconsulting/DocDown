@@ -296,7 +296,14 @@ public static class XlsxFixtures
     ///     cached <c>c:numCache</c> points the reader recovers. Every value is invented: a fictional
     ///     vessel's pressure over time, belonging to no real document.
     /// </remarks>
-    public static byte[] ChartWorkbook() => Build(workbookPart =>
+    public static byte[] ChartWorkbook() => ChartWorkbookWith(ChartPartXml);
+
+    /// <summary>
+    ///     Builds the chart workbook of <see cref="ChartWorkbook"/> with the given chart part XML.
+    /// </summary>
+    /// <param name="chartXml">The chart part's content, written as raw bytes without being parsed.</param>
+    /// <returns>The workbook bytes.</returns>
+    private static byte[] ChartWorkbookWith(string chartXml) => Build(workbookPart =>
     {
         var sheets = new S.Sheets();
 
@@ -313,7 +320,7 @@ public static class XlsxFixtures
         using (var stream = chartPart.GetStream(FileMode.Create, FileAccess.Write))
         using (var writer = new StreamWriter(stream))
         {
-            writer.Write(ChartPartXml);
+            writer.Write(chartXml);
         }
 
         drawingsPart.WorksheetDrawing = BuildChartDrawing(drawingsPart.GetIdOfPart(chartPart));
@@ -667,6 +674,68 @@ public static class XlsxFixtures
         TwoSheetWorkbook(),
         WorkbookContentType,
         $"<x:workbook xmlns:x=\"{SpreadsheetNamespace}\">{OfficePackageEditor.Nested(300)}</x:workbook>");
+
+    /// <summary>The content type of a worksheet part.</summary>
+    private const string WorksheetContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
+
+    /// <summary>The content type of a legacy comments part.</summary>
+    private const string CommentsContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml";
+
+    /// <summary>
+    ///     The decompressed size the oversized fixtures exceed: 256 MiB, the guard's per-part cap.
+    /// </summary>
+    /// <remarks>Written as a literal because the fixtures are also compiled into the fuzz harness, which cannot see the guard.</remarks>
+    private const long PartCapBytes = 256L * 1024 * 1024;
+
+    /// <summary>
+    ///     Builds the chart workbook with its chart part declaring a DTD whose entity names the chart.
+    /// </summary>
+    /// <returns>The workbook bytes.</returns>
+    /// <remarks>
+    ///     The chart reader parses chart XML itself rather than through the Open XML SDK, so this proves
+    ///     that path refuses a DTD too. The entity expands to
+    ///     <see cref="OfficePackageEditor.EntityExpansionText"/>, which must appear in no output.
+    /// </remarks>
+    public static byte[] ChartWorkbookWithDtd() => ChartWorkbookWith(
+        OfficePackageEditor.WithDtd(ChartPartXml.Replace(
+            "Tank Pressure Trend", OfficePackageEditor.EntityReference, StringComparison.Ordinal)));
+
+    /// <summary>
+    ///     Builds the two-sheet workbook with its first worksheet holding more than 256 MiB of inline-string cells.
+    /// </summary>
+    /// <returns>The workbook bytes, a few hundred kilobytes, because the repeated cells compress so well.</returns>
+    /// <remarks>
+    ///     The shape of a decompression bomb: a small file whose worksheet the Open XML SDK would
+    ///     materialize whole. Every cell repeats the same invented text and reference, which the guard
+    ///     never parses, because it refuses the sheet by size first.
+    /// </remarks>
+    public static byte[] OversizedSheetWorkbook() => OfficePackageEditor.StreamFirstPart(
+        TwoSheetWorkbook(),
+        WorksheetContentType,
+        stream => OfficePackageEditor.WriteRepeated(
+            stream,
+            $"<x:worksheet xmlns:x=\"{SpreadsheetNamespace}\"><x:sheetData><x:row r=\"1\">",
+            "<x:c r=\"A1\" t=\"inlineStr\"><x:is><x:t>Oversized sheet filler</x:t></x:is></x:c>",
+            "</x:row></x:sheetData></x:worksheet>",
+            PartCapBytes));
+
+    /// <summary>
+    ///     Builds the legacy-comment workbook with its comments part holding more than 256 MiB of comments.
+    /// </summary>
+    /// <returns>The workbook bytes, a few hundred kilobytes, because the repeated comments compress so well.</returns>
+    /// <remarks>
+    ///     A comments part is not the workbook's content, so it is set aside with a note while the
+    ///     worksheet's cells are still extracted. Invented text only.
+    /// </remarks>
+    public static byte[] OversizedCommentsWorkbook() => OfficePackageEditor.StreamFirstPart(
+        LegacyCommentWorkbook(),
+        CommentsContentType,
+        stream => OfficePackageEditor.WriteRepeated(
+            stream,
+            $"<x:comments xmlns:x=\"{SpreadsheetNamespace}\"><x:authors><x:author>Filler</x:author></x:authors><x:commentList>",
+            "<x:comment ref=\"B7\" authorId=\"0\"><x:text><x:t>Oversized comment filler</x:t></x:text></x:comment>",
+            "</x:commentList></x:comments>",
+            PartCapBytes));
 
     /// <summary>
     ///     Builds a workbook whose single worksheet carries inline-string cells, one of them with

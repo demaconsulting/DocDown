@@ -351,16 +351,21 @@ sections:
 
       - id: DocDownExcel-DtdRefusalExplained
         title: >-
-          The subsystem shall report a workbook that carries a DTD as unreadable, with an explanation that
-          says it contains a DTD, which DocDown refuses for safety.
+          The subsystem shall report a workbook that carries a DTD in any of its XML entries, including a
+          chart part, as unreadable, with an explanation that says it contains a DTD, which DocDown
+          refuses for safety, and without expanding any entity the DTD defines.
         tags: [system]
         justification: |
           Refusing DTDs is deliberate protection against entities that read other files or expand without
           limit, so the explanation must give that reason rather than the parser's advice to enable them.
+          The chart reader parses chart parts itself, so that path must refuse a DTD as surely as the
+          Open XML SDK does.
         children:
           - DocDownExcel-OpenXml-ExcelOpenXmlReader-ExplainsDtdRefusal
+          - DocDownExcel-OpenXml-ExcelChartReader-ProhibitsDtd
         tests:
           - DocDownExcel_Extract_WorkbookWithDtd_IsUnreadableWithDtdExplanation
+          - DocDownExcel_Extract_ChartWithDtd_IsUnreadableWithDtdExplanation
 
       - id: DocDownExcel-TextBudget
         title: >-
@@ -372,8 +377,10 @@ sections:
           A workbook stores text once in a shared table and lets any number of cells refer to it, so a
           file of about 100 KB can stand for gigabytes of text: a crafted workbook with one 1 MiB string
           referenced by 12,000 cells used about 4 GB of memory and then failed with a raw error. Bounding
-          what is decoded and what is resolved keeps memory proportional to the limit, not to the
-          references. The character limit is the same one the PDF backend applies to one document's
+          what is decoded and what is resolved keeps the shared-string table and the extracted text
+          within the limit, however many cells refer to one string. It does not bound the worksheet XML
+          the Open XML SDK loads to find the cells; DocDownExcel-DecompressedSizeContained does that.
+          The character limit is the same one the PDF backend applies to one document's
           text, so DocDown caps every document's text at one documented value. Extracting the cells that
           fit, never a truncated value, keeps every extracted value verbatim, and the note states the
           shortfall.
@@ -382,3 +389,24 @@ sections:
           - DocDownExcel-Markdown-ExcelContentEmitter-ReportsTextBudgetNote
         tests:
           - DocDownExcel_Extract_AmplifiedSharedString_StopsAtTextBudgetWithNote
+
+      - id: DocDownExcel-DecompressedSizeContained
+        title: >-
+          The subsystem shall report a workbook whose workbook part or a worksheet decompresses to more
+          than 256 MiB of XML as unreadable with a plain explanation naming the cap, before the sheet is
+          loaded, and shall extract the rest of a workbook whose other part (a comments or chart part,
+          for example) does, with a note naming how many parts of which kind were left unread.
+        tags: [system, security]
+        justification: |
+          The text budget bounds what is extracted, not the worksheet object model the Open XML SDK
+          builds first, so a decompression-bomb worksheet of inline strings, formulas, or comments would
+          exhaust memory before any cell was charged. A worksheet's cells are the workbook's content, so
+          an oversized one refuses the workbook rather than leaving a complete-looking workbook with an
+          empty sheet; a comments or chart part is not, so it is set aside and the loss stated.
+        children:
+          - DocDownOffice-OfficePackageGuard-LimitsDecompressedSize
+          - DocDownExcel-OpenXml-ExcelOpenXmlReader-RefusesOversizedWorksheet
+          - DocDownExcel-Markdown-ExcelContentEmitter-ReportsPackageNotes
+        tests:
+          - DocDownExcel_Extract_OversizedWorksheet_IsUnreadableWithExplanation
+          - DocDownExcel_Extract_OversizedComments_ReadsWorkbookWithNote

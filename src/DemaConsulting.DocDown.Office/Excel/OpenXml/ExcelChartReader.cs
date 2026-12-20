@@ -101,16 +101,28 @@ internal static class ExcelChartReader
     /// <param name="stream">A readable stream over the chart part XML. Must not be null.</param>
     /// <returns>The chart's title, plot types, axis titles, categories, and series.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="stream"/> is <see langword="null"/>.</exception>
-    /// <exception cref="XmlException">Thrown when the part is not well-formed XML; the caller converts this into the chart's recorded read-failure reason.</exception>
+    /// <exception cref="XmlException">
+    ///     Thrown when the part is not well-formed XML, or declares a DTD, which is prohibited; the caller
+    ///     converts this into the chart's recorded read-failure reason.
+    /// </exception>
     /// <remarks>
     ///     Exposed separately from <see cref="Collect"/> so the parsing rules can be exercised against
-    ///     hand-written chart XML with no package around it. Read-only over the stream.
+    ///     hand-written chart XML with no package around it. DTDs are prohibited and no resolver is set,
+    ///     so no entity is ever expanded; in a package, <see cref="DemaConsulting.DocDown.Office.OfficePackageGuard"/> has already
+    ///     refused any DTD before this runs. Read-only over the stream.
     /// </remarks>
     public static ExcelChartData ReadChartData(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
 
-        var document = XDocument.Load(stream);
+        XDocument document;
+        using (var reader = XmlReader.Create(
+            stream,
+            new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, IgnoreWhitespace = true, CloseInput = false }))
+        {
+            document = XDocument.Load(reader);
+        }
+
         var chart = document.Root?.Element(ChartNamespace + "chart");
         var plotArea = chart?.Element(ChartNamespace + "plotArea");
 

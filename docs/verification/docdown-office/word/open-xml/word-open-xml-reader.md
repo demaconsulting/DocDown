@@ -340,5 +340,13 @@ system's `OfficePackageGuard` through `Read()`, a dependency documented in the u
 **Test**: `WordOpenXmlReader_Read_DocumentWithDtd_ThrowsDtdRefusal`
 
 Proves reading a document whose main part opens with a DTD raises `InvalidDataException` whose message says the
-document contains a DTD, which DocDown refuses for safety, with the parser's original error kept as the inner
-exception. Evidence for `DocDownWord-OpenXml-WordOpenXmlReader-ExplainsDtdRefusal`.
+document contains a DTD, which DocDown refuses for safety, with no inner exception: the package guard decided before
+any parser ran. Evidence for `DocDownWord-OpenXml-WordOpenXmlReader-ExplainsDtdRefusal`.
+
+#### A DTD in a part the reader never loads is refused
+
+**Test**: `WordOpenXmlReader_Read_WebSettingsWithDtd_ThrowsDtdRefusal`
+
+Proves reading a document whose web settings part, which this reader never loads, declares a DTD raises
+`InvalidDataException` with exactly the DTD explanation for a document. Evidence for
+`DocDownWord-OpenXml-WordOpenXmlReader-ExplainsDtdRefusal`.

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.Office.Tests.PowerPoint.TestData;
+using DemaConsulting.DocDown.Office.Tests.TestData;
 using DemaConsulting.DocDown.PowerPoint;
 using DemaConsulting.DocDown.TestSupport;
 
@@ -286,6 +287,26 @@ public class DocDownPowerPointTests
         Assert.NotNull(result.Failure);
         Assert.Contains("The presentation contains a DTD", result.Failure.Explanation, StringComparison.Ordinal);
         Assert.Contains("DocDown refuses DTDs for safety", result.Failure.Explanation, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a deck whose package relationships entry carries a DTD is reported as unreadable with
+    ///     the DTD explanation rather than the package reader's advice to enable DTD processing.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPowerPoint_Extract_RelationshipsWithDtd_IsUnreadableWithDtdExplanation()
+    {
+        // Arrange / Act: extract a deck whose package relationships entry declares a DTD
+        using var temp = new TempScratch();
+        var bytes = OfficePackageEditor.TransformEntry(PptxFixtures.DeckWithNotes(), "_rels/.rels", OfficePackageEditor.WithDtd);
+        var (scratch, result) = await ExtractAsync(temp, "rels-dtd.pptx", bytes, new ExtractionOptions());
+
+        // Assert: unreadable, explained as a DTD refusal, never as a setting to change
+        Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
+        Assert.NotNull(result.Failure);
+        Assert.Contains("The presentation contains a DTD", result.Failure.Explanation, StringComparison.Ordinal);
+        Assert.DoesNotContain("DtdProcessing", result.Failure.Explanation, StringComparison.Ordinal);
         ContractAssert.LayoutPresent(scratch);
     }
 

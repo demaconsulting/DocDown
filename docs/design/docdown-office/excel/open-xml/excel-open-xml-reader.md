@@ -48,6 +48,14 @@ being counted. The `ArgumentOutOfRangeException` is prevented rather than caught
 string the emitter builds can approach the runtime's limits, and a catch for that exception would hide real
 defects.
 
+These limits bound the shared-string table and the extracted text. They do not bound the worksheet object model
+the Open XML SDK builds before a cell can be charged: inline strings, formulas, and comments are materialized
+whole. What bounds that is `OfficePackageGuard.MaxPartXmlBytes` (256 MiB, sixteen bytes of XML for every character
+of `MaxWorkbookTextCharacters`): the guard refuses a workbook whose workbook part or a worksheet decompresses to
+more than that, before the SDK sees it, and sets aside any other oversized part, a comments or chart part for
+example, with a note. A worksheet is refused rather than set aside because its cells are the workbook's content:
+read as empty, it would show a complete-looking workbook whose `CellValuesNotExtracted` understates the loss.
+
 ### Comment deduplication rule
 
 A worksheet can carry comments in two grammars at once. The legacy grammar lives in
@@ -82,9 +90,10 @@ order, because a conversation read out of order misstates who answered whom.
   with `MaxSharedStringItems` and `MaxWorkbookTextCharacters`.
 - **`ExcelWorkbookModel Read(Stream stream, int maxSharedStringItems, int maxWorkbookTextCharacters)`** (internal) —
   rejects a limit below 1 with `ArgumentOutOfRangeException`, buffers the package, and runs the private `ReadPackage`
-  on it, explaining a DTD refusal if that fails (see *Error Handling*). The overload exists so unit tests can prove
-  the limits with small workbooks. `ReadPackage` has `OfficePackageGuard.Prepare()`
-  measure the package (see *OfficePackageGuard*), because the SDK loads a part by recursion and a part nested past the
+  on it. The overload exists so unit tests can prove the limits with small workbooks. `ReadPackage` has
+  `OfficePackageGuard.Prepare()` inspect the package before the SDK parses any of it (see *OfficePackageGuard*),
+  which refuses a DTD in any XML entry, a chart part included, and caps decompressed size (see *Text limits*), and
+  measures nesting because the SDK loads a part by recursion and a part nested past the
   guard's 256-level limit would overflow the stack, which cannot be caught; opens the prepared bytes read-only; loads
   the shared-string table within the limits; loads the workbook's person display names; resolves the embedded images
   through `ExcelOpenXmlImageReader`; then walks the workbook's sheet list in order, resolving each worksheet part,
@@ -128,15 +137,15 @@ non-spreadsheet file — and a missing workbook part are wrapped in an `ExcelExt
 condition, so Core sees a structured failure rather than a raw SDK error and still writes the full layout. A sheet whose
 relationship id the workbook does not declare is malformed and reads as a sheet with no cells, keeping its name and
 position. A workbook part nested past the guard's limit surfaces as the guard's `InvalidDataException`, which explains
-the refusal; a worksheet or other part nested past it reaches the SDK only as an empty part, so a worksheet reads as a
-sheet with no cells, keeping its name and position, and the guard's note says so. A relationship to a part the package
-does not contain is removed by the guard before the SDK opens the package, so the item that used it is skipped like an
-undeclared id, and the guard's note says so. When reading fails for any reason and the guard's `ContainsDtd()` finds a
-document type declaration in the package, `Read` replaces the failure with an `InvalidDataException` carrying the
-guard's `DtdRefusalMessage()` for the workbook, keeping the original error as the inner exception: the parser refuses
-DTDs on purpose, but its own message advises enabling DTD processing. The outcome is unchanged; only the explanation
-improves. `OperationCanceledException` is never replaced. A workbook whose text exceeds the limits is not an error:
-the cells that fit are read and the rest are counted in `CellValuesNotExtracted` (see *Text limits*). Every other
+the refusal, and so does a workbook part or worksheet over the guard's per-part size cap, or a package over its total
+cap; a worksheet or other part nested past the depth limit, and a part other than a worksheet over the size cap, reaches
+the SDK only as an empty part, so a worksheet reads as a sheet with no cells, keeping its name and position, and the
+guard's note says so. A relationship to a part the package does not contain is removed by the guard before the SDK opens
+the package, so the item that used it is skipped like an undeclared id, and the guard's note says so. A DTD in any XML
+entry of the package surfaces as the guard's `InvalidDataException` carrying `DtdRefusalMessage()` for the workbook,
+decided before the SDK or the chart reader parses anything, so the parser's advice to enable DTD processing never
+reaches the user and no other failure is ever explained as a DTD. A workbook whose text exceeds the limits is not an
+error: the cells that fit are read and the rest are counted in `CellValuesNotExtracted` (see *Text limits*). Every other
 fault propagates to Core for the same treatment. A null stream is rejected with `ArgumentNullException`.
 
 ### Dependencies
@@ -148,8 +157,9 @@ fault propagates to Core for the same treatment. A null stream is rejected with 
 - **ExcelOpenXmlImageReader**, **ExcelChartReader**, **ExcelDrawingTextReader** — the three focused
   readers it delegates the drawing layer to.
 - **ExcelExtractionException** — the exception it raises for an unreadable package.
-- **OfficePackageGuard** — a direct unit of the Office system, outside this subsystem: measures the package
-  before the SDK opens it and supplies the bytes to open and the package notes. The reader's unit tests exercise
+- **OfficePackageGuard** — a direct unit of the Office system, outside this subsystem: inspects the package
+  before the SDK opens it, refusing a DTD and what exceeds its limits, and supplies the bytes to open and the
+  package notes. The reader's unit tests exercise
   it through `Read`, as a documented dependency. See *OfficePackageGuard*.
 
 ### Callers

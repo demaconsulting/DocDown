@@ -4,9 +4,20 @@
 
 ### Purpose
 
-`OfficePackageGuard` decides, before the Open XML SDK loads a Word, Excel, or PowerPoint package, which
-parts and relationships the SDK may see. Its single responsibility is keeping what the SDK cannot read safely
-away from the SDK.
+`OfficePackageGuard` decides, before anything parses an Office package, whether DocDown reads it at all and,
+for a Word, Excel, or PowerPoint package, which parts and relationships the Open XML SDK may see. Its single
+responsibility is keeping what cannot be read safely away from every parser.
+
+A document type declaration (DTD) can define entities that read other files or expand without limit, so
+DocDown refuses every DTD. The SDK and the package reader prohibit DTDs only in the entries they parse, and they
+parse lazily, so a DTD in a part no reader loads would pass unnoticed, and the chart and Visio readers parse XML
+themselves. The guard therefore reads every Zip entry first and refuses the package when any XML entry declares
+a DTD. Deciding up front is also what lets the readers give the DTD explanation exactly when a DTD was found,
+never for an unrelated failure.
+
+A Zip container compresses repeated XML about a thousandfold, and the SDK materializes a part whole as an object
+model several times larger than its XML, so a file of a few hundred kilobytes can exhaust memory before any text
+limit applies. The guard counts each XML entry's decompressed size while it streams it and caps it.
 
 The SDK builds its document object model by recursion, one stack frame per level of element nesting, and
 DocDown's own walks over Word tables and revisions recurse the same way. A part nested deeply enough
@@ -16,10 +27,8 @@ loads the part and to refuse what is too deep.
 
 The SDK also fails the whole relationship map of a part on first access when one of the part's relationships names a
 part the package does not contain, so one dangling item in a damaged file costs the whole document. The guard removes
-such relationships in the same pass. Finally, when a reader's parse has already failed, the guard tells it whether a
-document type declaration (DTD) is the reason, so the reader can explain DocDown's deliberate DTD refusal rather than
-pass on the parser's advice to enable DTD processing. The three SDK-based readers share this unit so that they make the
-same decisions in one place.
+such relationships in the same pass. The three SDK-based readers share this unit so that they make the same decisions
+in one place; the Visio reader shares its DTD refusal.
 
 ### Data Model
 
@@ -33,6 +42,20 @@ same decisions in one place.
   file seen nests 24 levels, so the limit is more than ten times real-document depth. A Word table inside a
   table adds three levels, so about 80 levels of nested tables are still read. The limit also bounds the
   SDK's super-linear processing time on very deep trees.
+- **`MaxPartXmlBytes = 256 MiB`** — the most decompressed bytes one XML entry may hold and still be read. It is
+  tied to the Excel reader's 16,000,000-character text budget, the same budget the PDF backend applies to one
+  document's text: sixteen bytes of XML for every character of the budget, which covers three-byte UTF-8 text and
+  the markup Excel wraps around each short cell value. A worksheet larger than that holds more than the reader
+  could extract within its budget in all but contrived layouts, while real slides, headers, and charts are
+  kilobytes and large real worksheets tens of megabytes. The cap bounds the XML the SDK materializes for one
+  part; it does not make the SDK's memory proportional to the text, because the object model is several times
+  the XML's size.
+- **`MaxPackageXmlBytes = 1 GiB`** — the most decompressed bytes all the XML entries of a package may hold
+  together: four parts at the per-part cap, room for a main part alongside its shared strings, styles, and
+  further sheets, while bounding the XML the SDK may hold at once (it keeps every loaded part in memory until
+  the package is closed). Each XML entry counts up to the per-part cap plus one byte, including entries that will
+  be set aside, so the first pass itself decompresses at most this much plus one part. Binary entries (images,
+  embedded files) do not count, because none is parsed as XML.
 - **`PartRoles`** — a fixed table from the end of a part's content type to the role a note names it by:
   header, footer, footnotes, endnotes, comments, styles, numbering, worksheet, shared strings, slide, notes
   slide, slide layout, slide master, chart, and drawing. Any other part is an "other" part. The content type
@@ -42,96 +65,129 @@ same decisions in one place.
   and `Notes` is empty. It offers `OpenRead()`, a read-only stream over `Bytes`.
 - **`XmlQualifiedRoot(string Prefix, string LocalName, string NamespaceUri)`** — the name of a part's root
   element, kept so an emptied part declares the root the SDK expects for its type.
-- **`DeepPart(Uri Uri, string Role, XmlQualifiedRoot Root)`** (private) — one part to empty.
+- **`SetAsidePart(string? EntryName, string Role, XmlQualifiedRoot Root, SetAsideReason Reason)`** (private) — one
+  part to empty, by its Zip entry, and whether it was too deep or too large.
 - **`DanglingRelationship(Uri? Source, string Id)`** (private) — one relationship to remove; a null source is
   the package itself.
-- **`PackageSurvey(bool MainPartTooDeep, DeepParts, DanglingRelationships)`** (private) — what the read-only
-  survey found the rewrite must change.
+- **`EntryScan`** and **`PackageSurvey`** (private) — what the Zip-entry pass and the package survey found: a
+  refusal, if any, and the parts and relationships the rewrite must change.
+- **`PrologScanner`** (private) — reads an entry's characters up to its first element and decides whether the
+  entry is XML and whether it declares a DTD, holding only a few counters.
 
 ### Key Methods
 
 - **`static byte[] ReadAllBytes(Stream stream)`** — reads a whole document stream from its first byte. A
   seekable stream is rewound first, matching the package reader, which addresses a Zip container by absolute
   position.
-- **`static PreparedPackage Prepare(byte[] package, string documentNoun)`** — the whole decision:
-  1. Opens the package read-only with `System.IO.Packaging`. A package that cannot be opened is returned
-     unchanged, so the SDK reports its own error as before.
-  2. Finds the main part: the target of the `officeDocument` package relationship, in the transitional or
-     the Strict namespace.
-  3. Measures every part whose content type names XML, skipping relationship parts, which the package reader
-     parses itself with a streaming reader. Every part is measured, not only those a reader is known to load,
-     so no audit of the SDK's access points can miss one.
-  4. Lists the relationships of the package and of every part. An internal relationship whose target resolves
+- **`static PreparedPackage Prepare(byte[] package, string documentNoun)`** — the whole decision, with the
+  production caps (an internal overload takes the caps, so unit tests can prove them with small packages):
+  1. Reads every entry of the Zip container directly with `System.IO.Compression`, before anything parses
+     one, so `[Content_Types].xml`, the relationship entries, the document properties, and parts no reader
+     loads are all covered. An entry is XML when its content says so: after an optional UTF-8, UTF-16, or
+     UTF-32 byte order mark (or the byte pattern of a UTF-16 or UTF-32 `<` without one) and whitespace, it
+     starts with `<`. Its name and content type play no part. For each XML entry the prolog is read as
+     characters, skipping the XML declaration, processing instructions, comments, and whitespace, up to the
+     first element; a `<!DOCTYPE` met on the way is a DTD. No XML parser runs, so no DTD is ever processed.
+     The rest of the entry is then counted, stopping one byte past `MaxPartXmlBytes`. A bytes array that is not
+     a readable Zip container is left to the SDK.
+  2. Refuses, in this order, with `InvalidDataException`: a DTD in any XML entry, with `DtdRefusalMessage`; XML
+     entries that together exceed `MaxPackageXmlBytes` ("The {noun}'s XML decompresses to more than 1 GiB in
+     total, beyond what DocDown reads safely, so the {noun} cannot be read."); and a content types or
+     relationship entry over `MaxPartXmlBytes`, which cannot be set aside ("The {noun}'s package structure
+     (its content types or relationships) decompresses to more than 256 MiB of XML, ..."). The noun is
+     `document`, `workbook`, or `presentation`. The scan stops at the first DTD, so the DTD explanation is given
+     whenever one was found.
+  3. Opens the package read-only with `System.IO.Packaging` and finds the main part: the target of the
+     `officeDocument` package relationship, in the transitional or the Strict namespace. A package that cannot be
+     opened is returned unchanged, so the SDK reports its own error as before.
+  4. For every part other than a relationship part: an oversized part refuses the package when it is the main
+     part ("The {noun}'s main part decompresses to more than 256 MiB of XML, ...") or a worksheet ("A worksheet
+     of the {noun} decompresses to more than 256 MiB of XML, ..."), because a worksheet's sheet data is the
+     workbook's content, and read as empty it would show a complete-looking workbook whose cells-left-out note
+     understates the loss; any other oversized part is set aside by size, keeping the name of its root element,
+     which is read without reading the rest. Every other part whose content is XML, by the same test as step 1,
+     is measured for depth: a too-deep main part refuses the package ("The {noun}'s main part nests its XML more
+     than 256 levels deep, beyond what DocDown reads safely, so the {noun} cannot be read."), and any other
+     too-deep part is set aside by depth. Every part is examined, not only those a reader is known to load, so no
+     audit of the SDK's access points can miss one.
+  5. Lists the relationships of the package and of every part. An internal relationship whose target resolves
      to a part name the package does not contain is dangling. An external relationship, and a target that does
      not resolve to a part name, are left alone, so the SDK keeps its own behavior for them.
-  5. When the main part is too deep, throws `InvalidDataException`: "The {noun}'s main part nests its XML
-     more than 256 levels deep, beyond what DocDown reads safely, so the {noun} cannot be read." The noun is
-     `document`, `workbook`, or `presentation`.
-  6. When no part is too deep and no relationship dangles, returns the caller's bytes with no notes.
-  7. Otherwise writes a copy of the package in which each too-deep part holds only an empty root element of
-     the same prefix, local name, and namespace and each dangling relationship is deleted, and returns it with
-     one note for the emptied parts, for example "1 header part was
-     not read because its XML nests more than 256 levels deep, beyond what DocDown reads safely." The note
-     lists the counts by role in the fixed table order, other parts last. A second note reports the removed
-     relationships, for example "1 relationship in the package points to a part that is missing, so that item
-     was skipped." It names neither the parts nor the relationship types. Once a relationship is gone, any
-     reference to its id is undeclared, which every reader already skips.
-- **`static bool ContainsDtd(byte[] package)`** — reads the Zip container directly, so `[Content_Types].xml`
-  and the relationship entries are covered as well as the parts, and inspects every `.xml` and `.rels` entry up
-  to its root element: first with DTDs prohibited and, only when that fails, again with the DTD skipped unparsed
-  and no resolver. A DTD is present exactly when the second read reaches the root and the first did not, so no DTD
-  is ever processed. Bytes that are not a readable Zip container carry no identifiable DTD. A reader calls it only
-  after reading has failed, so ordinary documents pay nothing for it.
+  6. When nothing is set aside and no relationship dangles, returns the caller's bytes with no notes.
+  7. Otherwise writes a copy in which each set-aside part holds only an empty root element of the same prefix,
+     local name, and namespace, entry by entry at the Zip level: every kept entry is streamed from the original
+     and each set-aside entry is written afresh, so an oversized part is never decompressed again (the package
+     reader's update mode would load a whole entry into memory before replacing it). Each dangling relationship
+     is then deleted through `System.IO.Packaging`. The result carries one note per reason, for example "1
+     header part was not read because its XML nests more than 256 levels deep, beyond what DocDown reads
+     safely." or "1 comments part was not read because its XML decompresses to more than 256 MiB, beyond what
+     DocDown reads safely." Each lists the counts by role in the fixed table order, other parts last. A further
+     note reports the removed relationships, for example "1 relationship in the package points to a part that is
+     missing, so that item was skipped." It names neither the parts nor the relationship types. Once a
+     relationship is gone, any reference to its id is undeclared, which every reader already skips.
+- **`static void ThrowIfDtd(byte[] package, string documentNoun)`** — the DTD refusal alone, for the Visio
+  reader: throws `InvalidDataException` with `DtdRefusalMessage` when `ContainsDtd` finds a DTD.
+- **`static bool ContainsDtd(byte[] package)`** — step 1's DTD check on its own: whether any Zip entry is XML by
+  its content and declares a DTD before its first element. It reads each entry only as far as its first element
+  (at most `MaxPartXmlBytes` of prolog). Bytes that are not a readable Zip container carry no identifiable DTD.
 - **`static string DtdRefusalMessage(string documentNoun)`** — the one explanation every reader uses: "The {noun}
   contains a DTD (a document type declaration). DocDown refuses DTDs for safety, because they can define
   entities that read other files or expand without limit, so it does not read this {noun}." It names no part.
 - **`static bool ExceedsDepthLimit(Stream xml, out XmlQualifiedRoot? root)`** — streams one part through an
   `XmlReader`, which keeps only the current element path, and returns at the first element deeper than the
-  limit, so measuring can neither recurse nor read the rest of a deep part. Its reader skips a document type
-  declaration rather than refusing it (`DtdProcessing.Ignore`, no resolver), so measuring never changes how
-  a document with a DTD is treated: the SDK still refuses those itself.
+  limit, so measuring can neither recurse nor read the rest of a deep part. Its reader prohibits DTDs and has no
+  resolver; a package reaches it only after step 1 found no DTD.
 
-Preconditions: a non-null package and a non-blank noun. Postconditions: no part of the returned bytes nests
-deeper than the limit, unless the guard could not open or measure the package or that part; no internal
-relationship of the returned bytes names a missing part, unless the guard could not read it or write the copy;
-and the input array is never modified.
+Preconditions: a non-null package and a non-blank noun. Postconditions: no XML entry of the package declares a
+DTD; no part of the returned bytes nests deeper than the depth limit or exceeds the per-part size cap, and its
+XML does not exceed the package cap, unless the guard could not open or read the package or that part; no
+internal relationship of the returned bytes names a missing part, unless the guard could not read it or write
+the copy; and the input array is never modified.
 
 ### Error Handling
 
-- **Main part too deep** — `InvalidDataException`, which Core reports as an unreadable document with the
-  message as its explanation.
-- **A too-deep secondary part that cannot be set aside** — when writing the copy fails, `InvalidDataException`
-  with the same kind of explanation and the fault as its inner exception. A too-deep part never reaches the SDK.
-- **Dangling relationships that cannot be removed** — when writing the copy fails and no part is too deep, the
+- **A DTD in any XML entry** — `InvalidDataException` with `DtdRefusalMessage`, decided before anything parses
+  the package. Core reports it as an unreadable document with the message as its explanation. No other failure
+  carries this message.
+- **XML over the package cap, or a structure entry, the main part, or a worksheet over the per-part cap** —
+  `InvalidDataException` naming the cap.
+- **Main part too deep** — `InvalidDataException` naming the depth limit.
+- **A set-aside part that cannot be set aside** — when writing the copy fails, `InvalidDataException` naming the
+  depth limit (or, when no part was too deep, the size cap) with the fault as its inner exception. A set-aside
+  part never reaches the SDK.
+- **Dangling relationships that cannot be removed** — when writing the copy fails and nothing is set aside, the
   original bytes are handed on with no notes, so the SDK reports the missing part exactly as it did before.
 - **A source whose relationships cannot be read, or a target that is not a part name** — left alone, and the
   other sources are still surveyed.
-- **A package that cannot be opened or listed** — handed on unchanged. The SDK opens and lists it the same way,
-  meets the same fault, and reports it as it always has.
-- **A part that cannot be read or is not well-formed** — treated as within the limit, and the other parts are
-  still measured, so a damaged secondary part cannot hide a deep main part. The SDK parses the same bytes in the
-  same order and fails at the same point, before it could reach any nesting the measurement did not see.
-- **A main-part relationship whose target is not a part name** — no main part is assumed, so a too-deep part is
-  emptied rather than refused; either way it never reaches the SDK.
-- **DTD detection over a damaged container** — any fault while reading the container or an entry means no DTD
-  is identified, so the reader's original error stands unchanged.
+- **A container that is not a readable Zip, or a package that cannot be opened or listed** — handed on
+  unchanged. The SDK opens and lists it the same way, meets the same fault, and reports it as it always has.
+- **An entry that faults while decompressing** — contributes what was read before the fault: the package reader
+  meets the same fault at the same point, before it could parse anything further.
+- **A part that cannot be read or is not well-formed** — treated as within the depth limit, and the other parts
+  are still measured, so a damaged secondary part cannot hide a deep main part. The SDK parses the same bytes in
+  the same order and fails at the same point, before it could reach any nesting the measurement did not see. An
+  oversized part whose root element cannot be read is not set aside, for the same reason.
+- **A main-part relationship whose target is not a part name** — no main part is assumed, so a too-deep or
+  oversized part is emptied rather than refused; either way it never reaches the SDK.
 - Null or blank arguments are rejected with `ArgumentNullException` or `ArgumentException`.
 
 ### Dependencies
 
 - **System.IO.Packaging** (OTS) — `Package.Open` read-only to list and stream the parts, and read-write on a copy to
-  replace a part's content and delete a relationship; `GetRelationships` and `PartExists` to find a relationship whose
-  target part is missing; `PackUriHelper` to resolve and compare part names. See the *System.IO.Packaging* OTS design.
-- **System.Xml** (.NET runtime) — `XmlReader` to measure a part without building a tree and to look for a DTD
-  without processing it, and `XmlWriter` to write an empty root element.
+  delete a relationship; `GetRelationships` and `PartExists` to find a relationship whose target part is missing;
+  `PackUriHelper` to resolve and compare part names. See the *System.IO.Packaging* OTS design.
 - **System.IO.Compression** (.NET runtime) — `ZipArchive` to read every entry of the container, including the
-  content types and relationship entries, when looking for a DTD.
+  content types and relationship entries, and to write the copy in which a set-aside part is emptied.
+- **System.Text** (.NET runtime) — the UTF-8, UTF-16, and UTF-32 decoders the prolog scan reads characters with.
+- **System.Xml** (.NET runtime) — `XmlReader` to measure a part's depth and read a root element's name without
+  building a tree, and `XmlWriter` to write an empty root element.
 
 ### Callers
 
 `WordOpenXmlReader.Read()`, `ExcelOpenXmlReader.Read()`, and `PowerPointOpenXmlReader.Read()` call `ReadAllBytes()` and
-`Prepare()` right after their own pre-checks, call `ContainsDtd()` and `DtdRefusalMessage()` only when reading has
-failed, open the SDK on `PreparedPackage.OpenRead()`, and carry `PreparedPackage.Notes` on their models as
-`PackageNotes`, which the matching content emitter reports as extraction notes. The Visio backend does not call it: it
-parses with LINQ to XML, which reads iteratively and does not exhaust the stack on deep nesting (see
-*VisioPackageReader*).
+`Prepare()` right after their own pre-checks, before the SDK opens anything, open the SDK on
+`PreparedPackage.OpenRead()`, and carry `PreparedPackage.Notes` on their models as `PackageNotes`, which the matching
+content emitter reports as extraction notes. They never inspect a parser error for a DTD: the guard has already
+decided. `VisioPackageReader.Read()` calls `ReadAllBytes()` and `ThrowIfDtd()` before `System.IO.Packaging` opens the
+drawing. It needs neither the depth guard nor the size caps: it parses with LINQ to XML, which reads iteratively and
+does not exhaust the stack on deep nesting (see *VisioPackageReader*).

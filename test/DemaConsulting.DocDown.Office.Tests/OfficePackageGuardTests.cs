@@ -1,18 +1,29 @@
+using System.Globalization;
+using System.IO.Compression;
 using System.IO.Packaging;
+using System.Text;
+using DemaConsulting.DocDown.Office.Tests.Excel.TestData;
+using DemaConsulting.DocDown.Office.Tests.TestData;
+using DemaConsulting.DocDown.Office.Tests.Visio.TestData;
 using DemaConsulting.DocDown.Office.Tests.Word.TestData;
 
 namespace DemaConsulting.DocDown.Office.Tests;
 
 /// <summary>
-///     Unit tests for <see cref="OfficePackageGuard"/>, measuring packages synthesized at test time.
+///     Unit tests for <see cref="OfficePackageGuard"/>, inspecting packages synthesized at test time.
 /// </summary>
 /// <remarks>
-///     The guard's only collaborator is <c>System.IO.Packaging</c>, a documented dependency, which the
-///     tests also use to inspect a rewritten package. No Open XML SDK reader is involved, so each test
-///     observes exactly what the guard hands on.
+///     The guard's only collaborators are <c>System.IO.Packaging</c> and <c>System.IO.Compression</c>,
+///     documented dependencies, which the tests also use to inspect a rewritten package. No Open XML
+///     SDK reader is involved, so each test observes exactly what the guard hands on. The size-cap
+///     tests pass small caps through the guard's internal overload, so a few kilobytes stand for the
+///     hundreds of megabytes the production caps allow.
 /// </remarks>
 public class OfficePackageGuardTests
 {
+    /// <summary>The WordprocessingML namespace, for parts the tests write as raw XML.</summary>
+    private const string WordNamespace = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+
     /// <summary>
     ///     Proves an ordinary package is returned byte-for-byte with no notes, so documents that need no
     ///     protection read exactly as before.
@@ -197,6 +208,246 @@ public class OfficePackageGuardTests
         // Assert: none is found
         Assert.False(foundInOrdinary);
         Assert.False(foundInNotPackage);
+    }
+
+    /// <summary>
+    ///     Proves a DTD is found wherever a package's XML carries one: in a part no reader loads, in the
+    ///     package relationships entry, and in the content types entry.
+    /// </summary>
+    /// <param name="where">Which entry carries the DTD.</param>
+    [Theory]
+    [InlineData("web settings")]
+    [InlineData("relationships")]
+    [InlineData("content types")]
+    public void OfficePackageGuard_ContainsDtd_DtdInAnyEntry_ReturnsTrue(string where)
+    {
+        // Arrange: an ordinary document with a DTD added to the named entry
+        var package = where switch
+        {
+            "web settings" => DocxFixtures.DocumentWithDtdInWebSettings(),
+            "relationships" => OfficePackageEditor.TransformEntry(DocxFixtures.CleanDocument(), "_rels/.rels", OfficePackageEditor.WithDtd),
+            _ => OfficePackageEditor.TransformEntry(DocxFixtures.CleanDocument(), "[Content_Types].xml", OfficePackageEditor.WithDtd)
+        };
+
+        // Act: look for a DTD
+        var found = OfficePackageGuard.ContainsDtd(package);
+
+        // Assert: it is found
+        Assert.True(found);
+    }
+
+    /// <summary>
+    ///     Proves an entry is recognized as XML by its content, whatever its encoding or name, and its DTD
+    ///     found even after a byte order mark, an XML declaration, a comment, and a processing
+    ///     instruction, and even when the root element refers to the DTD's entity in an attribute.
+    /// </summary>
+    /// <param name="encodingName">The entry's encoding: <c>utf-8</c>, <c>utf-8-bom</c>, <c>utf-16le</c>, <c>utf-16be</c>, or <c>utf-32le</c>.</param>
+    [Theory]
+    [InlineData("utf-8")]
+    [InlineData("utf-8-bom")]
+    [InlineData("utf-16le")]
+    [InlineData("utf-16be")]
+    [InlineData("utf-32le")]
+    public void OfficePackageGuard_ContainsDtd_EncodedEntryWithPrologBeforeDtd_ReturnsTrue(string encodingName)
+    {
+        // Arrange: a Zip entry with an extension no rule would treat as XML, encoded as named
+        var encoding = encodingName switch
+        {
+            "utf-8" => (Encoding)new UTF8Encoding(false),
+            "utf-8-bom" => new UTF8Encoding(true),
+            "utf-16le" => new UnicodeEncoding(false, true),
+            "utf-16be" => new UnicodeEncoding(true, true),
+            _ => new UTF32Encoding(false, true)
+        };
+        var xml = "<?xml version=\"1.0\"?>\n<!-- a comment -- with dashes -->\n<?tool setting?>\n"
+            + "<!DOCTYPE r [<!ENTITY e \"expanded\">]><r a=\"&e;\">&e;</r>";
+        var package = ZipWithEntry("custom/data.bin", [.. encoding.GetPreamble(), .. encoding.GetBytes(xml)]);
+
+        // Act: look for a DTD
+        var found = OfficePackageGuard.ContainsDtd(package);
+
+        // Assert: it is found
+        Assert.True(found);
+    }
+
+    /// <summary>
+    ///     Proves text that only resembles a DTD is not taken for one: a declaration inside a comment, a
+    ///     declaration after the root element starts, and a binary entry that merely contains the text.
+    /// </summary>
+    /// <param name="content">The entry's text.</param>
+    [Theory]
+    [InlineData("<!-- <!DOCTYPE r> --><r/>")]
+    [InlineData("<r>&lt;!DOCTYPE r&gt;</r>")]
+    [InlineData("\u0089PNG binary data <!DOCTYPE r>")]
+    public void OfficePackageGuard_ContainsDtd_DoctypeTextOutsideProlog_ReturnsFalse(string content)
+    {
+        // Arrange: a Zip entry holding the text
+        var package = ZipWithEntry("word/document.xml", Encoding.UTF8.GetBytes(content));
+
+        // Act: look for a DTD
+        var found = OfficePackageGuard.ContainsDtd(package);
+
+        // Assert: none is found
+        Assert.False(found);
+    }
+
+    /// <summary>
+    ///     Proves a DTD refuses the package before anything parses it, even in a part no reader loads and
+    ///     in a part nested too deeply, which would otherwise only be set aside.
+    /// </summary>
+    /// <param name="where">Which part carries the DTD.</param>
+    [Theory]
+    [InlineData("web settings")]
+    [InlineData("deep header")]
+    public void OfficePackageGuard_Prepare_DtdInAnyPart_ThrowsDtdRefusal(string where)
+    {
+        // Arrange: a document whose named part carries a DTD
+        var package = where == "web settings"
+            ? DocxFixtures.DocumentWithDtdInWebSettings()
+            : DocxFixtures.DocumentWithDtdInDeeplyNestedHeader();
+
+        // Act: prepare it
+        var exception = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.Prepare(package, "document"));
+
+        // Assert: the explanation is the DTD refusal, with no parser error behind it
+        Assert.Equal(OfficePackageGuard.DtdRefusalMessage("document"), exception.Message);
+        Assert.Null(exception.InnerException);
+    }
+
+    /// <summary>
+    ///     Proves the DTD refusal a Visio drawing uses throws for a DTD in any entry and passes a drawing
+    ///     without one.
+    /// </summary>
+    [Fact]
+    public void OfficePackageGuard_ThrowIfDtd_DtdInEntry_ThrowsDtdRefusalElsePasses()
+    {
+        // Arrange: a drawing whose relationships entry carries a DTD, and an ordinary drawing
+        var withDtd = VsdxFixtures.RelationshipsWithDtd();
+        var ordinary = VsdxFixtures.WashSystem();
+
+        // Act: check both
+        var exception = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.ThrowIfDtd(withDtd, "drawing"));
+        OfficePackageGuard.ThrowIfDtd(ordinary, "drawing");
+
+        // Assert: only the drawing with the DTD is refused, with the drawing noun
+        Assert.Equal(OfficePackageGuard.DtdRefusalMessage("drawing"), exception.Message);
+    }
+
+    /// <summary>
+    ///     Proves a part exactly at the per-part size cap is kept, and one byte over it is emptied and
+    ///     reported by role with the cap, so the boundary is inclusive.
+    /// </summary>
+    [Fact]
+    public void OfficePackageGuard_Prepare_SecondaryPartAroundSizeCap_KeptAtCapBlankedAbove()
+    {
+        // Arrange: a document whose header is its largest XML entry, and that header's exact size
+        var package = DocumentWithLargeHeader();
+        var headerBytes = HeaderEntryLength(package);
+
+        // Act: prepare it with the cap at, and one byte below, the header's size
+        var atCap = OfficePackageGuard.Prepare(package, "document", headerBytes, long.MaxValue);
+        var overCap = OfficePackageGuard.Prepare(package, "document", headerBytes - 1, long.MaxValue);
+
+        // Assert: at the cap nothing changes; over it the header is emptied with one role note
+        Assert.Same(package, atCap.Bytes);
+        Assert.Empty(atCap.Notes);
+        var note = Assert.Single(overCap.Notes);
+        Assert.Equal(
+            $"1 header part was not read because its XML decompresses to more than "
+            + $"{(headerBytes - 1).ToString("N0", CultureInfo.InvariantCulture)} bytes, beyond what DocDown reads safely.",
+            note);
+        Assert.Equal("<w:hdr", ReadHeaderXml(overCap.Bytes)[..6]);
+        Assert.DoesNotContain("Large header", ReadHeaderXml(overCap.Bytes), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a main part, a worksheet, the content types entry, and the package as a whole are
+    ///     refused when over their size caps, each with a plain explanation naming the cap.
+    /// </summary>
+    /// <param name="what">What exceeds its cap.</param>
+    /// <param name="expected">The start of the expected explanation.</param>
+    [Theory]
+    [InlineData("main part", "The document's main part decompresses to more than 16,384 bytes of XML, beyond what DocDown reads safely")]
+    [InlineData("worksheet", "A worksheet of the workbook decompresses to more than 16,384 bytes of XML, beyond what DocDown reads safely")]
+    [InlineData("content types", "The document's package structure (its content types or relationships) decompresses to more than 64 bytes")]
+    [InlineData("package", "The document's XML decompresses to more than 1,024 bytes in total, beyond what DocDown reads safely")]
+    public void OfficePackageGuard_Prepare_EssentialXmlBeyondSizeCap_ThrowsInvalidDataException(string what, string expected)
+    {
+        // Arrange: a package in which the named XML exceeds the cap the case uses
+        var (package, noun, partCap, packageCap) = what switch
+        {
+            "main part" => (DocumentWithLargeBody(), "document", 16_384L, long.MaxValue),
+            "worksheet" => (WorkbookWithLargeSheet(), "workbook", 16_384L, long.MaxValue),
+            "content types" => (DocxFixtures.CleanDocument(), "document", 64L, long.MaxValue),
+            _ => (DocxFixtures.CleanDocument(), "document", long.MaxValue, 1_024L)
+        };
+
+        // Act: prepare it
+        var exception = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.Prepare(package, noun, partCap, packageCap));
+
+        // Assert: the explanation names what was too large and the cap
+        Assert.StartsWith(expected, exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Builds a single-entry Zip container, which is all the DTD check needs.
+    /// </summary>
+    /// <param name="name">The entry name.</param>
+    /// <param name="content">The entry's bytes.</param>
+    /// <returns>The container bytes.</returns>
+    private static byte[] ZipWithEntry(string name, byte[] content)
+    {
+        using var output = new MemoryStream();
+        using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        using (var entry = archive.CreateEntry(name).Open())
+        {
+            entry.Write(content);
+        }
+
+        return output.ToArray();
+    }
+
+    /// <summary>
+    ///     Builds a document whose single header holds about 20 KB of text, more than any other XML entry.
+    /// </summary>
+    /// <returns>The document bytes.</returns>
+    private static byte[] DocumentWithLargeHeader() => OfficePackageEditor.ReplaceFirstPart(
+        DocxFixtures.DocumentWithHeaderDepth(2),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml",
+        $"<w:hdr xmlns:w=\"{WordNamespace}\"><w:p><w:r><w:t>Large header {new string('h', 20_000)}</w:t></w:r></w:p></w:hdr>");
+
+    /// <summary>
+    ///     Builds a document whose main part holds about 20 KB of text.
+    /// </summary>
+    /// <returns>The document bytes.</returns>
+    private static byte[] DocumentWithLargeBody() => OfficePackageEditor.ReplaceFirstPart(
+        DocxFixtures.CleanDocument(),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+        $"<w:document xmlns:w=\"{WordNamespace}\"><w:body><w:p><w:r><w:t>{new string('b', 20_000)}</w:t></w:r></w:p>"
+        + "</w:body></w:document>");
+
+    /// <summary>
+    ///     Builds a two-sheet workbook whose first worksheet holds about 20 KB of text.
+    /// </summary>
+    /// <returns>The workbook bytes.</returns>
+    private static byte[] WorkbookWithLargeSheet() => OfficePackageEditor.ReplaceFirstPart(
+        XlsxFixtures.TwoSheetWorkbook(),
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml",
+        "<x:worksheet xmlns:x=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><x:sheetData><x:row r=\"1\">"
+        + $"<x:c r=\"A1\" t=\"inlineStr\"><x:is><x:t>{new string('s', 20_000)}</x:t></x:is></x:c></x:row></x:sheetData></x:worksheet>");
+
+    /// <summary>
+    ///     Reads the decompressed size of a document package's single header entry.
+    /// </summary>
+    /// <param name="package">The package bytes.</param>
+    /// <returns>The header entry's decompressed length in bytes.</returns>
+    private static long HeaderEntryLength(byte[] package)
+    {
+        using var stream = new MemoryStream(package, writable: false);
+        using var opened = Package.Open(stream, FileMode.Open, FileAccess.Read);
+        var header = opened.GetParts().Single(part => part.ContentType.EndsWith("header+xml", StringComparison.Ordinal));
+        using var archive = new ZipArchive(new MemoryStream(package, writable: false), ZipArchiveMode.Read);
+        return archive.GetEntry(header.Uri.OriginalString.TrimStart('/'))!.Length;
     }
 
     /// <summary>

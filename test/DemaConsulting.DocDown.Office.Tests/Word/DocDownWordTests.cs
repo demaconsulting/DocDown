@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using DemaConsulting.DocDown.Core;
+using DemaConsulting.DocDown.Office.Tests.TestData;
 using DemaConsulting.DocDown.Office.Tests.Word.TestData;
 using DemaConsulting.DocDown.TestSupport;
 using DemaConsulting.DocDown.Word;
@@ -579,6 +580,26 @@ public partial class DocDownWordTests
         Assert.NotNull(result.Failure);
         Assert.Contains("The document contains a DTD", result.Failure.Explanation, StringComparison.Ordinal);
         Assert.Contains("DocDown refuses DTDs for safety", result.Failure.Explanation, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a document whose web settings part, which the reader never loads, carries a DTD is
+    ///     reported as unreadable with the DTD explanation, and the entity it defines reaches no output.
+    /// </summary>
+    [Fact]
+    public async Task DocDownWord_Extract_WebSettingsWithDtd_IsUnreadableWithDtdExplanation()
+    {
+        // Arrange / Act: extract a document whose web settings part declares a DTD
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(temp, "web-settings-dtd.docx", DocxFixtures.DocumentWithDtdInWebSettings());
+
+        // Assert: unreadable, explained as a DTD refusal, the entity never expanded, and the layout written
+        Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
+        Assert.NotNull(result.Failure);
+        Assert.Contains("The document contains a DTD", result.Failure.Explanation, StringComparison.Ordinal);
+        var allText = string.Concat(Directory.GetFiles(scratch, "*", SearchOption.AllDirectories).Select(File.ReadAllText));
+        Assert.DoesNotContain(OfficePackageEditor.EntityExpansionText, allText, StringComparison.Ordinal);
         ContractAssert.LayoutPresent(scratch);
     }
 

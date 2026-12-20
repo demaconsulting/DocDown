@@ -240,3 +240,11 @@ the result is produced with exactly that one note and the text of both slides in
 Extracts a presentation whose main part opens with a document type declaration and proves the result is unreadable,
 with an explanation that says the presentation contains a DTD, which DocDown refuses for safety, and the output layout
 still written. Evidence for `DocDownPowerPoint-DtdRefusalExplained`.
+
+### A DTD in a relationship entry refuses the presentation with DocDown's explanation
+
+**Test**: `DocDownPowerPoint_Extract_RelationshipsWithDtd_IsUnreadableWithDtdExplanation`
+
+Extracts a deck whose package relationships entry, which the package reader parses on opening, declares a DTD, and
+proves the result is unreadable with the DTD explanation rather than the parser's `DtdProcessing` advice, and the
+output layout still written. Evidence for `DocDownPowerPoint-DtdRefusalExplained`.

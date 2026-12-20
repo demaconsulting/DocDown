@@ -66,6 +66,12 @@ in the *OfficePackageGuard Verification Design*.
   counting the skipped relationship.
 - A Word, Excel, or PowerPoint document that carries a DTD is unreadable with an explanation that says it contains
   a DTD, which DocDown refuses for safety.
+- A DTD in a part no reader loads, in a part nested too deeply, in an Excel chart part, or in a Visio page, core
+  properties part, or relationships entry makes the document unreadable with the same explanation, and the text the
+  DTD's entity defines appears in no output file, file name, note, or explanation.
+- A failure that has nothing to do with a DTD (a too-deep main part, a damaged container) is never explained as one.
+- A workbook whose worksheet decompresses to more than 256 MiB of XML is unreadable with an explanation naming the
+  cap, and one whose comments part does is produced with one note naming the comments part by role.
 
 ## Test Scenarios
 
@@ -133,3 +139,41 @@ Extracts a document, a workbook, and a deck whose main part opens with a documen
 each is unreadable with an explanation that says it contains a DTD, which DocDown refuses for safety, and that
 the parser's advice naming its `DtdProcessing` setting does not appear. Evidence for
 `DocDownOffice-DtdRefusalExplained`.
+
+### A DTD anywhere in a package refuses the document, and its entity is never expanded
+
+**Test**: `OfficeContainment_DtdAnywhereInPackage_IsUnreadableWithDtdExplanation`
+
+Extracts a document whose web settings part, which no reader loads, carries a DTD; a document whose header both nests
+past the depth limit and carries a DTD; a workbook whose chart part carries a DTD; and drawings whose page, core
+properties part, and package relationships entry carry a DTD. Each DTD defines an entity that the entry uses. Proves
+each document is unreadable with the DTD explanation for its noun (`document`, `workbook`, `drawing`), without the
+parser's `DtdProcessing` advice, and that the entity's expansion text appears in no file's content or name under the
+output folder (which covers `content.md`, `summary.txt`, `manifest.json`, and `metadata.json`), in no note, and in no
+explanation. Evidence for `DocDownOffice-DtdRefusalExplained`.
+
+### A failure without a DTD is never explained as a DTD refusal
+
+**Test**: `OfficeContainment_FailureWithoutDtd_IsNotExplainedAsDtd`
+
+Extracts a document and a deck whose main part nests past the depth limit, and a workbook truncated to its first 200
+bytes, and proves each is unreadable with an explanation that does not mention a DTD. This is the error path the DTD
+explanation must not claim. Evidence for `DocDownOffice-DtdRefusalExplained`.
+
+### An oversized worksheet refuses the workbook
+
+**Test**: `OfficeContainment_OversizedWorksheet_IsUnreadableWithExplanation`
+
+Extracts a workbook of about 1.6 MB whose first worksheet decompresses to more than 256 MiB of repeated inline-string
+cells, the shape of a decompression bomb, and proves it is unreadable with the explanation "A worksheet of the workbook
+decompresses to more than 256 MiB of XML, beyond what DocDown reads safely, ..." and the output layout still written.
+This exercises the production cap, not a test override. Evidence for `DocDownOffice-DecompressedSizeBounded`.
+
+### An oversized secondary part is set aside with a note
+
+**Test**: `OfficeContainment_OversizedSecondaryPart_IsProducedWithNote`
+
+Extracts a workbook whose comments part decompresses to more than 256 MiB and proves it is produced with the note "1
+comments part was not read because its XML decompresses to more than 256 MiB, beyond what DocDown reads safely.",
+that the worksheet's cell still reaches the content, and that no filler comment does. Evidence for
+`DocDownOffice-DecompressedSizeBounded`.

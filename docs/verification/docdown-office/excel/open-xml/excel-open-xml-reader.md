@@ -244,8 +244,24 @@ Evidence for `DocDownExcel-OpenXml-ExcelOpenXmlReader-ContainsDeepNesting`.
 **Test**: `ExcelOpenXmlReader_Read_WorkbookWithDtd_ThrowsDtdRefusal`
 
 Proves reading a workbook whose main part opens with a DTD raises `InvalidDataException` whose message says the
-workbook contains a DTD, which DocDown refuses for safety, with the parser's original error kept as the inner
-exception. Evidence for `DocDownExcel-OpenXml-ExcelOpenXmlReader-ExplainsDtdRefusal`.
+workbook contains a DTD, which DocDown refuses for safety, with no inner exception: the package guard decided before
+any parser ran. Evidence for `DocDownExcel-OpenXml-ExcelOpenXmlReader-ExplainsDtdRefusal`.
+
+#### A DTD in a chart part is refused before any parser runs
+
+**Test**: `ExcelOpenXmlReader_Read_ChartWithDtd_ThrowsDtdRefusal`
+
+Proves reading a workbook whose chart part, which this reader's chart reader rather than the Open XML SDK would
+parse, declares a DTD raises `InvalidDataException` with exactly the DTD explanation for a workbook. Evidence for
+`DocDownExcel-OpenXml-ExcelOpenXmlReader-ExplainsDtdRefusal`.
+
+#### An oversized worksheet is refused before the SDK loads it
+
+**Test**: `ExcelOpenXmlReader_Read_OversizedWorksheet_ThrowsInvalidDataException`
+
+Proves reading a workbook of about 1.6 MB whose first worksheet decompresses to more than 256 MiB of cells raises
+`InvalidDataException` whose message starts "A worksheet of the workbook decompresses to more than 256 MiB of XML",
+with the production cap. Evidence for `DocDownExcel-OpenXml-ExcelOpenXmlReader-RefusesOversizedWorksheet`.
 
 #### Workbook text stays within the limits, and what is left out is counted
 

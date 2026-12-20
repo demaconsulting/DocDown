@@ -7,26 +7,40 @@ using System.Xml;
 namespace DemaConsulting.DocDown.Office;
 
 /// <summary>
-///     Measures an Office package before the Open XML SDK loads it, and sets aside what the SDK
-///     cannot read safely.
+///     Inspects an Office package before anything parses its XML, refuses what DocDown never reads,
+///     and sets aside what the Open XML SDK cannot read safely.
 /// </summary>
 /// <remarks>
+///     <para>
+///         The first pass reads the Zip container directly, entry by entry, before
+///         <c>System.IO.Packaging</c> or the Open XML SDK parses any of it. An entry is XML when its
+///         content says so (after an optional byte order mark and whitespace it starts with
+///         <c>&lt;</c>), whatever its name or content type, so the content types entry, every
+///         relationship entry, the document properties, and parts no reader loads are all covered.
+///         Any XML entry that declares a document type declaration (DTD) refuses the whole package
+///         with <see cref="DtdRefusalMessage"/>, because a DTD can define entities that read other
+///         files or expand without limit. The same pass counts each XML entry's decompressed size
+///         against <see cref="MaxPartXmlBytes"/> and the package's against
+///         <see cref="MaxPackageXmlBytes"/>, so a small file cannot stand for gigabytes of XML.
+///     </para>
 ///     <para>
 ///         The Open XML SDK builds its document object model by recursion, one stack frame per level
 ///         of element nesting. A part that nests deeply enough exhausts the thread's stack, and a
 ///         stack overflow cannot be caught in .NET: it ends the whole process, not just the
-///         extraction. The only defense is to refuse such a part before the SDK sees it. This unit
-///         therefore streams every XML part through an <see cref="XmlReader"/>, which reads
-///         iteratively and never builds a tree, and measures the deepest element nesting.
+///         extraction. The second pass therefore streams every XML part through an
+///         <see cref="XmlReader"/>, which reads iteratively and never builds a tree, and measures the
+///         deepest element nesting.
 ///     </para>
 ///     <para>
-///         A part nested beyond <see cref="MaxElementDepth"/> is handled by its role. When it is the
-///         package's main part (the document, workbook, or presentation part), nothing useful can be
-///         read without it, so the package is refused with an <see cref="InvalidDataException"/> that
-///         Core turns into an unreadable result. Any other part (a header, a worksheet, a slide) is
+///         A part nested beyond <see cref="MaxElementDepth"/>, or larger than
+///         <see cref="MaxPartXmlBytes"/>, is handled by its role. When it is the package's main part
+///         (the document, workbook, or presentation part), nothing useful can be read without it, so
+///         the package is refused with an <see cref="InvalidDataException"/> that Core turns into an
+///         unreadable result; an oversized worksheet is refused the same way (see
+///         <see cref="MaxPartXmlBytes"/>). Any other part (a header, a comments part, a slide) is
 ///         replaced, in a rewritten copy of the package, by an empty root element of the same name,
-///         and one note reports how many parts of which roles were set aside. Notes name parts by
-///         role and never by part name, because part names are text an author controls.
+///         and one note per reason reports how many parts of which roles were set aside. Notes name
+///         parts by role and never by part name, because part names are text an author controls.
 ///     </para>
 ///     <para>
 ///         In the same pass it removes every internal relationship whose target part the package
@@ -36,14 +50,11 @@ namespace DemaConsulting.DocDown.Office;
 ///         undeclared reference, and one note reports how many relationships were removed.
 ///     </para>
 ///     <para>
-///         Finally, when reading has already failed, <see cref="ContainsDtd"/> tells a reader whether a
-///         document type declaration is the reason, so the reader can explain DocDown's deliberate DTD
-///         refusal instead of passing on the parser's advice to enable DTD processing.
-///     </para>
-///     <para>
-///         A package that needs no change is returned byte-for-byte, so ordinary documents read
-///         exactly as before. A package this unit cannot open or measure is also returned unchanged,
-///         so the SDK reports its own error as it always has. Stateless and thread-safe.
+///         The Visio reader, which uses neither the SDK nor a recursive loader, needs only the DTD
+///         refusal, and calls <see cref="ThrowIfDtd"/> for it. A package that needs no change is
+///         returned byte-for-byte, so ordinary documents read exactly as before. A package this unit
+///         cannot open or measure is also returned unchanged, so the SDK reports its own error as it
+///         always has. Stateless and thread-safe.
 ///     </para>
 /// </remarks>
 internal static class OfficePackageGuard
@@ -66,6 +77,44 @@ internal static class OfficePackageGuard
     /// </remarks>
     internal const int MaxElementDepth = 256;
 
+    /// <summary>The most decompressed bytes one XML entry of a package may hold and still be read: 256 MiB.</summary>
+    /// <remarks>
+    ///     <para>
+    ///         Tied to the Excel reader's text budget of 16,000,000 characters (the same budget the PDF
+    ///         backend applies to one document's text): 256 MiB is sixteen bytes of XML for every
+    ///         character of that budget, which covers three-byte UTF-8 text and the markup Excel wraps
+    ///         around each short cell value (a cell reference, a style, and a type). A worksheet larger
+    ///         than that holds more than the reader could take within its text budget in all but
+    ///         contrived layouts, so refusing it loses nothing the reader would have extracted. Real
+    ///         parts are far smaller: a slide, header, or chart is kilobytes, and a large real worksheet
+    ///         tens of megabytes.
+    ///     </para>
+    ///     <para>
+    ///         The cap bounds the XML the Open XML SDK materializes for one part, which a crafted file
+    ///         can otherwise inflate a thousandfold through compression: about 250 KB of repeated cells
+    ///         decompress to 256 MiB. It does not make the SDK's memory proportional to the cap's text;
+    ///         the SDK's object model of a part is several times the part's size. An oversized
+    ///         worksheet refuses the whole workbook, like an oversized main part, rather than being set
+    ///         aside, because a worksheet's sheet data is the workbook's content: read as empty, it
+    ///         would show a complete-looking workbook whose note on cells left out understates the loss.
+    ///         Any other oversized part is set aside with a note. The same cap applies to Word and
+    ///         PowerPoint packages, so the guard treats every SDK-based format alike.
+    ///     </para>
+    /// </remarks>
+    internal const long MaxPartXmlBytes = 256L * 1024 * 1024;
+
+    /// <summary>The most decompressed bytes all the XML entries of one package may hold together: 1 GiB.</summary>
+    /// <remarks>
+    ///     Four times <see cref="MaxPartXmlBytes"/>: room for a main part at the per-part cap alongside
+    ///     its shared strings, styles, and further sheets, while bounding the XML the SDK may hold at
+    ///     once, because the SDK keeps every part it has loaded in memory until the package is closed.
+    ///     Every XML entry counts, up to the per-part cap plus one byte, including those that will be
+    ///     set aside, so the first pass itself never decompresses more than this plus one part. A
+    ///     package over it is refused, because no single part can be named as the cause. Binary entries
+    ///     (images, embedded files) do not count: none of them is parsed as XML.
+    /// </remarks>
+    internal const long MaxPackageXmlBytes = 1024L * 1024 * 1024;
+
 #pragma warning disable S5332 // Relationship types are fixed identifiers defined by ECMA-376, never fetched over the network
     /// <summary>The transitional package relationship type that marks the main part of a document.</summary>
     private const string TransitionalOfficeDocumentRelationship =
@@ -78,6 +127,16 @@ internal static class OfficePackageGuard
 
     /// <summary>The role named in a note for a part whose content type is not in <see cref="PartRoles"/>.</summary>
     private const string OtherRole = "other";
+
+    /// <summary>The role of a worksheet part, which an oversized part refuses rather than sets aside.</summary>
+    private const string WorksheetRole = "worksheet";
+
+    /// <summary>The Zip entry that maps parts to content types; the package reader parses it on opening.</summary>
+    private const string ContentTypesEntry = "[Content_Types].xml";
+
+    /// <summary>The number of bytes read from an entry at a time.</summary>
+    /// <remarks>Large enough that counting a part's size costs little per call, small enough to allocate per entry.</remarks>
+    private const int ReadBufferLength = 16 * 1024;
 
     /// <summary>
     ///     The roles a note names for a set-aside part, matched by the end of its content type, in the
@@ -98,7 +157,7 @@ internal static class OfficePackageGuard
         ("wordprocessingml.comments+xml", "comments"),
         ("wordprocessingml.styles+xml", "styles"),
         ("wordprocessingml.numbering+xml", "numbering"),
-        ("spreadsheetml.worksheet+xml", "worksheet"),
+        ("spreadsheetml.worksheet+xml", WorksheetRole),
         ("spreadsheetml.sharedStrings+xml", "shared strings"),
         ("spreadsheetml.comments+xml", "comments"),
         ("presentationml.slide+xml", "slide"),
@@ -110,6 +169,48 @@ internal static class OfficePackageGuard
         (".drawing+xml", "drawing")
     ];
 
+    /// <summary>UTF-8 without a byte order mark, decoding invalid bytes to a replacement character.</summary>
+    private static readonly Encoding Utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: false);
+
+    /// <summary>Little-endian UTF-16, decoding invalid bytes to a replacement character.</summary>
+    private static readonly Encoding Utf16LittleEndian = new UnicodeEncoding(bigEndian: false, byteOrderMark: false, throwOnInvalidBytes: false);
+
+    /// <summary>Big-endian UTF-16, decoding invalid bytes to a replacement character.</summary>
+    private static readonly Encoding Utf16BigEndian = new UnicodeEncoding(bigEndian: true, byteOrderMark: false, throwOnInvalidBytes: false);
+
+    /// <summary>Little-endian UTF-32, decoding invalid bytes to a replacement character.</summary>
+    private static readonly Encoding Utf32LittleEndian = new UTF32Encoding(bigEndian: false, byteOrderMark: false, throwOnInvalidCharacters: false);
+
+    /// <summary>Big-endian UTF-32, decoding invalid bytes to a replacement character.</summary>
+    private static readonly Encoding Utf32BigEndian = new UTF32Encoding(bigEndian: true, byteOrderMark: false, throwOnInvalidCharacters: false);
+
+    /// <summary>
+    ///     What the first characters of an entry say it is.
+    /// </summary>
+    private enum EntryKind
+    {
+        /// <summary>Not XML: empty, or its first character after whitespace is not <c>&lt;</c>.</summary>
+        NotXml,
+
+        /// <summary>XML with no document type declaration before its first element.</summary>
+        Xml,
+
+        /// <summary>XML that declares a document type declaration (DTD) before its first element.</summary>
+        XmlWithDtd
+    }
+
+    /// <summary>
+    ///     Why a part was set aside.
+    /// </summary>
+    private enum SetAsideReason
+    {
+        /// <summary>The part nests its elements deeper than <see cref="MaxElementDepth"/>.</summary>
+        Depth,
+
+        /// <summary>The part decompresses to more than the per-part cap.</summary>
+        Size
+    }
+
     /// <summary>
     ///     Reads a whole document stream into memory, from its first byte.
     /// </summary>
@@ -119,7 +220,8 @@ internal static class OfficePackageGuard
     /// <remarks>
     ///     A seekable stream is read from its start, matching the package reader, which addresses a Zip
     ///     container by absolute position whatever the stream's current position. The buffer is what
-    ///     <see cref="Prepare"/> measures and, when needed, rewrites. Side effect: reads the stream to its end.
+    ///     <see cref="Prepare(byte[], string)"/> and <see cref="ThrowIfDtd"/> inspect and, when needed,
+    ///     rewrite. Side effect: reads the stream to its end.
     /// </remarks>
     public static byte[] ReadAllBytes(Stream stream)
     {
@@ -135,7 +237,7 @@ internal static class OfficePackageGuard
     }
 
     /// <summary>
-    ///     Surveys a package and returns the bytes the Open XML SDK may safely open, with any notes
+    ///     Inspects a package and returns the bytes the Open XML SDK may safely open, with any notes
     ///     about what was set aside.
     /// </summary>
     /// <param name="package">The package bytes. Must not be null.</param>
@@ -145,66 +247,98 @@ internal static class OfficePackageGuard
     /// </param>
     /// <returns>
     ///     The prepared package: the original bytes with no notes when nothing needs setting aside,
-    ///     otherwise a rewritten copy whose too-deep secondary parts are empty and whose relationships
-    ///     to missing parts are removed, with one note for each of the two kinds of change.
+    ///     otherwise a rewritten copy whose too-deep or oversized secondary parts are empty and whose
+    ///     relationships to missing parts are removed, with one note for each kind of change.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="package"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">Thrown when <paramref name="documentNoun"/> is blank.</exception>
     /// <exception cref="InvalidDataException">
-    ///     Thrown when the main part nests deeper than <see cref="MaxElementDepth"/>, or when a too-deep
-    ///     secondary part cannot be set aside. Core reports either as an unreadable document with the
-    ///     message as its explanation; the caller should let it propagate.
+    ///     Thrown when any XML entry declares a DTD (the message is <see cref="DtdRefusalMessage"/>), when
+    ///     the package's XML exceeds <see cref="MaxPackageXmlBytes"/>, when the main part, a worksheet,
+    ///     the content types entry, or a relationship entry exceeds <see cref="MaxPartXmlBytes"/>, when
+    ///     the main part nests deeper than <see cref="MaxElementDepth"/>, or when a part that must be set
+    ///     aside cannot be. Core reports each as an unreadable document with the message as its
+    ///     explanation; the caller should let it propagate.
     /// </exception>
     /// <remarks>
+    ///     The production path; uses <see cref="MaxPartXmlBytes"/> and <see cref="MaxPackageXmlBytes"/>.
+    ///     See <see cref="Prepare(byte[], string, long, long)"/>.
+    /// </remarks>
+    public static PreparedPackage Prepare(byte[] package, string documentNoun) =>
+        Prepare(package, documentNoun, MaxPartXmlBytes, MaxPackageXmlBytes);
+
+    /// <summary>
+    ///     Inspects a package within the supplied size caps and returns the bytes the Open XML SDK may
+    ///     safely open, with any notes about what was set aside.
+    /// </summary>
+    /// <param name="package">The package bytes. Must not be null.</param>
+    /// <param name="documentNoun">The plain noun for the document in messages. Must not be null or blank.</param>
+    /// <param name="maxPartXmlBytes">The most decompressed bytes one XML entry may hold; at least 1.</param>
+    /// <param name="maxPackageXmlBytes">The most decompressed bytes all XML entries may hold together; at least 1.</param>
+    /// <returns>The prepared package, as for <see cref="Prepare(byte[], string)"/>.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="package"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="documentNoun"/> is blank.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when either cap is less than 1.</exception>
+    /// <exception cref="InvalidDataException">As for <see cref="Prepare(byte[], string)"/>, against the supplied caps.</exception>
+    /// <remarks>
     ///     <para>
-    ///         A relationship to a part the package does not contain is removed because the Open XML SDK
-    ///         fails the whole relationship map of the part that declares it on first access, so one
-    ///         dangling item would otherwise cost the entire document. Once the relationship is gone,
-    ///         any reference to its id is an undeclared id, which every reader already skips.
+    ///         The decisions are made in a fixed order, all before anything else parses the package: a
+    ///         DTD in any XML entry first, so the DTD explanation is given exactly when a DTD was found
+    ///         and never for another fault; then the size caps; then nesting depth and dangling
+    ///         relationships. A relationship to a part the package does not contain is removed because
+    ///         the Open XML SDK fails the whole relationship map of the part that declares it on first
+    ///         access, so one dangling item would otherwise cost the entire document.
     ///     </para>
     ///     <para>
-    ///         Pure apart from allocation: the input array is never modified. A package that cannot be
-    ///         opened or surveyed is returned unchanged so the SDK raises its usual error, and so is a
-    ///         package whose only change, the removal of dangling relationships, cannot be written.
+    ///         This overload exists so unit tests can prove the caps with small packages. Pure apart from
+    ///         allocation: the input array is never modified. A package that cannot be opened or
+    ///         surveyed is returned unchanged so the SDK raises its usual error, and so is a package
+    ///         whose only change, the removal of dangling relationships, cannot be written.
     ///         Thread-safe.
     ///     </para>
     /// </remarks>
-    public static PreparedPackage Prepare(byte[] package, string documentNoun)
+    internal static PreparedPackage Prepare(byte[] package, string documentNoun, long maxPartXmlBytes, long maxPackageXmlBytes)
     {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentException.ThrowIfNullOrWhiteSpace(documentNoun);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxPartXmlBytes, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxPackageXmlBytes, 1);
+
+        // Inspect every Zip entry before anything parses one: a DTD or an oversized package is refused outright
+        var scan = ScanEntries(package, maxPartXmlBytes, maxPackageXmlBytes, measureSizes: true);
+        ThrowIfScanRefuses(scan, documentNoun, maxPartXmlBytes, maxPackageXmlBytes);
 
         // Survey the package read-only; a package that cannot even be opened is left to the SDK
-        var survey = Survey(package);
-        if (survey.MainPartTooDeep)
-        {
-            throw new InvalidDataException(
-                $"The {documentNoun}'s main part nests its XML more than {FormatLimit()} levels deep, beyond what "
-                + $"DocDown reads safely, so the {documentNoun} cannot be read.");
-        }
+        var survey = Survey(package, scan);
+        ThrowIfSurveyRefuses(survey, documentNoun, maxPartXmlBytes);
 
-        if (survey.DeepParts.Count == 0 && survey.DanglingRelationships.Count == 0)
+        if (survey.SetAsideParts.Count == 0 && survey.DanglingRelationships.Count == 0)
         {
             return new PreparedPackage(package, []);
         }
 
-        // Empty each too-deep secondary part and remove each dangling relationship in one rewrite
-        byte[] rewritten;
+        // Empty each set-aside part, then remove each dangling relationship
+        var rewritten = package;
         try
         {
-            rewritten = Rewrite(package, survey.DeepParts, survey.DanglingRelationships);
+            if (survey.SetAsideParts.Count > 0)
+            {
+                rewritten = BlankParts(rewritten, survey.SetAsideParts);
+            }
+
+            if (survey.DanglingRelationships.Count > 0)
+            {
+                rewritten = RemoveRelationships(rewritten, survey.DanglingRelationships);
+            }
         }
 #pragma warning disable CA1031 // A rewrite fault either refuses the package or restores the SDK's own behavior; neither hides it
         catch (Exception exception)
 #pragma warning restore CA1031
         {
-            // A too-deep part may never reach the SDK, so a failed rewrite refuses the package
-            if (survey.DeepParts.Count > 0)
+            // A part that must be set aside may never reach the SDK, so a failed rewrite refuses the package
+            if (survey.SetAsideParts.Count > 0)
             {
-                throw new InvalidDataException(
-                    $"The {documentNoun} nests its XML more than {FormatLimit()} levels deep in a part DocDown could "
-                    + $"not set aside, beyond what DocDown reads safely, so the {documentNoun} cannot be read.",
-                    exception);
+                throw new InvalidDataException(DescribeFailedSetAside(survey.SetAsideParts, documentNoun, maxPartXmlBytes), exception);
             }
 
             // Only dangling relationships: hand on the original, so the SDK reports them as it always has
@@ -212,9 +346,13 @@ internal static class OfficePackageGuard
         }
 
         var notes = new List<string>();
-        if (survey.DeepParts.Count > 0)
+        foreach (var reason in new[] { SetAsideReason.Depth, SetAsideReason.Size })
         {
-            notes.Add(DescribeSetAsideParts(survey.DeepParts));
+            var parts = survey.SetAsideParts.Where(part => part.Reason == reason).ToList();
+            if (parts.Count > 0)
+            {
+                notes.Add(DescribeSetAsideParts(parts, reason, maxPartXmlBytes));
+            }
         }
 
         if (survey.DanglingRelationships.Count > 0)
@@ -226,64 +364,70 @@ internal static class OfficePackageGuard
     }
 
     /// <summary>
+    ///     Refuses a package any of whose XML entries declares a document type declaration (DTD).
+    /// </summary>
+    /// <param name="package">The package bytes. Must not be null.</param>
+    /// <param name="documentNoun">The plain noun for the document in the message, such as <c>drawing</c>. Must not be null or blank.</param>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="package"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="documentNoun"/> is blank.</exception>
+    /// <exception cref="InvalidDataException">
+    ///     Thrown, with <see cref="DtdRefusalMessage"/> as its message, when <see cref="ContainsDtd"/> finds a DTD.
+    /// </exception>
+    /// <remarks>
+    ///     For a reader that needs the DTD refusal without the rest of <see cref="Prepare(byte[], string)"/>:
+    ///     the Visio reader, whose loaders are iterative, so nesting cannot exhaust the stack. Call it
+    ///     before anything parses the package, so the refusal is decided up front. Pure.
+    /// </remarks>
+    public static void ThrowIfDtd(byte[] package, string documentNoun)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        ArgumentException.ThrowIfNullOrWhiteSpace(documentNoun);
+        if (ContainsDtd(package))
+        {
+            throw new InvalidDataException(DtdRefusalMessage(documentNoun));
+        }
+    }
+
+    /// <summary>
     ///     Decides whether any XML entry of a package carries a document type declaration (DTD).
     /// </summary>
     /// <param name="package">The package bytes. Must not be null.</param>
     /// <returns>
-    ///     <see langword="true"/> when at least one <c>.xml</c> or <c>.rels</c> entry of the Zip
-    ///     container declares a DTD before its root element; <see langword="false"/> otherwise,
-    ///     including when the bytes are not a readable Zip container.
+    ///     <see langword="true"/> when at least one entry of the Zip container is XML by its content and
+    ///     declares a DTD before its first element; <see langword="false"/> otherwise, including when
+    ///     the bytes are not a readable Zip container.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="package"/> is <see langword="null"/>.</exception>
     /// <remarks>
     ///     <para>
     ///         DocDown refuses every DTD, because a DTD can define entities that read other files or
-    ///         expand without limit; the Open XML SDK and <c>System.IO.Packaging</c> enforce that by
-    ///         prohibiting DTDs while parsing. Their error, though, explains how to enable DTD
-    ///         processing, which misleads a reader. A reader calls this only once reading has already
-    ///         failed, to tell whether a DTD is the reason, so the explanation can say so plainly. It
-    ///         changes no outcome: a document with a DTD was unreadable before and still is.
+    ///         expand without limit. The Zip container is read directly, so <c>[Content_Types].xml</c>,
+    ///         the relationship entries, and parts no reader ever loads are covered as well as the parts
+    ///         the readers use. Whether an entry is XML is decided by its content, never its name or
+    ///         content type: after an optional UTF-8, UTF-16, or UTF-32 byte order mark (or the
+    ///         byte pattern of a UTF-16 or UTF-32 <c>&lt;</c> without one) and whitespace, an XML entry
+    ///         starts with <c>&lt;</c>.
     ///     </para>
     ///     <para>
-    ///         The Zip container is read directly, so <c>[Content_Types].xml</c> and the relationship
-    ///         entries are covered as well as the parts. Each entry is read only up to its root element:
-    ///         first with DTDs prohibited, and, only when that fails, again with the DTD skipped
-    ///         unparsed. A DTD is present exactly when the second read reaches the root and the first
-    ///         did not; no DTD is ever processed. Pure apart from allocation; thread-safe.
+    ///         Each XML entry's prolog is read as characters, skipping the XML declaration, processing
+    ///         instructions, comments, and whitespace, up to its first element; a <c>&lt;!DOCTYPE</c>
+    ///         met on the way is a DTD. No XML parser runs, so no DTD is ever processed, and an entity
+    ///         the DTD defines can never expand. A prolog is read for at most
+    ///         <see cref="MaxPartXmlBytes"/>. Pure apart from allocation; thread-safe.
     ///     </para>
     /// </remarks>
     public static bool ContainsDtd(byte[] package)
     {
         ArgumentNullException.ThrowIfNull(package);
-
-        try
-        {
-            using var stream = new MemoryStream(package, writable: false);
-            using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
-            foreach (var entry in archive.Entries)
-            {
-                if ((entry.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)
-                        || entry.FullName.EndsWith(".rels", StringComparison.OrdinalIgnoreCase))
-                    && EntryDeclaresDtd(entry))
-                {
-                    return true;
-                }
-            }
-        }
-#pragma warning disable CA1031 // A container that cannot be read carries no identifiable DTD; the original fault stands
-        catch (Exception)
-#pragma warning restore CA1031
-        {
-            return false;
-        }
-
-        return false;
+        return ScanEntries(package, MaxPartXmlBytes, MaxPackageXmlBytes, measureSizes: false).Finding == EntryScanFinding.Dtd;
     }
 
     /// <summary>
     ///     Composes the explanation for a document refused because it carries a DTD.
     /// </summary>
-    /// <param name="documentNoun">The plain noun for the document: <c>document</c>, <c>workbook</c>, or <c>presentation</c>.</param>
+    /// <param name="documentNoun">
+    ///     The plain noun for the document: <c>document</c>, <c>workbook</c>, <c>presentation</c>, or <c>drawing</c>.
+    /// </param>
     /// <returns>
     ///     The sentence "The {noun} contains a DTD (a document type declaration). DocDown refuses DTDs for
     ///     safety, because they can define entities that read other files or expand without limit, so it
@@ -294,47 +438,6 @@ internal static class OfficePackageGuard
         $"The {documentNoun} contains a DTD (a document type declaration). DocDown refuses DTDs for safety, because "
         + $"they can define entities that read other files or expand without limit, so it does not read this {documentNoun}.";
 
-    /// <summary>
-    ///     Decides whether one Zip entry declares a DTD before its root element.
-    /// </summary>
-    /// <param name="entry">The entry to inspect.</param>
-    /// <returns><see langword="true"/> when the entry's root is reachable only by skipping a DTD.</returns>
-    /// <remarks>Side effect: decompresses the start of the entry, twice at most.</remarks>
-    private static bool EntryDeclaresDtd(ZipArchiveEntry entry) =>
-        !ReachesRootElement(entry, DtdProcessing.Prohibit) && ReachesRootElement(entry, DtdProcessing.Ignore);
-
-    /// <summary>
-    ///     Reads one Zip entry up to its root element under the given DTD handling.
-    /// </summary>
-    /// <param name="entry">The entry to read.</param>
-    /// <param name="dtdProcessing">Whether a DTD is prohibited or skipped; never parsed.</param>
-    /// <returns>
-    ///     <see langword="true"/> when the root element was reached; <see langword="false"/> when the entry
-    ///     ended first or was not well-formed before it.
-    /// </returns>
-    /// <remarks>No resolver is set, so nothing outside the entry is ever read. Side effect: decompresses the entry's start.</remarks>
-    private static bool ReachesRootElement(ZipArchiveEntry entry, DtdProcessing dtdProcessing)
-    {
-        try
-        {
-            using var stream = entry.Open();
-            using var reader = XmlReader.Create(
-                stream, new XmlReaderSettings { DtdProcessing = dtdProcessing, XmlResolver = null });
-            while (reader.Read())
-            {
-                if (reader.NodeType == XmlNodeType.Element)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-        catch (XmlException)
-        {
-            return false;
-        }
-    }
     /// <summary>
     ///     Measures whether an XML stream nests its elements deeper than <see cref="MaxElementDepth"/>.
     /// </summary>
@@ -354,9 +457,10 @@ internal static class OfficePackageGuard
     ///         element past the limit rather than reading the rest of the part.
     ///     </para>
     ///     <para>
-    ///         A document type declaration is skipped rather than refused, so that measuring never
-    ///         changes how a document with a DTD is treated: the SDK refuses those itself. A part that
-    ///         is not well-formed before the limit is reported as within it, because the SDK parses
+    ///         DTDs are prohibited and no resolver is set. A package reaches this measurement only after
+    ///         <see cref="ContainsDtd"/> has found no DTD, so a DTD here means the stream is not one of
+    ///         the package's XML entries as written; it ends the measurement like any other fault. A part
+    ///         that is not well-formed before the limit is reported as within it, because the SDK parses
     ///         parts in the same order and fails at the same point, before it could reach any deeper
     ///         nesting. Side effect: reads from <paramref name="xml"/>.
     ///     </para>
@@ -368,7 +472,7 @@ internal static class OfficePackageGuard
 
         var settings = new XmlReaderSettings
         {
-            DtdProcessing = DtdProcessing.Ignore,
+            DtdProcessing = DtdProcessing.Prohibit,
             XmlResolver = null,
             CloseInput = false
         };
@@ -401,29 +505,296 @@ internal static class OfficePackageGuard
     }
 
     /// <summary>
-    ///     Opens a package read-only, lists its XML parts that nest beyond the limit, and lists its
-    ///     relationships that point to parts the package does not contain.
+    ///     Reads every entry of the Zip container, deciding which are XML, whether any declares a DTD,
+    ///     and how large each XML entry decompresses.
     /// </summary>
     /// <param name="package">The package bytes.</param>
+    /// <param name="maxPartXmlBytes">The per-entry cap; an XML entry is read no further than one byte past it.</param>
+    /// <param name="maxPackageXmlBytes">The cap on all XML entries together; the scan stops once it is passed.</param>
+    /// <param name="measureSizes">
+    ///     Whether to read each XML entry to its end (or one byte past the cap) to count its size, or to
+    ///     stop at its first element, which is all a DTD check needs.
+    /// </param>
     /// <returns>
-    ///     What the rewrite must change: whether the main part is too deep, the too-deep parts other
-    ///     than the main part, and the dangling relationships, each in package order; empty when there
-    ///     is nothing to change or the package cannot be opened.
+    ///     What the scan found, with the name of every entry keyed by its normalized form; empty when
+    ///     the bytes are not a readable Zip container, so the package reader reports that fault itself.
     /// </returns>
     /// <remarks>
-    ///     Every part whose content type names XML is measured (which includes VML and every Open XML
-    ///     vocabulary), not only those a reader is known to load, so no audit of the SDK's access
-    ///     points can miss one; a binary part among them fails the measurement at its first byte.
-    ///     Relationship parts are not measured: the package reader parses them itself with a streaming
-    ///     reader. A fault while opening the package or listing its parts leaves the package to the
-    ///     SDK, which opens and lists it the same way and meets the same fault. A fault in one part,
-    ///     or in one part's relationships, never stops the others being surveyed (see
-    ///     <see cref="MeasurePart"/> and <see cref="CollectDanglingRelationships"/>), so a damaged
-    ///     secondary part cannot hide a deep main part. Pure.
+    ///     Stops at the first DTD. An entry that cannot be decompressed contributes what was read before
+    ///     the fault: the package reader meets the same fault at the same point, before it could parse
+    ///     anything further. Pure apart from allocation.
     /// </remarks>
-    private static PackageSurvey Survey(byte[] package)
+    private static EntryScan ScanEntries(byte[] package, long maxPartXmlBytes, long maxPackageXmlBytes, bool measureSizes)
     {
-        var deepParts = new List<DeepPart>();
+        var oversized = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var entryNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var structureOversized = false;
+        long total = 0;
+
+        try
+        {
+            using var stream = new MemoryStream(package, writable: false);
+            using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+            foreach (var entry in archive.Entries)
+            {
+                entryNames.TryAdd(NormalizePartName(entry.FullName), entry.FullName);
+                var (kind, bytes) = InspectEntry(entry, maxPartXmlBytes, measureSizes);
+                if (kind == EntryKind.XmlWithDtd)
+                {
+                    return new EntryScan(EntryScanFinding.Dtd, oversized, entryNames);
+                }
+
+                if (kind == EntryKind.NotXml || !measureSizes)
+                {
+                    continue;
+                }
+
+                // Count every XML entry, oversized ones at one byte past the cap, so the scan itself stays bounded
+                total += bytes;
+                if (total > maxPackageXmlBytes)
+                {
+                    return new EntryScan(EntryScanFinding.PackageOversized, oversized, entryNames);
+                }
+
+                if (bytes > maxPartXmlBytes)
+                {
+                    if (IsPackageStructureEntry(entry.FullName))
+                    {
+                        structureOversized = true;
+                    }
+                    else
+                    {
+                        oversized.Add(NormalizePartName(entry.FullName));
+                    }
+                }
+            }
+        }
+#pragma warning disable CA1031 // A container that cannot be read is left to the package reader, which reports the same fault
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return new EntryScan(EntryScanFinding.None, new HashSet<string>(), new Dictionary<string, string>());
+        }
+
+        return new EntryScan(
+            structureOversized ? EntryScanFinding.StructureOversized : EntryScanFinding.None, oversized, entryNames);
+    }
+
+    /// <summary>
+    ///     Throws the refusal the entry scan calls for, if any.
+    /// </summary>
+    /// <param name="scan">The entry scan.</param>
+    /// <param name="documentNoun">The plain noun for the document.</param>
+    /// <param name="maxPartXmlBytes">The per-entry cap, for the message.</param>
+    /// <param name="maxPackageXmlBytes">The package cap, for the message.</param>
+    /// <exception cref="InvalidDataException">Thrown when a DTD was found, the package is oversized, or a structure entry is.</exception>
+    /// <remarks>Each scan records at most one finding, and a DTD is recorded the moment it is met, so its explanation is given whenever one was found. Pure.</remarks>
+    private static void ThrowIfScanRefuses(EntryScan scan, string documentNoun, long maxPartXmlBytes, long maxPackageXmlBytes)
+    {
+        switch (scan.Finding)
+        {
+            case EntryScanFinding.Dtd:
+                throw new InvalidDataException(DtdRefusalMessage(documentNoun));
+            case EntryScanFinding.PackageOversized:
+                throw new InvalidDataException(
+                    $"The {documentNoun}'s XML decompresses to more than {FormatBytes(maxPackageXmlBytes)} in total, beyond "
+                    + $"what DocDown reads safely, so the {documentNoun} cannot be read.");
+            case EntryScanFinding.StructureOversized:
+                throw new InvalidDataException(
+                    $"The {documentNoun}'s package structure (its content types or relationships) decompresses to more than "
+                    + $"{FormatBytes(maxPartXmlBytes)} of XML, beyond what DocDown reads safely, so the {documentNoun} cannot be read.");
+            default:
+                return;
+        }
+    }
+
+    /// <summary>
+    ///     Throws the refusal the package survey calls for, if any.
+    /// </summary>
+    /// <param name="survey">The package survey.</param>
+    /// <param name="documentNoun">The plain noun for the document.</param>
+    /// <param name="maxPartXmlBytes">The per-entry cap, for the message.</param>
+    /// <exception cref="InvalidDataException">Thrown when the main part is too deep or oversized, or a worksheet is oversized.</exception>
+    /// <remarks>Pure.</remarks>
+    private static void ThrowIfSurveyRefuses(PackageSurvey survey, string documentNoun, long maxPartXmlBytes)
+    {
+        switch (survey.Refusal)
+        {
+            case SurveyRefusal.MainPartTooDeep:
+                throw new InvalidDataException(
+                    $"The {documentNoun}'s main part nests its XML more than {FormatLimit()} levels deep, beyond what "
+                    + $"DocDown reads safely, so the {documentNoun} cannot be read.");
+            case SurveyRefusal.MainPartOversized:
+                throw new InvalidDataException(
+                    $"The {documentNoun}'s main part decompresses to more than {FormatBytes(maxPartXmlBytes)} of XML, "
+                    + $"beyond what DocDown reads safely, so the {documentNoun} cannot be read.");
+            case SurveyRefusal.WorksheetOversized:
+                throw new InvalidDataException(
+                    $"A worksheet of the {documentNoun} decompresses to more than {FormatBytes(maxPartXmlBytes)} of XML, "
+                    + $"beyond what DocDown reads safely, so the {documentNoun} cannot be read.");
+            default:
+                return;
+        }
+    }
+
+    /// <summary>
+    ///     Reads one Zip entry far enough to tell whether it is XML and declares a DTD, and when asked,
+    ///     to count its decompressed size.
+    /// </summary>
+    /// <param name="entry">The entry to read.</param>
+    /// <param name="maxPartXmlBytes">The per-entry cap; reading stops one byte past it.</param>
+    /// <param name="measureSize">Whether to read an XML entry on to its end, or the cap, to count its size.</param>
+    /// <returns>
+    ///     What the entry is, and the decompressed bytes read from it: its full size when it is XML,
+    ///     <paramref name="measureSize"/> is set, and it is within the cap; more than the cap when it is
+    ///     larger; otherwise only what was read to decide.
+    /// </returns>
+    /// <remarks>
+    ///     An entry that faults while decompressing is reported as far as it was read: an XML verdict
+    ///     reached before the fault stands, otherwise the entry is not XML. Side effect: decompresses the entry.
+    /// </remarks>
+    private static (EntryKind Kind, long Bytes) InspectEntry(ZipArchiveEntry entry, long maxPartXmlBytes, bool measureSize)
+    {
+        var scanner = new PrologScanner();
+        long bytes = 0;
+        try
+        {
+            using var stream = entry.Open();
+            var buffer = new byte[ReadBufferLength];
+
+            // Decide the encoding from the first bytes, as an XML parser does, then read the prolog as characters
+            var read = stream.ReadAtLeast(buffer, 4, throwOnEndOfStream: false);
+            bytes = read;
+            var (encoding, preamble) = DetectEncoding(buffer.AsSpan(0, read));
+            var decoder = encoding.GetDecoder();
+            var characters = new char[encoding.GetMaxCharCount(buffer.Length)];
+            var decided = Feed(scanner, decoder, buffer, preamble, read - preamble, characters);
+            while (!decided && bytes <= maxPartXmlBytes && (read = stream.Read(buffer)) > 0)
+            {
+                bytes += read;
+                decided = Feed(scanner, decoder, buffer, 0, read, characters);
+            }
+
+            var kind = scanner.Verdict;
+            if (kind != EntryKind.Xml || !measureSize)
+            {
+                return (kind, bytes);
+            }
+
+            // Count the rest of an XML entry, stopping one byte past the cap
+            while (bytes <= maxPartXmlBytes && (read = stream.Read(buffer)) > 0)
+            {
+                bytes += read;
+            }
+
+            return (kind, bytes);
+        }
+#pragma warning disable CA1031 // A damaged entry is left to the package reader, which meets the same fault at the same point
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return (scanner.Verdict, bytes);
+        }
+    }
+
+    /// <summary>
+    ///     Decodes a block of bytes and hands the characters to the prolog scanner until it decides.
+    /// </summary>
+    /// <param name="scanner">The scanner for the entry.</param>
+    /// <param name="decoder">The entry's decoder, which carries a partial character across blocks.</param>
+    /// <param name="bytes">The block's buffer.</param>
+    /// <param name="index">The first byte of the block to decode.</param>
+    /// <param name="count">The number of bytes to decode.</param>
+    /// <param name="characters">A buffer large enough for the block's characters.</param>
+    /// <returns><see langword="true"/> once the scanner has decided what the entry is.</returns>
+    /// <remarks>Side effect: advances the scanner and the decoder.</remarks>
+    private static bool Feed(PrologScanner scanner, Decoder decoder, byte[] bytes, int index, int count, char[] characters)
+    {
+        var length = decoder.GetChars(bytes, index, count, characters, 0);
+        for (var position = 0; position < length; position++)
+        {
+            if (scanner.Push(characters[position]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     Decides an entry's text encoding from its first bytes, as an XML parser does.
+    /// </summary>
+    /// <param name="start">Up to the first four bytes of the entry.</param>
+    /// <returns>The encoding to decode with, and the length of the byte order mark to skip.</returns>
+    /// <remarks>
+    ///     A UTF-8, UTF-16, or UTF-32 byte order mark names the encoding, as does the byte pattern of a
+    ///     UTF-16 or UTF-32 <c>&lt;</c> without one. Anything else is read as UTF-8, which keeps the
+    ///     ASCII markup of every ASCII-compatible encoding intact. Pure.
+    /// </remarks>
+    private static (Encoding Encoding, int Preamble) DetectEncoding(ReadOnlySpan<byte> start) => start switch
+    {
+        [0xEF, 0xBB, 0xBF, ..] => (Utf8, 3),
+        [0x00, 0x00, 0xFE, 0xFF, ..] => (Utf32BigEndian, 4),
+        [0xFF, 0xFE, 0x00, 0x00, ..] => (Utf32LittleEndian, 4),
+        [0xFE, 0xFF, ..] => (Utf16BigEndian, 2),
+        [0xFF, 0xFE, ..] => (Utf16LittleEndian, 2),
+        [0x3C, 0x00, 0x00, 0x00, ..] => (Utf32LittleEndian, 0),
+        [0x00, 0x00, 0x00, 0x3C, ..] => (Utf32BigEndian, 0),
+        [0x3C, 0x00, ..] => (Utf16LittleEndian, 0),
+        [0x00, 0x3C, ..] => (Utf16BigEndian, 0),
+        _ => (Utf8, 0)
+    };
+
+    /// <summary>
+    ///     Decides whether a Zip entry is part of the package's structure rather than a part.
+    /// </summary>
+    /// <param name="entryName">The entry's name in the Zip container.</param>
+    /// <returns>
+    ///     <see langword="true"/> for the content types entry and every relationship entry, which the
+    ///     package reader parses itself and which cannot be set aside.
+    /// </returns>
+    /// <remarks>Pure.</remarks>
+    private static bool IsPackageStructureEntry(string entryName) =>
+        string.Equals(entryName, ContentTypesEntry, StringComparison.OrdinalIgnoreCase)
+        || entryName.EndsWith(".rels", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    ///     Normalizes a Zip entry name or a part URI to one comparable form.
+    /// </summary>
+    /// <param name="name">The entry name, or the part URI's original string.</param>
+    /// <returns>The name without a leading slash and with escapes decoded.</returns>
+    /// <remarks>
+    ///     A part's URI is its Zip entry name with a leading slash, and either may be written escaped,
+    ///     so both are reduced to the same form before they are compared, case-insensitively. Pure.
+    /// </remarks>
+    private static string NormalizePartName(string name) => Uri.UnescapeDataString(name.TrimStart('/'));
+
+    /// <summary>
+    ///     Opens a package read-only, lists the parts to set aside (too deep, or oversized by the entry
+    ///     scan), and lists its relationships that point to parts the package does not contain.
+    /// </summary>
+    /// <param name="package">The package bytes.</param>
+    /// <param name="scan">The entry scan, naming the XML entries larger than the per-part cap and every entry's name.</param>
+    /// <returns>
+    ///     What the rewrite must change, or the refusal the survey found: a too-deep or oversized main
+    ///     part, or an oversized worksheet; empty when there is nothing to change or the package cannot
+    ///     be opened.
+    /// </returns>
+    /// <remarks>
+    ///     Every part whose content is XML, by the same test the entry scan uses, is measured, not only
+    ///     those a reader is known to load, so no audit of the SDK's access points can miss one.
+    ///     Relationship parts are not measured: the package reader parses them itself with a streaming
+    ///     reader, and the entry scan has already capped their size. A fault while opening the package
+    ///     or listing its parts leaves the package to the SDK, which opens and lists it the same way and
+    ///     meets the same fault. A fault in one part, or in one part's relationships, never stops the
+    ///     others being surveyed (see <see cref="MeasurePart"/> and
+    ///     <see cref="CollectDanglingRelationships"/>), so a damaged secondary part cannot hide a deep
+    ///     main part. Pure.
+    /// </remarks>
+    private static PackageSurvey Survey(byte[] package, EntryScan scan)
+    {
+        var setAside = new List<SetAsidePart>();
         var dangling = new List<DanglingRelationship>();
 
         try
@@ -443,29 +814,53 @@ internal static class OfficePackageGuard
                 }
 
                 CollectDanglingRelationships(opened, part.Uri, part.GetRelationships, dangling);
+                var isMainPart = mainPartUri is not null && PackUriHelper.ComparePartUri(part.Uri, mainPartUri) == 0;
+                var role = RoleOf(part.ContentType);
+                var name = NormalizePartName(part.Uri.OriginalString);
+                var entryName = scan.EntryNames.GetValueOrDefault(name);
 
-                if (!part.ContentType.Contains("xml", StringComparison.OrdinalIgnoreCase)
-                    || !MeasurePart(part, out var root) || root is null)
+                // An oversized part is set aside by size, unless it is the main part or a worksheet
+                if (scan.OversizedEntries.Contains(name))
+                {
+                    if (isMainPart)
+                    {
+                        return PackageSurvey.Refused(SurveyRefusal.MainPartOversized);
+                    }
+
+                    if (role == WorksheetRole)
+                    {
+                        return PackageSurvey.Refused(SurveyRefusal.WorksheetOversized);
+                    }
+
+                    if (ReadRoot(part) is { } oversizedRoot)
+                    {
+                        setAside.Add(new SetAsidePart(entryName, role, oversizedRoot, SetAsideReason.Size));
+                    }
+
+                    continue;
+                }
+
+                if (!MeasurePart(part, out var root) || root is null)
                 {
                     continue;
                 }
 
-                if (mainPartUri is not null && PackUriHelper.ComparePartUri(part.Uri, mainPartUri) == 0)
+                if (isMainPart)
                 {
-                    return new PackageSurvey(true, [], []);
+                    return PackageSurvey.Refused(SurveyRefusal.MainPartTooDeep);
                 }
 
-                deepParts.Add(new DeepPart(part.Uri, RoleOf(part.ContentType), root));
+                setAside.Add(new SetAsidePart(entryName, role, root, SetAsideReason.Depth));
             }
         }
 #pragma warning disable CA1031 // A package the guard cannot open or survey is left to the SDK, which reports the same fault
         catch (Exception)
 #pragma warning restore CA1031
         {
-            return new PackageSurvey(false, [], []);
+            return new PackageSurvey(SurveyRefusal.None, [], []);
         }
 
-        return new PackageSurvey(false, deepParts, dangling);
+        return new PackageSurvey(SurveyRefusal.None, setAside, dangling);
     }
 
     /// <summary>
@@ -528,22 +923,31 @@ internal static class OfficePackageGuard
             return true;
         }
     }
+
     /// <summary>
-    ///     Measures one part, treating a part whose content cannot be read as within the limit.
+    ///     Measures one part whose content is XML, treating a part that is not XML, or whose content
+    ///     cannot be read, as within the limit.
     /// </summary>
     /// <param name="part">The part to measure.</param>
     /// <param name="root">The part's root element name, or <see langword="null"/> when none was read.</param>
     /// <returns><see langword="true"/> when the part nests beyond <see cref="MaxElementDepth"/>.</returns>
     /// <remarks>
-    ///     A part whose stream cannot be opened or decompressed is left to the SDK: the SDK reads the
-    ///     same bytes in the same order, so it fails at the same point, before it could reach any
-    ///     nesting the measurement did not see. Side effect: reads the part's stream.
+    ///     Whether the part is XML is decided from its first characters, by the same test the entry scan
+    ///     uses, so a binary part is passed over without being parsed. A part whose stream cannot be
+    ///     opened or decompressed is left to the SDK: the SDK reads the same bytes in the same order, so
+    ///     it fails at the same point, before it could reach any nesting the measurement did not see.
+    ///     Side effect: reads the part's stream.
     /// </remarks>
     private static bool MeasurePart(PackagePart part, out XmlQualifiedRoot? root)
     {
         root = null;
         try
         {
+            if (!IsXmlPart(part))
+            {
+                return false;
+            }
+
             using var partStream = part.GetStream(FileMode.Open, FileAccess.Read);
             return ExceedsDepthLimit(partStream, out root);
         }
@@ -553,6 +957,56 @@ internal static class OfficePackageGuard
         {
             return false;
         }
+    }
+
+    /// <summary>
+    ///     Decides from a part's first characters whether its content is XML.
+    /// </summary>
+    /// <param name="part">The part to test.</param>
+    /// <returns><see langword="true"/> when, after an optional byte order mark and whitespace, it starts with <c>&lt;</c>.</returns>
+    /// <remarks>Reads only as far as the decision needs. Side effect: reads the start of the part's stream.</remarks>
+    private static bool IsXmlPart(PackagePart part)
+    {
+        using var partStream = part.GetStream(FileMode.Open, FileAccess.Read);
+        var buffer = new byte[ReadBufferLength];
+        var read = partStream.ReadAtLeast(buffer, 4, throwOnEndOfStream: false);
+        var (encoding, preamble) = DetectEncoding(buffer.AsSpan(0, read));
+        var characters = encoding.GetChars(buffer, preamble, read - preamble);
+        return characters.FirstOrDefault(character => !PrologScanner.IsXmlWhitespace(character)) == '<';
+    }
+
+    /// <summary>
+    ///     Reads the name of a part's root element without reading the rest of the part.
+    /// </summary>
+    /// <param name="part">The part to read.</param>
+    /// <returns>The root element's name, or <see langword="null"/> when the part ends or fails before one.</returns>
+    /// <remarks>
+    ///     Used for an oversized part, whose empty replacement keeps its root's name; stops at the first
+    ///     element, so the part's size never matters. Side effect: reads the start of the part's stream.
+    /// </remarks>
+    private static XmlQualifiedRoot? ReadRoot(PackagePart part)
+    {
+        try
+        {
+            using var partStream = part.GetStream(FileMode.Open, FileAccess.Read);
+            using var reader = XmlReader.Create(
+                partStream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+            while (reader.Read())
+            {
+                if (reader.NodeType == XmlNodeType.Element)
+                {
+                    return new XmlQualifiedRoot(reader.Prefix, reader.LocalName, reader.NamespaceURI);
+                }
+            }
+        }
+#pragma warning disable CA1031 // A part whose root cannot be read fails the SDK at the same point, before its size matters
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return null;
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -587,22 +1041,87 @@ internal static class OfficePackageGuard
     }
 
     /// <summary>
-    ///     Writes a copy of the package in which each too-deep part holds only an empty root element and
-    ///     each dangling relationship is removed.
+    ///     Writes a copy of the package in which each set-aside part holds only an empty root element.
     /// </summary>
-    /// <param name="package">The original package bytes.</param>
-    /// <param name="deepParts">The parts to replace.</param>
+    /// <param name="package">The package bytes.</param>
+    /// <param name="setAside">The parts to replace; each must name its Zip entry.</param>
+    /// <returns>The rewritten package bytes.</returns>
+    /// <exception cref="InvalidOperationException">Thrown when a set-aside part's Zip entry is not known.</exception>
+    /// <remarks>
+    ///     <para>
+    ///         The copy is written entry by entry at the Zip level, streaming every kept entry from the
+    ///         original and writing each set-aside entry afresh, so a set-aside part is never
+    ///         decompressed: the package reader's update mode would load a whole entry into memory
+    ///         before replacing it, which is exactly what an oversized part must not cost.
+    ///     </para>
+    ///     <para>
+    ///         The empty root keeps the original root's prefix, local name, and namespace, so the SDK
+    ///         still recognizes the part's type and simply finds nothing in it, which every reader
+    ///         already handles as an empty header, sheet, or slide. Exceptions propagate to
+    ///         <see cref="Prepare(byte[], string, long, long)"/>, which decides what a failed rewrite
+    ///         means. Pure apart from allocation.
+    ///     </para>
+    /// </remarks>
+    private static byte[] BlankParts(byte[] package, IReadOnlyList<SetAsidePart> setAside)
+    {
+        var blanks = new Dictionary<string, XmlQualifiedRoot>(StringComparer.Ordinal);
+        foreach (var part in setAside)
+        {
+            blanks[part.EntryName ?? throw new InvalidOperationException("A set-aside part has no known Zip entry.")] = part.Root;
+        }
+
+        using var output = new MemoryStream();
+        using (var source = new ZipArchive(new MemoryStream(package, writable: false), ZipArchiveMode.Read))
+        using (var target = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var entry in source.Entries)
+            {
+                var copy = target.CreateEntry(entry.FullName, CompressionLevel.Optimal);
+                copy.LastWriteTime = entry.LastWriteTime;
+                using var writer = copy.Open();
+                if (blanks.TryGetValue(entry.FullName, out var root))
+                {
+                    WriteEmptyRoot(writer, root);
+                    continue;
+                }
+
+                using var reader = entry.Open();
+                reader.CopyTo(writer);
+            }
+        }
+
+        return output.ToArray();
+    }
+
+    /// <summary>
+    ///     Writes an XML document holding only an empty root element of the given name.
+    /// </summary>
+    /// <param name="stream">The stream to write to; left open.</param>
+    /// <param name="root">The root element's prefix, local name, and namespace.</param>
+    /// <remarks>UTF-8 without a byte order mark, declared standalone. Side effect: writes to <paramref name="stream"/>.</remarks>
+    private static void WriteEmptyRoot(Stream stream, XmlQualifiedRoot root)
+    {
+        using var writer = XmlWriter.Create(stream, new XmlWriterSettings { Encoding = new UTF8Encoding(false), CloseOutput = false });
+        writer.WriteStartDocument(standalone: true);
+        writer.WriteStartElement(root.Prefix, root.LocalName, root.NamespaceUri);
+        writer.WriteEndElement();
+        writer.WriteEndDocument();
+    }
+
+    /// <summary>
+    ///     Writes a copy of the package in which each dangling relationship is removed.
+    /// </summary>
+    /// <param name="package">The package bytes.</param>
     /// <param name="dangling">The relationships to remove.</param>
     /// <returns>The rewritten package bytes.</returns>
     /// <remarks>
-    ///     The empty root keeps the original root's prefix, local name, and namespace, so the SDK
-    ///     still recognizes the part's type and simply finds nothing in it, which every reader already
-    ///     handles as an empty header, sheet, or slide. A removed relationship leaves any reference to
-    ///     its id undeclared, which every reader already skips. Exceptions propagate to
-    ///     <see cref="Prepare"/>, which decides what a failed rewrite means. Pure apart from allocation.
+    ///     Uses the package reader's own relationship editing, which rewrites only the small relationship
+    ///     entries it changes. A removed relationship leaves any reference to its id undeclared, which
+    ///     every reader already skips. Exceptions propagate to
+    ///     <see cref="Prepare(byte[], string, long, long)"/>, which decides what a failed rewrite means.
+    ///     Pure apart from allocation.
     /// </remarks>
-    private static byte[] Rewrite(
-        byte[] package, IReadOnlyList<DeepPart> deepParts, IReadOnlyList<DanglingRelationship> dangling)
+    private static byte[] RemoveRelationships(byte[] package, IReadOnlyList<DanglingRelationship> dangling)
     {
         using var stream = new MemoryStream();
         stream.Write(package);
@@ -610,17 +1129,6 @@ internal static class OfficePackageGuard
 
         using (var writable = Package.Open(stream, FileMode.Open, FileAccess.ReadWrite))
         {
-            foreach (var deepPart in deepParts)
-            {
-                var part = writable.GetPart(deepPart.Uri);
-                using var partStream = part.GetStream(FileMode.Create, FileAccess.Write);
-                using var writer = XmlWriter.Create(partStream, new XmlWriterSettings { Encoding = new UTF8Encoding(false) });
-                writer.WriteStartDocument(standalone: true);
-                writer.WriteStartElement(deepPart.Root.Prefix, deepPart.Root.LocalName, deepPart.Root.NamespaceUri);
-                writer.WriteEndElement();
-                writer.WriteEndDocument();
-            }
-
             foreach (var relationship in dangling)
             {
                 if (relationship.Source is null)
@@ -657,22 +1165,25 @@ internal static class OfficePackageGuard
     }
 
     /// <summary>
-    ///     Composes the one note that reports every part set aside for nesting too deeply.
+    ///     Composes the one note that reports every part set aside for one reason.
     /// </summary>
-    /// <param name="deepParts">The set-aside parts; at least one.</param>
+    /// <param name="parts">The parts set aside for <paramref name="reason"/>; at least one.</param>
+    /// <param name="reason">Why they were set aside.</param>
+    /// <param name="maxPartXmlBytes">The per-part cap, named when the reason is size.</param>
     /// <returns>
     ///     A sentence such as "2 header parts and 1 other part were not read because their XML nests
-    ///     more than 256 levels deep, beyond what DocDown reads safely."
+    ///     more than 256 levels deep, beyond what DocDown reads safely." or "1 comments part was not
+    ///     read because its XML decompresses to more than 256 MiB, beyond what DocDown reads safely."
     /// </returns>
     /// <remarks>
     ///     Roles are listed in the fixed order of <see cref="PartRoles"/>, with other parts last, so the
     ///     note is deterministic whatever the package order. Pure.
     /// </remarks>
-    private static string DescribeSetAsideParts(IReadOnlyList<DeepPart> deepParts)
+    private static string DescribeSetAsideParts(IReadOnlyList<SetAsidePart> parts, SetAsideReason reason, long maxPartXmlBytes)
     {
         // Count the parts of each role, in the table's order with other parts last
         var order = PartRoles.Select(entry => entry.Role).Append(OtherRole).Distinct().ToList();
-        var groups = deepParts
+        var groups = parts
             .GroupBy(part => part.Role)
             .OrderBy(group => order.IndexOf(group.Key))
             .Select(group => DescribeCount(group.Count(), group.Key))
@@ -685,10 +1196,28 @@ internal static class OfficePackageGuard
             _ => $"{string.Join(", ", groups.Take(groups.Count - 1))}, and {groups[^1]}"
         };
 
-        var single = deepParts.Count == 1;
-        return $"{subject} {(single ? "was" : "were")} not read because {(single ? "its" : "their")} XML nests more "
-            + $"than {FormatLimit()} levels deep, beyond what DocDown reads safely.";
+        var single = parts.Count == 1;
+        var cause = reason == SetAsideReason.Depth
+            ? $"nests more than {FormatLimit()} levels deep"
+            : $"decompresses to more than {FormatBytes(maxPartXmlBytes)}";
+        return $"{subject} {(single ? "was" : "were")} not read because {(single ? "its" : "their")} XML {cause}, "
+            + "beyond what DocDown reads safely.";
     }
+
+    /// <summary>
+    ///     Composes the explanation for a package refused because a part that must be set aside could not be.
+    /// </summary>
+    /// <param name="parts">The parts that were to be set aside; at least one.</param>
+    /// <param name="documentNoun">The plain noun for the document.</param>
+    /// <param name="maxPartXmlBytes">The per-part cap, named when no part was too deep.</param>
+    /// <returns>The explanation, naming the nesting limit when any part was too deep, otherwise the size cap.</returns>
+    /// <remarks>Pure.</remarks>
+    private static string DescribeFailedSetAside(IReadOnlyList<SetAsidePart> parts, string documentNoun, long maxPartXmlBytes) =>
+        parts.Any(part => part.Reason == SetAsideReason.Depth)
+            ? $"The {documentNoun} nests its XML more than {FormatLimit()} levels deep in a part DocDown could "
+                + $"not set aside, beyond what DocDown reads safely, so the {documentNoun} cannot be read."
+            : $"The {documentNoun} has a part whose XML decompresses to more than {FormatBytes(maxPartXmlBytes)} that "
+                + $"DocDown could not set aside, beyond what DocDown reads safely, so the {documentNoun} cannot be read.";
 
     /// <summary>
     ///     Composes the one note that reports every relationship removed because its part is missing.
@@ -726,13 +1255,243 @@ internal static class OfficePackageGuard
     private static string FormatLimit() => MaxElementDepth.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>
-    ///     One too-deep part to set aside: where it is, what role it plays, and its root element's name.
+    ///     Formats a size cap for a message.
     /// </summary>
-    /// <param name="Uri">The part's URI within the package.</param>
+    /// <param name="bytes">The cap in bytes; at least 1.</param>
+    /// <returns>
+    ///     A whole number of GiB or MiB when the cap is a multiple of one, such as "1 GiB" or "256 MiB";
+    ///     otherwise the bytes with invariant grouping, such as "4,096 bytes".
+    /// </returns>
+    /// <remarks>Pure.</remarks>
+    private static string FormatBytes(long bytes)
+    {
+        const long bytesPerMiB = 1024L * 1024;
+        const long bytesPerGiB = 1024L * bytesPerMiB;
+        if (bytes % bytesPerGiB == 0)
+        {
+            return $"{(bytes / bytesPerGiB).ToString(CultureInfo.InvariantCulture)} GiB";
+        }
+
+        return bytes % bytesPerMiB == 0
+            ? $"{(bytes / bytesPerMiB).ToString(CultureInfo.InvariantCulture)} MiB"
+            : $"{bytes.ToString("N0", CultureInfo.InvariantCulture)} bytes";
+    }
+
+    /// <summary>
+    ///     Reads the prolog of an entry character by character and decides whether the entry is XML
+    ///     and whether it declares a DTD.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Before its first element an XML entry may hold only whitespace, the XML declaration,
+    ///         processing instructions, comments, and a document type declaration. The scanner skips the
+    ///         first four and decides at the first <c>&lt;</c> that opens anything else:
+    ///         <c>&lt;!DOCTYPE</c> is a DTD, and any other markup (an element, or something no parser
+    ///         accepts) ends the prolog. An entry whose first character after whitespace is not
+    ///         <c>&lt;</c> is not XML.
+    ///     </para>
+    ///     <para>
+    ///         It accepts more than a parser does (an XML declaration anywhere in the prolog, for
+    ///         example), which only ever leads it to look further for a DTD, never to miss one a parser
+    ///         would meet. Holds only a few counters, so a prolog of any length costs constant memory.
+    ///         One instance reads one entry; not thread-safe.
+    ///     </para>
+    /// </remarks>
+    private sealed class PrologScanner
+    {
+        /// <summary>The keyword that follows <c>&lt;!</c> in a document type declaration.</summary>
+        private const string DoctypeKeyword = "DOCTYPE";
+
+        /// <summary>Where in the prolog the scanner is.</summary>
+        private ScanState _state = ScanState.BetweenMarkup;
+
+        /// <summary>Whether a <c>&lt;</c> has been met, which makes the entry XML.</summary>
+        private bool _sawMarkup;
+
+        /// <summary>
+        ///     Progress within the current construct: characters of <see cref="DoctypeKeyword"/> matched,
+        ///     or the run of <c>?</c> or <c>-</c> characters that may close an instruction or comment.
+        /// </summary>
+        private int _progress;
+
+        /// <summary>The decision, once made.</summary>
+        private EntryKind? _decision;
+
+        /// <summary>The states of the scan.</summary>
+        private enum ScanState
+        {
+            /// <summary>Between constructs: skipping whitespace, expecting <c>&lt;</c>.</summary>
+            BetweenMarkup,
+
+            /// <summary>Just after a <c>&lt;</c>.</summary>
+            Open,
+
+            /// <summary>Inside an XML declaration or processing instruction, until <c>?&gt;</c>.</summary>
+            Instruction,
+
+            /// <summary>Just after <c>&lt;!</c>, matching a comment opener or the DOCTYPE keyword.</summary>
+            Declaration,
+
+            /// <summary>After <c>&lt;!-</c>, expecting the second <c>-</c> of a comment opener.</summary>
+            CommentOpen,
+
+            /// <summary>Inside a comment, until <c>--&gt;</c>.</summary>
+            Comment
+        }
+
+        /// <summary>
+        ///     Gets the verdict: the decision once made, otherwise what the characters so far show
+        ///     (XML when a <c>&lt;</c> was met, not XML when none was).
+        /// </summary>
+        public EntryKind Verdict => _decision ?? (_sawMarkup ? EntryKind.Xml : EntryKind.NotXml);
+
+        /// <summary>
+        ///     Decides whether a character is XML whitespace.
+        /// </summary>
+        /// <param name="character">The character.</param>
+        /// <returns><see langword="true"/> for space, tab, carriage return, and line feed.</returns>
+        /// <remarks>Pure.</remarks>
+        public static bool IsXmlWhitespace(char character) => character is ' ' or '\t' or '\r' or '\n';
+
+        /// <summary>
+        ///     Reads the next character of the entry.
+        /// </summary>
+        /// <param name="character">The character.</param>
+        /// <returns><see langword="true"/> once the entry has been decided; later characters are not needed.</returns>
+        /// <remarks>Side effect: advances the scan.</remarks>
+        public bool Push(char character) => _state switch
+        {
+            ScanState.BetweenMarkup => BetweenMarkup(character),
+            ScanState.Open => Open(character),
+            ScanState.Instruction => Instruction(character),
+            ScanState.Declaration => Declaration(character),
+            ScanState.CommentOpen => CommentOpen(character),
+            _ => Comment(character)
+        };
+
+        /// <summary>Skips whitespace between constructs and expects the next <c>&lt;</c>.</summary>
+        /// <param name="character">The character.</param>
+        /// <returns><see langword="true"/> when the character decides the entry.</returns>
+        private bool BetweenMarkup(char character)
+        {
+            if (IsXmlWhitespace(character))
+            {
+                return false;
+            }
+
+            if (character != '<')
+            {
+                return Decide(_sawMarkup ? EntryKind.Xml : EntryKind.NotXml);
+            }
+
+            _sawMarkup = true;
+            _state = ScanState.Open;
+            return false;
+        }
+
+        /// <summary>Tells an instruction or declaration from an element after a <c>&lt;</c>.</summary>
+        /// <param name="character">The character.</param>
+        /// <returns><see langword="true"/> when the character decides the entry.</returns>
+        private bool Open(char character)
+        {
+            _progress = 0;
+            switch (character)
+            {
+                case '?':
+                    _state = ScanState.Instruction;
+                    return false;
+                case '!':
+                    _state = ScanState.Declaration;
+                    return false;
+                default:
+                    return Decide(EntryKind.Xml);
+            }
+        }
+
+        /// <summary>Skips an XML declaration or processing instruction up to its closing <c>?&gt;</c>.</summary>
+        /// <param name="character">The character.</param>
+        /// <returns>Always <see langword="false"/>: an instruction decides nothing.</returns>
+        private bool Instruction(char character)
+        {
+            if (_progress == 1 && character == '>')
+            {
+                _state = ScanState.BetweenMarkup;
+                return false;
+            }
+
+            _progress = character == '?' ? 1 : 0;
+            return false;
+        }
+
+        /// <summary>Matches a comment opener or the DOCTYPE keyword after <c>&lt;!</c>.</summary>
+        /// <param name="character">The character.</param>
+        /// <returns><see langword="true"/> when the character decides the entry.</returns>
+        private bool Declaration(char character)
+        {
+            if (_progress == 0 && character == '-')
+            {
+                _state = ScanState.CommentOpen;
+                return false;
+            }
+
+            if (character != DoctypeKeyword[_progress])
+            {
+                return Decide(EntryKind.Xml);
+            }
+
+            _progress++;
+            return _progress == DoctypeKeyword.Length && Decide(EntryKind.XmlWithDtd);
+        }
+
+        /// <summary>Expects the second <c>-</c> of a comment opener.</summary>
+        /// <param name="character">The character.</param>
+        /// <returns><see langword="true"/> when the character decides the entry.</returns>
+        private bool CommentOpen(char character)
+        {
+            if (character != '-')
+            {
+                return Decide(EntryKind.Xml);
+            }
+
+            _progress = 0;
+            _state = ScanState.Comment;
+            return false;
+        }
+
+        /// <summary>Skips a comment up to its closing <c>--&gt;</c>.</summary>
+        /// <param name="character">The character.</param>
+        /// <returns>Always <see langword="false"/>: a comment decides nothing.</returns>
+        private bool Comment(char character)
+        {
+            if (_progress >= 2 && character == '>')
+            {
+                _state = ScanState.BetweenMarkup;
+                return false;
+            }
+
+            _progress = character == '-' ? _progress + 1 : 0;
+            return false;
+        }
+
+        /// <summary>Records the decision.</summary>
+        /// <param name="kind">What the entry is.</param>
+        /// <returns>Always <see langword="true"/>.</returns>
+        private bool Decide(EntryKind kind)
+        {
+            _decision = kind;
+            return true;
+        }
+    }
+
+    /// <summary>
+    ///     One part to set aside: its Zip entry, what role it plays, its root element's name, and why.
+    /// </summary>
+    /// <param name="EntryName">The part's Zip entry name, or <see langword="null"/> when the entry scan did not see it.</param>
     /// <param name="Role">The role a note names it by.</param>
     /// <param name="Root">The root element's name, kept by the empty replacement.</param>
+    /// <param name="Reason">Why it is set aside: nesting depth or size.</param>
     /// <remarks>Immutable and thread-safe.</remarks>
-    private sealed record DeepPart(Uri Uri, string Role, XmlQualifiedRoot Root);
+    private sealed record SetAsidePart(string? EntryName, string Role, XmlQualifiedRoot Root, SetAsideReason Reason);
 
     /// <summary>
     ///     One relationship to remove because its internal target is not a part of the package.
@@ -743,14 +1502,69 @@ internal static class OfficePackageGuard
     private sealed record DanglingRelationship(Uri? Source, string Id);
 
     /// <summary>
-    ///     What a survey found the rewrite must change.
+    ///     What the entry scan found.
     /// </summary>
-    /// <param name="MainPartTooDeep">Whether the main part nests beyond the limit, which refuses the package.</param>
-    /// <param name="DeepParts">The too-deep parts other than the main part.</param>
+    /// <param name="Finding">What, if anything, refuses the package.</param>
+    /// <param name="OversizedEntries">The normalized names of the XML parts that exceed the per-part cap.</param>
+    /// <param name="EntryNames">Every entry's name, keyed by its normalized form, so a part can be found in the Zip container.</param>
+    /// <remarks>Immutable once returned. Thread-safe.</remarks>
+    private sealed record EntryScan(
+        EntryScanFinding Finding, IReadOnlySet<string> OversizedEntries, IReadOnlyDictionary<string, string> EntryNames);
+
+    /// <summary>
+    ///     The refusals an entry scan can find.
+    /// </summary>
+    private enum EntryScanFinding
+    {
+        /// <summary>Nothing refuses the package.</summary>
+        None,
+
+        /// <summary>An XML entry declares a DTD.</summary>
+        Dtd,
+
+        /// <summary>The XML entries together exceed the package cap.</summary>
+        PackageOversized,
+
+        /// <summary>The content types entry or a relationship entry exceeds the per-part cap.</summary>
+        StructureOversized
+    }
+
+    /// <summary>
+    ///     The refusals a package survey can find.
+    /// </summary>
+    private enum SurveyRefusal
+    {
+        /// <summary>Nothing refuses the package.</summary>
+        None,
+
+        /// <summary>The main part nests beyond <see cref="MaxElementDepth"/>.</summary>
+        MainPartTooDeep,
+
+        /// <summary>The main part exceeds the per-part cap.</summary>
+        MainPartOversized,
+
+        /// <summary>A worksheet exceeds the per-part cap.</summary>
+        WorksheetOversized
+    }
+
+    /// <summary>
+    ///     What a survey found the rewrite must change, or the refusal it found.
+    /// </summary>
+    /// <param name="Refusal">The refusal the survey found, or <see cref="SurveyRefusal.None"/>.</param>
+    /// <param name="SetAsideParts">The too-deep or oversized parts to set aside.</param>
     /// <param name="DanglingRelationships">The relationships whose internal target is missing.</param>
     /// <remarks>Immutable apart from the lists, which only the survey fills. Thread-safe once returned.</remarks>
     private sealed record PackageSurvey(
-        bool MainPartTooDeep, IReadOnlyList<DeepPart> DeepParts, IReadOnlyList<DanglingRelationship> DanglingRelationships);
+        SurveyRefusal Refusal, IReadOnlyList<SetAsidePart> SetAsideParts, IReadOnlyList<DanglingRelationship> DanglingRelationships)
+    {
+        /// <summary>
+        ///     Creates the survey of a package that is refused.
+        /// </summary>
+        /// <param name="refusal">The refusal.</param>
+        /// <returns>A survey carrying only the refusal.</returns>
+        /// <remarks>Pure.</remarks>
+        public static PackageSurvey Refused(SurveyRefusal refusal) => new(refusal, [], []);
+    }
 }
 
 /// <summary>

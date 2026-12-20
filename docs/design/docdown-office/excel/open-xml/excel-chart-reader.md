@@ -28,7 +28,10 @@ than the typed chart classes, because every plot type spells its series the same
   model. It is a separate public member of the internal class so the parsing rules can be exercised against
   hand-written chart XML with no package around it. A null stream is rejected with
   `ArgumentNullException`, and malformed XML raises `XmlException`, which `BuildChart` converts into the
-  chart's recorded read-failure reason.
+  chart's recorded read-failure reason. The XML is read through an `XmlReader` that prohibits DTDs and has no
+  resolver (and ignores insignificant whitespace, as `XDocument.Load` does), so chart XML that declares a DTD
+  raises `XmlException` instead of having an entity expanded into a title or category. In a workbook,
+  `OfficePackageGuard` has already refused any DTD before this runs.
 - **`ExtendedChartReason`** (internal const) — the fixed read-failure reason recorded for a chart drawn
   with the extended chart grammar, named so the reader and its test cannot drift.
 - **`BuildChart`** (private) — parses one chart part into its cache, or returns the failure reason; a
@@ -48,7 +51,7 @@ adverse chart; any package-level fault propagates to the reader and Core.
 ### Dependencies
 
 - **DocumentFormat.OpenXml** (OTS) — the packaging and spreadsheet-drawing types.
-- **System.Xml** — the `XDocument` name-driven walk of the chart part.
+- **System.Xml** — the `XmlReader`, with DTDs prohibited, and the `XDocument` name-driven walk of the chart part.
 - **ExcelChartModel** and its cached-data records (`ExcelChartData`, `ExcelChartSeries`,
   `ExcelChartPoint`) — the model it populates, defined in this unit's own source file.
 

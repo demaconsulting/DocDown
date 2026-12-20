@@ -35,7 +35,7 @@ public class ExcelOpenXmlReaderTests
 
     /// <summary>
     ///     Proves a workbook carrying a DTD is refused with an <see cref="InvalidDataException"/> that says
-    ///     so, wrapping the parser's own error.
+    ///     so, decided by the package guard before any parser runs.
     /// </summary>
     [Fact]
     public void ExcelOpenXmlReader_Read_WorkbookWithDtd_ThrowsDtdRefusal()
@@ -46,12 +46,49 @@ public class ExcelOpenXmlReaderTests
         // Act: read it
         var exception = Assert.Throws<InvalidDataException>(() => ExcelOpenXmlReader.Read(stream));
 
-        // Assert: the explanation names the DTD and the safety reason, and the cause is kept
+        // Assert: the explanation names the DTD and the safety reason, and no parser error lies behind it
         Assert.StartsWith(
             "The workbook contains a DTD (a document type declaration). DocDown refuses DTDs for safety",
             exception.Message,
             StringComparison.Ordinal);
-        Assert.NotNull(exception.InnerException);
+        Assert.Null(exception.InnerException);
+    }
+
+    /// <summary>
+    ///     Proves a workbook whose chart part, which the reader parses itself rather than through the
+    ///     Open XML SDK, carries a DTD is refused before any parser runs.
+    /// </summary>
+    [Fact]
+    public void ExcelOpenXmlReader_Read_ChartWithDtd_ThrowsDtdRefusal()
+    {
+        // Arrange: a workbook whose chart part declares a DTD
+        using var stream = new MemoryStream(XlsxFixtures.ChartWorkbookWithDtd());
+
+        // Act: read it
+        var exception = Assert.Throws<InvalidDataException>(() => ExcelOpenXmlReader.Read(stream));
+
+        // Assert: the explanation is the DTD refusal for a workbook
+        Assert.Equal(OfficePackageGuard.DtdRefusalMessage("workbook"), exception.Message);
+    }
+
+    /// <summary>
+    ///     Proves a workbook whose worksheet decompresses to more than the guard's 256 MiB per-part cap is
+    ///     refused with an <see cref="InvalidDataException"/> before the SDK materializes the sheet.
+    /// </summary>
+    [Fact]
+    public void ExcelOpenXmlReader_Read_OversizedWorksheet_ThrowsInvalidDataException()
+    {
+        // Arrange: a small workbook whose first worksheet holds more than 256 MiB of cells
+        using var stream = new MemoryStream(XlsxFixtures.OversizedSheetWorkbook());
+
+        // Act: read it
+        var exception = Assert.Throws<InvalidDataException>(() => ExcelOpenXmlReader.Read(stream));
+
+        // Assert: the explanation names the worksheet and the cap
+        Assert.StartsWith(
+            "A worksheet of the workbook decompresses to more than 256 MiB of XML",
+            exception.Message,
+            StringComparison.Ordinal);
     }
 
     /// <summary>

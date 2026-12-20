@@ -132,6 +132,69 @@ public static class VsdxFixtures
         + "</Shapes></PageContents>");
 
     /// <summary>
+    ///     Builds the wash-system drawing with its page declaring a DTD whose entity is a shape's text.
+    /// </summary>
+    /// <returns>The drawing bytes.</returns>
+    /// <remarks>
+    ///     Without the refusal, LINQ to XML would expand the entity into the shape text. It expands to
+    ///     <see cref="OfficePackageEditor.EntityExpansionText"/>, which must appear in no output.
+    /// </remarks>
+    public static byte[] PageWithDtd() => OfficePackageEditor.ReplaceFirstPart(
+        WashSystem(),
+        "application/vnd.ms-visio.page+xml",
+        OfficePackageEditor.WithDtd(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+            + "<PageContents xmlns=\"http://schemas.microsoft.com/office/visio/2012/main\"><Shapes>"
+            + $"<Shape ID=\"1\" Type=\"Shape\"><Text>{OfficePackageEditor.EntityReference}</Text></Shape>"
+            + "</Shapes></PageContents>"));
+
+    /// <summary>
+    ///     Builds the wash-system drawing with core properties whose part declares a DTD whose entity is the title.
+    /// </summary>
+    /// <returns>The drawing bytes.</returns>
+    /// <remarks>
+    ///     The package reader parses the core properties itself, so this proves a DTD there is refused
+    ///     with DocDown's explanation rather than the package reader's own advice.
+    /// </remarks>
+    public static byte[] CorePropertiesWithDtd() => OfficePackageEditor.ReplaceFirstPart(
+        WithCoreProperties(WashSystem()),
+        "application/vnd.openxmlformats-package.core-properties+xml",
+        OfficePackageEditor.WithDtd(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+            + "<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" "
+            + "xmlns:dc=\"http://purl.org/dc/elements/1.1/\">"
+            + $"<dc:title>{OfficePackageEditor.EntityReference}</dc:title></cp:coreProperties>"));
+
+    /// <summary>
+    ///     Builds the wash-system drawing with its package relationships entry declaring a DTD.
+    /// </summary>
+    /// <returns>The drawing bytes.</returns>
+    /// <remarks>
+    ///     A relationship entry is not a part: the package reader parses it on opening, before any
+    ///     reader code runs, so only an inspection of the raw Zip container can refuse it first.
+    /// </remarks>
+    public static byte[] RelationshipsWithDtd() =>
+        OfficePackageEditor.TransformEntry(WashSystem(), "_rels/.rels", OfficePackageEditor.WithDtd);
+
+    /// <summary>
+    ///     Adds core properties, with an invented title, to a drawing that has none.
+    /// </summary>
+    /// <param name="drawing">The drawing bytes; not modified.</param>
+    /// <returns>The bytes of the copy with a core properties part.</returns>
+    private static byte[] WithCoreProperties(byte[] drawing)
+    {
+        using var stream = new MemoryStream();
+        stream.Write(drawing);
+        stream.Position = 0;
+        using (var package = System.IO.Packaging.Package.Open(stream, FileMode.Open, FileAccess.ReadWrite))
+        {
+            package.PackageProperties.Title = "Wash System";
+        }
+
+        return stream.ToArray();
+    }
+
+    /// <summary>
     ///     Builds a one-page drawing whose connectors write their <c>EndX</c> <c>&lt;Connect&gt;</c>
     ///     record before their <c>BeginX</c> record, reproducing the End-before-Begin document
     ///     ordering a real drawing can carry.

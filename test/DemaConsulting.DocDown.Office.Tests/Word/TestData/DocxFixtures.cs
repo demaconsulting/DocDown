@@ -1356,6 +1356,43 @@ public static partial class DocxFixtures
         + "</w:body></w:document>");
 
     /// <summary>
+    ///     Builds an ordinary document with a web settings part that declares a DTD whose entity the part uses.
+    /// </summary>
+    /// <returns>The document bytes.</returns>
+    /// <remarks>
+    ///     No reader ever loads the web settings part, so only a guard that inspects every XML entry of
+    ///     the package can see this DTD. Its entity expands to
+    ///     <see cref="OfficePackageEditor.EntityExpansionText"/>, which must appear in no output.
+    ///     Invented content only.
+    /// </remarks>
+    public static byte[] DocumentWithDtdInWebSettings() => OfficePackageEditor.AddPart(
+        CleanDocument(),
+        DocumentContentType,
+        "/word/webSettings.xml",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.webSettings+xml",
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/webSettings",
+        OfficePackageEditor.WithDtd(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+            + $"<w:webSettings xmlns:w=\"{WordprocessingNamespace}\"><w:encoding w:val=\"{OfficePackageEditor.EntityReference}\"/>"
+            + "</w:webSettings>"));
+
+    /// <summary>
+    ///     Builds a document whose header both nests past the guard's limit and declares a DTD whose entity it uses.
+    /// </summary>
+    /// <returns>The document bytes.</returns>
+    /// <remarks>
+    ///     A too-deep header alone is set aside with a note; with a DTD, the document must be refused
+    ///     instead, because DocDown refuses every DTD wherever it is. Invented content only.
+    /// </remarks>
+    public static byte[] DocumentWithDtdInDeeplyNestedHeader() => OfficePackageEditor.ReplaceFirstPart(
+        DocumentWithHeaderDepth(2),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml",
+        OfficePackageEditor.WithDtd(
+            $"<w:hdr xmlns:w=\"{WordprocessingNamespace}\"><w:p><w:r><w:t>{OfficePackageEditor.EntityReference}</w:t></w:r></w:p>"
+            + OfficePackageEditor.Nested(300)
+            + "</w:hdr>"));
+
+    /// <summary>
     ///     Builds an ordinary document whose main part declares an external hyperlink relationship.
     /// </summary>
     /// <returns>The document bytes.</returns>

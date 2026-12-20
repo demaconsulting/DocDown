@@ -670,7 +670,7 @@ public class WordOpenXmlReaderTests
 
     /// <summary>
     ///     Proves a document carrying a DTD is refused with an <see cref="InvalidDataException"/> that says
-    ///     so, wrapping the parser's own error.
+    ///     so, decided by the package guard before any parser runs.
     /// </summary>
     [Fact]
     public void WordOpenXmlReader_Read_DocumentWithDtd_ThrowsDtdRefusal()
@@ -681,12 +681,29 @@ public class WordOpenXmlReaderTests
         // Act: read it
         var exception = Assert.Throws<InvalidDataException>(() => new WordOpenXmlReader().Read(stream));
 
-        // Assert: the explanation names the DTD and the safety reason, and the cause is kept
+        // Assert: the explanation names the DTD and the safety reason, and no parser error lies behind it
         Assert.StartsWith(
             "The document contains a DTD (a document type declaration). DocDown refuses DTDs for safety",
             exception.Message,
             StringComparison.Ordinal);
-        Assert.NotNull(exception.InnerException);
+        Assert.Null(exception.InnerException);
+    }
+
+    /// <summary>
+    ///     Proves a document whose web settings part, which the reader never loads, carries a DTD is
+    ///     refused before any parser runs.
+    /// </summary>
+    [Fact]
+    public void WordOpenXmlReader_Read_WebSettingsWithDtd_ThrowsDtdRefusal()
+    {
+        // Arrange: a document whose web settings part declares a DTD
+        using var stream = new MemoryStream(DocxFixtures.DocumentWithDtdInWebSettings());
+
+        // Act: read it
+        var exception = Assert.Throws<InvalidDataException>(() => new WordOpenXmlReader().Read(stream));
+
+        // Assert: the explanation is the DTD refusal for a document
+        Assert.Equal(OfficePackageGuard.DtdRefusalMessage("document"), exception.Message);
     }
 
     /// <summary>

@@ -33,11 +33,14 @@ Named directly by `OfficePackageGuard`:
   part through a measuring `XmlReader` without building a tree
 - `Package.GetRelationshipsByType` and `PackUriHelper.ResolvePartUri` / `ComparePartUri` to identify the
   package's main part
-- `Package.Open(Stream, FileMode.Open, FileAccess.ReadWrite)` on a copy of the package, and
-  `PackagePart.GetStream(FileMode.Create, FileAccess.Write)`, to replace a part nested too deeply with an empty
-  root element before the SDK sees it
-- `PackagePart.GetRelationships`, `Package.PartExists`, and `DeleteRelationship` on the copy, to remove a
-  relationship that names a part the package does not contain before the SDK sees it
+- `PackagePart.GetRelationships`, `Package.PartExists`, and, on a copy opened with
+  `Package.Open(Stream, FileMode.Open, FileAccess.ReadWrite)`, `DeleteRelationship`, to remove a relationship that
+  names a part the package does not contain before the SDK sees it
+
+The guard does not use `System.IO.Packaging` to empty a part it sets aside: the package's update mode loads a whole
+entry into memory before replacing it, which an oversized part must never cost, so that copy is written entry by
+entry with the runtime's own `System.IO.Compression`, which the guard also uses to read every raw Zip entry when it
+looks for a DTD and counts decompressed sizes.
 
 Reached transitively through the SDK for the other three formats:
 

@@ -70,6 +70,8 @@ instead (example: [[#no-pages]]). Convert the document to PDF to render
 its pages. Embedded charts are not read; a note says how many there are.
 --page-range does not apply to Word documents, which have no fixed pages.
 A document whose body nests its XML more than 256 levels deep is not
-read; a header, footer, footnotes, or comments part nested that deep is
-skipped, and a note says so. An item that links to a part missing from the
-file is skipped with a note.
+read; any other part nested that deep (a header, footer, footnotes,
+endnotes, comments, styles, or numbering part, or any other part) is
+skipped, and a note says so. The same holds for a part larger than 256 MiB
+of XML. An item that links to a part missing from the file is skipped
+with a note.
