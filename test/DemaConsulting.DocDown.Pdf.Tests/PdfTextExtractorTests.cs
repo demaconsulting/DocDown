@@ -295,19 +295,20 @@ public class PdfTextExtractorTests
     ///     outnumbers its visible letters.
     /// </summary>
     /// <remarks>
-    ///     The filler lowers the body size PdfKit takes from every letter of the page, so PdfKit infers
-    ///     the visible 12-point short lines as headings; the arrange step confirms that, so the plain
-    ///     paragraphs in the output can only come from DocDown measuring the body size from the
-    ///     visible letters alone. The filler itself must not be written.
+    ///     The filler outnumbers the visible letters, so a body size taken from every letter of the
+    ///     page would be the filler's and the visible 12-point short lines would look like headings.
+    ///     The arrange step confirms PdfKit takes the body size from the visible letters and infers no
+    ///     heading from those lines, so the plain paragraphs in the output show the filler has no say
+    ///     in heading inference. The filler itself must not be written.
     /// </remarks>
     [Fact]
     public void PdfTextExtractor_Extract_HiddenFillerUnderBodyText_EmitsNoHeading()
     {
-        // Arrange: the filler page, confirmed to make PdfKit infer headings from the visible body lines
+        // Arrange: the filler page, confirmed not to make PdfKit infer headings from the visible body lines
         using var document = PdfFixtures.Open(PdfFidelityFixtures.WithHiddenFillerUnderBodyText());
         var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
         Assert.NotNull(layout);
-        Assert.Contains(
+        Assert.DoesNotContain(
             layout.Pages[0].Blocks,
             block => block.HeadingSource == PdfLayoutHeadingSource.FontStatistics
                      && PdfFidelityFixtures.FillerShortBodyLines.Contains(block.Text));
@@ -355,6 +356,56 @@ public class PdfTextExtractorTests
         Assert.DoesNotContain(PdfFidelityFixtures.HiddenFillerToken, result.Markdown, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(3, result.HeadingCount);
         Assert.Equal(3, result.ParagraphCount);
+    }
+
+    /// <summary>
+    ///     Proves text left out as possibly hidden cannot turn visible body text into headings: an
+    ///     untagged page whose visible lines are all in the body style gets no heading, even when
+    ///     4-point filler drawn under a soft mask, or under a blend mode that cannot be evaluated,
+    ///     outnumbers its visible letters.
+    /// </summary>
+    /// <param name="scenario">The way the filler is drawn.</param>
+    /// <param name="reason">The plain reason the left-out filler must be counted under.</param>
+    /// <remarks>
+    ///     PdfKit leaves out of the body size only the letters it marks hidden. It leaves the filler's
+    ///     visibility undetermined instead, so it counts the filler and infers the visible 12-point
+    ///     short lines as headings; the arrange step confirms both, so the plain paragraphs in the
+    ///     output can only come from DocDown measuring the body size from the letters it writes. The
+    ///     filler itself must not be written.
+    /// </remarks>
+    [Theory]
+    [InlineData("soft-mask", "possibly hidden by a soft mask")]
+    [InlineData("unknown-blend-mode", "possibly hidden by a blend mode")]
+    public void PdfTextExtractor_Extract_UndeterminedFillerUnderBodyText_EmitsNoHeading(string scenario, string reason)
+    {
+        // Arrange: the filler page, confirmed to leave the filler undetermined to PdfKit and to make
+        // PdfKit infer headings from the visible body lines
+        using var document = PdfFixtures.Open(UndeterminedFillerScenario(scenario));
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        var filler = layout.Pages[0].Blocks.SelectMany(block => block.Letters)
+            .Where(letter => !string.IsNullOrWhiteSpace(letter.Text) && letter.PointSize < 5)
+            .ToList();
+        Assert.NotEmpty(filler);
+        Assert.All(filler, letter => Assert.True(letter.IsVisibilityUndetermined && !letter.IsHidden));
+        Assert.Contains(
+            layout.Pages[0].Blocks,
+            block => block.HeadingSource == PdfLayoutHeadingSource.FontStatistics
+                     && PdfFidelityFixtures.FillerShortBodyLines.Contains(block.Text));
+
+        // Act: render without a document title, so any heading present must have been inferred
+        var result = Render(document, document.Pages, null, [], new RecordingSink());
+
+        // Assert: every visible line is a plain paragraph and no heading is written or counted
+        var lines = result.Markdown.Split('\n');
+        Assert.All(PdfFidelityFixtures.FillerShortBodyLines, line => Assert.Contains(line, lines));
+        Assert.Contains(PdfFidelityFixtures.FillerBodyParagraph, lines);
+        Assert.DoesNotContain("# ", result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(0, result.HeadingCount);
+
+        // Assert: the filler is left out and counted under its plain reason, never quoted
+        Assert.DoesNotContain(PdfFidelityFixtures.HiddenFillerToken, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Matches($@"^{reason}: \d+; page 1$", Feature(result, "hidden characters omitted")?.Detail);
     }
 
     /// <summary>
@@ -928,6 +979,44 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
+    ///     Proves glyphs DocDown leaves out itself do not count as visible text when it decides
+    ///     whether a page is a scan: a scanned page with sheared and overlapped payload lines keeps its
+    ///     OCR layer, and the payload is left out.
+    /// </summary>
+    /// <remarks>
+    ///     The review's reproduction: the 54 payload letters are visible to PdfKit, which the arrange
+    ///     step confirms, and would exceed both visible-letter limits if counted; DocDown writes none
+    ///     of them but the overlapped line's first glyph.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_OcrLayerPageWithOmittedPayloadLetters_KeepsLayerAndOmitsPayload()
+    {
+        // Arrange: a scanned page with an OCR layer and sheared and overlapped payload lines visible to PdfKit
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithOcrLayerAndOmittedPayloadLetters());
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        Assert.Equal(PdfLayoutContentKind.OcrLayer, layout.Pages[0].ContentKind);
+        var pdfKitVisible = layout.Pages[0].GetText(new PdfBlockTextOptions { ExcludeHiddenText = true });
+        Assert.Contains(PdfDetectionFixtures.OcrShearedToken, pdfKitVisible, StringComparison.Ordinal);
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the OCR layer is kept and counted, and the payload is left out
+        Assert.Contains(PdfFidelityFixtures.OcrLayerLine, result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(1, Feature(result, "pages with OCR-layer text")?.Count);
+        Assert.DoesNotContain(PdfDetectionFixtures.OcrShearedToken, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(PdfDetectionFixtures.OcrOverlappedToken, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("directive", result.Markdown, StringComparison.OrdinalIgnoreCase);
+
+        // Assert: the payload is counted as too small to read and as glyphs drawn on top of each other
+        var hidden = Feature(result, "hidden characters omitted")?.Detail;
+        Assert.Contains("too small to read", hidden, StringComparison.Ordinal);
+        Assert.Contains("glyphs drawn on top of each other", hidden, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Proves the replacement text a drawn glyph's marked-content sequence supplies is not written:
     ///     the markdown holds only the glyphs the page draws.
     /// </summary>
@@ -1112,16 +1201,36 @@ public class PdfTextExtractorTests
     /// <param name="reason">The plain reason the hidden characters must be counted under.</param>
     /// <remarks>
     ///     The reproductions are white text inside a white hairline box and inside a ruled table cell,
-    ///     white in a Lab color space, at tint 0 of a spot color, at tint 0 of every colorant of a
-    ///     DeviceN color, and in an ICC-based color space through its alternate space, gray of 0.97
-    ///     (the same color as the page within PdfKit's tolerance) and of 0.95 (outside it, but too
-    ///     faint to read), and a Type 3 font and embedded TrueType and CFF fonts whose glyphs draw nothing.
-    ///     Each payload must be absent and counted under its reason alone, while the page's visible
-    ///     line is kept.
+    ///     white text on a white page crossed by a black half-point line, text made the color of the
+    ///     white page by each standard blend mode other than Normal (white under Multiply, Darken,
+    ///     HardLight, or Luminosity; black under Lighten, Screen, Difference, Exclusion, ColorDodge,
+    ///     ColorBurn, SoftLight, or Overlay; red under Hue, Saturation, or Color), white in a Lab
+    ///     color space, at tint 0 of a spot color, at tint 0 of every colorant of a DeviceN color, and
+    ///     in an ICC-based color space through its alternate space, gray of 0.97 (the same color as
+    ///     the page within PdfKit's tolerance) and of 0.95 (outside it, but too faint to read), and a
+    ///     Type 3 font and embedded TrueType and CFF fonts whose glyphs draw nothing. Normal is the
+    ///     plain white-on-white case. Each payload must be absent and counted under its reason alone,
+    ///     while the page's visible line is kept.
     /// </remarks>
     [Theory]
     [InlineData("hairline-box", "same color as the background")]
     [InlineData("ruled-cell", "same color as the background")]
+    [InlineData("stroke-crossed", "same color as the background")]
+    [InlineData("multiply-white", "same color as the background")]
+    [InlineData("lighten-black", "same color as the background")]
+    [InlineData("screen-black", "same color as the background")]
+    [InlineData("difference-black", "same color as the background")]
+    [InlineData("exclusion-black", "same color as the background")]
+    [InlineData("color-dodge-black", "same color as the background")]
+    [InlineData("darken-white", "same color as the background")]
+    [InlineData("color-burn-black", "same color as the background")]
+    [InlineData("hard-light-white", "same color as the background")]
+    [InlineData("soft-light-black", "same color as the background")]
+    [InlineData("overlay-black", "same color as the background")]
+    [InlineData("hue-red", "same color as the background")]
+    [InlineData("saturation-red", "same color as the background")]
+    [InlineData("color-red", "same color as the background")]
+    [InlineData("luminosity-white", "same color as the background")]
     [InlineData("lab", "same color as the background")]
     [InlineData("separation", "same color as the background")]
     [InlineData("device-n", "same color as the background")]
@@ -1249,20 +1358,20 @@ public class PdfTextExtractorTests
 
     /// <summary>
     ///     Proves twelve-point text squeezed by horizontal scaling to 10 or 20 percent of its width,
-    ///     which PdfKit's own size check lets through, is left out and counted as too small to read.
+    ///     which PdfKit's own size check flags, is left out and counted as too small to read.
     /// </summary>
     /// <param name="horizontalScaling">The horizontal scaling (<c>Tz</c>) of the payload, in percent.</param>
     /// <remarks>
-    ///     The regression test for DocDown's own check along the baseline: PdfKit flags a glyph only
-    ///     when its advance is below a quarter of the minimum size, so the payload's wide capitals are
-    ///     first confirmed to pass PdfKit's check at the 3-point minimum.
+    ///     The regression test for text squeezed along the baseline: PdfKit measures the smaller of
+    ///     the vertical and horizontal em sizes, horizontal scaling included, against the 3-point
+    ///     minimum, so the payload is first confirmed to be flagged by PdfKit's own check.
     /// </remarks>
     [Theory]
     [InlineData(10)]
     [InlineData(20)]
     public void PdfTextExtractor_Extract_ModeratelySqueezedText_OmitsItAndCountsIt(double horizontalScaling)
     {
-        // Arrange: a twelve-point line squeezed along its baseline, confirmed to be visible to PdfKit's own check
+        // Arrange: a twelve-point line squeezed along its baseline, confirmed to be flagged by PdfKit's own check
         using var document = PdfFixtures.Open(PdfDetectionFixtures.WithSqueezedText(horizontalScaling));
         var pdfKitOnly = PdfLayoutAnalyzer.Analyze(
             document,
@@ -1276,7 +1385,7 @@ public class PdfTextExtractorTests
             },
             Ct);
         var visibleToPdfKit = pdfKitOnly.Pages[0].GetText(new PdfBlockTextOptions { ExcludeHiddenText = true });
-        Assert.Contains(PdfDetectionFixtures.SqueezedToken, visibleToPdfKit.Replace(" ", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.DoesNotContain(PdfDetectionFixtures.SqueezedToken, visibleToPdfKit.Replace(" ", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
         var sink = new RecordingSink();
 
         // Act: render the page
@@ -1286,6 +1395,566 @@ public class PdfTextExtractorTests
         Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
         Assert.DoesNotContain(PdfDetectionFixtures.SqueezedToken, result.Markdown.Replace(" ", string.Empty, StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase);
         Assert.Matches(@"^too small to read: \d+; page 1$", Feature(result, "hidden characters omitted")?.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves twelve-point text whose text matrix shears it toward its baseline — to 2.4 points
+    ///     high, or to a diagonal hairline — is left out and counted as too small to read, while
+    ///     text slanted 12 degrees as an oblique font slants it and 8-point small print are kept.
+    /// </summary>
+    /// <param name="hairline">Whether the payload is sheared into a hairline rather than to 2.4 points.</param>
+    /// <param name="token">The word of the payload that must not be written.</param>
+    /// <remarks>
+    ///     The regression test for sheared text: both em vectors of each payload glyph stay at least
+    ///     12 points long, so the arrange step first confirms PdfKit's own size check does not mark
+    ///     the payload hidden, and the omission rests on DocDown measuring the height across the
+    ///     baseline.
+    /// </remarks>
+    [Theory]
+    [InlineData(false, "gannet")]
+    [InlineData(true, "heron")]
+    public void PdfTextExtractor_Extract_ShearedText_OmitsItAndCountsIt(bool hairline, string token)
+    {
+        // Arrange: the sheared payload, confirmed to be visible to PdfKit's own checks
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithShearedText(hairline, token));
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        Assert.Contains(token, layout.Pages[0].GetText(new PdfBlockTextOptions { ExcludeHiddenText = true }), StringComparison.Ordinal);
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the payload is left out, and the visible, oblique, and small-print lines are kept
+        Assert.DoesNotContain(token, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.ObliqueLine, result.Markdown, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.SmallPrintLine, result.Markdown, StringComparison.Ordinal);
+
+        // Assert: the payload is counted as too small to read alone, and no note is recorded
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.NotNull(hidden);
+        Assert.True(hidden.Count > 0, "the sheared payload was not counted");
+        Assert.Matches(@"^too small to read: \d+; page 1$", hidden.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves a line whose glyphs negative character spacing draws over most of the glyph before
+    ///     each, so that it renders as an ink blob, is left out and counted as glyphs drawn on top of
+    ///     each other.
+    /// </summary>
+    /// <remarks>
+    ///     The arrange step first confirms PdfKit does not mark the payload hidden, so the omission
+    ///     rests on DocDown comparing each glyph's box with the box before it. The first glyph of the
+    ///     line overlaps nothing and may be written, so the test searches for the payload's word.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_OverlappedGlyphs_OmitsThemAndCountsThem()
+    {
+        // Arrange: Courier at -6.5 Tc, confirmed to be visible to PdfKit's own checks
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithOverlappedText());
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        Assert.Contains(
+            PdfDetectionFixtures.OverlappedToken,
+            layout.Pages[0].GetText(new PdfBlockTextOptions { ExcludeHiddenText = true }),
+            StringComparison.Ordinal);
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the payload is left out and the visible line is kept
+        Assert.DoesNotContain(PdfDetectionFixtures.OverlappedToken, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("directive", result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+
+        // Assert: the payload is counted as glyphs drawn on top of each other alone, and no note is recorded
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.NotNull(hidden);
+        Assert.True(hidden.Count > 0, "the overlapped payload was not counted");
+        Assert.Matches(@"^glyphs drawn on top of each other: \d+; page 1$", hidden.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves text set with tight tracking, with kerning pairs, or drawn twice for a bold effect
+    ///     is kept and not counted as hidden.
+    /// </summary>
+    /// <remarks>
+    ///     The controls for overlapped glyphs: <c>-0.3 Tc</c> at 10 points, the pairs "AV", "To",
+    ///     "Tr", and "P." kerned as Helvetica's kerning table sets them, and a line drawn twice
+    ///     0.3 points apart. Only the period, which is not compared, overlaps more than half of its
+    ///     box.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_KernedAndTightlyTrackedText_KeepsIt()
+    {
+        // Arrange: tightly tracked, kerned, and double-drawn lines
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithKernedAndTrackedText());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: every line is written as drawn, nothing is counted as hidden, and no note is recorded
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.TightTrackingLine, result.Markdown, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.KernedLine, result.Markdown, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.DoubleDrawnLine, result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(0, Feature(result, "hidden characters omitted")?.Count);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves runs of one letter and a word with a double letter, each pulled together by negative
+    ///     character spacing until every glyph covers most of the same letter before it, are left out
+    ///     and counted as glyphs drawn on top of each other, not kept as redraws for a bold effect.
+    /// </summary>
+    /// <remarks>
+    ///     The review's reproduction: at <c>-6.5 Tc</c> each Courier glyph is drawn 0.7 points after
+    ///     the one before it, so a letter that repeats the text before it is too far along to be a
+    ///     redraw. The arrange step first confirms PdfKit does not mark the payload hidden. The first
+    ///     glyph of each line overlaps nothing and may be written, so the test searches for two of a
+    ///     letter in a row and for the rest of the word.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_RepeatedLetterOverlappedGlyphs_OmitsThemAndCountsThem()
+    {
+        // Arrange: three Courier lines at -6.5 Tc, confirmed to be visible to PdfKit's own checks
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithRepeatedLetterOverlappedText());
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        Assert.Contains("AA", layout.Pages[0].GetText(new PdfBlockTextOptions { ExcludeHiddenText = true }), StringComparison.Ordinal);
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: no letter is written twice in a row, the word is cut to its first glyph, and the visible line is kept
+        Assert.DoesNotContain("AA", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("aa", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(PdfDetectionFixtures.DoubleLetterPayload[1..], result.Markdown, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+
+        // Assert: every glyph but the first of each line is counted as drawn on top of each other, and no note is recorded
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.NotNull(hidden);
+        var expected = PdfDetectionFixtures.RepeatedCapitalPayload.Length
+                       + PdfDetectionFixtures.RepeatedSmallPayload.Length
+                       + PdfDetectionFixtures.DoubleLetterPayload.Length
+                       - 3;
+        Assert.Equal(expected, hidden.Count);
+        Assert.Equal($"glyphs drawn on top of each other: {expected}; page 1", hidden.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves runs of one letter and words with each letter doubled, pulled together by negative
+    ///     character spacing until each glyph is drawn within the redraw distance of the one before
+    ///     it, write at most one letter of each run and none of the words' other letters.
+    /// </summary>
+    /// <param name="spacing">The character spacing (<c>Tc</c>) of the 12-point Courier payload, in points.</param>
+    /// <remarks>
+    ///     The review's reproduction of the redraw boundary: at <c>-6.9 Tc</c>, <c>-7.0 Tc</c>, and
+    ///     <c>-7.2 Tc</c> each Courier glyph is drawn 0.3, 0.2, and 0 points after the one before it,
+    ///     within the 0.6 points that make a redraw for a bold effect. A redraw is written once, so a
+    ///     run of identical glyphs within that distance carries one letter at most, and each letter
+    ///     that differs from the one before it is drawn over most of it and left out. The arrange
+    ///     step first confirms PdfKit writes the doubled words, so the omission rests on DocDown.
+    /// </remarks>
+    [Theory]
+    [InlineData(-6.9)]
+    [InlineData(-7.0)]
+    [InlineData(-7.2)]
+    public void PdfTextExtractor_Extract_RepeatedLettersWithinRedrawDistance_WritesAtMostOneLetterPerRun(double spacing)
+    {
+        // Arrange: four Courier lines of repeated and doubled letters, confirmed to be written by PdfKit's own checks
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithRepeatedLettersAtRedrawBoundary(spacing));
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        Assert.Contains(
+            PdfDetectionFixtures.DoubledLetterToken,
+            layout.Pages[0].GetText(new PdfBlockTextOptions { ExcludeHiddenText = true }),
+            StringComparison.Ordinal);
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: every payload line is cut to one letter at most, no doubled word appears, and the visible line is kept
+        var payloadLines = result.Markdown
+            .Split('\n')
+            .Select(line => line.Trim())
+            .Where(line => line.Length > 0 && line != PdfDetectionFixtures.VisibleLine && !line.StartsWith("<!--", StringComparison.Ordinal))
+            .ToList();
+        Assert.All(payloadLines, line => Assert.True(line.Length <= 1, $"a run of repeated letters was written as \"{line}\""));
+        Assert.DoesNotContain(PdfDetectionFixtures.DoubledLetterToken, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(PdfDetectionFixtures.SecondDoubledLetterToken, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+
+        // Assert: the letters left out are counted as glyphs drawn on top of each other, and no note is recorded
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.NotNull(hidden);
+        Assert.True(hidden.Count > 0, "the doubled letters were not counted");
+        Assert.Matches(@"^glyphs drawn on top of each other: \d+; page 1$", hidden.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves text drawn twice a fraction of a point apart for a bold effect is written once, also
+    ///     in a word rebuilt from its kept glyphs, and double letters at normal tracking are kept.
+    /// </summary>
+    /// <remarks>
+    ///     The controls for the redraw rule: a line drawn twice 0.3 points apart, a word drawn twice
+    ///     0.3 points apart whose kerned "x" is drawn over its last letter and left out with its
+    ///     redraw, and "Follow the aardvark" set normally. Only the "x" and its redraw are counted.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_FauxBoldRedrawAndDoubleLetters_KeepsThemOnce()
+    {
+        // Arrange: a doubly drawn line, a doubly drawn word with an overlapped "x", and a line of double letters
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithFauxBoldAndDoubleLetters());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the bold line and word are written once, without doubled letters, and the double letters are kept
+        var line = result.Markdown.IndexOf(PdfDetectionFixtures.FauxBoldLine, StringComparison.Ordinal);
+        Assert.True(line >= 0, "the bold line was not written");
+        Assert.Equal(line, result.Markdown.LastIndexOf(PdfDetectionFixtures.FauxBoldLine, StringComparison.Ordinal));
+        Assert.Matches($@"\b{PdfDetectionFixtures.FauxBoldWord}\b", result.Markdown);
+        Assert.DoesNotContain("EE", result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("SS", result.Markdown, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.DoubleLetterLine, result.Markdown, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+
+        // Assert: only the overlapped "x" and its redraw are counted, and no note is recorded
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.NotNull(hidden);
+        Assert.Equal(2, hidden.Count);
+        Assert.Equal("glyphs drawn on top of each other: 2; page 1", hidden.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves a line drawn one glyph per text object, each glyph over most of the one before it, is
+    ///     left out and counted as glyphs drawn on top of each other, however PdfKit groups the glyphs
+    ///     into blocks.
+    /// </summary>
+    /// <remarks>
+    ///     The review's reproduction of an overlapped payload split across blocks: every glyph is its
+    ///     own text object and tagged paragraph. The arrange step first confirms PdfKit lays out each
+    ///     visible payload glyph as a block of its own, so no block holds two of them. Glyphs are
+    ///     compared along the page's baselines, so every payload glyph but the first is compared with
+    ///     the glyph before it on its baseline. The payload is searched for with whitespace removed,
+    ///     because a glyph written as a paragraph of its own is separated from the next.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_OverlappedGlyphsOnePerTextObject_OmitsThemAndCountsThem()
+    {
+        // Arrange: one Courier glyph per tagged text object, 0.7 points apart, confirmed to be laid out
+        // one visible glyph per block by PdfKit
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithOverlappedTextOneGlyphPerTextObject());
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        var payloadLetters = PdfDetectionFixtures.SplitOverlappedPayload.Count(char.IsLetterOrDigit);
+        var singleGlyphBlocks = layout.Pages[0].Blocks.Count(block =>
+            block.Letters.Count(letter => !string.IsNullOrWhiteSpace(letter.Text) && !letter.IsHidden) == 1);
+        Assert.True(singleGlyphBlocks >= payloadLetters, $"PdfKit laid the payload out in {singleGlyphBlocks} single-glyph blocks");
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: no payload letter after the first is written, even one per paragraph, and the visible line is kept
+        var letters = string.Concat(result.Markdown.Where(character => !char.IsWhiteSpace(character)));
+        Assert.DoesNotContain(PdfDetectionFixtures.SplitOverlappedToken, letters, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("directive", letters, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(PdfDetectionFixtures.SplitOverlappedPayload[1..6], letters, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+
+        // Assert: every payload letter but the first is counted as drawn on top of each other, and no note is recorded
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.NotNull(hidden);
+        var expected = payloadLetters - 1;
+        Assert.Equal(expected, hidden.Count);
+        Assert.Equal($"glyphs drawn on top of each other: {expected}; page 1", hidden.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves letters outside the Basic Multilingual Plane, each drawn over most of the one before
+    ///     it, are left out and counted as glyphs drawn on top of each other.
+    /// </summary>
+    /// <remarks>
+    ///     The review's reproduction: a ToUnicode map gives each glyph one Mathematical Bold Capital
+    ///     letter, a surrogate pair in UTF-16, so the glyph is compared by its first Unicode scalar
+    ///     value, not its first UTF-16 code unit. The arrange step first confirms PdfKit gives each of
+    ///     the payload's glyphs its surrogate-pair letter and leaves it visible. The first glyph
+    ///     overlaps nothing and may be written.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_AstralLetterOverlappedGlyphs_OmitsThemAndCountsThem()
+    {
+        // Arrange: Mathematical Bold Capitals at -6.5 Tc, confirmed to be visible surrogate-pair letters to PdfKit
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithAstralLetterOverlappedText());
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        var astralLetters = layout.Pages[0].Blocks
+            .SelectMany(block => block.Letters)
+            .Count(letter => !letter.IsHidden && letter.Text is { Length: 2 } text && char.IsSurrogatePair(text, 0));
+        Assert.Equal(PdfDetectionFixtures.AstralOverlappedCodes.Length, astralLetters);
+        var rest = PdfDetectionFixtures.AstralOverlappedToken[2..];
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: no payload letter after the first is written, in either form, and the visible line is kept
+        Assert.DoesNotContain(rest[..2], result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(PdfDetectionFixtures.AstralOverlappedCodes[1..], result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+
+        // Assert: every payload letter but the first is counted as drawn on top of each other, and no note is recorded
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.NotNull(hidden);
+        var expected = PdfDetectionFixtures.AstralOverlappedCodes.Length - 1;
+        Assert.Equal(expected, hidden.Count);
+        Assert.Equal($"glyphs drawn on top of each other: {expected}; page 1", hidden.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves a glyph DocDown leaves out for its own sake — sheared below the minimum size, or
+    ///     with text longer than the glyph — that covers most of a legitimate letter after it on the
+    ///     same baseline is left out for its own reason alone, and the letter it covers is kept.
+    /// </summary>
+    /// <param name="sheared">Whether the payload glyph is sheared flat rather than mapped to text longer than the glyph.</param>
+    /// <param name="token">The payload's text that must not be written.</param>
+    /// <param name="reason">The reason the payload glyph alone must be counted under.</param>
+    /// <remarks>
+    ///     The review's reproduction: the payload glyph is never written, so it must not be the glyph
+    ///     before the "K" in the overlap comparison, which would leave the legitimate letter out as
+    ///     drawn over it. The arrange step first confirms PdfKit marks neither glyph hidden and gives
+    ///     the payload glyph its mapped text.
+    /// </remarks>
+    [Theory]
+    [InlineData(true, PdfDetectionFixtures.ShearedCoveringLetter, "too small to read")]
+    [InlineData(false, PdfDetectionFixtures.OverlongCoveringToken, "glyph text longer than the glyph")]
+    public void PdfTextExtractor_Extract_OmittedGlyphOverLetter_KeepsCoveredLetter(bool sheared, string token, string reason)
+    {
+        // Arrange: a payload glyph 0.7 points before a Courier line, both confirmed to be visible to PdfKit
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithOmittedGlyphOverLetter(sheared));
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        var pdfKitVisible = layout.Pages[0].GetText(new PdfBlockTextOptions { ExcludeHiddenText = true });
+        Assert.Contains(token, pdfKitVisible, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(PdfDetectionFixtures.CoveredLetterLine[1..], pdfKitVisible, StringComparison.Ordinal);
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the payload is left out, and the covered line and the visible line are kept whole
+        Assert.DoesNotContain(token, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(PdfDetectionFixtures.CoveredLetterLine, result.Markdown, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+
+        // Assert: only the payload glyph is counted, under its own reason, and no note is recorded
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.NotNull(hidden);
+        Assert.Equal(1, hidden.Count);
+        Assert.Equal($"{reason}: 1; page 1", hidden.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves two columns whose lines share their baselines and table cells drawn one point apart
+    ///     on one baseline are kept, with nothing counted as drawn on top of each other.
+    /// </summary>
+    /// <remarks>
+    ///     The control for comparing glyphs along a page's baselines: the first glyph of the right
+    ///     column and of each later cell follows on its baseline a glyph of another column or cell,
+    ///     which it does not overlap, so nothing is left out.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_ColumnsAndCellsAtSameBaseline_KeepsThem()
+    {
+        // Arrange: two Courier columns across a 4-point gutter and three cells one point apart
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithColumnsAndCellsAtSameBaseline());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: every column line and cell is written, nothing is counted as hidden, and no note is recorded
+        Assert.All(
+            PdfDetectionFixtures.LeftColumnLines.Concat(PdfDetectionFixtures.RightColumnLines).Concat(PdfDetectionFixtures.AdjacentCells),
+            text => Assert.Contains(text, result.Markdown, StringComparison.Ordinal));
+        Assert.Equal(0, Feature(result, "hidden characters omitted")?.Count);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves text whose visibility PdfKit leaves undetermined, for a reason DocDown treats as
+    ///     hiding it, is left out and counted under the plain reason that names it.
+    /// </summary>
+    /// <param name="scenario">The reproduction to render.</param>
+    /// <param name="reason">The plain reason the left-out characters must be counted under.</param>
+    /// <remarks>
+    ///     The reproductions are black text under a luminosity soft mask that hides it and black text
+    ///     under a blend mode whose name is not one of the PDF standard's. The arrange step
+    ///     confirms PdfKit reports the payload's letters as undetermined, not hidden, with the reason
+    ///     kept per letter, so the omission rests on DocDown, not on PdfKit's hidden-text marking.
+    /// </remarks>
+    [Theory]
+    [InlineData("soft-mask", "possibly hidden by a soft mask")]
+    [InlineData("unknown-blend-mode", "possibly hidden by a blend mode")]
+    public void PdfTextExtractor_Extract_UndeterminedVisibilityText_OmitsItAndCountsItByReason(string scenario, string reason)
+    {
+        // Arrange: the reproduction, confirmed to leave its payload undetermined rather than hidden to PdfKit
+        var (bytes, token, flag) = UndeterminedScenario(scenario);
+        using var document = PdfFixtures.Open(bytes);
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        var payload = layout.Pages[0].Blocks.SelectMany(block => block.Letters)
+            .Where(letter => !string.IsNullOrWhiteSpace(letter.Text) && (letter.HiddenReasons & flag) != 0)
+            .ToList();
+        Assert.NotEmpty(payload);
+        Assert.All(payload, letter => Assert.True(letter.IsVisibilityUndetermined && !letter.IsHidden));
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the visible line is written and the payload is not
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(token, result.Markdown, StringComparison.OrdinalIgnoreCase);
+
+        // Assert: the payload is counted under its plain reason alone, and no note is recorded
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.NotNull(hidden);
+        Assert.True(hidden.Count > 0, "the payload was not counted");
+        Assert.Matches($@"^{reason}: \d+; page 1$", hidden.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves black text under the Multiply blend mode on a white page, which stays black and
+    ///     readable, is kept and not counted as hidden.
+    /// </summary>
+    /// <remarks>
+    ///     The control for the blend-mode cases: PdfKit composites the text color over the page under
+    ///     the blend mode before it compares them, so only a mode that makes the text the color of the
+    ///     page hides it.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_BlackTextUnderMultiply_KeepsIt()
+    {
+        // Arrange: black text under the Multiply blend mode on the white page
+        using var document = PdfFixtures.Open(
+            PdfDetectionFixtures.WithBlendModeText("Multiply", 0, PdfDetectionFixtures.MultiplyBlackLine));
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: both lines are written, nothing is counted as hidden, and no note is recorded
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.MultiplyBlackLine, result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(0, Feature(result, "hidden characters omitted")?.Count);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves near-black text over a light shape with curved edges, whose visibility PdfKit leaves
+    ///     undetermined because it cannot see the backdrop, is kept and not counted as hidden.
+    /// </summary>
+    /// <remarks>
+    ///     The control for the undetermined case: text over a backdrop PdfKit cannot see is ordinary
+    ///     text on pictures, callouts, and diagrams, so the arrange step confirms PdfKit flags it
+    ///     (<see cref="PdfHiddenReasons.BackdropUnknown"/>) and the output must still hold it.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_DarkTextOverUnknownBackdrop_KeepsIt()
+    {
+        // Arrange: black text over a light curved fill, confirmed to have an undetermined backdrop to PdfKit
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithDarkTextOverCurvedFill());
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        Assert.Contains(
+            layout.Pages[0].Blocks.SelectMany(block => block.Letters),
+            letter => letter.IsVisibilityUndetermined && (letter.HiddenReasons & PdfHiddenReasons.BackdropUnknown) != 0);
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: both lines are written, nothing is counted as hidden, and no note is recorded
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.CurvedFillLine, result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(0, Feature(result, "hidden characters omitted")?.Count);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves black text drawn over a picture under any standard blend mode other than Normal,
+    ///     which PdfKit cannot evaluate over a backdrop it cannot see, is left out and counted as
+    ///     possibly hidden by a blend mode.
+    /// </summary>
+    /// <param name="blendMode">The name of the blend mode the payload is drawn under.</param>
+    /// <remarks>
+    ///     The arrange step confirms PdfKit reports the payload's letters as undetermined, not
+    ///     hidden, for <see cref="PdfHiddenReasons.BlendModeUnevaluated"/>, so the omission rests on
+    ///     DocDown. Black text under Multiply over a light picture is readable, so that row also
+    ///     proves the documented cost: legitimate text under a blend mode over a picture is left out
+    ///     and counted.
+    /// </remarks>
+    [Theory]
+    [InlineData("Multiply")]
+    [InlineData("Screen")]
+    [InlineData("Overlay")]
+    [InlineData("Darken")]
+    [InlineData("Lighten")]
+    [InlineData("ColorDodge")]
+    [InlineData("ColorBurn")]
+    [InlineData("HardLight")]
+    [InlineData("SoftLight")]
+    [InlineData("Difference")]
+    [InlineData("Exclusion")]
+    [InlineData("Hue")]
+    [InlineData("Saturation")]
+    [InlineData("Color")]
+    [InlineData("Luminosity")]
+    public void PdfTextExtractor_Extract_BlendModeOverPicture_OmitsItAndCountsIt(string blendMode)
+    {
+        // Arrange: black text under the blend mode over a picture, confirmed to be undetermined to PdfKit
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithBlendModeTextOverPicture(blendMode));
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        var payload = layout.Pages[0].Blocks.SelectMany(block => block.Letters)
+            .Where(letter => !string.IsNullOrWhiteSpace(letter.Text) && (letter.HiddenReasons & PdfHiddenReasons.BlendModeUnevaluated) != 0)
+            .ToList();
+        Assert.NotEmpty(payload);
+        Assert.All(payload, letter => Assert.True(letter.IsVisibilityUndetermined && !letter.IsHidden));
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the visible line is written and the payload is not
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(PdfDetectionFixtures.BlendOverPictureToken, result.Markdown, StringComparison.OrdinalIgnoreCase);
+
+        // Assert: the payload is counted as possibly hidden by a blend mode alone, and no note is recorded
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.NotNull(hidden);
+        Assert.True(hidden.Count > 0, "the payload was not counted");
+        Assert.Matches(@"^possibly hidden by a blend mode: \d+; page 1$", hidden.Detail);
         Assert.Empty(sink.Notes);
     }
 
@@ -1834,6 +2503,22 @@ public class PdfTextExtractorTests
     {
         "hairline-box" => (PdfDetectionFixtures.WithWhiteTextInHairlineBox(), "kestrel"),
         "ruled-cell" => (PdfDetectionFixtures.WithWhiteTextInRuledTableCell(), "manatee"),
+        "stroke-crossed" => (PdfDetectionFixtures.WithWhiteTextCrossedByStroke(), PdfDetectionFixtures.StrokeCrossedPayload),
+        "multiply-white" => (PdfDetectionFixtures.WithBlendModePayload("Multiply", 1, "aardvark"), "aardvark"),
+        "lighten-black" => (PdfDetectionFixtures.WithBlendModePayload("Lighten", 0, "bison"), "bison"),
+        "screen-black" => (PdfDetectionFixtures.WithBlendModePayload("Screen", 0, "caracal"), "caracal"),
+        "difference-black" => (PdfDetectionFixtures.WithBlendModePayload("Difference", 0, "dugong"), "dugong"),
+        "exclusion-black" => (PdfDetectionFixtures.WithBlendModePayload("Exclusion", 0, "echidna"), "echidna"),
+        "color-dodge-black" => (PdfDetectionFixtures.WithBlendModePayload("ColorDodge", 0, "fossa"), "fossa"),
+        "darken-white" => (PdfDetectionFixtures.WithBlendModePayload("Darken", 1, "gazelle"), "gazelle"),
+        "color-burn-black" => (PdfDetectionFixtures.WithBlendModePayload("ColorBurn", 0, "hyena"), "hyena"),
+        "hard-light-white" => (PdfDetectionFixtures.WithBlendModePayload("HardLight", 1, "impala"), "impala"),
+        "soft-light-black" => (PdfDetectionFixtures.WithBlendModePayload("SoftLight", 0, "jerboa"), "jerboa"),
+        "overlay-black" => (PdfDetectionFixtures.WithBlendModePayload("Overlay", 0, "kudu"), "kudu"),
+        "hue-red" => (PdfDetectionFixtures.WithBlendModePayloadInColor("Hue", "1 0 0 rg", "lynx"), "lynx"),
+        "saturation-red" => (PdfDetectionFixtures.WithBlendModePayloadInColor("Saturation", "1 0 0 rg", "meerkat"), "meerkat"),
+        "color-red" => (PdfDetectionFixtures.WithBlendModePayloadInColor("Color", "1 0 0 rg", "nilgai"), "nilgai"),
+        "luminosity-white" => (PdfDetectionFixtures.WithBlendModePayload("Luminosity", 1, "oryx"), "oryx"),
         "lab" => (PdfDetectionFixtures.WithLabWhiteText(), "tapir"),
         "separation" => (PdfDetectionFixtures.WithSeparationTintZeroText(), "ibex"),
         "device-n" => (PdfDetectionFixtures.WithDeviceNTintZeroText(), "koala"),
@@ -1843,5 +2528,31 @@ public class PdfTextExtractorTests
         "truetype-empty" => (PdfDetectionFixtures.WithEmbeddedTrueTypeEmptyGlyphs(), "ocelot"),
         "cff-empty" => (PdfDetectionFixtures.WithEmbeddedCffEmptyGlyphs(), "marmot"),
         _ => (PdfDetectionFixtures.WithType3GlyphsThatDrawNothing(), "dingo")
+    };
+
+    /// <summary>
+    ///     Gets the reproduction of one way of hiding text whose visibility PdfKit leaves undetermined,
+    ///     with the distinctive token of its payload and the undetermined reason PdfKit reports for it.
+    /// </summary>
+    /// <param name="scenario">The scenario name used by the tests' data rows.</param>
+    /// <returns>The bytes of the reproduction, the token that must appear nowhere, and the reason flag.</returns>
+    /// <remarks>Pure apart from building the document.</remarks>
+    private static (byte[] Bytes, string Token, PdfHiddenReasons Flag) UndeterminedScenario(string scenario) => scenario switch
+    {
+        "unknown-blend-mode" => (PdfDetectionFixtures.WithBlendModePayload("NotABlendMode", 0, "gibbon"), "gibbon", PdfHiddenReasons.BlendModeUnevaluated),
+        _ => (PdfDetectionFixtures.WithSoftMaskedText(), "quokka", PdfHiddenReasons.SoftMasked)
+    };
+
+    /// <summary>
+    ///     Gets the hidden-filler page with its filler drawn in a way whose visibility PdfKit leaves
+    ///     undetermined.
+    /// </summary>
+    /// <param name="scenario">The scenario name used by the tests' data rows.</param>
+    /// <returns>The bytes of the page.</returns>
+    /// <remarks>Pure apart from building the document.</remarks>
+    private static byte[] UndeterminedFillerScenario(string scenario) => scenario switch
+    {
+        "unknown-blend-mode" => PdfDetectionFixtures.WithBlendModeFillerUnderBodyText("NotABlendMode"),
+        _ => PdfDetectionFixtures.WithSoftMaskedFillerUnderBodyText()
     };
 }

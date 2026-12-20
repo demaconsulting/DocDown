@@ -68,14 +68,15 @@ sections:
             title: >-
               PdfKit.Layout shall, when heading inference is on, give a block of a page laid out from
               geometry a heading level from one to six when its font size or weight sets it apart from
-              the body text (the size most letters of the analyzed pages have, hidden letters
-              included), ranked by that style across the analyzed pages, and give body text none.
+              the body text (the size most letters of the analyzed pages have, letters it marks hidden
+              not counted), ranked by that style across the analyzed pages, and give body text none.
             justification: |
               DemaConsulting.DocDown.Pdf writes the headings of an untagged page from this level. The
               inference must be conservative, because a body paragraph given a level would be written
-              as a heading the document does not have. Because the body size counts hidden letters,
-              DemaConsulting.DocDown.Pdf keeps an inferred level only when the visible letters confirm
-              it.
+              as a heading the document does not have. Because the body size still counts the letters
+              whose visibility PdfKit leaves undetermined, which DemaConsulting.DocDown.Pdf leaves out
+              of the output, DemaConsulting.DocDown.Pdf keeps an inferred level only when the letters
+              it writes confirm it.
             tags: [ots]
             tests:
               - PdfTextExtractor_Extract_UntaggedDocument_WritesInferredHeadingAndBodyParagraph
@@ -83,6 +84,7 @@ sections:
               - PdfTextExtractor_Extract_UntaggedBodyTextOnly_EmitsNoHeading
               - PdfTextExtractor_Extract_HiddenFillerUnderBodyText_EmitsNoHeading
               - PdfTextExtractor_Extract_UntaggedHeadingsOverHiddenFiller_KeepsGenuineHeadings
+              - PdfTextExtractor_Extract_UndeterminedFillerUnderBodyText_EmitsNoHeading
               - PdfTextExtractor_Extract_BoldBodySizeLineOverRegularBody_WritesInferredHeading
               - PdfTextExtractor_Extract_BoldBodySizeLineOverBoldBody_EmitsNoHeading
               - DocDownPdf_Extract_UntaggedHeadings_WritesInferredHeadingsAndKeepsBodyText
@@ -90,12 +92,14 @@ sections:
 
           - id: DocDown-OTS-PdfKitLayout-HiddenText
             title: >-
-              PdfKit.Layout shall, when hidden text is marked, keep hidden letters with their reasons and
-              mark each word and block that holds them, never mixing hidden and visible letters in a word.
+              PdfKit.Layout shall, when hidden text is marked, keep hidden letters and letters of
+              undetermined visibility with their reasons, and mark each word and block that holds hidden
+              letters, never mixing hidden and visible letters in a word.
             justification: |
               Hidden text is left out and counted by reason, which needs the reasons per letter and a
               marking that never mixes hidden and visible letters in a word, so a word is either written
-              or left out whole.
+              or left out whole. Text whose visibility is undetermined is not hidden, so it must reach
+              DemaConsulting.DocDown.Pdf with its reason, which decides whether it is left out.
             tags: [ots]
             tests:
               - PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndCountsThemByReason
@@ -103,6 +107,7 @@ sections:
               - PdfTextExtractor_Extract_HiddenLayerText_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_OcrLayerPageWithClippedInvisibleLine_KeepsLayerAndOmitsClippedLine
+              - PdfTextExtractor_Extract_UndeterminedVisibilityText_OmitsItAndCountsItByReason
               - DocDownPdf_Extract_WhiteOnWhiteText_OmitsItAndCountsItByReason
 
           - id: DocDown-OTS-PdfKitLayout-DrawnGlyphText
@@ -131,6 +136,7 @@ sections:
             tags: [ots]
             tests:
               - PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt
+              - PdfTextExtractor_Extract_OcrLayerPageWithOmittedPayloadLetters_KeepsLayerAndOmitsPayload
               - PdfTextExtractor_Extract_ScannedPageWithoutTextLayer_CountsPageWithoutTextLayer
               - DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt
 

@@ -77,9 +77,9 @@
          (its only dependency) and registered explicitly by PdfDocumentExtractor rather than left
          to discovery by reflection. See docs/design/ots/pdfkitcore.md,
          docs/design/ots/pdfkitlayout.md, and docs/design/ots/pdfkitcjk.md. -->
-    <PackageReference Include="DemaConsulting.PdfKit.Core" Version="0.1.0-beta.11" />
-    <PackageReference Include="DemaConsulting.PdfKit.Layout" Version="0.1.0-beta.11" />
-    <PackageReference Include="DemaConsulting.PdfKit.CJK" Version="0.1.0-beta.11" />
+    <PackageReference Include="DemaConsulting.PdfKit.Core" Version="0.1.0-beta.12" />
+    <PackageReference Include="DemaConsulting.PdfKit.Layout" Version="0.1.0-beta.12" />
+    <PackageReference Include="DemaConsulting.PdfKit.CJK" Version="0.1.0-beta.12" />
     <!-- DemaConsulting.CanvasNet.Pdf supplies PdfImageDecoder, which turns one embedded image
          that PdfKit lists into a PNG (or passes a JPEG through unchanged); DemaConsulting.CanvasNet
          is its pixel and codec foundation. Both are fully managed with no native assets. They are
@@ -92,8 +92,8 @@
          PdfKit.Core version CanvasNet.Pdf itself depends on, and none of the PdfKit members
          CanvasNet.Pdf uses differ between the two, so a restore sees a single version. See
          docs/design/ots/canvasnetpdf.md and docs/design/ots/canvasnet.md. -->
-    <PackageReference Include="DemaConsulting.CanvasNet.Pdf" Version="0.3.0-beta.5" />
-    <PackageReference Include="DemaConsulting.CanvasNet" Version="0.3.0-beta.5" />
+    <PackageReference Include="DemaConsulting.CanvasNet.Pdf" Version="0.3.0-beta.6" />
+    <PackageReference Include="DemaConsulting.CanvasNet" Version="0.3.0-beta.6" />
   </ItemGroup>
 
   <!-- Reviewed license conclusions of the third-party packages this package ships. Only packages in this project's

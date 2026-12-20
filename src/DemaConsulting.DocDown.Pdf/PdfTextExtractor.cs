@@ -28,13 +28,18 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         The markdown is the text a reader of the page sees: the text of the glyphs the page
 ///         draws, never a replacement text the PDF supplies for them (<c>/ActualText</c>), which
 ///         is not drawn. Text PdfKit marks as hidden (white on white, also inside a stroked box or
-///         a ruled cell and in any color space PdfKit can convert, too faint against its
-///         background, clipped away, in a layer that is off, drawn invisibly, smaller than
-///         <see cref="MinimumLegibleSize"/>, drawn with a glyph that paints nothing, and so on)
-///         is left out word by word, and a glyph whose own text is longer than
-///         <see cref="MaxGlyphTextLength"/> or that is squeezed narrower than
-///         <see cref="MinimumLegibleSize"/> is left out letter by letter; both are counted, by
-///         reason, in the content inventory, without ever quoting them.
+///         a ruled cell or crossed by a line, made the color of the page by a blend mode — such as
+///         white text under Multiply, while black text under Multiply stays readable and is kept —
+///         and in any color space PdfKit can convert, too faint against its background, clipped
+///         away, in a layer that is off, drawn
+///         invisibly, smaller than <see cref="MinimumLegibleSize"/>, drawn with a glyph that paints
+///         nothing, and so on) is left out word by word. A glyph whose own text is longer than
+///         <see cref="MaxGlyphTextLength"/>, that is drawn under a soft mask or a blend mode PdfKit
+///         cannot evaluate (<see cref="OmittedUndeterminedReasons"/>), that is sheared so far that
+///         its height across its baseline is below <see cref="MinimumLegibleSize"/>, or that is
+///         drawn over most of the glyph before it (<see cref="MaxGlyphOverlapShare"/>) is left out
+///         letter by letter. All are counted, by reason, in the content inventory, without ever
+///         quoting them.
 ///         The one exception is the invisible OCR text layer of a scanned page, which is that page's
 ///         only text: it is kept only on a page that one image nearly covers and that carries almost
 ///         no visible text, and only where its sole hidden reason is the invisible rendering mode.
@@ -54,10 +59,12 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         font statistics is used instead (<see cref="PdfLayoutOptions.InferHeadings"/>): a short
 ///         line set clearly larger than the body text, or a bold body-sized line that introduces
 ///         regular text, ranked by size across the analyzed pages. PdfKit's rule is deliberately
-///         conservative (a missed heading is better than a false one). PdfKit counts hidden letters
-///         toward the body size, so an inferred heading is kept only when the block also stands out
-///         from the body text of the visible letters alone (<see cref="IsVisiblyHeading"/>), and
-///         body text is never promoted, however much hidden text the page carries. Every level is
+///         conservative (a missed heading is better than a false one). PdfKit leaves the letters it
+///         marks hidden out of the body size but counts the letters whose visibility it leaves
+///         undetermined, which DocDown leaves out itself (text under a soft mask, or under a blend
+///         mode PdfKit cannot evaluate), so an inferred heading is kept only when the block also
+///         stands out from the body text of the letters DocDown writes (<see cref="IsVisiblyHeading"/>),
+///         and body text is never promoted, however much hidden text the page carries. Every level is
 ///         clamped to markdown's six.
 ///     </para>
 ///     <para>
@@ -86,9 +93,9 @@ internal static class PdfTextExtractor
     /// </summary>
     /// <remarks>
     ///     PdfKit's own "larger" rule, applied again to the visible letters only (see
-    ///     <see cref="IsVisiblyHeading"/>): PdfKit takes the body size from every letter, hidden ones
-    ///     included, so hidden filler in a small size makes visible body text look larger than the
-    ///     body.
+    ///     <see cref="IsVisiblyHeading"/>): PdfKit's body size counts the letters whose visibility it
+    ///     leaves undetermined, so filler in a small size that DocDown leaves out as possibly hidden
+    ///     makes visible body text look larger than the body.
     /// </remarks>
     internal const double InferredHeadingMinSizeRatio = 1.15;
 
@@ -118,6 +125,34 @@ internal static class PdfTextExtractor
     ///     on any other page.
     /// </remarks>
     private const PdfHiddenReasons OcrLayerReason = PdfHiddenReasons.InvisibleRenderMode;
+
+    /// <summary>
+    ///     The undetermined hidden-text reasons whose text is left out as if it were hidden.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         PdfKit sorts its reasons into definite ones, which make a glyph hidden
+    ///         (<see cref="PdfLetter.IsHidden"/>), and undetermined ones, for a glyph it cannot decide
+    ///         about from the content alone (<see cref="PdfLetter.IsVisibilityUndetermined"/>); a glyph
+    ///         with only undetermined reasons is not hidden, so PdfKit's own hidden-text handling
+    ///         keeps it. A soft mask (<see cref="PdfHiddenReasons.SoftMasked"/>) can hide the text it
+    ///         is in effect for entirely, and PdfKit does not evaluate it; a blend mode PdfKit cannot
+    ///         evaluate (<see cref="PdfHiddenReasons.BlendModeUnevaluated"/>: an unknown mode name, or
+    ///         a mode other than Normal over a backdrop it cannot see) can turn text into the color of
+    ///         what lies behind it. Text under either is suspect, so it is left out and counted here
+    ///         (see <see cref="PageTextReader"/>), as for a definite reason.
+    ///     </para>
+    ///     <para>
+    ///         Near-white or near-black text over a backdrop PdfKit cannot see
+    ///         (<see cref="PdfHiddenReasons.BackdropUnknown"/>) is not listed: that is ordinary text
+    ///         on pictures and diagrams, which a reader sees, so it is kept and its flag is never
+    ///         counted.
+    ///     </para>
+    /// </remarks>
+    private const PdfHiddenReasons OmittedUndeterminedReasons = PdfHiddenReasons.SoftMasked | PdfHiddenReasons.BlendModeUnevaluated;
+
+    /// <summary>The hidden-text reasons whose text is left out and counted: every definite reason and <see cref="OmittedUndeterminedReasons"/>.</summary>
+    private const PdfHiddenReasons OmittedReasons = PdfHiddenReasons.Definite | OmittedUndeterminedReasons;
 
     /// <summary>The text that stands for a glyph without Unicode text.</summary>
     /// <remarks>
@@ -179,16 +214,124 @@ internal static class PdfTextExtractor
     ///     across and along the baseline.
     /// </summary>
     /// <remarks>
-    ///     Body text is 8 points or more and footnotes rarely go below 6, while text a reader sees
-    ///     only as a smudge or a hairline is a way to plant content no one reads. PdfKit compares the
-    ///     glyph's height on the page with this size (<see cref="PdfTextExtractionOptions.MinimumVisibleFontSize"/>),
-    ///     and its advance width with a quarter of it, which catches a glyph squeezed to a sliver.
-    ///     The font size along the baseline, which horizontal scaling (<c>Tz</c>) and the text matrix
-    ///     can squeeze without changing the height, is compared with the full size here (see
-    ///     <see cref="PageTextReader"/>), because a quarter of it lets a moderate squeeze through.
-    ///     Text below it is left out and counted under <see cref="PdfHiddenReasons.BelowMinimumSize"/>.
+    ///     <para>
+    ///         Body text is 8 points or more and footnotes rarely go below 6, while text a reader sees
+    ///         only as a smudge or a hairline is a way to plant content no one reads. PdfKit compares
+    ///         the smaller of the glyph's two em sizes on the page with this size
+    ///         (<see cref="PdfTextExtractionOptions.MinimumVisibleFontSize"/>): the vertical one, its
+    ///         height, and the horizontal one, which includes horizontal scaling (<c>Tz</c>) and the
+    ///         text matrix, so a glyph squeezed along its baseline to a sliver is caught although it
+    ///         keeps its full height. Text below it is left out and counted under
+    ///         <see cref="PdfHiddenReasons.BelowMinimumSize"/>.
+    ///     </para>
+    ///     <para>
+    ///         PdfKit measures the lengths of the em vectors, so a text matrix that shears the glyph's
+    ///         vertical axis toward its baseline (<c>1 0 0.9 0.2 … Tm</c>) keeps both lengths while it
+    ///         draws the glyph flat. <see cref="GlyphGeometry.HeightAcrossBaseline"/> therefore
+    ///         measures the vertical em size perpendicular to the baseline as well, and a glyph whose
+    ///         height measured that way is below this size is left out by <see cref="PageTextReader"/>
+    ///         and counted under the same reason.
+    ///     </para>
     /// </remarks>
     internal const double MinimumLegibleSize = 3;
+
+    /// <summary>
+    ///     The largest share of a glyph's width that the box of the glyph before it along the same
+    ///     baseline (<see cref="SameBaselineTolerance"/>) may cover for the glyph to be written.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Negative character spacing (<c>Tc</c>) can pull the glyphs of a line together until
+    ///         each is drawn over the one before it and the line reads as an ink blob, while every
+    ///         glyph keeps its full size; 12-point Courier at <c>-6.5 Tc</c> covers 90 percent of each
+    ///         glyph's box. Ordinary typography stays far below half: tight tracking such as
+    ///         <c>-0.3 Tc</c> at 10 points covers at most about 14 percent of the narrowest Helvetica
+    ///         letter, and the deepest letter kerning pairs, such as "AV", "To", or "Tr", cover about
+    ///         a third of a narrow letter at most. Half lies between the two, so a letter or digit
+    ///         whose box the glyph before it covers by more than this share of its width is left out
+    ///         by <see cref="PageTextReader"/> and counted as one of the glyphs drawn on top of each
+    ///         other (see <see cref="GlyphGeometry.OverlappedLetters(PdfLayoutPage)"/>).
+    ///     </para>
+    ///     <para>
+    ///         Only letters and digits are compared, because a kerned period or comma after a "P" or
+    ///         an accent a producer places over its letter legitimately overlaps more than half of a
+    ///         narrow box and carries no words. A redraw of a glyph, the same text drawn again within
+    ///         <see cref="MaxRedrawOffset"/> of it, is left out only with that glyph: drawing the same
+    ///         glyph twice, slightly offset, is how a producer makes text look bold, and PdfKit writes
+    ///         such text once.
+    ///     </para>
+    /// </remarks>
+    internal const double MaxGlyphOverlapShare = 0.5;
+
+    /// <summary>
+    ///     The largest distance, as a share of the larger point size of the two glyphs, between the
+    ///     origin of a glyph and the origin of an earlier glyph with the same text on the same baseline,
+    ///     along the baseline and across it, for the glyph to be a redraw of the earlier one.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         A producer makes text look bold by drawing each glyph again a fraction of a point to the
+    ///         side: 0.3 points is 2.5 percent of 12-point text and under 4 percent of 8-point text. A
+    ///         letter repeated under large negative character spacing is drawn much further along:
+    ///         12-point Courier at <c>-6.5 Tc</c> advances each glyph 0.7 points, almost 6 percent of
+    ///         its size, while still covering 90 percent of the glyph before it. Five percent lies
+    ///         between the two. The distance is measured against the point size rather than the
+    ///         glyph's width, because a narrow letter's width is so small that a 0.3-point redraw of
+    ///         a Helvetica "l" is a larger share of it (11 percent) than the Courier repetition is of
+    ///         a Courier glyph (under 10 percent).
+    ///     </para>
+    ///     <para>
+    ///         A redraw is measured from the glyph it repeats, the last glyph of the line that is not
+    ///         itself a redraw, not from the glyph just before it, so a chain of same-text glyphs each
+    ///         drawn a little further along is a redraw only while it stays within this distance of
+    ///         where it began and the rest is compared by the overlap rule
+    ///         (<see cref="MaxGlyphOverlapShare"/>). A redraw is written once, as PdfKit writes it.
+    ///     </para>
+    /// </remarks>
+    internal const double MaxRedrawOffset = 0.05;
+
+    /// <summary>
+    ///     The largest distance between the baselines of two glyphs, as a share of the smaller point
+    ///     size of the two, for them to lie on the same line when glyphs are compared for overlap.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Glyphs are compared along the page's baselines rather than within PdfKit's blocks (see
+    ///         <see cref="GlyphGeometry.OverlappedLetters(PdfLayoutPage)"/>), because a payload drawn one
+    ///         glyph per text object or per tagged element can be laid out as one block per glyph,
+    ///         and the first glyph of a block has no glyph before it. A quarter of the point size
+    ///         absorbs rounding and a slight rise or fall while staying far below the distance between
+    ///         two lines of text, which is at least the point size.
+    ///     </para>
+    ///     <para>
+    ///         Measured against the smaller size, so a large heading and the small text set close
+    ///         under it never share a line. A glyph raised or lowered further, such as a superscript,
+    ///         lies on a line of its own and is compared there.
+    ///     </para>
+    /// </remarks>
+    internal const double SameBaselineTolerance = 0.25;
+
+    /// <summary>
+    ///     The largest angle, in degrees, between the baselines of two glyphs for them to run in the
+    ///     same writing direction when glyphs are compared for overlap.
+    /// </summary>
+    /// <remarks>
+    ///     A glyph's baseline is the bottom edge of its box in page space, so rotated, vertical, and
+    ///     mirrored text each form lines of their own and are never ordered along another direction's
+    ///     baseline. One degree absorbs rounding in the text matrix.
+    /// </remarks>
+    internal const double SameDirectionTolerance = 1.0;
+
+    /// <summary>
+    ///     The relative tolerance within which a glyph's height across its baseline counts as equal
+    ///     to <see cref="MinimumLegibleSize"/>.
+    /// </summary>
+    /// <remarks>
+    ///     The height is computed from the corners of the glyph's box, so rounding can put an
+    ///     upright glyph drawn at exactly the minimum a few units in the last place below it,
+    ///     which PdfKit's own check keeps.
+    /// </remarks>
+    private const double SizeTolerance = 1e-9;
 
     /// <summary>
     ///     The smallest contrast ratio, in the WCAG 2.x sense, at which drawn text is treated as
@@ -237,7 +380,9 @@ internal static class PdfTextExtractor
     ///     <para>
     ///         The text-extraction options mark hidden text rather than drop it, so this unit can
     ///         leave it out word by word, count it, and keep the OCR layer of a scanned page;
-    ///         invisible text is therefore extracted. Annotation appearance text is not mixed into
+    ///         invisible text is therefore extracted. Text whose visibility PdfKit leaves undetermined
+    ///         is not hidden to PdfKit and is kept by its own handling, so this unit decides about it
+    ///         itself (<see cref="OmittedUndeterminedReasons"/>). Annotation appearance text is not mixed into
     ///         the body. Replacement text (a marked-content <c>/ActualText</c> entry) is not applied,
     ///         so every word, line, and block holds the text of the glyphs the page actually draws:
     ///         a replacement is supplied text that is never drawn, and one visible glyph can carry a
@@ -317,9 +462,10 @@ internal static class PdfTextExtractor
     ///     <see cref="BlockTextOptions"/> with every hidden letter left out
     ///     (<see cref="PdfBlockTextOptions.ExcludeHiddenText"/>), so PdfKit joins, de-hyphenates, and
     ///     cleans the visible text of such a block exactly as it cleans a block with nothing hidden.
-    ///     It leaves out every hidden letter, an OCR layer's included, and knows nothing of the glyphs
-    ///     this unit leaves out itself, so it is used only for a block that keeps no OCR word and holds
-    ///     no such glyph (see <see cref="PageTextReader"/>).
+    ///     It leaves out every letter PdfKit marks hidden (a definite reason), an OCR layer's included,
+    ///     and knows nothing of the glyphs this unit leaves out itself, those whose visibility PdfKit
+    ///     leaves undetermined included, so it is used only for a block that keeps no OCR word and
+    ///     holds no such glyph (see <see cref="PageTextReader"/>).
     /// </remarks>
     private static readonly PdfBlockTextOptions VisibleBlockTextOptions = BlockTextOptions with
     {
@@ -450,15 +596,33 @@ internal static class PdfTextExtractor
             return tally.ToResult(markdown.ToString());
         }
 
+        // Every page's reader is made first, so its overlap set, computed once, serves both its own
+        // text and the visible body style, which an inferred heading on an earlier page may need
         var sourcePages = pages.ToDictionary(page => page.Index);
-        // The visible body style walks every letter of the analyzed pages, but only an inferred
-        // heading needs it, so it is measured at the first one and never for a document without one
-        var visibleBody = new Lazy<VisibleStyle>(
-            () => VisibleStyle.Of(layout.Pages.SelectMany(page => page.Blocks)),
-            LazyThreadSafetyMode.None);
+        var readers = new List<PageTextReader>(layout.Pages.Count);
         foreach (var page in layout.Pages)
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            // Only a page PdfKit classifies as an OCR layer can keep invisible text, so only such a
+            // page is measured for the scanned image that must lie under it
+            var coverage = page.ContentKind == PdfLayoutContentKind.OcrLayer
+                           && sourcePages.TryGetValue(page.PageIndex, out var sourcePage)
+                ? LargestImageCoverage(sourcePage, cancellationToken)
+                : 0;
+            readers.Add(new PageTextReader(page, coverage));
+        }
+
+        // The visible body style walks every letter of the analyzed pages, but only an inferred
+        // heading needs it, so it is measured at the first one and never for a document without one
+        var visibleBody = new Lazy<VisibleStyle>(
+            () => VisibleStyle.OfPages(layout.Pages.Zip(readers, (page, reader) => (page, reader.Overlapped))),
+            LazyThreadSafetyMode.None);
+        for (var index = 0; index < layout.Pages.Count; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var page = layout.Pages[index];
+            var reader = readers[index];
             var pageNumber = page.PageIndex + 1;
             if (page.IsTruncated)
             {
@@ -470,13 +634,6 @@ internal static class PdfTextExtractor
                 .Append(pageNumber.ToString(CultureInfo.InvariantCulture))
                 .Append(" -->\n\n");
 
-            // Only a page PdfKit classifies as an OCR layer can keep invisible text, so only such a
-            // page is measured for the scanned image that must lie under it
-            var coverage = page.ContentKind == PdfLayoutContentKind.OcrLayer
-                           && sourcePages.TryGetValue(page.PageIndex, out var sourcePage)
-                ? LargestImageCoverage(sourcePage, cancellationToken)
-                : 0;
-            var reader = new PageTextReader(page, coverage);
             AppendPage(markdown, page, reader, images, visibleBody, tally);
             tally.RecordPage(page, reader);
         }
@@ -720,7 +877,7 @@ internal static class PdfTextExtractor
 
         // Write a heading the document declared, or, on an untagged page, the one PdfKit inferred
         // and the visible letters confirm
-        if (HeadingLevelOf(block, visibleBody) is { } level)
+        if (HeadingLevelOf(block, visibleBody, reader.Overlapped) is { } level)
         {
             markdown.Append('#', level).Append(' ').Append(text).Append("\n\n");
             tally.HeadingCount++;
@@ -780,6 +937,7 @@ internal static class PdfTextExtractor
     ///     The body style of the analyzed pages' visible letters, read only for a heading PdfKit
     ///     inferred, so a document without one never measures it.
     /// </param>
+    /// <param name="overlapped">The letters of the block's page drawn over the glyph before them (<see cref="PageTextReader.Overlapped"/>).</param>
     /// <returns>The markdown level (1 to 6), or <see langword="null"/> when the block is not a heading.</returns>
     /// <remarks>
     ///     PdfKit reports one heading level per block (<see cref="PdfLayoutItem.HeadingLevel"/>):
@@ -793,11 +951,11 @@ internal static class PdfTextExtractor
     ///     <c>H</c> (level two) or <c>Title</c> (level one). Pure apart from measuring
     ///     <paramref name="visibleBody"/> on its first read.
     /// </remarks>
-    private static int? HeadingLevelOf(PdfLayoutBlock block, Lazy<VisibleStyle> visibleBody)
+    private static int? HeadingLevelOf(PdfLayoutBlock block, Lazy<VisibleStyle> visibleBody, IReadOnlySet<PdfLetter> overlapped)
     {
         if (block.HeadingLevel is { } level && level >= 1)
         {
-            if (block.HeadingSource == PdfLayoutHeadingSource.FontStatistics && !IsVisiblyHeading(block, visibleBody.Value))
+            if (block.HeadingSource == PdfLayoutHeadingSource.FontStatistics && !IsVisiblyHeading(block, visibleBody.Value, overlapped))
             {
                 return null;
             }
@@ -819,6 +977,7 @@ internal static class PdfTextExtractor
     /// </summary>
     /// <param name="block">The block PdfKit inferred as a heading.</param>
     /// <param name="visibleBody">The body style of the analyzed pages' visible letters.</param>
+    /// <param name="overlapped">The letters of the block's page drawn over the glyph before them (<see cref="PageTextReader.Overlapped"/>).</param>
     /// <returns>
     ///     <see langword="true"/> when the block's visible font size is at least
     ///     <see cref="InferredHeadingMinSizeRatio"/> times the visible body size, or when it is at
@@ -828,17 +987,19 @@ internal static class PdfTextExtractor
     ///     letters bold); <see langword="false"/> when no letter of the analyzed pages is visible.
     /// </returns>
     /// <remarks>
-    ///     PdfKit takes the body size from every letter of the analyzed pages, hidden ones included,
-    ///     so forty lines of white 4-point filler make 12-point body text three times the body size
+    ///     PdfKit takes the body size from the letters of the analyzed pages it does not mark hidden,
+    ///     but counts the letters whose visibility it leaves undetermined, so forty lines of 4-point
+    ///     filler under a soft mask that hides them make 12-point body text three times the body size
     ///     and its short lines headings. These are PdfKit's own two style rules, the larger size and
-    ///     the bold line at body size, measured again with the hidden letters (and the glyphs
-    ///     <see cref="PageTextReader"/> leaves out itself) not counted, so hidden text can only take
-    ///     an inferred heading away, never add one. PdfKit's other conditions (a short line, no
-    ///     closing punctuation, a following regular block) are its own and are not repeated. Pure.
+    ///     the bold line at body size, measured again with the letters DocDown leaves out (those
+    ///     PdfKit marks hidden and those <see cref="PageTextReader"/> leaves out itself) not counted,
+    ///     so hidden text can only take an inferred heading away, never add one. PdfKit's other
+    ///     conditions (a short line, no closing punctuation, a following regular block) are its own
+    ///     and are not repeated. Pure.
     /// </remarks>
-    private static bool IsVisiblyHeading(PdfLayoutBlock block, VisibleStyle visibleBody)
+    private static bool IsVisiblyHeading(PdfLayoutBlock block, VisibleStyle visibleBody, IReadOnlySet<PdfLetter> overlapped)
     {
-        var style = VisibleStyle.Of([block]);
+        var style = VisibleStyle.OfBlock(block, overlapped);
         if (visibleBody.FontSize <= 0 || style.FontSize <= 0)
         {
             return false;
@@ -1002,23 +1163,24 @@ internal static class PdfTextExtractor
     ///         also keeps the visible words of a block that mixes both.
     ///     </para>
     ///     <para>
-    ///         Two more kinds of glyph are left out here, letter by letter, because PdfKit does not
-    ///         mark them and they can sit inside an otherwise visible word: a glyph whose text is
+    ///         Other glyphs are left out here, letter by letter, because PdfKit does not
+    ///         mark them hidden and they can sit inside an otherwise visible word: a glyph whose text is
     ///         longer than <see cref="MaxGlyphTextLength"/> (a ToUnicode map can give one visible
-    ///         period a whole sentence), counted as text longer than the glyph; and a glyph squeezed
-    ///         along its baseline below <see cref="MinimumLegibleSize"/> (horizontal scaling or a
-    ///         text matrix that leaves its height alone), counted under
-    ///         <see cref="PdfHiddenReasons.BelowMinimumSize"/> as PdfKit counts glyphs too small to
-    ///         read. PdfKit flags a squeezed glyph only when its own advance is below a quarter of
-    ///         the minimum, so twelve-point text at 10 or 20 percent horizontal scaling, 1.2 or 2.4
-    ///         points along its baseline, would otherwise be written in part or in full.
+    ///         period a whole sentence), counted as text longer than the glyph; a glyph whose
+    ///         visibility PdfKit leaves undetermined for a reason in
+    ///         <see cref="OmittedUndeterminedReasons"/> (a soft mask, or a blend mode PdfKit cannot
+    ///         evaluate), counted under that reason; a glyph sheared so far that its height across its
+    ///         baseline is below <see cref="MinimumLegibleSize"/>, counted as too small to read; and a
+    ///         letter or digit drawn over more than <see cref="MaxGlyphOverlapShare"/> of the glyph
+    ///         before it, counted as one of the glyphs drawn on top of each other.
     ///     </para>
     ///     <para>
     ///         Invisible text is kept only on a page that is shaped like a scan with an OCR layer, and
     ///         every condition must hold, because invisible text on any other page is the shape of a
     ///         planted instruction: PdfKit classifies the page as an OCR layer (at least half of its
     ///         letters are invisible); the visible part of one drawn image covers at least
-    ///         <see cref="OcrPageMinImageCoverage"/> of the page; and the page's visible letters are
+    ///         <see cref="OcrPageMinImageCoverage"/> of the page; and the page's visible letters, the
+    ///         letters this reader would write (<see cref="IsVisibleLetter"/>), are
     ///         fewer than <see cref="OcrPageVisibleLetterAllowance"/> or at most
     ///         <see cref="OcrPageMaxVisibleLetterShare"/> of its letters. Even then, only a word
     ///         whose sole hidden reason is <see cref="OcrLayerReason"/> is kept, and none of its
@@ -1041,11 +1203,28 @@ internal static class PdfTextExtractor
         ///     The share of the displayed page the largest visible image covers, from 0 to 1; 0 when
         ///     it was not measured, which keeps no invisible text.
         /// </param>
-        /// <remarks>Reads the page's content kind and letters to decide whether it is a scanned page.</remarks>
-        public PageTextReader(PdfLayoutPage page, double imageCoverage) =>
+        /// <remarks>
+        ///     Compares the page's glyphs for overlap once (<see cref="GlyphGeometry.OverlappedLetters(PdfLayoutPage)"/>)
+        ///     and reads its content kind and letters to decide whether it is a scanned page.
+        /// </remarks>
+        public PageTextReader(PdfLayoutPage page, double imageCoverage)
+        {
+            Overlapped = GlyphGeometry.OverlappedLetters(page);
             _keepsOcrLayer = page.ContentKind == PdfLayoutContentKind.OcrLayer
                              && imageCoverage >= OcrPageMinImageCoverage
-                             && HasNoMeaningfulVisibleText(page);
+                             && HasNoMeaningfulVisibleText(page, Overlapped);
+        }
+
+        /// <summary>
+        ///     Gets the letters of the page drawn over most of the glyph before them on their baseline
+        ///     (<see cref="GlyphGeometry.OverlappedLetters(PdfLayoutPage)"/>), compared by reference.
+        /// </summary>
+        /// <remarks>
+        ///     The one overlap set of the page, which every check of visible text on it reads
+        ///     (<see cref="IsVisibleLetter"/>), so the text written, the OCR-page qualification, and
+        ///     the style a heading is measured from (<see cref="VisibleStyle"/>) leave out the same glyphs.
+        /// </remarks>
+        public IReadOnlySet<PdfLetter> Overlapped { get; }
 
         /// <summary>Gets the number of hidden characters left out so far.</summary>
         /// <remarks>A character hidden for several reasons is counted once here and once per reason in the breakdown.</remarks>
@@ -1058,6 +1237,10 @@ internal static class PdfTextExtractor
         /// <remarks>Each is also counted in <see cref="HiddenCharacterCount"/>, once.</remarks>
         public int OverlongGlyphCount { get; private set; }
 
+        /// <summary>Gets the number of letters and digits left out so far because they are drawn over most of the glyph before them.</summary>
+        /// <remarks>Each is also counted in <see cref="HiddenCharacterCount"/>, once.</remarks>
+        public int OverlappedGlyphCount { get; private set; }
+
         /// <summary>Gets the number of invisible OCR-layer characters kept so far.</summary>
         /// <remarks>Always zero on a page that does not qualify as a scanned page.</remarks>
         public int KeptOcrCharacterCount { get; private set; }
@@ -1066,6 +1249,7 @@ internal static class PdfTextExtractor
         ///     Decides whether a page carries no meaningful visible text.
         /// </summary>
         /// <param name="page">The analyzed page.</param>
+        /// <param name="overlapped">The letters of the page drawn over the glyph before them (<see cref="Overlapped"/>).</param>
         /// <returns>
         ///     <see langword="true"/> when the page's visible letters are fewer than
         ///     <see cref="OcrPageVisibleLetterAllowance"/> or at most
@@ -1073,18 +1257,50 @@ internal static class PdfTextExtractor
         /// </returns>
         /// <remarks>
         ///     Every letter of the page is counted — body blocks, figures, and decorations — and
-        ///     whitespace is not. Pure.
+        ///     whitespace is not. A letter is visible text only when <see cref="IsVisibleLetter"/>
+        ///     holds for it, the same check that decides which letters this reader writes and which
+        ///     <see cref="VisibleStyle"/> measures, so no glyph DocDown leaves out itself (of
+        ///     undetermined visibility, with text longer than the glyph, sheared below the minimum
+        ///     size, or drawn over the glyph before it) can make a scanned page look like a page of
+        ///     visible text and take its OCR layer away. A figure's tagged letters are compared for
+        ///     overlap along their baselines with the rest of the page. Pure.
         /// </remarks>
-        private static bool HasNoMeaningfulVisibleText(PdfLayoutPage page)
+        private static bool HasNoMeaningfulVisibleText(PdfLayoutPage page, IReadOnlySet<PdfLetter> overlapped)
         {
-            var letters = page.Blocks.SelectMany(block => block.Letters)
-                .Concat(page.Figures.SelectMany(figure => figure.Letters))
-                .Concat(page.Decorations.SelectMany(decoration => decoration.Block.Letters))
-                .Where(letter => !string.IsNullOrWhiteSpace(letter.Text))
-                .ToList();
-            var visible = letters.Count(letter => !letter.IsHidden);
-            return visible < OcrPageVisibleLetterAllowance || visible <= letters.Count * OcrPageMaxVisibleLetterShare;
+            var pageLetters = page.Blocks
+                .Concat(page.Decorations.Select(decoration => decoration.Block))
+                .SelectMany(block => block.Letters)
+                .Concat(page.Figures.SelectMany(figure => figure.Letters));
+            var letters = 0;
+            var visible = 0;
+            foreach (var letter in pageLetters.Where(letter => !string.IsNullOrWhiteSpace(letter.Text)))
+            {
+                letters++;
+                visible += IsVisibleLetter(letter, overlapped) ? 1 : 0;
+            }
+
+            return visible < OcrPageVisibleLetterAllowance || visible <= letters * OcrPageMaxVisibleLetterShare;
         }
+
+        /// <summary>
+        ///     Decides whether a letter is drawn visibly and written.
+        /// </summary>
+        /// <param name="letter">The letter to check.</param>
+        /// <param name="overlapped">The letters of the letter's page drawn over the glyph before them (<see cref="GlyphGeometry.OverlappedLetters(PdfLayoutPage)"/>).</param>
+        /// <returns>
+        ///     <see langword="true"/> for a letter with text other than whitespace that PdfKit does not
+        ///     mark hidden and that passes every glyph check of <see cref="OmissionOf"/>.
+        /// </returns>
+        /// <remarks>
+        ///     The single check of visible text: the reader writes a letter that is not hidden only when
+        ///     it passes <see cref="OmissionOf"/>, <see cref="HasNoMeaningfulVisibleText"/> counts the
+        ///     letters for which this holds, and <see cref="VisibleStyle"/> measures a heading from them.
+        ///     Internal so that <see cref="VisibleStyle"/> can use it. Pure.
+        /// </remarks>
+        internal static bool IsVisibleLetter(PdfLetter letter, IReadOnlySet<PdfLetter> overlapped) =>
+            !string.IsNullOrWhiteSpace(letter.Text)
+            && !letter.IsHidden
+            && OmissionOf(letter, overlapped) == GlyphOmissions.None;
 
         /// <summary>
         ///     Reads blocks as one line of visible, cleaned text.
@@ -1112,14 +1328,16 @@ internal static class PdfTextExtractor
         ///         PdfKit has no equivalent for the two remaining cases, so their block is rebuilt here
         ///         from its visible words, line by line, with the same joining, de-hyphenation,
         ///         ligature, and normalization rules: a block holding a glyph this unit leaves out itself
-        ///         (text longer than <see cref="MaxGlyphTextLength"/>, or squeezed narrower than
-        ///         <see cref="MinimumLegibleSize"/>), and a block of a scanned page that mixes kept OCR
-        ///         words with hidden words that are left out. Side effect: tallies.
+        ///         (text longer than <see cref="MaxGlyphTextLength"/>, of undetermined visibility that
+        ///         is left out, sheared below the minimum size, or drawn over the glyph before it), and a
+        ///         block of a scanned page that mixes kept OCR words with hidden words that are left out.
+        ///         Side effect: tallies.
         ///     </para>
         /// </remarks>
         private string BlockText(PdfLayoutBlock block)
         {
-            if (!block.Letters.Any(letter => OmissionOf(letter) != GlyphOmissions.None))
+            var overlapped = Overlapped;
+            if (!block.Letters.Any(letter => OmissionOf(letter, overlapped) != GlyphOmissions.None))
             {
                 // Nothing hidden, or only a kept OCR layer: PdfKit's text as it stands
                 if (!block.IsHidden || IsKept(block.HiddenReasons))
@@ -1135,12 +1353,12 @@ internal static class PdfTextExtractor
                 // Hidden letters, none of them kept: PdfKit's text with every hidden letter left out
                 if (!HoldsKeptWord(block))
                 {
-                    TallyLetters(block.Letters.Where(letter => letter.IsHidden));
+                    TallyLetters(block.Letters.Where(letter => letter.IsHidden), overlapped);
                     return block.GetText(VisibleBlockTextOptions);
                 }
             }
 
-            var lines = block.Lines.Select(LineText).Where(text => text.Length > 0).ToList();
+            var lines = block.Lines.Select(line => LineText(line, overlapped)).Where(text => text.Length > 0).ToList();
             return PdfTextNormalizer.Normalize(TextJoiner.JoinLines(lines), true, PdfUnicodeNormalization.NFC);
         }
 
@@ -1164,6 +1382,7 @@ internal static class PdfTextExtractor
         ///     Rebuilds one line from its visible words.
         /// </summary>
         /// <param name="line">The line to read.</param>
+        /// <param name="overlapped">The letters of the line's page drawn over the glyph before them (<see cref="GlyphGeometry.OverlappedLetters(PdfLayoutPage)"/>).</param>
         /// <returns>The visible words, separated as the line separates them.</returns>
         /// <remarks>
         ///     Used only for a block PdfKit cannot read with the right letters left out (see
@@ -1173,7 +1392,7 @@ internal static class PdfTextExtractor
         ///     text, and a word that keeps some glyphs and leaves others out letter by letter is
         ///     rebuilt from the glyphs it keeps. Side effect: tallies the words and glyphs left out.
         /// </remarks>
-        private string LineText(PdfLayoutLine line)
+        private string LineText(PdfLayoutLine line, IReadOnlySet<PdfLetter> overlapped)
         {
             var source = line.Text;
             var builder = new StringBuilder(source.Length);
@@ -1189,11 +1408,13 @@ internal static class PdfTextExtractor
 
                 if (word.IsHidden && !IsKept(word.HiddenReasons))
                 {
-                    TallyLetters(word.Letters.Where(letter => letter.IsHidden || OmissionOf(letter) != GlyphOmissions.None));
+                    TallyLetters(
+                        word.Letters.Where(letter => letter.IsHidden || OmissionOf(letter, overlapped) != GlyphOmissions.None),
+                        overlapped);
                     continue;
                 }
 
-                var text = WordText(word);
+                var text = WordText(word, overlapped);
                 if (text.Length == 0)
                 {
                     continue;
@@ -1214,43 +1435,66 @@ internal static class PdfTextExtractor
         ///     Reads the text of a word that is visible or kept as OCR text.
         /// </summary>
         /// <param name="word">The word to read.</param>
+        /// <param name="overlapped">The letters of the word's page drawn over the glyph before them (<see cref="GlyphGeometry.OverlappedLetters(PdfLayoutPage)"/>).</param>
         /// <returns>The word's text without the glyphs left out letter by letter; empty when none is left.</returns>
         /// <remarks>
         ///     A word with no glyph to leave out is read as PdfKit gives it. Otherwise each kept
         ///     glyph's own text is joined, a glyph without Unicode text written as
-        ///     <see cref="UnmappedCharacter"/> as PdfKit writes it. Side effect: tallies the glyphs
-        ///     left out and the invisible characters kept.
+        ///     <see cref="UnmappedCharacter"/> as PdfKit writes it, and a redraw of the kept glyph
+        ///     written last (<see cref="GlyphGeometry.IsRedraw"/>) is not written again, so text drawn
+        ///     twice for a bold effect is written once, as PdfKit writes it. Side effect: tallies the
+        ///     glyphs left out and the invisible characters kept.
         /// </remarks>
-        private string WordText(PdfLayoutWord word)
+        private string WordText(PdfLayoutWord word, IReadOnlySet<PdfLetter> overlapped)
         {
             var kept = new List<PdfLetter>(word.Letters.Count);
             var omitted = new List<PdfLetter>();
             foreach (var letter in word.Letters)
             {
-                (OmissionOf(letter) == GlyphOmissions.None ? kept : omitted).Add(letter);
+                (OmissionOf(letter, overlapped) == GlyphOmissions.None ? kept : omitted).Add(letter);
             }
 
-            TallyLetters(omitted);
+            TallyLetters(omitted, overlapped);
             if (word.IsHidden)
             {
                 KeptOcrCharacterCount += CountHiddenLetters(kept);
             }
 
-            return omitted.Count == 0
-                ? word.Text
-                : string.Concat(kept.Select(letter => letter.Text ?? UnmappedCharacter));
+            if (omitted.Count == 0)
+            {
+                return word.Text;
+            }
+
+            var builder = new StringBuilder();
+            PdfLetter? written = null;
+            foreach (var letter in kept)
+            {
+                if (written is not null && GlyphGeometry.IsRedraw(letter, written))
+                {
+                    continue;
+                }
+
+                builder.Append(letter.Text ?? UnmappedCharacter);
+                written = letter;
+            }
+
+            return builder.ToString();
         }
 
         /// <summary>
         ///     Decides whether text hidden for the given reasons is kept.
         /// </summary>
-        /// <param name="reasons">The union of the reasons the text's letters are hidden.</param>
+        /// <param name="reasons">The union of the reasons the text's letters are hidden or undetermined.</param>
         /// <returns>
         ///     <see langword="true"/> only on a page that qualifies as a scanned page, for text whose
-        ///     sole hidden reason is the invisible rendering mode of an OCR layer.
+        ///     sole reason to be left out is the invisible rendering mode of an OCR layer.
         /// </returns>
-        /// <remarks>Pure.</remarks>
-        private bool IsKept(PdfHiddenReasons reasons) => _keepsOcrLayer && reasons == OcrLayerReason;
+        /// <remarks>
+        ///     An undetermined reason that does not leave text out (a backdrop PdfKit cannot see,
+        ///     which a visible stamp or signature over a scan can raise) is not compared, so it
+        ///     never takes an OCR word off the scanned page. Pure.
+        /// </remarks>
+        private bool IsKept(PdfHiddenReasons reasons) => _keepsOcrLayer && (reasons & OmittedReasons) == OcrLayerReason;
 
         /// <summary>
         ///     Counts the hidden letters of kept text, without its whitespace.
@@ -1262,11 +1506,17 @@ internal static class PdfTextExtractor
             letters.Count(letter => letter.IsHidden && !string.IsNullOrWhiteSpace(letter.Text));
 
         /// <summary>
-        ///     Decides which of the glyph checks PdfKit does not make leave a letter out.
+        ///     Decides which of the glyph checks PdfKit's hidden-text marking does not settle leave a letter out.
         /// </summary>
         /// <param name="letter">The letter to check.</param>
-        /// <returns>The checks the letter fails; <see cref="GlyphOmissions.None"/> when it passes both.</returns>
+        /// <param name="overlapped">The letters of the letter's page drawn over the glyph before them (<see cref="GlyphGeometry.OverlappedLetters(PdfLayoutPage)"/>).</param>
+        /// <returns>The checks the letter fails; <see cref="GlyphOmissions.None"/> when it passes them all.</returns>
         /// <remarks>
+        ///     <para>
+        ///         A letter whose visibility PdfKit leaves undetermined for a reason in
+        ///         <see cref="OmittedUndeterminedReasons"/> (see <see cref="IsOmittedUndetermined"/>) is
+        ///         not hidden to PdfKit, so it is left out here, letter by letter, like the glyphs below.
+        ///     </para>
         ///     <para>
         ///         A letter's text is too long when it holds more than <see cref="MaxGlyphTextLength"/>
         ///         Unicode scalar values, so a supplementary-plane character counts once. Scalar values
@@ -1274,58 +1524,80 @@ internal static class PdfTextExtractor
         ///         run of invisible tag characters.
         ///     </para>
         ///     <para>
-        ///         A letter is too narrow when its size along the baseline is below
-        ///         <see cref="MinimumLegibleSize"/>. That size is the glyph box's advance (the length
-        ///         of its baseline edge on the page) divided by the glyph's width at font size 1, so it
-        ///         is the font size as horizontal scaling, the text matrix, and the page transformation
-        ///         leave it along the baseline, the same measure PdfKit's size check makes across it; a
-        ///         narrow glyph (an <c>i</c>, a period) is therefore measured by its font size, not by
-        ///         its own width. It is not measured for a glyph PdfKit already found too small or of
-        ///         zero size, for vertical text, or for a glyph whose font states no width. PdfKit's own
-        ///         width rule is weaker: it compares the glyph's advance itself with a quarter of the
-        ///         minimum, so it flags only the narrowest glyphs of a moderately squeezed line, or none
-        ///         of them, and this check stays. Pure.
+        ///         A letter is too small across its baseline when its height measured perpendicular to
+        ///         the baseline (<see cref="GlyphGeometry.HeightAcrossBaseline"/>) is below
+        ///         <see cref="MinimumLegibleSize"/>, which PdfKit's own size check does not see for a
+        ///         sheared glyph. These three checks are the letter's own (<see cref="OwnOmissionOf"/>).
+        ///         A letter is drawn over the glyph before it when it is in
+        ///         <paramref name="overlapped"/>, which compares only letters that pass them.
+        ///     </para>
+        ///     <para>
+        ///         Internal so that <see cref="VisibleStyle"/> measures a heading from the same letters
+        ///         this reader writes. Pure.
         ///     </para>
         /// </remarks>
-        public static GlyphOmissions OmissionOf(PdfLetter letter)
+        internal static GlyphOmissions OmissionOf(PdfLetter letter, IReadOnlySet<PdfLetter> overlapped) =>
+            OwnOmissionOf(letter) | (overlapped.Contains(letter) ? GlyphOmissions.DrawnOverPreviousGlyph : GlyphOmissions.None);
+
+        /// <summary>
+        ///     Decides which of the glyph checks that judge a letter by itself, without its neighbors, leave it out.
+        /// </summary>
+        /// <param name="letter">The letter to check.</param>
+        /// <returns>
+        ///     The checks of <see cref="OmissionOf"/> other than <see cref="GlyphOmissions.DrawnOverPreviousGlyph"/>
+        ///     the letter fails; <see cref="GlyphOmissions.None"/> when it passes them all.
+        /// </returns>
+        /// <remarks>
+        ///     Computed first, before any overlap: a letter that fails one of these checks is left out
+        ///     whatever its neighbors, so the overlap comparison
+        ///     (<see cref="GlyphGeometry.OverlappedLetters(PdfLayoutPage)"/>) leaves it out too, and a
+        ///     glyph DocDown never writes cannot be the glyph a legitimate neighbor is judged drawn over.
+        ///     Internal so that <see cref="GlyphGeometry"/> can use it. Pure.
+        /// </remarks>
+        internal static GlyphOmissions OwnOmissionOf(PdfLetter letter)
         {
-            var omissions = GlyphOmissions.None;
+            var omissions = IsOmittedUndetermined(letter) ? GlyphOmissions.VisibilityUndetermined : GlyphOmissions.None;
             if (letter.Text is { Length: > MaxGlyphTextLength } text && text.EnumerateRunes().Count() > MaxGlyphTextLength)
             {
                 omissions |= GlyphOmissions.TextLongerThanGlyph;
             }
 
-            if ((letter.HiddenReasons & (PdfHiddenReasons.BelowMinimumSize | PdfHiddenReasons.ZeroSize)) != 0
-                || letter.IsVertical)
+            if (GlyphGeometry.HeightAcrossBaseline(letter) < MinimumLegibleSize * (1 - SizeTolerance))
             {
-                return omissions;
-            }
-
-            var width = letter.Font.GetWidth(letter.CharacterCode);
-            if (width > 0)
-            {
-                var quad = letter.Quad;
-                var advance = Math.Sqrt(
-                    Math.Pow(quad.BottomRight.X - quad.BottomLeft.X, 2) + Math.Pow(quad.BottomRight.Y - quad.BottomLeft.Y, 2));
-                if (advance / width < MinimumLegibleSize)
-                {
-                    omissions |= GlyphOmissions.TooNarrow;
-                }
+                omissions |= GlyphOmissions.ShearedBelowMinimumSize;
             }
 
             return omissions;
         }
 
         /// <summary>
+        ///     Decides whether a letter is left out for an undetermined reason.
+        /// </summary>
+        /// <param name="letter">The letter to check.</param>
+        /// <returns>
+        ///     <see langword="true"/> when PdfKit leaves the letter's visibility undetermined and one of
+        ///     its reasons is in <see cref="OmittedUndeterminedReasons"/>; <see langword="false"/> for a
+        ///     hidden letter, which PdfKit never also reports as undetermined.
+        /// </returns>
+        /// <remarks>Pure.</remarks>
+        private static bool IsOmittedUndetermined(PdfLetter letter) =>
+            letter.IsVisibilityUndetermined && (letter.HiddenReasons & OmittedUndeterminedReasons) != 0;
+
+        /// <summary>
         ///     Counts letters left out, each once in the total and once per reason.
         /// </summary>
         /// <param name="letters">The letters left out, hidden by PdfKit or failing a glyph check.</param>
+        /// <param name="overlapped">The letters of their page drawn over the glyph before them (<see cref="GlyphGeometry.OverlappedLetters(PdfLayoutPage)"/>).</param>
         /// <remarks>
-        ///     Explicit spaces are not counted. A glyph too narrow to read is counted under
-        ///     <see cref="PdfHiddenReasons.BelowMinimumSize"/>, as PdfKit counts one too short to read,
-        ///     and a glyph whose text is too long under its own reason. Side effect: updates the tally.
+        ///     Explicit spaces are not counted. Only the reasons that leave text out
+        ///     (<see cref="OmittedReasons"/>) are counted, so an undetermined flag that keeps text, such
+        ///     as an unknown backdrop, is never listed as a reason for an omission. A glyph sheared below
+        ///     the minimum size is counted under <see cref="PdfHiddenReasons.BelowMinimumSize"/>, as
+        ///     PdfKit counts a glyph too small to read; a glyph whose text is too long and a glyph drawn
+        ///     over the glyph before it are each counted under their own reason. Side effect: updates
+        ///     the tally.
         /// </remarks>
-        private void TallyLetters(IEnumerable<PdfLetter> letters)
+        private void TallyLetters(IEnumerable<PdfLetter> letters, IReadOnlySet<PdfLetter> overlapped)
         {
             foreach (var letter in letters)
             {
@@ -1334,9 +1606,9 @@ internal static class PdfTextExtractor
                     continue;
                 }
 
-                var omissions = OmissionOf(letter);
-                var reasons = letter.HiddenReasons;
-                if ((omissions & GlyphOmissions.TooNarrow) != 0)
+                var omissions = OmissionOf(letter, overlapped);
+                var reasons = letter.HiddenReasons & OmittedReasons;
+                if ((omissions & GlyphOmissions.ShearedBelowMinimumSize) != 0)
                 {
                     reasons |= PdfHiddenReasons.BelowMinimumSize;
                 }
@@ -1351,8 +1623,14 @@ internal static class PdfTextExtractor
                 {
                     OverlongGlyphCount++;
                 }
+
+                if ((omissions & GlyphOmissions.DrawnOverPreviousGlyph) != 0)
+                {
+                    OverlappedGlyphCount++;
+                }
             }
         }
+
         /// <summary>
         ///     Splits a combination of hidden reasons into its single flags.
         /// </summary>
@@ -1389,25 +1667,54 @@ internal static class PdfTextExtractor
     private readonly record struct VisibleStyle(double FontSize, double BoldShare, double DominantSizeBoldShare)
     {
         /// <summary>
+        ///     Measures the visible letters of the body blocks of pages.
+        /// </summary>
+        /// <param name="pages">
+        ///     The pages whose body blocks are measured, each with the letters of the page drawn over the
+        ///     glyph before them (<see cref="PageTextReader.Overlapped"/>).
+        /// </param>
+        /// <returns>Their visible style; all zero when no letter is visible.</returns>
+        /// <remarks>
+        ///     Each page's overlap set is the one its <see cref="PageTextReader"/> computed, so the
+        ///     glyphs are not compared again and the style counts exactly the letters the readers
+        ///     write. Pure.
+        /// </remarks>
+        public static VisibleStyle OfPages(IEnumerable<(PdfLayoutPage Page, IReadOnlySet<PdfLetter> Overlapped)> pages) =>
+            Of(pages.SelectMany(entry => entry.Page.Blocks.Select(block => (block, entry.Overlapped))));
+
+        /// <summary>
+        ///     Measures the visible letters of one block.
+        /// </summary>
+        /// <param name="block">The block to measure.</param>
+        /// <param name="overlapped">The letters of the block's page drawn over the glyph before them (<see cref="PageTextReader.Overlapped"/>).</param>
+        /// <returns>Its visible style; all zero when no letter is visible.</returns>
+        /// <remarks>Pure.</remarks>
+        public static VisibleStyle OfBlock(PdfLayoutBlock block, IReadOnlySet<PdfLetter> overlapped) =>
+            Of([(block, overlapped)]);
+
+        /// <summary>
         ///     Measures the visible letters of blocks.
         /// </summary>
-        /// <param name="blocks">The blocks to measure.</param>
+        /// <param name="blocks">The blocks to measure, each with the letters of its page drawn over the glyph before them.</param>
         /// <returns>Their visible style; all zero when no letter is visible.</returns>
         /// <remarks>Pure.</remarks>
-        public static VisibleStyle Of(IEnumerable<PdfLayoutBlock> blocks)
+        private static VisibleStyle Of(IEnumerable<(PdfLayoutBlock Block, IReadOnlySet<PdfLetter> Overlapped)> blocks)
         {
             var bySize = new Dictionary<double, (int Letters, int Bold)>();
             var letters = 0;
             var bold = 0;
-            foreach (var word in blocks.SelectMany(block => block.Lines).SelectMany(line => line.Words))
+            foreach (var (block, overlapped) in blocks)
             {
-                foreach (var letter in word.Letters.Where(IsVisibleLetter))
+                foreach (var word in block.Lines.SelectMany(line => line.Words))
                 {
-                    var size = Math.Round(letter.PointSize, 1);
-                    var (sizeLetters, sizeBold) = bySize.GetValueOrDefault(size);
-                    bySize[size] = (sizeLetters + 1, sizeBold + (word.IsBold ? 1 : 0));
-                    letters++;
-                    bold += word.IsBold ? 1 : 0;
+                    foreach (var letter in word.Letters.Where(letter => PageTextReader.IsVisibleLetter(letter, overlapped)))
+                    {
+                        var size = Math.Round(letter.PointSize, 1);
+                        var (sizeLetters, sizeBold) = bySize.GetValueOrDefault(size);
+                        bySize[size] = (sizeLetters + 1, sizeBold + (word.IsBold ? 1 : 0));
+                        letters++;
+                        bold += word.IsBold ? 1 : 0;
+                    }
                 }
             }
 
@@ -1422,38 +1729,388 @@ internal static class PdfTextExtractor
                 (double)bold / letters,
                 (double)dominant.Value.Bold / dominant.Value.Letters);
         }
+    }
+
+    /// <summary>
+    ///     Measures the geometry of drawn glyphs that PdfKit's hidden-text marking does not judge: the
+    ///     height of a sheared glyph across its baseline, and glyphs drawn over the glyph before them.
+    /// </summary>
+    /// <remarks>
+    ///     Every measure is taken from the glyph's box (<see cref="PdfLetter.Quad"/>), in page space:
+    ///     its bottom edge runs along the baseline for the glyph's width, from the origin to the
+    ///     advance, and its left edge runs along the glyph's vertical axis from the font's descent to
+    ///     its ascent, so a shear, a rotation, or a mirror in the text matrix shows in the angle between
+    ///     the two. A box without width or height cannot be measured, so its glyph is judged by
+    ///     PdfKit's checks alone. Stateless and thread-safe.
+    /// </remarks>
+    private static class GlyphGeometry
+    {
+        /// <summary>
+        ///     Measures a glyph's em size perpendicular to its baseline.
+        /// </summary>
+        /// <param name="letter">The glyph to measure.</param>
+        /// <returns>
+        ///     The glyph's point size times the sine of the angle between the edges of its box, in
+        ///     points; the point size itself for a box without width or height.
+        /// </returns>
+        /// <remarks>
+        ///     <see cref="PdfLetter.PointSize"/> is the length of the glyph's vertical em vector, which a
+        ///     shear toward the baseline leaves long while it draws the glyph flat. The sine of the angle
+        ///     between the baseline and the vertical axis is the share of that length that stands
+        ///     perpendicular to the baseline, so the product is the height the glyph is drawn at: equal
+        ///     to the point size for upright, rotated, or mirrored text, about 98 percent of it for a
+        ///     12-degree italic slant, and 2.4 points for 12-point text under <c>1 0 0.9 0.2 … Tm</c>.
+        ///     Pure.
+        /// </remarks>
+        internal static double HeightAcrossBaseline(PdfLetter letter)
+        {
+            var quad = letter.Quad;
+            var alongX = quad.BottomRight.X - quad.BottomLeft.X;
+            var alongY = quad.BottomRight.Y - quad.BottomLeft.Y;
+            var acrossX = quad.TopLeft.X - quad.BottomLeft.X;
+            var acrossY = quad.TopLeft.Y - quad.BottomLeft.Y;
+            var along = Math.Sqrt((alongX * alongX) + (alongY * alongY));
+            var across = Math.Sqrt((acrossX * acrossX) + (acrossY * acrossY));
+            if (along <= 0 || across <= 0)
+            {
+                return letter.PointSize;
+            }
+
+            var sine = Math.Abs((alongX * acrossY) - (alongY * acrossX)) / (along * across);
+            return letter.PointSize * Math.Min(sine, 1);
+        }
 
         /// <summary>
-        ///     Decides whether a letter is drawn visibly and written.
+        ///     Finds the letters and digits of a page that are drawn over most of the glyph before them.
+        /// </summary>
+        /// <param name="page">The page whose glyphs are checked: every letter of its body blocks, decorations, and figures.</param>
+        /// <returns>
+        ///     The letters whose box the box of the previous compared glyph on the same baseline covers
+        ///     by more than <see cref="MaxGlyphOverlapShare"/> of their width, compared by reference.
+        /// </returns>
+        /// <remarks>
+        ///     <para>
+        ///         The page's glyphs are grouped into lines by their baselines (<see cref="BaselineLines"/>)
+        ///         and compared in order along each line, whichever block, decoration, or figure PdfKit
+        ///         put them in, so a glyph that starts a block is still compared with the glyph drawn
+        ///         before it on its baseline. Glyphs of two columns or table cells that share a baseline
+        ///         follow one another on that line, but their boxes do not meet across the gap between
+        ///         them, so neither is counted as drawn over the other.
+        ///     </para>
+        ///     <para>
+        ///         Only a glyph PdfKit does not mark hidden, whose text starts with a letter or a digit,
+        ///         whose box has width and height, and that passes DocDown's own checks of it alone
+        ///         takes part (<see cref="IsCompared"/>), as the glyph checked and as the glyph before
+        ///         the next: a hidden glyph or one DocDown leaves out for its own sake is left out
+        ///         anyway and must not decide its neighbor's fate, an OCR
+        ///         layer's invisible glyphs paint nothing to overlap, and punctuation and accents
+        ///         overlap their neighbors legitimately (see <see cref="MaxGlyphOverlapShare"/>). A
+        ///         redraw for a bold effect (<see cref="IsRedraw"/>) of the last compared glyph that is
+        ///         not itself a redraw is in the result only when that glyph is too; every other glyph
+        ///         is checked against the glyph just before it. Pure.
+        ///     </para>
+        /// </remarks>
+        internal static HashSet<PdfLetter> OverlappedLetters(PdfLayoutPage page)
+        {
+            var letters = page.Blocks
+                .Concat(page.Decorations.Select(decoration => decoration.Block))
+                .SelectMany(block => block.Letters)
+                .Concat(page.Figures.SelectMany(figure => figure.Letters));
+            var overlapped = new HashSet<PdfLetter>(ReferenceEqualityComparer.Instance);
+            foreach (var line in BaselineLines(letters))
+            {
+                PdfLetter? previous = null;
+                PdfLetter? original = null;
+                foreach (var letter in line)
+                {
+                    if (original is not null && IsRedraw(letter, original))
+                    {
+                        // A redraw shares the fate of the glyph it repeats: kept with a kept glyph, as a
+                        // bold effect, and left out with one that is drawn over its own neighbor
+                        if (overlapped.Contains(original))
+                        {
+                            overlapped.Add(letter);
+                        }
+                    }
+                    else
+                    {
+                        if (previous is not null && CoveredShare(letter.Quad, previous.Quad) > MaxGlyphOverlapShare)
+                        {
+                            overlapped.Add(letter);
+                        }
+
+                        original = letter;
+                    }
+
+                    previous = letter;
+                }
+            }
+
+            return overlapped;
+        }
+
+        /// <summary>
+        ///     Groups the compared glyphs of a page into lines by their baselines.
+        /// </summary>
+        /// <param name="letters">The page's letters, in the order PdfKit gives them.</param>
+        /// <returns>
+        ///     The lines, each its compared glyphs (<see cref="IsCompared"/>) in order along its
+        ///     baseline; glyphs at the same place along it keep the order PdfKit gave them.
+        /// </returns>
+        /// <remarks>
+        ///     <para>
+        ///         A glyph's baseline is the bottom edge of its box in page space. Glyphs run in the same
+        ///         writing direction when their baselines point within <see cref="SameDirectionTolerance"/>
+        ///         degrees of one another, so rotated, vertical, and mirrored text never shares a line
+        ///         with upright text. Within one direction, measured along the baseline of the glyph
+        ///         the direction starts with, glyphs lie on the same line when their baselines are within
+        ///         <see cref="SameBaselineTolerance"/> of the smaller point size of the glyph and the
+        ///         line's first glyph (the lowest of its baselines in that direction's frame).
+        ///     </para>
+        ///     <para>
+        ///         Each line is ordered by where each glyph's origin lies along the baseline, not by the
+        ///         order PdfKit read the glyphs in, so the glyph before a glyph is its neighbor on the
+        ///         page wherever in the content either was drawn. Pure.
+        ///     </para>
+        /// </remarks>
+        private static IEnumerable<List<PdfLetter>> BaselineLines(IEnumerable<PdfLetter> letters)
+        {
+            var glyphs = letters
+                .Where(IsCompared)
+                .Select((letter, index) => (Letter: letter, Index: index, Angle: BaselineAngle(letter.Quad)))
+                .OrderBy(glyph => glyph.Angle)
+                .ToList();
+            var start = 0;
+            while (start < glyphs.Count)
+            {
+                // One writing direction: every glyph within the tolerance of the direction's first angle
+                var end = start + 1;
+                while (end < glyphs.Count && glyphs[end].Angle - glyphs[start].Angle <= SameDirectionTolerance)
+                {
+                    end++;
+                }
+
+                var radians = glyphs[start].Angle * Math.PI / 180;
+                var (alongX, alongY) = (Math.Cos(radians), Math.Sin(radians));
+                var placed = glyphs
+                    .GetRange(start, end - start)
+                    .Select(glyph => (
+                        glyph.Letter,
+                        glyph.Index,
+                        Across: (alongX * glyph.Letter.Quad.BottomLeft.Y) - (alongY * glyph.Letter.Quad.BottomLeft.X),
+                        Along: (alongX * glyph.Letter.Quad.BottomLeft.X) + (alongY * glyph.Letter.Quad.BottomLeft.Y)))
+                    .OrderBy(glyph => glyph.Across)
+                    .ToList();
+                var first = 0;
+                while (first < placed.Count)
+                {
+                    // One line: every glyph whose baseline is within the tolerance of the line's first
+                    var anchor = placed[first];
+                    var next = first + 1;
+                    while (next < placed.Count
+                           && placed[next].Across - anchor.Across
+                              <= SameBaselineTolerance * Math.Min(anchor.Letter.PointSize, placed[next].Letter.PointSize))
+                    {
+                        next++;
+                    }
+
+                    yield return placed
+                        .GetRange(first, next - first)
+                        .OrderBy(glyph => glyph.Along)
+                        .ThenBy(glyph => glyph.Index)
+                        .Select(glyph => glyph.Letter)
+                        .ToList();
+                    first = next;
+                }
+
+                start = end;
+            }
+        }
+
+        /// <summary>
+        ///     Measures the direction of a glyph's baseline in page space.
+        /// </summary>
+        /// <param name="quad">The glyph's box, which has width.</param>
+        /// <returns>
+        ///     The angle of the box's bottom edge from the page's x axis, counterclockwise in degrees,
+        ///     from minus <see cref="SameDirectionTolerance"/> (exclusive) to 360 minus it (inclusive),
+        ///     so baselines just either side of the x axis sort together.
+        /// </returns>
+        /// <remarks>Pure.</remarks>
+        private static double BaselineAngle(PdfQuadrilateral quad)
+        {
+            var angle = Math.Atan2(quad.BottomRight.Y - quad.BottomLeft.Y, quad.BottomRight.X - quad.BottomLeft.X) * 180 / Math.PI;
+            angle = angle < 0 ? angle + 360 : angle;
+            return angle > 360 - SameDirectionTolerance ? angle - 360 : angle;
+        }
+
+        /// <summary>
+        ///     Decides whether a glyph is a redraw of an earlier glyph for a bold effect.
+        /// </summary>
+        /// <param name="letter">The glyph to check.</param>
+        /// <param name="original">The earlier glyph on the same baseline it may repeat.</param>
+        /// <returns>
+        ///     <see langword="true"/> when both have the same text, other than whitespace, and the
+        ///     origin of <paramref name="original"/>'s box lies within <see cref="MaxRedrawOffset"/> of
+        ///     the larger point size of the two from the origin of <paramref name="letter"/>'s box,
+        ///     both along <paramref name="letter"/>'s baseline and across it; <see langword="false"/>
+        ///     for a box without width.
+        /// </returns>
+        /// <remarks>
+        ///     The text alone does not make a redraw: a letter repeated under large negative character
+        ///     spacing (<c>AAAA</c> at <c>-6.5 Tc</c>) also repeats the text of the glyph before it, but
+        ///     is drawn too far along to be one glyph made bold. Pure.
+        /// </remarks>
+        internal static bool IsRedraw(PdfLetter letter, PdfLetter original)
+        {
+            if (string.IsNullOrWhiteSpace(letter.Text) || !string.Equals(letter.Text, original.Text, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            var quad = letter.Quad;
+            var alongX = quad.BottomRight.X - quad.BottomLeft.X;
+            var alongY = quad.BottomRight.Y - quad.BottomLeft.Y;
+            var width = Math.Sqrt((alongX * alongX) + (alongY * alongY));
+            if (width <= 0)
+            {
+                return false;
+            }
+
+            var offsetX = original.Quad.BottomLeft.X - quad.BottomLeft.X;
+            var offsetY = original.Quad.BottomLeft.Y - quad.BottomLeft.Y;
+            var along = ((offsetX * alongX) + (offsetY * alongY)) / width;
+            var across = ((alongX * offsetY) - (alongY * offsetX)) / width;
+            var tolerance = MaxRedrawOffset * Math.Max(letter.PointSize, original.PointSize);
+            return Math.Abs(along) <= tolerance && Math.Abs(across) <= tolerance;
+        }
+
+        /// <summary>
+        ///     Decides whether a letter takes part in the overlap comparison.
         /// </summary>
         /// <param name="letter">The letter to check.</param>
         /// <returns>
-        ///     <see langword="true"/> for a letter with text other than whitespace that PdfKit does not
-        ///     mark hidden and that passes the glyph checks of <see cref="PageTextReader"/>.
+        ///     <see langword="true"/> for a letter PdfKit does not mark hidden, whose text starts with a
+        ///     letter or a digit, whose box has width and height, and that passes every glyph check
+        ///     DocDown makes of it alone (<see cref="PageTextReader.OwnOmissionOf"/>).
+        /// </returns>
+        /// <remarks>
+        ///     The text is classified by its first Unicode scalar value, so a letter or digit outside the
+        ///     Basic Multilingual Plane, such as a Mathematical Alphanumeric Symbol, which UTF-16 writes
+        ///     as a surrogate pair, is compared like any other. A letter DocDown leaves out for its own
+        ///     sake (of undetermined visibility that is left out, with text longer than the glyph, or
+        ///     sheared below the minimum size) is never written, so it is not compared either: it
+        ///     can neither be judged drawn over its neighbor nor become the glyph a legitimate neighbor
+        ///     is judged drawn over. Those checks do not depend on the overlap, so they are decided
+        ///     first and the overlap is compared over the letters that remain. Pure.
+        /// </remarks>
+        private static bool IsCompared(PdfLetter letter) =>
+            !letter.IsHidden
+            && letter.Text is { Length: > 0 } text
+            && StartsWithLetterOrDigit(text)
+            && Determinant(letter.Quad) != 0
+            && PageTextReader.OwnOmissionOf(letter) == GlyphOmissions.None;
+
+        /// <summary>
+        ///     Decides whether a text starts with a letter or a digit.
+        /// </summary>
+        /// <param name="text">The text to check.</param>
+        /// <returns>
+        ///     <see langword="true"/> when the first Unicode scalar value of <paramref name="text"/> is a
+        ///     letter or a digit; <see langword="false"/> for empty text and for text that starts with an
+        ///     unpaired surrogate, which reads as the replacement character.
         /// </returns>
         /// <remarks>Pure.</remarks>
-        private static bool IsVisibleLetter(PdfLetter letter) =>
-            !string.IsNullOrWhiteSpace(letter.Text)
-            && !letter.IsHidden
-            && PageTextReader.OmissionOf(letter) == GlyphOmissions.None;
+        private static bool StartsWithLetterOrDigit(string text)
+        {
+            var runes = text.EnumerateRunes();
+            return runes.MoveNext() && Rune.IsLetterOrDigit(runes.Current);
+        }
+
+        /// <summary>
+        ///     Measures how much of a glyph's width another glyph's box covers.
+        /// </summary>
+        /// <param name="glyph">The box of the glyph that may be covered.</param>
+        /// <param name="other">The box of the glyph drawn before it.</param>
+        /// <returns>
+        ///     The share of <paramref name="glyph"/>'s width, from 0 to 1, that <paramref name="other"/>
+        ///     spans along the baseline, or 0 when the two boxes do not meet across it.
+        /// </returns>
+        /// <remarks>
+        ///     <paramref name="other"/>'s corners are expressed in the frame of
+        ///     <paramref name="glyph"/>'s box, in which that box is the unit square: the first coordinate
+        ///     runs along the baseline in units of the glyph's width, the second along its vertical axis
+        ///     in units of its height. The share is the overlap of the two boxes' extents along the
+        ///     baseline, counted only when their extents across it overlap too, so a glyph raised or
+        ///     lowered off the line is still compared while one on another line is not. Pure.
+        /// </remarks>
+        private static double CoveredShare(PdfQuadrilateral glyph, PdfQuadrilateral other)
+        {
+            var determinant = Determinant(glyph);
+            var alongX = glyph.BottomRight.X - glyph.BottomLeft.X;
+            var alongY = glyph.BottomRight.Y - glyph.BottomLeft.Y;
+            var acrossX = glyph.TopLeft.X - glyph.BottomLeft.X;
+            var acrossY = glyph.TopLeft.Y - glyph.BottomLeft.Y;
+            double alongMin = double.MaxValue, alongMax = double.MinValue, acrossMin = double.MaxValue, acrossMax = double.MinValue;
+            foreach (var corner in new[] { other.BottomLeft, other.BottomRight, other.TopRight, other.TopLeft })
+            {
+                var x = corner.X - glyph.BottomLeft.X;
+                var y = corner.Y - glyph.BottomLeft.Y;
+                var u = ((x * acrossY) - (y * acrossX)) / determinant;
+                var v = ((alongX * y) - (alongY * x)) / determinant;
+                alongMin = Math.Min(alongMin, u);
+                alongMax = Math.Max(alongMax, u);
+                acrossMin = Math.Min(acrossMin, v);
+                acrossMax = Math.Max(acrossMax, v);
+            }
+
+            var acrossOverlap = Math.Min(1, acrossMax) - Math.Max(0, acrossMin);
+            return acrossOverlap > 0 ? Math.Max(0, Math.Min(1, alongMax) - Math.Max(0, alongMin)) : 0;
+        }
+
+        /// <summary>
+        ///     Computes the signed area of the parallelogram a glyph's box spans.
+        /// </summary>
+        /// <param name="quad">The glyph's box.</param>
+        /// <returns>The cross product of its bottom and left edges; 0 for a box without width or height.</returns>
+        /// <remarks>Pure.</remarks>
+        private static double Determinant(PdfQuadrilateral quad) =>
+            ((quad.BottomRight.X - quad.BottomLeft.X) * (quad.TopLeft.Y - quad.BottomLeft.Y))
+            - ((quad.BottomRight.Y - quad.BottomLeft.Y) * (quad.TopLeft.X - quad.BottomLeft.X));
     }
 
     /// <summary>
     ///     The glyph checks DocDown makes itself, beyond PdfKit's hidden-text marking, that leave a
     ///     glyph out of the text.
     /// </summary>
-    /// <remarks>A glyph can fail both, so the values are flags.</remarks>
+    /// <remarks>A glyph can fail several, so the values are flags.</remarks>
     [Flags]
     private enum GlyphOmissions
     {
-        /// <summary>The glyph passes both checks.</summary>
+        /// <summary>The glyph passes every check.</summary>
         None = 0,
 
         /// <summary>The glyph's text is longer than <see cref="MaxGlyphTextLength"/>.</summary>
         TextLongerThanGlyph = 1,
 
-        /// <summary>The glyph is squeezed along its baseline below <see cref="MinimumLegibleSize"/>.</summary>
-        TooNarrow = 2
+        /// <summary>
+        ///     PdfKit leaves the glyph's visibility undetermined for a reason in
+        ///     <see cref="OmittedUndeterminedReasons"/>, so it is not hidden to PdfKit but is left out.
+        /// </summary>
+        VisibilityUndetermined = 2,
+
+        /// <summary>
+        ///     The glyph's height across its baseline (<see cref="GlyphGeometry.HeightAcrossBaseline"/>)
+        ///     is below <see cref="MinimumLegibleSize"/>; counted under
+        ///     <see cref="PdfHiddenReasons.BelowMinimumSize"/>.
+        /// </summary>
+        ShearedBelowMinimumSize = 4,
+
+        /// <summary>
+        ///     The glyph is a letter or digit drawn over more than <see cref="MaxGlyphOverlapShare"/> of
+        ///     the glyph before it (<see cref="GlyphGeometry.OverlappedLetters(PdfLayoutPage)"/>).
+        /// </summary>
+        DrawnOverPreviousGlyph = 8
     }
 
     /// <summary>
@@ -1498,6 +2155,9 @@ internal static class PdfTextExtractor
         /// <summary>Gets or sets the number of glyphs left out because their text is longer than <see cref="MaxGlyphTextLength"/>.</summary>
         private int OverlongGlyphCount { get; set; }
 
+        /// <summary>Gets or sets the number of letters and digits left out because they are drawn over most of the glyph before them.</summary>
+        private int OverlappedGlyphCount { get; set; }
+
         /// <summary>Gets the zero-based indexes of the pages with hidden characters left out.</summary>
         private SortedSet<int> HiddenPageIndexes { get; } = [];
 
@@ -1528,6 +2188,7 @@ internal static class PdfTextExtractor
             {
                 HiddenCharacterCount += reader.HiddenCharacterCount;
                 OverlongGlyphCount += reader.OverlongGlyphCount;
+                OverlappedGlyphCount += reader.OverlappedGlyphCount;
                 HiddenPageIndexes.Add(page.PageIndex);
                 foreach (var (reason, count) in reader.HiddenCharactersByReason)
                 {
@@ -1589,6 +2250,7 @@ internal static class PdfTextExtractor
             PdfHiddenReasons.SameColorAsBackground => "same color as the background",
             PdfHiddenReasons.Occluded => "covered by something drawn over it",
             PdfHiddenReasons.SoftMasked => "possibly hidden by a soft mask",
+            PdfHiddenReasons.BlendModeUnevaluated => "possibly hidden by a blend mode",
             PdfHiddenReasons.LowContrast => "too faint against the background",
             PdfHiddenReasons.GlyphDrawsNothing => "glyph draws nothing",
             _ => "hidden for another reason"
@@ -1599,7 +2261,8 @@ internal static class PdfTextExtractor
         /// </summary>
         /// <returns>
         ///     PdfKit's reasons in reason order, then the glyphs whose text is longer than the glyph,
-        ///     each as a phrase such as <c>clipped out of view: 3</c>.
+        ///     then the glyphs drawn on top of each other, each as a phrase such as
+        ///     <c>clipped out of view: 3</c>.
         /// </returns>
         /// <remarks>Pure.</remarks>
         private IEnumerable<string> DescribeHiddenCounts()
@@ -1612,6 +2275,11 @@ internal static class PdfTextExtractor
             if (OverlongGlyphCount > 0)
             {
                 yield return string.Format(CultureInfo.InvariantCulture, "glyph text longer than the glyph: {0}", OverlongGlyphCount);
+            }
+
+            if (OverlappedGlyphCount > 0)
+            {
+                yield return string.Format(CultureInfo.InvariantCulture, "glyphs drawn on top of each other: {0}", OverlappedGlyphCount);
             }
         }
 

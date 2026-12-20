@@ -29,22 +29,30 @@ typed annotations, a raw-letter text extractor, and a document writer used to ge
   `PageIndex`, and `LimitName`, from `PdfDocument.Issues` and from the layout analysis; `PdfIssueNotes`
   aggregates them into one note per code and describes a damaged document's issues by code, and no DocDown note or
   failure explanation quotes `Message`
-- `PdfHiddenReasons`, `PdfLetter` (`IsHidden`, `HiddenReasons`, `Text`, `CharacterCode`, `IsVertical`, `Quad`,
-  `PointSize`, and `Font`), `PdfDocumentFont.GetWidth`, `PdfQuadrilateral` (`BottomLeft` and `BottomRight`, whose
-  distance is the glyph's advance as drawn), `PdfTextExtractionOptions` (every member, stated explicitly for the layout
-  analysis, with `HiddenText = PdfHiddenTextHandling.Mark`, `MinimumVisibleFontSize` at DocDown's legible minimum, and
-  `MinimumContrast` at DocDown's legible contrast), `PdfTextNormalizer.Normalize` with `PdfUnicodeNormalization.NFC`,
-  and `PdfTextStatistics` (`PrivateUseCount` and `UnmappedGlyphCount`)
+- `PdfHiddenReasons` (its `Definite` mask included), `PdfLetter` (`IsHidden`, `IsVisibilityUndetermined`,
+  `HiddenReasons`, `Text`, `PointSize`, and `Quad`, the glyph box whose bottom edge runs along the baseline and whose
+  side edge runs along the vertical axis, as `PdfQuadrilateral` corners), `PdfTextExtractionOptions` (every member,
+  stated explicitly for the layout analysis, with `HiddenText = PdfHiddenTextHandling.Mark`, `MinimumVisibleFontSize` at
+  DocDown's legible minimum, and `MinimumContrast` at DocDown's legible contrast), `PdfTextNormalizer.Normalize` with
+  `PdfUnicodeNormalization.NFC`, and `PdfTextStatistics` (`PrivateUseCount` and `UnmappedGlyphCount`)
 - PdfKit's hidden-text detection behind `PdfHiddenReasons`: `SameColorAsBackground` (colors compared in sRGB from
-  DeviceGray, DeviceRGB, DeviceCMYK, CalGray, CalRGB, Lab, ICC-based, Indexed, Separation, and DeviceN spaces, a
-  stroke never taken as a covering background, while a glyph a stroke crosses does not have its background judged
-  and is not flagged), `LowContrast` (WCAG contrast ratio below `MinimumContrast`),
+  DeviceGray, DeviceRGB, DeviceCMYK, CalGray, CalRGB, Lab, ICC-based, Indexed, Separation, and DeviceN spaces, against
+  the solid fill under most of the glyph or the white page, a stroke ignored unless it covers more than half of the
+  glyph, so white text crossed by a hairline is flagged), `LowContrast` (WCAG contrast ratio below `MinimumContrast`),
   `GlyphDrawsNothing` (a Type 3 glyph procedure, or an embedded TrueType or CFF glyph, that paints nothing), and
-  `BelowMinimumSize` (height below the minimum, or advance below a quarter of it); each reason is named in plain words
-  in the content inventory. Text drawn with any blend mode other than Normal (`/BM`, a blend-mode array included) is
-  not judged for color or contrast at all, so white text under `/BM /Multiply` or black text under Lighten, Screen,
-  Difference, Exclusion, or ColorDodge is never flagged for either reason; this is a residual limit, recorded with the
-  other detection limits in the `PdfTextExtractor` and system designs
+  `BelowMinimumSize` (the smaller of the vertical and horizontal em sizes, horizontal scaling `Tz` and the text matrix
+  included, below the minimum); each reason is named in plain words
+  in the content inventory. `IsHidden` covers the definite reasons only; a letter with only undetermined reasons is
+  not hidden and is flagged `IsVisibilityUndetermined` instead: `SoftMasked` (a soft mask is in effect, which PdfKit
+  does not evaluate), whose text `PdfTextExtractor` leaves out and counts as possibly hidden by a soft mask, and
+  `BackdropUnknown` (near-white or near-black text over a backdrop PdfKit cannot see), whose text it keeps and never
+  counts. `SameColorAsBackground` and `LowContrast` compare the text color composited over the background under
+  the blend mode in effect (all sixteen standard modes, a blend-mode array by its first recognized name), so white
+  text under `/BM /Multiply` or black text under Lighten, Screen, Difference, Exclusion, or ColorDodge on white is
+  flagged; a mode PdfKit cannot evaluate (an unknown name, or a mode other than Normal over a backdrop it cannot see)
+  gives `BlendModeUnevaluated`, another undetermined reason, whose text `PdfTextExtractor` leaves out and counts as
+  possibly hidden by a blend mode. A transparency group drawn with a blend mode is not evaluated; that residual limit is
+  recorded with the other detection limits in the `PdfTextExtractor` and system designs
 - `PdfImageExtractor.Extract(PdfPage, PdfImageExtractionOptions?, CancellationToken)`, and on each
   `PdfPageImage`: `Width`, `Height`, `Filters`, and `Location` (`PdfContentLocation.GetPath()`, the drawing
   operation that painted the image, which keys the image to the layout figure that reports the same location);

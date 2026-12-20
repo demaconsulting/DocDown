@@ -84,10 +84,10 @@
          the four carries a native asset for any runtime identifier — see
          docs/design/ots/canvasnetpptx.md, docs/design/ots/canvasnetcharts.md, and
          docs/design/ots/canvasnetsvg.md for the rationale. -->
-    <PackageReference Include="DemaConsulting.CanvasNet.Pptx" Version="0.3.0-beta.5" />
-    <PackageReference Include="DemaConsulting.CanvasNet.Charts" Version="0.3.0-beta.5" />
-    <PackageReference Include="DemaConsulting.CanvasNet.Svg" Version="0.3.0-beta.5" />
-    <PackageReference Include="DemaConsulting.CanvasNet" Version="0.3.0-beta.5" />
+    <PackageReference Include="DemaConsulting.CanvasNet.Pptx" Version="0.3.0-beta.6" />
+    <PackageReference Include="DemaConsulting.CanvasNet.Charts" Version="0.3.0-beta.6" />
+    <PackageReference Include="DemaConsulting.CanvasNet.Svg" Version="0.3.0-beta.6" />
+    <PackageReference Include="DemaConsulting.CanvasNet" Version="0.3.0-beta.6" />
   </ItemGroup>
 
   <!-- Reviewed license conclusions of the third-party packages this package ships. Only packages in this project's

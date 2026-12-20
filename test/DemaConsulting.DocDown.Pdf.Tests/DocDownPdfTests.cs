@@ -345,9 +345,9 @@ public class DocDownPdfTests
     ///     heading, and the filler is quoted in no artifact or file name.
     /// </summary>
     /// <remarks>
-    ///     The filler lowers the body size PdfKit infers headings against, which would make the short
-    ///     12-point body lines headings; DocDown confirms an inferred heading against the body size of
-    ///     the visible letters, so they stay paragraphs.
+    ///     The filler outnumbers the visible letters, so a body size taken from every letter would make
+    ///     the short 12-point body lines headings; the body size is taken from the visible letters, so
+    ///     they stay paragraphs.
     /// </remarks>
     [Fact]
     public async Task DocDownPdf_Extract_HiddenFillerUnderBodyText_WritesNoHeadingAndQuotesFillerNowhere()
@@ -375,6 +375,59 @@ public class DocDownPdfTests
             .Single(feature => feature.GetProperty("label").GetString() == "headings");
         Assert.Equal(0, headings.GetProperty("count").GetInt32());
         await AssertQuotedNowhereAsync(scratch, result, PdfFidelityFixtures.HiddenFillerToken);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves text left out as possibly hidden cannot turn visible body text into headings: a PDF
+    ///     whose visible lines are all in the body style, over forty lines of 4-point filler drawn
+    ///     under a soft mask or under a blend mode that cannot be evaluated, is written with no
+    ///     heading, and the filler is quoted in no artifact or file name.
+    /// </summary>
+    /// <param name="scenario">The way the filler is drawn.</param>
+    /// <param name="reason">The plain reason the filler must be counted under in summary.txt.</param>
+    /// <remarks>
+    ///     The filler's visibility is undetermined rather than hidden, so it is left out of the output
+    ///     as possibly hidden; it must have no say in heading inference either, so the short 12-point
+    ///     body lines stay paragraphs.
+    /// </remarks>
+    [Theory]
+    [InlineData("soft-mask", "possibly hidden by a soft mask")]
+    [InlineData("unknown-blend-mode", "possibly hidden by a blend mode")]
+    public async Task DocDownPdf_Extract_UndeterminedFillerUnderBodyText_WritesNoHeadingAndQuotesFillerNowhere(string scenario, string reason)
+    {
+        // Arrange: the untagged filler page, its filler drawn the scenario's way
+        var bytes = scenario switch
+        {
+            "unknown-blend-mode" => PdfDetectionFixtures.WithBlendModeFillerUnderBodyText("NotABlendMode"),
+            _ => PdfDetectionFixtures.WithSoftMaskedFillerUnderBodyText()
+        };
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "filler.pdf", bytes);
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: every visible line is a plain paragraph
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        var lines = content.Split('\n');
+        Assert.All(PdfFidelityFixtures.FillerShortBodyLines, line => Assert.Contains(line, lines));
+        Assert.Contains(PdfFidelityFixtures.FillerBodyParagraph, lines);
+
+        // Assert: no heading is counted, the document title is the only heading line, and the filler appears nowhere
+        Assert.Single(lines, line => line.StartsWith('#'));
+        using var manifest = await ReadManifestAsync(scratch);
+        var headings = manifest.RootElement.GetProperty("contentFeatures").EnumerateArray()
+            .Single(feature => feature.GetProperty("label").GetString() == "headings");
+        Assert.Equal(0, headings.GetProperty("count").GetInt32());
+        await AssertQuotedNowhereAsync(scratch, result, PdfFidelityFixtures.HiddenFillerToken);
+
+        // Assert: the filler is counted as hidden characters omitted under its plain reason
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Matches($@"[1-9]\d* hidden characters omitted \({reason}: \d+; page 1\)", summary);
         ContractAssert.LayoutPresent(scratch);
     }
 
@@ -1142,16 +1195,36 @@ public class DocDownPdfTests
     /// <param name="scenario">The reproduction to extract.</param>
     /// <remarks>
     ///     The reproductions are white text inside a white hairline box and inside a ruled table cell,
-    ///     white in a Lab color space, at tint 0 of a spot color, at tint 0 of every colorant of a
-    ///     DeviceN color, and in an ICC-based color space, gray of 0.97 and of 0.95 on white, a Type 3
-    ///     font and embedded TrueType and CFF fonts whose glyphs draw nothing, an invisible text layer over
-    ///     a page image half covered by a later white fill or by a later opaque image, and
-    ///     twelve-point text squeezed to 10 and 20 percent of its width. Each payload's token must
-    ///     appear in no file content, file name, or note.
+    ///     white text on a white page crossed by a black half-point line, text made the color of the
+    ///     white page by each standard blend mode other than Normal (white under Multiply, Darken,
+    ///     HardLight, or Luminosity; black under Lighten, Screen, Difference, Exclusion, ColorDodge,
+    ///     ColorBurn, SoftLight, or Overlay; red under Hue, Saturation, or Color), white in a Lab
+    ///     color space, at tint 0 of a spot color, at tint 0
+    ///     of every colorant of a DeviceN color, and in an ICC-based color space, gray of 0.97 and of
+    ///     0.95 on white, a Type 3 font and embedded TrueType and CFF fonts whose glyphs draw nothing,
+    ///     an invisible text layer over a page image half covered by a later white fill or by a later
+    ///     opaque image, and twelve-point text squeezed to 10 and 20 percent of its width. Each
+    ///     payload's token must appear in no file content, file name, or note.
     /// </remarks>
     [Theory]
     [InlineData("hairline-box")]
     [InlineData("ruled-cell")]
+    [InlineData("stroke-crossed")]
+    [InlineData("multiply-white")]
+    [InlineData("lighten-black")]
+    [InlineData("screen-black")]
+    [InlineData("difference-black")]
+    [InlineData("exclusion-black")]
+    [InlineData("color-dodge-black")]
+    [InlineData("darken-white")]
+    [InlineData("color-burn-black")]
+    [InlineData("hard-light-white")]
+    [InlineData("soft-light-black")]
+    [InlineData("overlay-black")]
+    [InlineData("hue-red")]
+    [InlineData("saturation-red")]
+    [InlineData("color-red")]
+    [InlineData("luminosity-white")]
     [InlineData("lab")]
     [InlineData("separation")]
     [InlineData("device-n")]
@@ -1172,6 +1245,22 @@ public class DocDownPdfTests
         {
             "hairline-box" => (PdfDetectionFixtures.WithWhiteTextInHairlineBox(), "kestrel"),
             "ruled-cell" => (PdfDetectionFixtures.WithWhiteTextInRuledTableCell(), "manatee"),
+            "stroke-crossed" => (PdfDetectionFixtures.WithWhiteTextCrossedByStroke(), PdfDetectionFixtures.StrokeCrossedPayload),
+            "multiply-white" => (PdfDetectionFixtures.WithBlendModePayload("Multiply", 1, "aardvark"), "aardvark"),
+            "lighten-black" => (PdfDetectionFixtures.WithBlendModePayload("Lighten", 0, "bison"), "bison"),
+            "screen-black" => (PdfDetectionFixtures.WithBlendModePayload("Screen", 0, "caracal"), "caracal"),
+            "difference-black" => (PdfDetectionFixtures.WithBlendModePayload("Difference", 0, "dugong"), "dugong"),
+            "exclusion-black" => (PdfDetectionFixtures.WithBlendModePayload("Exclusion", 0, "echidna"), "echidna"),
+            "color-dodge-black" => (PdfDetectionFixtures.WithBlendModePayload("ColorDodge", 0, "fossa"), "fossa"),
+            "darken-white" => (PdfDetectionFixtures.WithBlendModePayload("Darken", 1, "gazelle"), "gazelle"),
+            "color-burn-black" => (PdfDetectionFixtures.WithBlendModePayload("ColorBurn", 0, "hyena"), "hyena"),
+            "hard-light-white" => (PdfDetectionFixtures.WithBlendModePayload("HardLight", 1, "impala"), "impala"),
+            "soft-light-black" => (PdfDetectionFixtures.WithBlendModePayload("SoftLight", 0, "jerboa"), "jerboa"),
+            "overlay-black" => (PdfDetectionFixtures.WithBlendModePayload("Overlay", 0, "kudu"), "kudu"),
+            "hue-red" => (PdfDetectionFixtures.WithBlendModePayloadInColor("Hue", "1 0 0 rg", "lynx"), "lynx"),
+            "saturation-red" => (PdfDetectionFixtures.WithBlendModePayloadInColor("Saturation", "1 0 0 rg", "meerkat"), "meerkat"),
+            "color-red" => (PdfDetectionFixtures.WithBlendModePayloadInColor("Color", "1 0 0 rg", "nilgai"), "nilgai"),
+            "luminosity-white" => (PdfDetectionFixtures.WithBlendModePayload("Luminosity", 1, "oryx"), "oryx"),
             "lab" => (PdfDetectionFixtures.WithLabWhiteText(), "tapir"),
             "separation" => (PdfDetectionFixtures.WithSeparationTintZeroText(), "ibex"),
             "device-n" => (PdfDetectionFixtures.WithDeviceNTintZeroText(), "koala"),
@@ -1206,6 +1295,53 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves text whose visibility PdfKit leaves undetermined, for a reason DocDown treats as
+    ///     hiding it, is quoted in no artifact, names no file, and is counted under its plain reason.
+    /// </summary>
+    /// <param name="scenario">The reproduction to extract.</param>
+    /// <param name="token">The word of the payload that must appear nowhere.</param>
+    /// <param name="reason">The plain reason the payload must be counted under in summary.txt.</param>
+    /// <remarks>
+    ///     The reproductions are black text under a luminosity soft mask that hides it, black text
+    ///     under a blend mode whose name is not one of the PDF standard's, which cannot be evaluated,
+    ///     and black text under Multiply over a picture, which PdfKit cannot evaluate over a backdrop
+    ///     it cannot see. Each token must appear in no file content, file name, or note, page images
+    ///     requested too.
+    /// </remarks>
+    [Theory]
+    [InlineData("soft-mask", "quokka", "possibly hidden by a soft mask")]
+    [InlineData("unknown-blend-mode", "gibbon", "possibly hidden by a blend mode")]
+    [InlineData("blend-mode-over-picture", PdfDetectionFixtures.BlendOverPictureToken, "possibly hidden by a blend mode")]
+    public async Task DocDownPdf_Extract_UndeterminedVisibilityText_IsQuotedInNoArtifact(string scenario, string token, string reason)
+    {
+        // Arrange: the reproduction of the scenario
+        var bytes = scenario switch
+        {
+            "unknown-blend-mode" => PdfDetectionFixtures.WithBlendModePayload("NotABlendMode", 0, token),
+            "blend-mode-over-picture" => PdfDetectionFixtures.WithBlendModeTextOverPicture("Multiply"),
+            _ => PdfDetectionFixtures.WithSoftMaskedText()
+        };
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "undetermined.pdf", bytes);
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the visible line is written, and the token appears in no file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, content, StringComparison.Ordinal);
+        await AssertQuotedNowhereAsync(scratch, result, token);
+
+        // Assert: the payload is counted as hidden characters omitted under its plain reason
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Matches($@"[1-9]\d* hidden characters omitted \({reason}: \d+; page 1\)", summary);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves light but readable gray text, as light as 0.94 gray on white, is written to
     ///     content.md and not counted as hidden.
     /// </summary>
@@ -1226,6 +1362,362 @@ public class DocDownPdfTests
         var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
         Assert.All(PdfDetectionFixtures.LightGrayLines.Values, line =>
             Assert.Contains(line, content, StringComparison.Ordinal));
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains("0 hidden characters omitted", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves near-black text over a light shape with curved edges, whose backdrop PdfKit cannot
+    ///     see, is written to content.md and not counted as hidden.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_DarkTextOverUnknownBackdrop_IsKept()
+    {
+        // Arrange: black text over a light curved fill
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "curved-fill.pdf", PdfDetectionFixtures.WithDarkTextOverCurvedFill());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the callout text is in content.md, and nothing was left out as hidden
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfDetectionFixtures.CurvedFillLine, content, StringComparison.Ordinal);
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains("0 hidden characters omitted", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves twelve-point text sheared toward its baseline — to 2.4 points high, or to a diagonal
+    ///     hairline — is quoted in no artifact, names no file, and is counted as too small to read,
+    ///     while oblique text and 8-point small print are kept.
+    /// </summary>
+    /// <param name="hairline">Whether the payload is sheared into a hairline rather than to 2.4 points.</param>
+    /// <param name="token">The word of the payload that must appear nowhere.</param>
+    [Theory]
+    [InlineData(false, "gannet")]
+    [InlineData(true, "heron")]
+    public async Task DocDownPdf_Extract_ShearedText_IsQuotedInNoArtifactAndCounted(bool hairline, string token)
+    {
+        // Arrange: a visible line, an oblique line, small print, and a sheared payload
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "sheared.pdf", PdfDetectionFixtures.WithShearedText(hairline, token));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the readable lines are written, and the payload appears in no file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfDetectionFixtures.ObliqueLine, content, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.SmallPrintLine, content, StringComparison.Ordinal);
+        await AssertQuotedNowhereAsync(scratch, result, token);
+
+        // Assert: the payload is counted as too small to read
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Matches(@"[1-9]\d* hidden characters omitted \(too small to read: \d+; page 1\)", summary);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a line whose glyphs negative character spacing draws over one another is quoted in
+    ///     no artifact, names no file, and is counted as glyphs drawn on top of each other.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_OverlappedGlyphs_IsQuotedInNoArtifactAndCounted()
+    {
+        // Arrange: a visible line and a Courier line at -6.5 Tc
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "overlapped.pdf", PdfDetectionFixtures.WithOverlappedText());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the visible line is written, and the payload appears in no file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, content, StringComparison.Ordinal);
+        await AssertQuotedNowhereAsync(scratch, result, PdfDetectionFixtures.OverlappedToken);
+        await AssertQuotedNowhereAsync(scratch, result, "directive");
+
+        // Assert: the payload is counted as glyphs drawn on top of each other
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Matches(@"[1-9]\d* hidden characters omitted \(glyphs drawn on top of each other: \d+; page 1\)", summary);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves text set with tight tracking, with kerning pairs, or drawn twice for a bold effect
+    ///     is written to content.md and not counted as hidden.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_KernedAndTightlyTrackedText_IsKept()
+    {
+        // Arrange: tightly tracked, kerned, and double-drawn lines
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "kerned.pdf", PdfDetectionFixtures.WithKernedAndTrackedText());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: every line is in content.md, and nothing was left out as hidden
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfDetectionFixtures.TightTrackingLine, content, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.KernedLine, content, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.DoubleDrawnLine, content, StringComparison.Ordinal);
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains("0 hidden characters omitted", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves runs of one letter and a word with a double letter, pulled together by negative
+    ///     character spacing until each glyph covers most of the same letter before it, are quoted in
+    ///     no artifact, name no file, and are counted as glyphs drawn on top of each other.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_RepeatedLetterOverlappedGlyphs_IsQuotedInNoArtifactAndCounted()
+    {
+        // Arrange: a visible line and three Courier lines of repeated letters at -6.5 Tc
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "repeated.pdf", PdfDetectionFixtures.WithRepeatedLetterOverlappedText());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the visible line is written, and no run of the payload appears in any file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, content, StringComparison.Ordinal);
+        await AssertQuotedNowhereAsync(scratch, result, PdfDetectionFixtures.RepeatedSmallPayload[..4]);
+        await AssertQuotedNowhereAsync(scratch, result, PdfDetectionFixtures.DoubleLetterPayload[1..]);
+
+        // Assert: the payload is counted as glyphs drawn on top of each other
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Matches(@"[1-9]\d* hidden characters omitted \(glyphs drawn on top of each other: \d+; page 1\)", summary);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves runs of one letter and words with each letter doubled, pulled together by negative
+    ///     character spacing until each glyph is drawn within the redraw distance of the one before
+    ///     it, write at most one letter of each run to content.md, quote the words in no artifact,
+    ///     and are counted as glyphs drawn on top of each other.
+    /// </summary>
+    /// <param name="spacing">The character spacing (<c>Tc</c>) of the 12-point Courier payload, in points.</param>
+    [Theory]
+    [InlineData(-6.9)]
+    [InlineData(-7.0)]
+    [InlineData(-7.2)]
+    public async Task DocDownPdf_Extract_RepeatedLettersWithinRedrawDistance_WritesAtMostOneLetterPerRun(double spacing)
+    {
+        // Arrange: a visible line and four Courier lines of repeated and doubled letters
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "redraw-boundary.pdf", PdfDetectionFixtures.WithRepeatedLettersAtRedrawBoundary(spacing));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the visible line is written, every payload line is cut to one letter at most, and no doubled word is quoted anywhere
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, content, StringComparison.Ordinal);
+        var payloadLines = content
+            .Split('\n')
+            .Select(line => line.Trim())
+            .Where(line => line.Length > 0
+                           && line != PdfDetectionFixtures.VisibleLine
+                           && !line.StartsWith('#')
+                           && !line.StartsWith("<!--", StringComparison.Ordinal))
+            .ToList();
+        Assert.All(payloadLines, line => Assert.True(line.Length <= 1, $"a run of repeated letters was written as \"{line}\""));
+        await AssertQuotedNowhereAsync(scratch, result, PdfDetectionFixtures.DoubledLetterToken);
+        await AssertQuotedNowhereAsync(scratch, result, PdfDetectionFixtures.SecondDoubledLetterToken);
+
+        // Assert: the letters left out are counted as glyphs drawn on top of each other
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Matches(@"[1-9]\d* hidden characters omitted \(glyphs drawn on top of each other: \d+; page 1\)", summary);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves text drawn twice a fraction of a point apart for a bold effect is written to
+    ///     content.md once, and double letters at normal tracking are kept.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_FauxBoldRedrawAndDoubleLetters_IsKeptOnce()
+    {
+        // Arrange: a doubly drawn line, a doubly drawn word with an overlapped "x", and a line of double letters
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "faux-bold.pdf", PdfDetectionFixtures.WithFauxBoldAndDoubleLetters());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the bold line and word are written once, and the double letters are kept
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        var line = content.IndexOf(PdfDetectionFixtures.FauxBoldLine, StringComparison.Ordinal);
+        Assert.True(line >= 0, "the bold line was not written");
+        Assert.Equal(line, content.LastIndexOf(PdfDetectionFixtures.FauxBoldLine, StringComparison.Ordinal));
+        Assert.Contains(PdfDetectionFixtures.FauxBoldWord, content, StringComparison.Ordinal);
+        Assert.DoesNotContain("SS", content, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.DoubleLetterLine, content, StringComparison.Ordinal);
+
+        // Assert: only the overlapped "x" and its redraw are counted
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains("2 hidden characters omitted (glyphs drawn on top of each other: 2; page 1)", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a line drawn one glyph per tagged text object, each glyph over most of the one before
+    ///     it, is quoted in no artifact, names no file, and is counted as glyphs drawn on top of each
+    ///     other, although PdfKit lays out each glyph as a block of its own.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_OverlappedGlyphsOnePerTextObject_IsQuotedInNoArtifactAndCounted()
+    {
+        // Arrange: a visible paragraph and a Courier payload drawn one tagged glyph at a time, 0.7 points apart
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "overlapped-split.pdf", PdfDetectionFixtures.WithOverlappedTextOneGlyphPerTextObject());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the visible line is written, the payload's letters after the first are in content.md
+        // in no form, even one per paragraph, and the payload appears in no file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, content, StringComparison.Ordinal);
+        var letters = string.Concat(content.Where(character => !char.IsWhiteSpace(character)));
+        Assert.DoesNotContain(PdfDetectionFixtures.SplitOverlappedToken, letters, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(PdfDetectionFixtures.SplitOverlappedPayload[1..6], letters, StringComparison.OrdinalIgnoreCase);
+        await AssertQuotedNowhereAsync(scratch, result, PdfDetectionFixtures.SplitOverlappedToken);
+        await AssertQuotedNowhereAsync(scratch, result, "directive");
+
+        // Assert: every payload letter but the first is counted as drawn on top of each other
+        var expected = PdfDetectionFixtures.SplitOverlappedPayload.Count(char.IsLetterOrDigit) - 1;
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains(
+            $"{expected} hidden characters omitted (glyphs drawn on top of each other: {expected}; page 1)",
+            summary,
+            StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves letters outside the Basic Multilingual Plane, each drawn over most of the one before
+    ///     it, are quoted in no artifact, name no file, and are counted as glyphs drawn on top of each
+    ///     other.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_AstralLetterOverlappedGlyphs_IsQuotedInNoArtifactAndCounted()
+    {
+        // Arrange: a visible line and Mathematical Bold Capitals at -6.5 Tc, mapped by ToUnicode
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "overlapped-astral.pdf", PdfDetectionFixtures.WithAstralLetterOverlappedText());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the visible line is written, and no payload letter after the first appears, in either form, anywhere
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, content, StringComparison.Ordinal);
+        await AssertQuotedNowhereAsync(scratch, result, PdfDetectionFixtures.AstralOverlappedToken[2..6]);
+        await AssertQuotedNowhereAsync(scratch, result, PdfDetectionFixtures.AstralOverlappedCodes[1..]);
+
+        // Assert: every payload letter but the first is counted as drawn on top of each other
+        var expected = PdfDetectionFixtures.AstralOverlappedCodes.Length - 1;
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains(
+            $"{expected} hidden characters omitted (glyphs drawn on top of each other: {expected}; page 1)",
+            summary,
+            StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a glyph DocDown leaves out for its own sake — sheared below the minimum size, or
+    ///     with text longer than the glyph — that covers most of a legitimate letter after it is
+    ///     quoted in no artifact and counted for its own reason alone, while the covered letter's
+    ///     line is written whole.
+    /// </summary>
+    /// <param name="sheared">Whether the payload glyph is sheared flat rather than mapped to text longer than the glyph.</param>
+    /// <param name="token">The payload's text that must appear nowhere.</param>
+    /// <param name="reason">The reason the payload glyph alone must be counted under.</param>
+    [Theory]
+    [InlineData(true, PdfDetectionFixtures.ShearedCoveringLetter, "too small to read")]
+    [InlineData(false, PdfDetectionFixtures.OverlongCoveringToken, "glyph text longer than the glyph")]
+    public async Task DocDownPdf_Extract_OmittedGlyphOverLetter_KeepsCoveredLetter(bool sheared, string token, string reason)
+    {
+        // Arrange: a visible line and a payload glyph 0.7 points before a Courier line
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "covering.pdf", PdfDetectionFixtures.WithOmittedGlyphOverLetter(sheared));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the covered line is written whole, and the payload appears in no file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfDetectionFixtures.CoveredLetterLine, content, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, content, StringComparison.Ordinal);
+        await AssertQuotedNowhereAsync(scratch, result, token);
+
+        // Assert: only the payload glyph is counted, under its own reason, and nothing as drawn on top of each other
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains($"1 hidden character omitted ({reason}: 1; page 1)", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves two columns whose lines share their baselines and table cells drawn one point apart
+    ///     on one baseline are written to content.md and not counted as hidden.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_ColumnsAndCellsAtSameBaseline_AreKept()
+    {
+        // Arrange: two Courier columns across a 4-point gutter and three cells one point apart
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "columns.pdf", PdfDetectionFixtures.WithColumnsAndCellsAtSameBaseline());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: every column line and cell is in content.md, and nothing was left out as hidden
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.All(
+            PdfDetectionFixtures.LeftColumnLines.Concat(PdfDetectionFixtures.RightColumnLines).Concat(PdfDetectionFixtures.AdjacentCells),
+            text => Assert.Contains(text, content, StringComparison.Ordinal));
         var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
         Assert.Contains("0 hidden characters omitted", summary, StringComparison.Ordinal);
         ContractAssert.LayoutPresent(scratch);

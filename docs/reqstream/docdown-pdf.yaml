@@ -163,8 +163,8 @@ sections:
           or a bold body-sized line introducing regular text, is how a reader of the page sees a
           heading; inferring it conservatively recovers the outline, while a body paragraph written
           as a heading would assert structure the document does not have. Text a reader cannot see
-          must not shape that outline either, so hidden text that would make visible body text look
-          small cannot promote it.
+          must not shape that outline either, so text left out as hidden or as possibly hidden,
+          which would make the body size look small, cannot promote visible body text.
         children:
           - DocDownPdf-PdfTextExtractor-RendersTaggedHeadings
           - DocDownPdf-PdfTextExtractor-RendersInferredHeadings
@@ -178,6 +178,7 @@ sections:
           - DocDownPdf_Extract_BoldBodySizeLine_IsHeadingOnlyOverRegularBody
           - DocDownPdf_Extract_TaggedHeadingDeeperThanSix_WritesLevelSix
           - DocDownPdf_Extract_HiddenFillerUnderBodyText_WritesNoHeadingAndQuotesFillerNowhere
+          - DocDownPdf_Extract_UndeterminedFillerUnderBodyText_WritesNoHeadingAndQuotesFillerNowhere
 
       - id: DocDownPdf-CjkText
         title: >-
@@ -387,30 +388,53 @@ sections:
           captions, and shall count the characters left out by reason in the content inventory.
         tags: [system]
         justification: |
-          Text painted white on white (also inside a stroked box or a ruled table cell, and in any
-          color space, Lab and spot colors included), too faint against its background, clipped
-          away, placed in a layer that is off, drawn invisibly, or drawn with glyphs that paint
-          nothing is not what the page says to a reader, and it is a known way to plant
-          instructions for a language model that a human never sees. Leaving it out keeps the output
-          faithful to the visible page; counting it by reason keeps the deliberate omission
-          observable; never quoting it keeps the hidden text out of every artifact. Light but
-          readable gray text, such as a watermark, is what the page says and is kept. A tagged
+          Text painted white on white (also inside a stroked box or a ruled table cell or crossed by a
+          line, and in any color space, Lab and spot colors included), too faint against its
+          background, clipped away, placed in a layer that is off, drawn invisibly, drawn with glyphs
+          that paint nothing, made the color of the page by a blend mode, or drawn under a soft mask
+          or a blend mode that can hide it is not what the page says to a reader, and it is a known
+          way to plant instructions for a language model that a human never sees. Leaving it out
+          keeps the output faithful to the visible page; counting it by reason keeps the deliberate
+          omission observable; never quoting it keeps the hidden text out of every artifact. Light
+          but readable gray text, such as a watermark, is what the page says and is kept. A tagged
           figure's alternate description is the author's description of the image rather than page
           text, and is used as Word uses a picture's description.
         children:
           - DocDownPdf-PdfTextExtractor-OmitsHiddenText
           - DocDownPdf-PdfTextExtractor-OmitsLowContrastText
+          - DocDownPdf-PdfTextExtractor-OmitsSoftMaskedText
+          - DocDownPdf-PdfTextExtractor-OmitsUnevaluatedBlendModeText
           - DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason
           - DocDownPdf-PdfTextExtractor-ProvidesFigureText
           - DocDownPdf-PdfRegionWriter-WritesGfmTables
           - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
           - DocDown-OTS-PdfKitLayout-HiddenText
           - DocDown-OTS-PdfKitCore-HiddenTextDetection
+          - DocDown-OTS-PdfKitCore-UndeterminedVisibility
         tests:
           - DocDownPdf_Extract_WhiteOnWhiteText_OmitsItAndCountsItByReason
           - DocDownPdf_Extract_HiddenText_IsQuotedInNoArtifact
           - DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact
+          - DocDownPdf_Extract_UndeterminedVisibilityText_IsQuotedInNoArtifact
           - DocDownPdf_Extract_LightGrayText_IsKept
+
+      - id: DocDownPdf-TextOverUnknownBackdropKept
+        title: >-
+          The system shall write near-black or near-white text drawn in the Normal blend mode over a
+          backdrop whose color cannot be determined from the page content, such as a picture, a
+          shading, or a shape with curved edges, and shall not count it among the hidden characters
+          omitted.
+        tags: [system]
+        justification: |
+          Dark or light text over a picture, a highlight, a callout, or a diagram is ordinary text a
+          reader sees. Its backdrop cannot be judged without rendering the page, but leaving all such
+          text out would drop a large share of legitimate text from design-heavy documents, so it is
+          kept, and listing it as hidden would misstate what was left out.
+        children:
+          - DocDownPdf-PdfTextExtractor-KeepsTextOverUnknownBackdrop
+          - DocDown-OTS-PdfKitCore-UndeterminedVisibility
+        tests:
+          - DocDownPdf_Extract_DarkTextOverUnknownBackdrop_IsKept
 
       - id: DocDownPdf-OcrLayerTextKeptAndCounted
         title: >-
@@ -485,17 +509,22 @@ sections:
 
       - id: DocDownPdf-TextTooSmallToReadOmittedAndCounted
         title: >-
-          The system shall leave text drawn smaller than 3 points, in height or in width along its
-          baseline after horizontal scaling and the text matrix, out of every output, keep text of a
-          readable size such as an 8-point footnote, and count the characters left out in the content
-          inventory as too small to read.
+          The system shall leave text drawn smaller than 3 points out of every output, measuring each
+          glyph both in height perpendicular to its baseline, so that a glyph sheared toward its
+          baseline is measured by the height it is drawn at, and in width along its baseline after
+          horizontal scaling and the text matrix; it shall keep text of a readable size, such as an
+          8-point footnote or 10-point text slanted 12 degrees, and count the characters left out in
+          the content inventory as too small to read.
         tags: [system]
         justification: |
-          Text drawn at one point, or squeezed into a hairline by horizontal scaling while keeping its
-          full height, is on the page but cannot be read, so it is a way to plant content no one
-          reads; a moderate squeeze, such as twelve-point text at 10 or 20 percent of its width, is
-          as unreadable. Three points is well below the smallest text a document sets for a reader,
-          so footnotes and fine print are kept.
+          Text drawn at one point, squeezed into a hairline by horizontal scaling while keeping its
+          full height, or sheared by its text matrix until it lies almost flat along its baseline is
+          on the page but cannot be read, so it is a way to plant content no one reads; a moderate
+          squeeze, such as twelve-point text at 10 or 20 percent of its width, is as unreadable.
+          Measuring the height perpendicular to the baseline, rather than the length of the glyph's
+          vertical axis, catches sheared text while an italic slant of a few degrees changes it very
+          little. Three points is well below the smallest text a document sets for a reader, so
+          footnotes and fine print are kept.
         children:
           - DocDownPdf-PdfTextExtractor-OmitsTextTooSmallToRead
           - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
@@ -503,6 +532,47 @@ sections:
         tests:
           - DocDownPdf_Extract_TextTooSmallToRead_IsQuotedInNoArtifactAndCounted
           - DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact
+          - DocDownPdf_Extract_ShearedText_IsQuotedInNoArtifactAndCounted
+
+      - id: DocDownPdf-OverlappedGlyphsOmittedAndCounted
+        title: >-
+          The system shall leave out of every output each letter or digit, including one outside the
+          Basic Multilingual Plane, drawn over more than half of its width by the letter or digit
+          before it on the same baseline, also when each glyph is laid out in a block of its own, keep
+          text set with ordinary kerning, tight tracking, in columns or table cells sharing a
+          baseline, a glyph drawn twice a fraction of a point apart for a bold effect, written
+          once, or a letter covered by a glyph the system leaves out for another reason, and count
+          the glyphs left out in the content inventory as glyphs drawn on top of each other.
+        tags: [system]
+        justification: |
+          Negative character spacing can pull the glyphs of a line together until each is drawn over
+          the one before it and the line renders as an ink blob that no reader can read, while every
+          glyph keeps its full size and color: a way to plant content no one reads. Ordinary kerning
+          and tight tracking overlap a letter by well under half its width, so half separates the
+          two; punctuation and accents legitimately overlap their neighbors further and carry no
+          words, so they are not compared. Only a glyph drawn again nearly where the same glyph was
+          drawn is a bold effect; a letter repeated under large negative spacing is drawn too far
+          along to be one, so a run of repeated letters is left out like any other ink blob. A
+          payload drawn one glyph per text object or tagged element is laid out one block per glyph,
+          so the comparison follows the page's baselines rather than its blocks, while the gap
+          between columns or cells on one baseline keeps their glyphs apart. A glyph left out for
+          another reason (sheared flat, or carrying text longer than the glyph) is never written, so
+          it must not take out the legitimate letter it is drawn over. Counting the glyphs
+          left out keeps the omission observable without quoting it.
+        children:
+          - DocDownPdf-PdfTextExtractor-OmitsOverlappedGlyphs
+          - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
+          - DocDown-OTS-PdfKitCore-GlyphMetrics
+        tests:
+          - DocDownPdf_Extract_OverlappedGlyphs_IsQuotedInNoArtifactAndCounted
+          - DocDownPdf_Extract_KernedAndTightlyTrackedText_IsKept
+          - DocDownPdf_Extract_RepeatedLetterOverlappedGlyphs_IsQuotedInNoArtifactAndCounted
+          - DocDownPdf_Extract_RepeatedLettersWithinRedrawDistance_WritesAtMostOneLetterPerRun
+          - DocDownPdf_Extract_FauxBoldRedrawAndDoubleLetters_IsKeptOnce
+          - DocDownPdf_Extract_OverlappedGlyphsOnePerTextObject_IsQuotedInNoArtifactAndCounted
+          - DocDownPdf_Extract_AstralLetterOverlappedGlyphs_IsQuotedInNoArtifactAndCounted
+          - DocDownPdf_Extract_OmittedGlyphOverLetter_KeepsCoveredLetter
+          - DocDownPdf_Extract_ColumnsAndCellsAtSameBaseline_AreKept
 
       - id: DocDownPdf-DecorationsOmittedAndCounted
         title: >-

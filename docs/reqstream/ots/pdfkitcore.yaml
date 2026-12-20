@@ -269,34 +269,44 @@ sections:
           - id: DocDown-OTS-PdfKitCore-GlyphMetrics
             title: >-
               PdfKit.Core shall report, for each glyph a page draws, the Unicode text its font maps it
-              to, its size on the page across the baseline, its glyph box with the advance along the
-              baseline as drawn, and its font's width for it at font size 1, and shall mark a glyph
-              below a requested minimum size as hidden.
+              to and its box on the page as a quadrilateral whose bottom edge runs along the baseline
+              for the glyph's width and whose side edge runs along the glyph's vertical axis, and shall
+              mark a glyph hidden when the smaller of its vertical and horizontal em sizes on the page,
+              after horizontal scaling, the text matrix, and the page transformation, is below a
+              requested minimum size.
             justification: |
               DemaConsulting.DocDown.Pdf leaves out a glyph whose mapped text is longer than any
               ligature, which needs each glyph's own text, and text too small to read, which needs the
-              size across the baseline (PdfKit's minimum-size check) and along it: the drawn advance
-              divided by the font width at size 1 is the font size as horizontal scaling and the text
-              matrix leave it. PdfKit's own check compares the advance itself only with a quarter of the
-              minimum, which lets a moderate squeeze through, so DocDown measures the size along the
-              baseline itself.
+              size both across the baseline and along it: horizontal scaling and the text matrix can
+              squeeze a glyph to a sliver while it keeps its full height, so a check of the height alone
+              would let squeezed text through. The oriented glyph box lets it measure, in addition, the
+              height of a glyph sheared toward its baseline perpendicular to that baseline, and how much
+              of a glyph the glyph before it covers.
             tags: [ots]
             tests:
               - PdfTextExtractor_Extract_GlyphTextLongerThanGlyph_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_ThreeLetterLigatureGlyph_WritesItsLetters
               - PdfTextExtractor_Extract_TextTooSmallToRead_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_ModeratelySqueezedText_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_ShearedText_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_OverlappedGlyphs_OmitsThemAndCountsThem
+              - PdfTextExtractor_Extract_KernedAndTightlyTrackedText_KeepsIt
+              - PdfTextExtractor_Extract_RepeatedLetterOverlappedGlyphs_OmitsThemAndCountsThem
+              - PdfTextExtractor_Extract_FauxBoldRedrawAndDoubleLetters_KeepsThemOnce
               - DocDownPdf_Extract_TextTooSmallToRead_IsQuotedInNoArtifactAndCounted
 
           - id: DocDown-OTS-PdfKitCore-HiddenTextDetection
             title: >-
-              PdfKit.Core shall mark a glyph hidden when its color matches its background, comparing in
-              sRGB the colors of every convertible color space and never taking a stroke as the
-              background; when its contrast ratio with its background is below a requested minimum; and
-              when its glyph in a Type 3 font or an embedded TrueType or CFF font program draws nothing.
+              PdfKit.Core shall mark a glyph hidden when its color, composited over its background under
+              the blend mode in effect, matches that background, comparing in sRGB the colors of every
+              convertible color space against the solid fill under most of the glyph, so that a stroke
+              crossing the glyph does not change the background; when its
+              contrast ratio with its background is below a requested minimum; and when its glyph in a
+              Type 3 font or an embedded TrueType or CFF font program draws nothing.
             justification: |
               DemaConsulting.DocDown.Pdf leaves hidden text out of every output and counts it by reason.
-              White text inside a stroked box or a ruled table cell, white or no ink in a Lab,
+              White text inside a stroked box or a ruled table cell or crossed by a line, text a blend mode
+              turns the color of the page (white under Multiply, black under Screen), white or no ink in a Lab,
               Separation, DeviceN, or ICC-based color space, text too faint to read against its
               background, and a glyph of a Type 3 font or an embedded TrueType or CFF font that paints
               nothing are all on the page but unseen by a reader, so each is a way to plant text for a
@@ -305,5 +315,25 @@ sections:
             tests:
               - PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason
               - PdfTextExtractor_Extract_LightGrayText_KeepsIt
+              - PdfTextExtractor_Extract_BlackTextUnderMultiply_KeepsIt
               - DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact
               - DocDownPdf_Extract_LightGrayText_IsKept
+
+          - id: DocDown-OTS-PdfKitCore-UndeterminedVisibility
+            title: >-
+              PdfKit.Core shall report a glyph drawn under a soft mask or under a blend mode it cannot
+              evaluate, and near-white or near-black text over a backdrop it cannot see, as of
+              undetermined visibility rather than hidden, keeping the reason with the glyph.
+            justification: |
+              DemaConsulting.DocDown.Pdf decides itself about text PdfKit cannot judge from the content
+              alone: it leaves out text under a soft mask, which can hide it entirely, or under a blend
+              mode that cannot be evaluated, which can turn it into the color of what lies behind it,
+              and keeps dark or light text over a picture or a curved shape, which is ordinary text a
+              reader sees. That decision needs each glyph's undetermined reason, kept apart from the
+              definite reasons that make a glyph hidden.
+            tags: [ots]
+            tests:
+              - PdfTextExtractor_Extract_UndeterminedVisibilityText_OmitsItAndCountsItByReason
+              - PdfTextExtractor_Extract_BlendModeOverPicture_OmitsItAndCountsIt
+              - PdfTextExtractor_Extract_DarkTextOverUnknownBackdrop_KeepsIt
+              - DocDownPdf_Extract_UndeterminedVisibilityText_IsQuotedInNoArtifact

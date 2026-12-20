@@ -142,15 +142,19 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   note.
 - **Truncation disclosure.** PdfKit's layout analysis bounds the letters it reads per page; a page
   it cut short keeps the text found before the limit and is named in a plain note.
-- **Hidden-text containment.** Text a reader cannot see (white on white, also inside a stroked box or a ruled
-  table cell and in Lab, spot, and other convertible color spaces, too faint against its background, clipped away,
-  in a layer that is off, drawn invisibly, drawn with a glyph that paints nothing, and the like) is a known way to
-  plant content a human never sees. It is
-  left out word by word wherever it occurs — paragraphs, table cells, table captions, list items, and
-  figure captions — counted by reason in the content inventory, and quoted nowhere: not in
-  `content.md`, not in an image's link text, file name, or manifest description, not in a note
-  (PdfKit's messages are never quoted, in issue notes, the repair note, or the page-loss explanation,
-  because they can echo document text), and not in the summary or manifest.
+- **Hidden-text containment.** Text a reader cannot see (white on white, also inside a stroked box or a ruled table cell
+  or crossed by a line, made the color of the page by a blend mode, and in Lab, spot, and other convertible color
+  spaces, too faint against its background, clipped away, in a layer that is off, drawn invisibly, drawn with a glyph
+  that paints nothing, and the like) is a known way to plant content a human never sees. It is left out word by word
+  wherever it occurs — paragraphs, table cells, table captions, list items, and figure captions — counted by reason in
+  the content inventory, and quoted nowhere: not in `content.md`, not in an image's link text, file name, or manifest
+  description, not in a note (PdfKit's messages are never quoted, in issue notes, the repair note, or the page-loss
+  explanation, because they can echo document text), and not in the summary or manifest. PdfKit reports text it cannot
+  judge from the content alone as of undetermined visibility rather than hidden, and DocDown decides about it itself:
+  text drawn under a soft mask, which can hide it entirely, or under a blend mode PdfKit cannot evaluate, which can turn
+  it into the color of what lies behind it, is suspect, so it is left out letter by letter and counted as possibly
+  hidden by a soft mask or by a blend mode; near-white or near-black text over a backdrop PdfKit cannot see (a picture,
+  a shading, a curved shape) is ordinary text on pictures and diagrams, so it is kept and nothing is counted for it.
 - **Drawn glyphs only, never replacement text.** A PDF can attach replacement text to the glyphs of a marked-content
   span (`/ActualText`); the replacement is never drawn, and one visible glyph can carry a replacement of any length.
   PdfKit's replacement is therefore turned off for the layout analysis (`ApplyActualText = false`), so the text of
@@ -164,30 +168,59 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   is three) is therefore left out of every text built from the page, letter by letter so the rest of its word is
   kept, and counted among the hidden characters as glyph text longer than the glyph.
 - **Readable size only.** Text drawn smaller than 3 points (`MinimumLegibleSize`) is left out and counted as too
-  small to read, measured both across the baseline (PdfKit's minimum visible size) and along it: the glyph box's
-  drawn advance divided by the font's width at size 1, so text squeezed to a hairline by horizontal scaling (`Tz`) or
-  the text matrix, which keeps its full height, is caught too. PdfKit's own width rule flags a glyph only when its
-  advance is below a quarter of the minimum, which lets twelve-point text at 10 or 20 percent horizontal scaling
-  through, so DocDown's along-baseline check stays. Footnotes and fine print are well above the limit.
+  small to read. PdfKit's minimum visible size compares the smaller of the glyph's vertical and horizontal em sizes
+  with it, horizontal scaling (`Tz`) and the text matrix included, so text squeezed along its baseline, which keeps
+  its full height, is caught too, from a squeeze to a hairline to twelve-point text at 10 or 20 percent horizontal
+  scaling. PdfKit measures the lengths of the em vectors, so a text matrix that shears the glyph toward its baseline
+  (`1 0 0.9 0.2 … Tm`, 2.4 points high, or `1 1 1 1.02 … Tm`, a diagonal hairline) keeps both lengths while it draws
+  the glyph flat; DocDown therefore also measures each glyph's height perpendicular to its baseline from its glyph box
+  (the point size times the sine of the angle between the box's baseline and vertical edges) and leaves a glyph below
+  the minimum out under the same reason. An oblique or italic slant changes that height very little (10-point text
+  slanted 12 degrees keeps its 10 points). Footnotes and fine print are well above the limit.
+- **Glyphs drawn on top of each other.** Negative character spacing (`Tc`) can draw each glyph of a line over most of
+  the one before it, so the line renders as an ink blob while every glyph keeps its full size and color (12-point
+  Courier at `-6.5 Tc` covers 90 percent of each glyph). A letter or digit whose glyph box the box of the letter or
+  digit before it on the same baseline covers by more than half of its width (`MaxGlyphOverlapShare`) is left out and
+  counted as one of the glyphs drawn on top of each other. Glyphs are compared along each baseline of the page,
+  whichever block PdfKit put them in, so a payload drawn one glyph per text object or tagged element is caught too;
+  glyphs of two columns or table cells on one baseline are never counted, because their boxes do not overlap. Ordinary
+  typography stays well below half (tight tracking at `-0.3 Tc` about 14 percent of a narrow letter, the deepest letter
+  kerning pairs about a third), punctuation and accents, which legitimately overlap more and carry no words, are not
+  compared, and a glyph that repeats the text of an earlier glyph with its origin within 5 percent of the point size of
+  that glyph's, along the baseline and across it (`MaxRedrawOffset`), is a redraw for a bold effect, which is written
+  once and left out only with that glyph. A glyph DocDown already leaves out for its own sake (sheared below the
+  minimum size, text longer than the glyph, or of undetermined visibility that is left out) is not compared either, so
+  such a payload glyph drawn over a legitimate letter cannot take that letter out. The text alone does not make a
+  redraw: a letter repeated under `-6.5 Tc`
+  (`AAAA`) is drawn too far along and is left out by the overlap rule, and a run repeated closer than the redraw
+  distance (`-6.9 Tc` to `-7.2 Tc`) is a glyph with its redraws, written once, so it carries no more than one character.
 - **Readable contrast only.** Text whose WCAG contrast ratio with its background is below 1.12
   (`MinimumLegibleContrast`) is left out and counted as too faint against the background. On white that is gray
   lighter than about 0.949, which a reader sees at most as a faint tint; 0.94 gray, light watermarks, and 0.60 to 0.70
   gray de-emphasized text are kept.
 - **Hidden-text detection limits (residual risk).** Hidden-text detection is a best-effort defense, and `content.md`
-  must be treated as untrusted input. Detection works from the content alone, nothing is rasterized, and most of it
-  is PdfKit's, so these cases still reach the output with no hidden characters counted: text over a background that
-  is not an opaque solid fill covering the whole glyph (an image, a shading, a pattern, or a translucent or partial
-  fill), whose color and contrast are not judged; text that a stroked line (a box border, a rule, or a hairline)
-  passes through or under, whose background is not judged either, so white text crossed by white hairlines, or the
-  letter a white box border runs through, is written; text at or above the contrast threshold that is still hard to
-  read; glyphs that draw nothing in a font PdfKit does not examine (standard 14, Type 1, or not embedded), and glyphs
-  that draw something other than their mapped text within the length limit; and text, or part of a scanned page's
-  image, covered only by later paint that is not an opaque axis-aligned rectangle or image, covered after the first
-  4,096 paints of a page, or outside a non-rectangular clip but inside its bounding box. Text drawn with any blend
-  mode other than Normal (`/BM`) is not judged for color or contrast at all, so white text under `/BM /Multiply`,
-  which looks exactly like plain white on white, or black text under Lighten, Screen, Difference, Exclusion, or
-  ColorDodge, is written. The figure `/Alt` and document `/Title` risks below are accepted. Closing the detection
-  gaps is tracked with the PDF library.
+  must be treated as untrusted input. Detection works from the content alone, nothing is rasterized, and most of it is
+  PdfKit's, so these cases still reach the output with no hidden characters counted: text over a backdrop PdfKit cannot
+  see (an image, a shading, or a pattern; a curved or rotated shape; translucent paint over more than a tenth of the
+  glyph; a stroke over more than half of it; no single solid fill under more than half of it; or a page with more paints
+  than are tracked), whose color and contrast are not judged (PdfKit flags near-white and near-black text there as
+  undetermined, but DocDown keeps it, because that is ordinary text on pictures and diagrams; a pattern color is never
+  judged); text at or above the contrast threshold that is still hard to read; glyphs that draw nothing in a font PdfKit
+  does not examine (standard 14, Type 1, or not embedded), and glyphs that draw something other than their mapped text
+  within the length limit; text, or part of a scanned page's image, covered only by later paint that is not an
+  opaque axis-aligned rectangle or image, covered after the first 4,096 paints of a page, or outside a non-rectangular
+  clip but inside its bounding box; text inside a transparency group (a form XObject) that is drawn with a blend
+  mode other than Normal, which PdfKit does not evaluate, so black text in a group drawn with `/BM /Screen` on white is
+  written; text whose glyphs overlap the glyph before them by up to half of their width (such as 12-point Courier at
+  `-3 Tc`), which can still be hard to read, and overlapping glyphs that are not compared: punctuation and glyphs
+  PdfKit places on different lines; and glyphs whose box has no
+  width or no height (a font that gives its glyphs no width, drawn one on top of another or sheared flat), whose
+  shear and overlap cannot be measured, so only PdfKit's em-size check applies to them. Text drawn under a blend
+  mode itself is judged: PdfKit composites its color over the background under any of the sixteen standard modes,
+  and a mode it cannot evaluate (an unknown name, or a non-Normal mode over a backdrop it cannot see, such as a
+  picture, a shading, or a curved shape) leaves the text undetermined, which DocDown leaves out as possibly hidden by
+  a blend mode, legitimate text included. The figure `/Alt` and document `/Title` risks below are accepted. Closing
+  the detection gaps is tracked with the PDF library.
 - **OCR-layer exception, narrowed.** PdfKit classifies a page as an OCR layer when at least half of its
   letters are invisible, which needs no image: a planted instruction beside one visible line satisfies
   it. Invisible text is therefore kept only when every condition holds: PdfKit classifies the page as
@@ -196,7 +229,8 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   page-sized image apart as a background rather than a figure (an image PdfKit marks hidden does not count, and a
   visible one counts only for its bounds on the page weighted by the share of it inside the clip and not covered by
   later opaque paint, so a page-sized image clipped to a dot covers almost nothing, and one half painted over by a
-  later white fill covers half the page); and the page's visible letters are fewer
+  later white fill covers half the page); and the page's visible letters, the letters DocDown would write
+  (`IsVisibleLetter`, so no glyph DocDown leaves out itself counts), are fewer
   than 20 (`OcrPageVisibleLetterAllowance`) or at most 5 percent of its letters
   (`OcrPageMaxVisibleLetterShare`). Even then only a word whose sole hidden reason is the invisible
   rendering mode is kept; text hidden for any further reason is omitted and counted. The kept pages and
@@ -264,12 +298,14 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   document declares, and the structure always wins. An untagged page declares none, so its headings
   come from the levels PdfKit infers from the font statistics: a short line set clearly larger than
   the body text, or a bold body-sized line that introduces regular text, ranked by size and weight
-  across the selected pages. PdfKit counts hidden letters toward the body size, so hidden filler in a
-  small size would make visible body text look like headings; an inferred level is therefore kept
-  only when the block also stands out from the body size of the visible letters alone, by PdfKit's
-  own two rules (at least 1.15 times that size, or bold at that size over regular body text). Every
-  level is clamped to markdown's six, and body text, a bold run-in label included, is never promoted,
-  whatever hidden text the page carries; a missed heading is preferred to a false one.
+  across the selected pages. PdfKit leaves the letters it marks hidden out of the body size, but it
+  counts the letters whose visibility it leaves undetermined, which DocDown leaves out itself (text
+  under a soft mask, or under a blend mode PdfKit cannot evaluate), so such filler in a small size
+  would make visible body text look like headings; an inferred level is therefore kept only when the
+  block also stands out from the body size of the letters DocDown writes, by PdfKit's own two rules
+  (at least 1.15 times that size, or bold at that size over regular body text). Every level is
+  clamped to markdown's six, and body text, a bold run-in label included, is never promoted, whatever
+  hidden text the page carries; a missed heading is preferred to a false one.
 - **The visible page, not page furniture.** `content.md` carries the text a reader sees: hidden text
   and page decorations (running headers, footers, page numbers, margin text, and `/Artifact` content)
   are left out and counted rather than written.

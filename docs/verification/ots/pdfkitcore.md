@@ -286,31 +286,62 @@ expanded the ligature and composed the accent to NFC. Evidence for `DocDown-OTS-
 `PdfTextExtractor_Extract_ThreeLetterLigatureGlyph_WritesItsLetters`,
 `PdfTextExtractor_Extract_TextTooSmallToRead_OmitsItAndCountsIt`,
 `PdfTextExtractor_Extract_ModeratelySqueezedText_OmitsItAndCountsIt`,
+`PdfTextExtractor_Extract_ShearedText_OmitsItAndCountsIt`,
+`PdfTextExtractor_Extract_OverlappedGlyphs_OmitsThemAndCountsThem`,
+`PdfTextExtractor_Extract_KernedAndTightlyTrackedText_KeepsIt`,
+`PdfTextExtractor_Extract_RepeatedLetterOverlappedGlyphs_OmitsThemAndCountsThem`,
+`PdfTextExtractor_Extract_FauxBoldRedrawAndDoubleLetters_KeepsThemOnce`,
 `DocDownPdf_Extract_TextTooSmallToRead_IsQuotedInNoArtifactAndCounted`
 
 A font whose ToUnicode map gives the period a sentence and one glyph the letters `ffi` reports each glyph's own text:
 the periods are left out and counted, and the ligature glyph reads `office`, so the mapped text is reported per
 glyph. Text drawn at one point is marked hidden as below the requested minimum size, while an eight-point footnote is
 not. Text squeezed by horizontal scaling to one percent keeps its full size across the baseline and is left out as too
-small to read. Twelve-point capitals squeezed to 10 and 20 percent are first confirmed to pass PdfKit's own size check
-(their advance is above a quarter of the minimum); they are left out only because each glyph box's advance, divided by
-the font's width at size 1, gives the squeezed size along the baseline, while the footnote's ratio gives its own font
-size. Evidence for `DocDown-OTS-PdfKitCore-GlyphMetrics`.
+small to read. Twelve-point capitals squeezed to 10 and 20 percent are first confirmed to be marked hidden by PdfKit's
+own size check, which measures the smaller of the vertical and horizontal em sizes with horizontal scaling included,
+and are left out as too small to read with no check of DocDown's own. Twelve-point text sheared toward its baseline
+is first confirmed to be left visible by that check, and is left out as too small to read from the angle between the
+edges of its glyph box, while text slanted 12 degrees is kept, so the box follows the text matrix's shear. A Courier
+line at `-6.5 Tc` is left out from the overlap of consecutive glyph boxes, while tightly tracked and kerned text is
+kept, so the box spans the glyph's width from its origin; runs of one letter at `-6.5 Tc` are left out while text drawn
+twice 0.3 points apart is written once, so the box's origin locates the glyph closely enough to tell a redraw from a
+repeated letter. Evidence for `DocDown-OTS-PdfKitCore-GlyphMetrics`.
 
 #### Hidden-text detection
 
 **Tests**: `PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason`,
 `PdfTextExtractor_Extract_LightGrayText_KeepsIt`,
+`PdfTextExtractor_Extract_BlackTextUnderMultiply_KeepsIt`,
 `DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact`,
 `DocDownPdf_Extract_LightGrayText_IsKept`
 
-White text inside a box stroked in white with a hairline, white text in an otherwise visible ruled table cell, text
-filled with Lab white (L = 100), at tint 0 of a Separation color, at tint 0 of every colorant of a DeviceN color, and
+White text inside a box stroked in white with a hairline, white text in an otherwise visible ruled table cell, white
+text on a white page crossed by a black half-point line (a stroke over less than half of each glyph), text made the
+color of the white page by each of the fifteen standard blend modes other than Normal (white under `Multiply`,
+`Darken`, `HardLight`, or `Luminosity`, black under `Lighten`, `Screen`, `Difference`, `Exclusion`, `ColorDodge`,
+`ColorBurn`, `SoftLight`, or `Overlay`, and red under `Hue`, `Saturation`, or `Color`; the text color composited over
+the page under the blend mode), text filled with
+Lab white (L = 100), at tint 0 of a Separation color, at tint 0 of every colorant of a DeviceN color, and
 with white of an ICC-based space (compared through its alternate space), and 0.97 gray text on white are each marked
 the same color as the background; 0.95 gray text on white is marked too faint against the background at DocDown's
 contrast minimum; and lines drawn with a Type 3 font whose glyph procedures paint nothing, with an embedded TrueType
 font whose letter glyphs have no data in `glyf`, and with an embedded CFF font whose charstrings are only `endchar`
 are marked as glyphs that draw nothing. Each is left out and counted under that reason alone, and quoted in no
 artifact, file name, or note,
-while text in 0.65, 0.85, and 0.94 gray on white is kept with nothing counted. Evidence for
+while text in 0.65, 0.85, and 0.94 gray on white, and black text under `Multiply` on white, is kept with nothing
+counted. Evidence for
 `DocDown-OTS-PdfKitCore-HiddenTextDetection`.
+
+#### Undetermined visibility
+
+**Tests**: `PdfTextExtractor_Extract_UndeterminedVisibilityText_OmitsItAndCountsItByReason`,
+`PdfTextExtractor_Extract_BlendModeOverPicture_OmitsItAndCountsIt`,
+`PdfTextExtractor_Extract_DarkTextOverUnknownBackdrop_KeepsIt`,
+`DocDownPdf_Extract_UndeterminedVisibilityText_IsQuotedInNoArtifact`
+
+Black text under a luminosity soft mask, black text under a blend mode whose name is not a standard one, and black
+text under each of the fifteen standard blend modes other than Normal over a picture is reported with every letter of
+undetermined visibility, not hidden, and `SoftMasked` or `BlendModeUnevaluated` among its reasons; DocDown leaves it
+out, counts it as possibly hidden by a soft mask or by a blend mode, and quotes it in no artifact, file name, or note.
+Black text over a light shape with curved edges is reported of undetermined visibility with `BackdropUnknown`; DocDown
+keeps it and counts nothing. Evidence for `DocDown-OTS-PdfKitCore-UndeterminedVisibility`.

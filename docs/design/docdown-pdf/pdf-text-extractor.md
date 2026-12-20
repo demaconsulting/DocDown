@@ -63,7 +63,8 @@ document tally live only for the duration of one call.
   (`internal const int`, 20) - a page keeps its invisible text only when its visible letters (whitespace excluded,
   body, figures, and decorations alike) are fewer than 20 or at most 5 percent of all its letters. A stamp or a page
   number added after scanning is allowed; a meaningful visible paragraph beside invisible text is the shape of a
-  planted instruction, so the page's invisible text is omitted.
+  planted instruction, so the page's invisible text is omitted. A letter is visible text only when
+  `PageTextReader.IsVisibleLetter` holds for it, so a glyph DocDown leaves out itself never counts.
 - **`MaxGlyphTextLength`** (`internal const int`, 4) - the most Unicode scalar values the text of one drawn glyph may
   hold. A font's ToUnicode map gives each glyph its text, and a crafted map can give one visible period a whole
   sentence that no reader sees while every letter counts as visible. A glyph legitimately stands for several letters
@@ -71,13 +72,42 @@ document tally live only for the duration of one call.
   Scalar values rather than grapheme clusters are counted, because a single cluster can carry an unbounded run of
   invisible tag characters.
 - **`MinimumLegibleSize`** (`internal const double`, 3) - the smallest size, in points, at which drawn text is
-  treated as readable, both across the baseline (PdfKit's `MinimumVisibleFontSize`, which compares
-  `PdfLetter.PointSize`) and along it (DocDown's own check, because horizontal scaling and the text matrix can squeeze
-  a glyph to a hairline without changing its point size). Body text is 8 points or more and footnotes rarely go
-  below 6. PdfKit also measures width, but only by comparing the glyph's own advance with a quarter of the minimum
-  (0.75 points): that catches a 1 percent squeeze, yet lets twelve-point capitals at 10 percent horizontal scaling
-  (font size along the baseline 1.2 points) and almost any glyph at 20 percent (2.4 points) through, so DocDown's
-  along-baseline check, which compares the font size along the baseline with the full minimum, stays.
+  treated as readable, both across the baseline and along it. It is PdfKit's `MinimumVisibleFontSize`, which
+  compares the smaller of the glyph's vertical em size (`PdfLetter.PointSize`) and horizontal em size (the font size
+  times the horizontal scaling `Tz`, under the same matrices) with it, so a glyph squeezed to a hairline, or
+  twelve-point capitals at 10 or 20 percent horizontal scaling (1.2 or 2.4 points along the baseline), is marked
+  `BelowMinimumSize` although it keeps its full height. The glyph's advance width does not count, so a condensed
+  font at an ordinary size is kept. Body text is 8 points or more and footnotes rarely go below 6. PdfKit compares
+  the lengths of the em vectors, so a shear toward the baseline, which keeps both lengths, is measured by DocDown
+  itself (`GlyphGeometry.HeightAcrossBaseline`) against the same minimum.
+- **`MaxGlyphOverlapShare`** (`internal const double`, 0.5) - the largest share of a letter's or digit's width that the
+  glyph box of the letter or digit before it along the same baseline may cover for it to be written. Negative character
+  spacing can draw each glyph over most of the one before it while every glyph keeps its full size: 12-point Courier at
+  `-6.5 Tc` covers 90 percent of each box. Ordinary typography stays well below half: `-0.3 Tc` at 10 points covers at
+  most about 14 percent of the narrowest Helvetica letter, and the deepest letter kerning pairs ("AV", "To", "Tr") about
+  a third of a narrow letter at most. Half lies between with room on both sides. Punctuation is not compared, because a
+  kerned period after "P" covers about two thirds of its narrow box, and neither are accents a producer places over
+  their letter.
+- **`MaxRedrawOffset`** (`internal const double`, 0.05) - the largest distance, as a share of the larger point size
+  of the two glyphs, between a glyph's origin and the origin of an earlier glyph with the same text, along the
+  baseline and across it, for the glyph to be a redraw of the earlier one for a bold effect. A producer makes text
+  look bold by drawing it again a fraction of a point to the side (0.3 points is 2.5 percent of 12-point text and
+  under 4 percent of 8-point text), while a letter repeated under `-6.5 Tc` in 12-point Courier is drawn 0.7 points
+  along, almost 6 percent, and still covers 90 percent of the glyph before it. The point size rather than the glyph's
+  width is the measure, because a 0.3-point redraw of a narrow Helvetica "l" is 11 percent of its width, more than the
+  Courier repetition's share of a Courier glyph (under 10 percent), so no share of the width separates the two.
+- **`SameBaselineTolerance`** (`internal const double`, 0.25) - the largest distance between two glyphs' baselines, as
+  a share of the smaller point size of the two, for them to lie on the same line when glyphs are compared for overlap.
+  A quarter of the point size absorbs rounding and a slight rise or fall while staying far below the distance between
+  two lines of text, which is at least the point size; measured against the smaller size, a large heading and small
+  text set close under it never share a line. A glyph raised or lowered further, such as a superscript, forms a line
+  of its own.
+- **`SameDirectionTolerance`** (`internal const double`, 1 degree) - the largest angle between two glyphs' baselines
+  (the bottom edges of their boxes in page space) for them to run in the same writing direction, so rotated, vertical,
+  and mirrored text each form lines of their own.
+- **`SizeTolerance`** (private `const double`, 1e-9) - the relative tolerance within which a height across the
+  baseline counts as equal to `MinimumLegibleSize`, so rounding in the box corners never leaves out an upright glyph
+  drawn at exactly the minimum, which PdfKit keeps.
 - **`MinimumLegibleContrast`** (`internal const double`, 1.12) - the smallest WCAG 2.x contrast ratio between a
   glyph's color and the color behind it at which text is treated as readable; PdfKit marks text below it
   `LowContrast`, and text the very color of its background `SameColorAsBackground` instead. The ratio runs from 1
@@ -87,14 +117,69 @@ document tally live only for the duration of one call.
   2.9). It is slightly stricter than PdfKit's default of 1.1 (which lets gray up to about 0.957 through), so text at
   95 percent lightness is caught, and far below the WCAG reading minimums of 3 and 4.5, which would leave out
   legitimate watermarks and light-gray captions.
-- **`GlyphOmissions`** (private `[Flags]` enum) - the two glyph checks DocDown makes itself: `TextLongerThanGlyph`
-  and `TooNarrow`.
+- **`OmittedUndeterminedReasons`** (private `const PdfHiddenReasons`, `SoftMasked | BlendModeUnevaluated`) - the
+  undetermined reasons whose
+  text is left out as if hidden. PdfKit sorts its reasons into definite ones, which make a letter hidden
+  (`PdfLetter.IsHidden`), and undetermined ones, for a letter it cannot judge from the content alone
+  (`PdfLetter.IsVisibilityUndetermined`), which it keeps. A soft mask can hide its text entirely and is not
+  evaluated, and a blend mode PdfKit cannot evaluate (an unknown mode name, or a mode other than Normal over a
+  backdrop it cannot see) can turn text into the color of what lies behind it, so text under either is suspect and is
+  left out. `BackdropUnknown` (near-white or near-black text over a
+  backdrop PdfKit cannot see) is not listed: that is ordinary text on pictures and diagrams, so it is kept, and the flag
+  is never counted. **`OmittedReasons`** is `PdfHiddenReasons.Definite` with these reasons added: the reasons whose
+  text is left out and counted.
+- **`GlyphOmissions`** (private `[Flags]` enum) - the glyph checks DocDown makes itself: `TextLongerThanGlyph`,
+  `VisibilityUndetermined`, `ShearedBelowMinimumSize`, and `DrawnOverPreviousGlyph`.
+- **`GlyphGeometry`** (private nested static class) - measures, from each glyph's box (`PdfLetter.Quad`, in page space,
+  whose bottom edge runs along the baseline for the glyph's width and whose left edge runs along its vertical axis from
+  the font's descent to its ascent), what PdfKit's hidden-text marking does not judge. `HeightAcrossBaseline` is the
+  glyph's `PointSize` times the sine of the angle between the two edges: the vertical em size perpendicular to the
+  baseline, equal to the point size for upright, rotated, or mirrored text, unchanged in effect by an italic slant
+  (10-point text slanted 12 degrees measures 10 points), and 2.4 points for 12-point text under `1 0 0.9 0.2 … Tm`.
+  `OverlappedLetters` takes a whole page, every letter of its body blocks, decorations, and structured figures
+  (`PdfLayoutFigure.Letters`), whichever of them PdfKit put each glyph in, and returns, by reference, the letters whose
+  box the previous compared glyph's box on the same baseline covers by more than `MaxGlyphOverlapShare` of their width.
+  The comparison crosses block boundaries because a payload drawn one glyph per text object or per tagged element can be
+  laid out as one block per glyph, and the first glyph of a block has no predecessor within it. `BaselineLines` groups
+  the compared glyphs into lines: glyphs whose baselines point within `SameDirectionTolerance` of one another share a
+  writing direction; within one, measured in the frame of the baseline of the direction's first glyph, glyphs sorted
+  across the baseline stay on a line while their baseline lies within `SameBaselineTolerance` of the smaller point size
+  of the two from the baseline of the line's first (lowest) glyph; and each line is ordered by where each glyph's origin
+  lies along the baseline, ties in PdfKit's order, so the glyph before a glyph is its neighbor on the page wherever in
+  the content either was drawn. Two columns or table cells that share a baseline follow one another on that line, but
+  only consecutive glyphs whose boxes actually overlap can be marked, and the gap between columns or cells leaves their
+  boxes apart, so neither is counted as drawn over the other. The other box's corners are expressed in the frame of the
+  glyph's own box (the unit square), so the share is the overlap of the two extents along the baseline, counted only
+  when the extents across it overlap too; it is therefore independent of rotation, shear, and mirroring. Only a glyph
+  PdfKit does not mark hidden, whose text starts with a letter or digit, whose box has width and height, and that
+  passes DocDown's own checks of the glyph alone (`PageTextReader.OwnOmissionOf` finds nothing) takes part
+  (`IsCompared`), as the glyph checked and as the glyph before the next. The checks of the glyph alone do not depend on
+  the overlap, so they are decided first and the overlap is compared over the glyphs that remain: a glyph DocDown never
+  writes (sheared below the minimum size, with text longer than the glyph, or of undetermined visibility that is left
+  out) can therefore neither be marked overlapped nor be the glyph a legitimate neighbor is judged drawn over, which
+  would leave that neighbor out. The text is classified by its first Unicode
+  scalar value (`Rune.IsLetterOrDigit` of the first rune of `string.EnumerateRunes`), so a letter outside the Basic
+  Multilingual Plane, such as a Mathematical Bold Capital, which UTF-16 writes as a surrogate pair, is compared like any
+  other. The walk keeps the last compared glyph that is not itself a redraw (the original); a glyph that `IsRedraw`
+  finds to be a redraw of it, the same text, other than whitespace, with its origin within `MaxRedrawOffset` of the
+  original's along the baseline and across it, is returned only when the original is, so a redraw of a kept glyph is
+  kept and a redraw inside an ink blob is left out with it. Every other glyph is compared with the glyph just before it
+  and becomes the new original. Text equality alone does not make a redraw: "AAAA" at `-6.5 Tc` repeats the text of each
+  glyph before it 0.7 points along, so each "A" after the first is compared by the overlap rule and left out. Measuring
+  from the original rather than the glyph just before it bounds a chain of same-text glyphs each drawn a little further
+  along to the glyphs that stay within the distance of where it began, which a reader sees as one glyph. A run of
+  identical glyphs pulled within the redraw distance of each other (12-point Courier at `-6.9 Tc` to `-7.2 Tc`, 0.3 to 0
+  points apart) is therefore one original with its redraws, the rest of the run past the distance a new original drawn
+  over its neighbor and left out with its own redraws, and since the reader writes a redraw once, such a run cannot
+  carry more than one character; a letter that differs from the one before it is never a redraw and falls under the
+  overlap rule, so the distinct letters of a doubled payload (`PWNED` with each letter drawn twice) are left out. A box
+  without width or height cannot be measured, so its glyph is judged by PdfKit's checks alone.
 - **`UnmappedCharacter`** (private `const`, U+FFFD) - the text of a glyph without Unicode text, stated once so the
   layout options and a word rebuilt glyph by glyph write the same character.
 - **`PageTextReader`** (private nested class) - reads one page's visible text, decides once per page whether it keeps
   an OCR layer (all three conditions above plus PdfKit's `ContentKind == OcrLayer`), tallies the hidden characters it
-  leaves out, in total, by single `PdfHiddenReasons` flag, and as glyphs whose text is longer than the glyph, and
-  counts the invisible characters it keeps.
+  leaves out, in total, by single `PdfHiddenReasons` flag, as glyphs whose text is longer than the glyph, and as glyphs
+  drawn on top of each other, and counts the invisible characters it keeps.
 - **`TextJoiner`** (private nested static class) - joins pieces of text by the core of PdfKit's line-joining rule
   (for the blocks DocDown rebuilds and for column continuations), and collapses whitespace.
 - **`DocumentTally`** (private nested class) - heading, paragraph, list-item, flattened-cell, and decoration counts,
@@ -125,7 +210,9 @@ document tally live only for the duration of one call.
   title is the document's declared title metadata (`/Title`), not drawn text, and is written as the level-one heading
   unfiltered, as declared metadata is written to `metadata.json`; the system design records this as an accepted risk.
   A page PdfKit classifies as an OCR layer is first measured with `LargestImageCoverage` on its `PdfPage` from `pages`;
-  no other page is measured, so the extra image listing costs nothing on an ordinary page.
+  no other page is measured, so the extra image listing costs nothing on an ordinary page. Every page's
+  `PageTextReader` is made in a first pass, before any page is written, so each page's overlap set is computed once
+  and serves both the page's text and the lazily measured body style.
 - **`LargestImageCoverage`** (private) - lists the page's drawn images with PdfKit.Core's image listing (PdfKit.Layout
   sets a page-sized image apart as a page background, not a figure) and returns the largest share of the page area
   that the visible part of one image covers. An image PdfKit marks hidden for any reason (`IsHidden`: clipped out
@@ -164,17 +251,23 @@ document tally live only for the duration of one call.
   not ending in sentence punctuation, not a list label, table cell, caption, or decoration, outside the top and
   bottom bands of the page, and either at least 1.15 times the body size or a bold body-sized line that introduces
   regular text; the levels are ranked by size and weight across the analyzed pages. A bold run-in label at the start
-  of a paragraph is part of that paragraph. PdfKit takes the body size from every letter, hidden ones included, so
-  forty lines of white 4-point filler make 12-point body text three times the body size; an inferred level
-  (`FontStatistics`) is therefore kept only when `IsVisiblyHeading` confirms it, and a declared level always is. With
-  that check, body text is never promoted, whatever hidden text the page carries.
-- **`IsVisiblyHeading`** (private) - confirms an inferred heading from the visible letters alone. `VisibleStyle.Of`
-  measures the body style once over every block of the analyzed pages (the scope PdfKit's body size has), and the
-  block's own style. The body style is measured lazily, when the first inferred heading is checked, so a document
+  of a paragraph is part of that paragraph. PdfKit takes the body size from the letters it does not mark hidden, so
+  white filler leaves it alone, but it counts the letters whose visibility it leaves undetermined: forty lines of
+  4-point filler under a soft mask that hides them, which DocDown leaves out itself, make 12-point body text three
+  times the body size. An inferred level (`FontStatistics`) is therefore kept only when `IsVisiblyHeading` confirms
+  it, and a declared level always is. With that check, body text is never promoted, whatever hidden text the page
+  carries.
+- **`IsVisiblyHeading`** (private) - confirms an inferred heading from the visible letters alone.
+  `VisibleStyle.OfPages` measures the body style once over every block of the analyzed pages (the scope PdfKit's body
+  size has), each page with the overlap set its reader already computed (`Overlapped`), and `VisibleStyle.OfBlock`
+  the block's own style with the page reader's `Overlapped`. `Extract` makes every page's reader before it writes the
+  first page, so the overlap sets are computed once per page and reused rather than compared again. The body style is
+  measured lazily, when the first inferred heading is checked, so a document
   whose layout carries no inferred heading (a tagged one, or one with no text set apart) never walks its letters for
   it. Both styles are: the most common point size, rounded to 0.1 point and weighted by letter count (the smaller
-  size on a tie), and the share of letters in bold words. A letter counts only when it has text other than
-  whitespace, PdfKit does not mark it hidden, and it passes DocDown's own glyph checks (`OmissionOf`), so a kept OCR
+  size on a tie), and the share of letters in bold words. A letter counts only when `PageTextReader.IsVisibleLetter`
+  holds for it (text other than whitespace, not marked hidden by PdfKit, and passing DocDown's own glyph checks,
+  `OmissionOf`), so a kept OCR
   layer, which is invisible, does not count either. The block passes PdfKit's own two style rules measured that way:
   its size is at least `InferredHeadingMinSizeRatio` (1.15) times the body size; or it is at least
   `InferredBoldHeadingMinSizeRatio` (0.95) times that size with at least `InferredBoldHeadingMinBoldShare` (0.9) of
@@ -192,25 +285,44 @@ document tally live only for the duration of one call.
   line's own text separates it (one space, or none for touching words), the lines joined by `TextJoiner.JoinLines`,
   and the result normalized with `PdfTextNormalizer.Normalize(text, true, NFC)`. Under PdfKit's marking a word is
   wholly hidden or wholly visible, so a rebuilt line leaves a hidden word out whole, unless the page keeps its OCR
-  layer and the word's only hidden reason is `OcrLayerReason`. Within a word that is kept, a glyph that fails a glyph
+  layer and the word's only reason to be left out is `OcrLayerReason` (its reasons are compared within
+  `OmittedReasons`, so a `BackdropUnknown` flag raised by a visible stamp over a scan does not take an OCR word off
+  the page). Within a word that is kept, a glyph that fails a glyph
   check is left out on its own and the word is rebuilt from the text of the glyphs it keeps (a glyph without Unicode
-  text as `UnmappedCharacter`), because a crafted period sits inside the visible word it ends. The same reader
+  text as `UnmappedCharacter`), because a crafted period sits inside the visible word it ends; a kept glyph that is a
+  redraw (`GlyphGeometry.IsRedraw`) of the glyph written just before it is not written again, so a word drawn twice
+  for a bold effect is written once, as PdfKit writes its own word text. The same reader
   supplies the text of table cells, table captions, list items, and figure captions, so hidden text is left out of
   each of them exactly as from a paragraph. Each hidden letter left out (explicit spaces excluded) is counted once in
-  the total and once per reason; each kept invisible letter is counted as OCR text kept.
-- **`PageTextReader.OmissionOf`** (private) - the glyph checks PdfKit does not make. `TextLongerThanGlyph`: the
-  letter's `Text` holds more than `MaxGlyphTextLength` Unicode scalar values. `TooNarrow`: the letter's size along
-  the baseline is below `MinimumLegibleSize`, where that size is the length of the glyph box's baseline edge
-  (`Quad.BottomLeft` to `Quad.BottomRight`, the advance as drawn) divided by `Font.GetWidth(CharacterCode)` (the
-  glyph's width at font size 1). The quotient is the font size as horizontal scaling (`Tz`), the text matrix, and the
-  page transformation leave it along the baseline, the counterpart of PdfKit's `PointSize` across it, so a narrow
-  glyph such as `i` or a period is measured by its font size rather than its own width. It is not measured for a
-  glyph PdfKit already marked `BelowMinimumSize` or `ZeroSize`, for vertical text, or when the font states no
-  width. A narrow glyph is counted under `BelowMinimumSize` ("too small to read"); a glyph with text too long under
-  its own reason, "glyph text longer than the glyph". Character spacing (`Tc`) is not part of the glyph box, so it
-  does not affect the measure. `TooNarrow` is kept although PdfKit now measures width too, because PdfKit's rule
-  (advance below a quarter of the minimum) is not an equivalent guarantee: a regression test proves twelve-point text
-  at 10 and 20 percent horizontal scaling passes PdfKit's check and is left out only by this one.
+  the total and once per reason within `OmittedReasons`; each kept invisible letter is counted as OCR text kept. A
+  page's visible letters, which decide whether it keeps an OCR layer, are counted with `IsVisibleLetter` and the page's
+  overlapped letters, so every glyph the reader leaves out itself is excluded. The reader computes the page's
+  `GlyphGeometry.OverlappedLetters` once, in its constructor, and exposes it as `Overlapped`, the one overlap set that
+  the text it writes, the OCR-page qualification, and an inferred heading's visible style all read.
+- **`PageTextReader.IsVisibleLetter`** (internal, the single check of visible text) - a letter is visible text when it
+  has text other than whitespace, PdfKit does not mark it hidden, and `OmissionOf` finds no glyph check it fails. The
+  reader writes exactly the letters that are not hidden (or are a kept OCR layer) and pass `OmissionOf`;
+  `HasNoMeaningfulVisibleText` counts the letters this check accepts when it decides whether a page is a scan; and
+  `VisibleStyle` measures a heading from them (`OfBlock` with the reader's `Overlapped`, `OfPages` for the body style
+  with each page reader's `Overlapped`). One predicate for all three means a glyph sheared flat, drawn over
+  the glyph before it, of undetermined visibility, or carrying text longer than the glyph, which DocDown never
+  writes, can neither make a heading look large nor make a scanned page look like a page of visible text and take its
+  OCR layer away.
+- **`PageTextReader.OmissionOf`** (internal, so that `VisibleStyle` counts only the letters the reader writes) - the
+  glyph checks PdfKit's hidden-text marking does not settle, given the letter and its page's
+  `GlyphGeometry.OverlappedLetters` (computed once per page by `PageTextReader` and shared with `VisibleStyle`): the
+  checks of the letter alone (`OwnOmissionOf`, internal so that `GlyphGeometry.IsCompared` excludes the same letters
+  from the overlap comparison) and `DrawnOverPreviousGlyph`.
+  `VisibilityUndetermined`: PdfKit leaves the letter's visibility undetermined (`IsVisibilityUndetermined`) and one of
+  its reasons is in `OmittedUndeterminedReasons`; the letter is counted under that reason ("possibly hidden by a soft
+  mask", "possibly hidden by a blend mode"). `TextLongerThanGlyph`: the letter's `Text` holds more than
+  `MaxGlyphTextLength` Unicode scalar values; it is counted under its own reason, "glyph text longer than the glyph".
+  `ShearedBelowMinimumSize`: the letter's `GlyphGeometry.HeightAcrossBaseline` is below `MinimumLegibleSize` (within
+  `SizeTolerance`); it is counted under `BelowMinimumSize`, "too small to read", as PdfKit counts a glyph too small.
+  `DrawnOverPreviousGlyph`: the letter is in the page's overlapped letters; it is counted under its own reason,
+  "glyphs drawn on top of each other". Text squeezed along its baseline needs no check here: PdfKit's minimum visible
+  size measures the horizontal em size, horizontal scaling included, and a regression test proves twelve-point text at
+  10 and 20 percent horizontal scaling is marked `BelowMinimumSize` by PdfKit and left out as too small to read.
 - **`TextJoiner.JoinParts`** - a soft hyphen at the end of the earlier piece is removed and the pieces touch; a
   hyphen after a letter is removed before a lowercase letter and kept, touching, before any other letter; anything
   else is joined with one space. This is the core of PdfKit's rule, not all of it: PdfKit also weighs the document's
@@ -219,14 +331,15 @@ document tally live only for the duration of one call.
   such a line end.
 - **`DocumentTally.BuildPageFeatures`** (private) - the content-inventory counts, which follow the Word backend's
   convention for a skipped table of contents: a lower-case plural label, a singular label, and a `Detail` qualifier.
-  `hidden characters omitted` is always stated, zero included (`LookedFor`), because "none was left out" is itself
-  the reassurance a reader needs; its detail lists PdfKit's reasons in plain words (`drawn invisibly`,
+  `hidden characters omitted` is always stated, zero included (`LookedFor`), because "none was left out" is itself the
+  reassurance a reader needs; its detail lists PdfKit's reasons in plain words (`drawn invisibly`,
   `clipped out of view`, `outside the visible page area`, `in a layer that is turned off`, `fully transparent`,
   `of zero size`, `too small to read`, `same color as the background`, `covered by something drawn over it`,
-  `possibly hidden by a soft mask`, `too faint against the background`, `glyph draws nothing`, and, for a reason a
-  later PdfKit adds, `hidden for another reason`), then the glyphs whose text is
-  longer than the glyph, and the pages (`same color as the background: 42; page 1`,
-  `glyph text longer than the glyph: 2; page 1`). `page decoration blocks omitted`, `pages without a text layer`,
+  `possibly hidden by a soft mask`, `possibly hidden by a blend mode`, `too faint against the background`,
+  `glyph draws nothing`, and, for a reason a later PdfKit adds, `hidden for another reason`), then the glyphs whose text
+  is longer than the glyph, then the glyphs drawn on top of each other, and the pages
+  (`same color as the background: 42; page 1`, `glyph text longer than the glyph: 2; page 1`,
+  `glyphs drawn on top of each other: 30; page 1`). `page decoration blocks omitted`, `pages without a text layer`,
   `pages with OCR-layer text` (with the number of invisible characters kept), and `private-use characters` are stated
   only when not zero. None quotes the page's text.
 - **`ReportUnmappedGlyphsNote`**, **`ReportTruncatedPagesNote`**, **`ReportFlattenedTableCellsNote`** (private) -
@@ -238,18 +351,19 @@ document tally live only for the duration of one call.
 **Hidden-text detection limits.** Hidden-text detection is a best-effort defense, not a guarantee, and the system
 design records these limits as residual risk. Whether a glyph is hidden is decided from the content alone, nothing is
 rasterized, and most of the decision is PdfKit's (`PdfLetter.HiddenReasons`), so its limits are inherited here. PdfKit
-now compares colors in sRGB from every convertible color space (Lab, Separation, and DeviceN included), does not
-treat a stroke as a covering background (so white text wholly inside a white-bordered box or a ruled table cell is
-judged against the fill behind it), flags low contrast and glyphs that draw nothing, and subtracts later opaque covers
-from an image's visible fraction. Text that a reader cannot see in the following cases is still written, and is not
-counted:
+now compares colors in sRGB from every convertible color space (Lab, Separation, and DeviceN included), composites the
+text color over the background under the blend mode in effect (all sixteen standard modes), takes as the
+background the solid fill under most (more than half) of the glyph and ignores a stroke unless it covers more than half
+of the glyph (so white text inside a white-bordered box or a ruled table cell, or crossed by a hairline, is judged
+against the fill behind it), flags low contrast and glyphs that draw nothing, and subtracts later opaque covers from an
+image's visible fraction. Text that a reader cannot see in the following cases is still written, and is not counted:
 
-- Text over a background that is not an opaque solid fill covering the whole glyph: an image, a shading, a pattern, a
-  translucent or soft-masked fill, or a fill that covers only part of the glyph. Its background is unknown, so neither
-  its color nor its contrast is judged; a pattern color is never judged either.
-- Text that a stroked line (a box border, a rule, or a hairline) passes through or under. The background of a glyph
-  a stroke crosses is not judged, so white text on a white page crossed by white hairlines a few points apart is
-  written in full, and a letter of white text that a white box border runs through is written.
+- Text over a backdrop PdfKit cannot see: an image, a shading, or a pattern; a curved or rotated shape; translucent
+  paint over more than a tenth of the glyph; a stroke over more than half of it; no single solid fill under more than
+  half of it; or a page with more paints than are tracked. Neither its color nor its contrast is judged. PdfKit flags
+  near-white and near-black text there as undetermined (`BackdropUnknown`), but it is kept (see
+  `OmittedUndeterminedReasons`), because that is ordinary text on pictures and diagrams. A pattern color is never
+  judged either.
 - Text whose contrast with its background is at or above `MinimumLegibleContrast` but that is still hard to read,
   for example small, light text.
 - Glyphs that draw nothing in a font PdfKit does not examine (the standard 14 fonts, Type 1 programs, and fonts with
@@ -259,9 +373,19 @@ counted:
   translucent shape), by a cover after the first 4,096 paints of the page, or text inside the bounding box of a
   non-rectangular clip but outside the clip itself. The same bounds apply to the part of a scanned page's image that
   later paint covers.
-- Text drawn with a blend mode other than Normal (`/BM`). PdfKit does not judge the color or contrast of such text at
-  all, so white text under `/BM /Multiply`, which looks exactly like plain white on white, is written, as is black
-  text under Lighten, Screen, Difference, Exclusion, or ColorDodge, or under a blend-mode array.
+- Text inside a transparency group (a form XObject) that is drawn with a blend mode other than Normal. PdfKit does not
+  evaluate such a group, so black text in a group drawn with `/BM /Screen` on a white page, which shows white, is
+  written and not counted. Text drawn under a blend mode itself is judged, and a mode PdfKit cannot evaluate leaves
+  it undetermined (`BlendModeUnevaluated`), which is left out, legitimate text over a picture, a shading, or a curved
+  shape included.
+- Glyphs that overlap the glyph before them by up to `MaxGlyphOverlapShare` of their width (such as 12-point Courier
+  at `-3 Tc`, 42 percent), which can still be hard to read, and overlapping glyphs `GlyphGeometry.OverlappedLetters`
+  does not compare: punctuation and accents, and glyphs whose baselines differ by more than `SameBaselineTolerance`
+  of the smaller point size (such as a glyph raised by a text rise over the glyph before it) or point more than
+  `SameDirectionTolerance` apart.
+- Glyphs whose box has no width or no height, such as those of a font that gives every glyph a width of 0 and places
+  them one on top of another, or shears them flat. Their shear and overlap cannot be measured from the box, so only
+  PdfKit's em-size check applies to them.
 
 A tagged figure's `/Alt` and the document's `/Title` are not page text and are written unfiltered, as accepted risks
 (see *Key Methods* above and the system design). Closing the inherited gaps is tracked with the PDF library.
