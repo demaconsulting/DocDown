@@ -361,3 +361,24 @@ sections:
           - DocDownExcel-OpenXml-ExcelOpenXmlReader-ExplainsDtdRefusal
         tests:
           - DocDownExcel_Extract_WorkbookWithDtd_IsUnreadableWithDtdExplanation
+
+      - id: DocDownExcel-TextBudget
+        title: >-
+          The subsystem shall take at most 16,000,000 characters of cell text and 1,048,576 shared
+          strings from one workbook, counting every reference to a shared string at its full length,
+          and shall extract the cells that fit, whole, with one note counting the cell values left out.
+        tags: [system, security]
+        justification: |
+          A workbook stores text once in a shared table and lets any number of cells refer to it, so a
+          file of about 100 KB can stand for gigabytes of text: a crafted workbook with one 1 MiB string
+          referenced by 12,000 cells used about 4 GB of memory and then failed with a raw error. Bounding
+          what is decoded and what is resolved keeps memory proportional to the limit, not to the
+          references. The character limit is the same one the PDF backend applies to one document's
+          text, so DocDown caps every document's text at one documented value. Extracting the cells that
+          fit, never a truncated value, keeps every extracted value verbatim, and the note states the
+          shortfall.
+        children:
+          - DocDownExcel-OpenXml-ExcelOpenXmlReader-BoundsWorkbookText
+          - DocDownExcel-Markdown-ExcelContentEmitter-ReportsTextBudgetNote
+        tests:
+          - DocDownExcel_Extract_AmplifiedSharedString_StopsAtTextBudgetWithNote

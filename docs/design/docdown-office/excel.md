@@ -113,6 +113,12 @@ The subsystem's build output contains no `runtimes/` folder and no native `.dll`
   unreadable with a plain explanation; a worksheet nested that deep keeps its tab, reads as empty, and is stated
   in a note. A stack overflow in the SDK's recursive loader cannot be caught, so this is the only defense. See
   the *OfficePackageGuard* design.
+- **Workbook text bounded.** A cell refers to a shared string by index, so a workbook of about 100 KB can stand
+  for gigabytes of text. `ExcelOpenXmlReader` streams the shared-string table within 1,048,576 items and
+  16,000,000 characters, and takes at most 16,000,000 characters of cell text from the workbook, charging every
+  reference its full length. The cells that fit are extracted whole; the rest are counted, and the emitter states
+  the count in one note. 16,000,000 characters is the same ceiling the PDF backend applies to one document's text.
+  See the *ExcelOpenXmlReader* design.
 
 ## Data Flow
 

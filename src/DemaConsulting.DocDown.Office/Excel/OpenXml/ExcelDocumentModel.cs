@@ -21,6 +21,11 @@ namespace DemaConsulting.DocDown.Excel.OpenXml;
 ///     be read safely (for example a worksheet nested too deeply); <see langword="null"/> or empty
 ///     when nothing was set aside. The emitter reports each one as an extraction note.
 /// </param>
+/// <param name="CellValuesNotExtracted">
+///     The number of cells whose value was not extracted because the workbook's text exceeds the
+///     limits the reader takes from one workbook; zero when every value was read. The emitter states a
+///     non-zero count in one note.
+/// </param>
 /// <remarks>
 ///     The reader populates this model from the Open XML package and hands it to the emitter, so
 ///     every decision about what reaches the output is made once against a model that can be built
@@ -30,7 +35,8 @@ internal sealed record ExcelWorkbookModel(
     IReadOnlyList<ExcelSheetModel> Sheets,
     IReadOnlyList<EmbeddedImage> Images,
     DocumentMetadata? Metadata = null,
-    IReadOnlyList<string>? PackageNotes = null)
+    IReadOnlyList<string>? PackageNotes = null,
+    int CellValuesNotExtracted = 0)
 {
     /// <summary>Gets the notes about package parts set aside before reading, never <see langword="null"/>.</summary>
     /// <remarks>Pure.</remarks>

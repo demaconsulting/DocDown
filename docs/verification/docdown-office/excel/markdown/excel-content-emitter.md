@@ -211,3 +211,11 @@ the size limit. Evidence for `DocDownExcel-Markdown-ExcelContentEmitter-ReportsI
 
 Proves a workbook model carrying two package notes reports both, verbatim and in order, as extraction notes.
 Evidence for `DocDownExcel-Markdown-ExcelContentEmitter-ReportsPackageNotes`.
+
+#### Cell values left out at the text limits are stated in one note
+
+**Test**: `ExcelContentEmitter_EmitAsync_CellValuesNotExtracted_ReportsOneNote`
+
+Proves a workbook model whose `CellValuesNotExtracted` is 11,985 reports exactly one note, stating the count and
+both limits: 16,000,000 characters of cell text and 1,048,576 shared strings. Evidence for
+`DocDownExcel-Markdown-ExcelContentEmitter-ReportsTextBudgetNote`.

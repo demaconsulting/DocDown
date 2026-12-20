@@ -739,6 +739,104 @@ public static class XlsxFixtures
     });
 
     /// <summary>
+    ///     Builds a workbook whose shared-string table holds the supplied strings and whose worksheets
+    ///     each hold one shared-string cell per index listed for that sheet.
+    /// </summary>
+    /// <param name="sharedStrings">The shared-string items, in index order.</param>
+    /// <param name="sheets">
+    ///     For each worksheet, in order, the shared-string index of each cell; the cells are written to
+    ///     column A from row 1 down.
+    /// </param>
+    /// <returns>The workbook bytes.</returns>
+    /// <remarks>
+    ///     Exercises the text limits: a long item referenced many times shows reference amplification,
+    ///     and many short items show the item limit. Invented text only.
+    /// </remarks>
+    public static byte[] SharedStringWorkbook(
+        IReadOnlyList<string> sharedStrings, IReadOnlyList<IReadOnlyList<int>> sheets) => Build(workbookPart =>
+    {
+        var table = new S.SharedStringTable();
+        foreach (var text in sharedStrings)
+        {
+            table.AppendChild(With(new S.SharedStringItem(), new S.Text(text)));
+        }
+
+        var sharedStringPart = workbookPart.AddNewPart<SharedStringTablePart>();
+        sharedStringPart.SharedStringTable = table;
+        sharedStringPart.SharedStringTable.Save();
+
+        var sheetList = new S.Sheets();
+        for (var sheet = 0; sheet < sheets.Count; sheet++)
+        {
+            var cells = sheets[sheet]
+                .Select((index, row) => TypedCell(
+                    $"A{(row + 1).ToString(CultureInfo.InvariantCulture)}",
+                    index.ToString(CultureInfo.InvariantCulture),
+                    S.CellValues.SharedString))
+                .ToList();
+            var number = (sheet + 1).ToString(CultureInfo.InvariantCulture);
+            AddSheet(workbookPart, sheetList, $"Sheet{number}", (uint)(sheet + 1), cells);
+        }
+
+        workbookPart.Workbook!.AppendChild(sheetList);
+    });
+
+    /// <summary>
+    ///     Builds a workbook of one worksheet whose cells all refer to one long shared string: the shape
+    ///     of a shared-string memory bomb, scaled to the supplied size.
+    /// </summary>
+    /// <param name="length">The length of the one shared string, in characters.</param>
+    /// <param name="references">The number of cells referring to it.</param>
+    /// <returns>The workbook bytes.</returns>
+    /// <remarks>
+    ///     The table is small to decode, but every reference resolves to the whole string, so the text a
+    ///     naive reader would emit is <paramref name="length"/> times <paramref name="references"/>
+    ///     characters. The string repeats one letter, so the package stays small.
+    /// </remarks>
+    public static byte[] AmplifiedSharedStringWorkbook(int length, int references) =>
+        SharedStringWorkbook([new string('a', length)], [Enumerable.Repeat(0, references).ToList()]);
+
+    /// <summary>
+    ///     Builds a workbook whose shared strings carry rich-text runs, a phonetic run, and padded text.
+    /// </summary>
+    /// <returns>The workbook bytes.</returns>
+    /// <remarks>
+    ///     Item 0 is two formatted runs, "Rich " and "text"; item 1 is "Base " with the phonetic run
+    ///     "reading" and phonetic properties; item 2 is "  padded  " with its spaces preserved. Cells A1,
+    ///     A2, and A3 refer to them in order. Invented text only.
+    /// </remarks>
+    public static byte[] RichTextAndPhoneticSharedStringWorkbook() => Build(workbookPart =>
+    {
+        var richText = With(
+            new S.SharedStringItem(),
+            With(
+                new S.Run(),
+                With(new S.RunProperties(), new S.Bold()),
+                new S.Text("Rich ") { Space = SpaceProcessingModeValues.Preserve }),
+            With(new S.Run(), new S.Text("text")));
+        var phonetic = With(
+            new S.SharedStringItem(),
+            new S.Text("Base ") { Space = SpaceProcessingModeValues.Preserve },
+            With(new S.PhoneticRun { BaseTextStartIndex = 0U, EndingBaseIndex = 4U }, new S.Text("reading")),
+            new S.PhoneticProperties { FontId = 1U });
+        var padded = With(
+            new S.SharedStringItem(), new S.Text("  padded  ") { Space = SpaceProcessingModeValues.Preserve });
+
+        var sharedStringPart = workbookPart.AddNewPart<SharedStringTablePart>();
+        sharedStringPart.SharedStringTable = With(new S.SharedStringTable(), richText, phonetic, padded);
+        sharedStringPart.SharedStringTable.Save();
+
+        var sheets = new S.Sheets();
+        AddSheet(workbookPart, sheets, "Strings", 1U,
+        [
+            TypedCell("A1", "0", S.CellValues.SharedString),
+            TypedCell("A2", "1", S.CellValues.SharedString),
+            TypedCell("A3", "2", S.CellValues.SharedString)
+        ]);
+        workbookPart.Workbook!.AppendChild(sheets);
+    });
+
+    /// <summary>
     ///     Appends children to an element and returns it, so fixtures can build small trees inline.
     /// </summary>
     /// <typeparam name="T">The element type.</typeparam>

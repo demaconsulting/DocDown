@@ -1,6 +1,8 @@
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.Excel.OpenXml;
 using DemaConsulting.DocDown.Office.Tests.Excel.TestData;
+using DocumentFormat.OpenXml.Packaging;
+using S = DocumentFormat.OpenXml.Spreadsheet;
 
 namespace DemaConsulting.DocDown.Office.Tests.Excel.OpenXml;
 
@@ -334,6 +336,105 @@ public class ExcelOpenXmlReaderTests
         Assert.Equal(
             ["Shared header", "TRUE", "FALSE", "3.14159"], sheet.Cells.Select(cell => cell.Value));
         Assert.Equal(["A3:B3", "D4:E5"], sheet.MergedRanges);
+    }
+
+    /// <summary>
+    ///     Proves the cell-text budget is shared by every worksheet and charged per reference: once a cell
+    ///     does not fit, it and every later cell in the workbook is skipped whole and counted, even a
+    ///     later cell short enough to fit.
+    /// </summary>
+    [Fact]
+    public void ExcelOpenXmlReader_Read_CellTextBeyondCharacterBudget_SkipsRemainingCellsAndCountsThem()
+    {
+        // Arrange: five references to a 5-character string on one sheet and a 2-character string on a
+        // second sheet, read with a 12-character budget
+        using var stream = new MemoryStream(XlsxFixtures.SharedStringWorkbook(
+            ["abcde", "xy"], [[0, 0, 0, 0, 0], [1]]));
+
+        // Act: read it with small limits
+        var model = ExcelOpenXmlReader.Read(stream, maxSharedStringItems: 100, maxWorkbookTextCharacters: 12);
+
+        // Assert: two whole values fit, the rest of the workbook is skipped and counted, nothing is cut short
+        Assert.Equal(["A1", "A2"], model.Sheets[0].Cells.Select(cell => cell.Reference).ToList());
+        Assert.All(model.Sheets[0].Cells, cell => Assert.Equal("abcde", cell.Value));
+        Assert.Empty(model.Sheets[1].Cells);
+        Assert.Equal(4, model.CellValuesNotExtracted);
+    }
+
+    /// <summary>
+    ///     Proves the shared-string table stops loading at the item limit and every cell referring past
+    ///     the loaded items is counted as not extracted, while earlier cells resolve.
+    /// </summary>
+    [Fact]
+    public void ExcelOpenXmlReader_Read_SharedStringsBeyondItemLimit_CountsUnresolvedCells()
+    {
+        // Arrange: five shared strings, each referenced once, read with a three-item limit
+        using var stream = new MemoryStream(XlsxFixtures.SharedStringWorkbook(
+            ["Item 0", "Item 1", "Item 2", "Item 3", "Item 4"], [[0, 1, 2, 3, 4]]));
+
+        // Act: read it with small limits
+        var model = ExcelOpenXmlReader.Read(stream, maxSharedStringItems: 3, maxWorkbookTextCharacters: 1_000);
+
+        // Assert: the first three cells resolve and the two beyond the loaded items are counted
+        var sheet = Assert.Single(model.Sheets);
+        Assert.Equal(["Item 0", "Item 1", "Item 2"], sheet.Cells.Select(cell => cell.Value).ToList());
+        Assert.Equal(2, model.CellValuesNotExtracted);
+    }
+
+    /// <summary>
+    ///     Proves the shared-string table stops loading before the item that would exceed the character
+    ///     budget, so no item is cut short, and cells referring past the loaded items are counted.
+    /// </summary>
+    [Fact]
+    public void ExcelOpenXmlReader_Read_SharedStringTableBeyondCharacterBudget_CountsUnresolvedCells()
+    {
+        // Arrange: items of 4, 4, and 2 characters, each referenced once, read with a 6-character budget
+        using var stream = new MemoryStream(XlsxFixtures.SharedStringWorkbook(
+            ["unit", "test", "ok"], [[0, 1, 2]]));
+
+        // Act: read it with small limits
+        var model = ExcelOpenXmlReader.Read(stream, maxSharedStringItems: 100, maxWorkbookTextCharacters: 6);
+
+        // Assert: only the first item loaded, whole, and the two cells past it are counted
+        var cell = Assert.Single(Assert.Single(model.Sheets).Cells);
+        Assert.Equal("unit", cell.Value);
+        Assert.Equal(2, model.CellValuesNotExtracted);
+    }
+
+    /// <summary>
+    ///     Proves the streaming shared-string reader resolves rich-text runs, phonetic runs, and preserved
+    ///     spaces to the same text the Open XML SDK reports as the item's inner text.
+    /// </summary>
+    [Fact]
+    public void ExcelOpenXmlReader_Read_RichTextAndPhoneticSharedString_ResolvesAsBefore()
+    {
+        // Arrange: a workbook with a two-run item, a phonetic item, and a padded item
+        var bytes = XlsxFixtures.RichTextAndPhoneticSharedStringWorkbook();
+        using var stream = new MemoryStream(bytes);
+
+        // Act: read it
+        var model = ExcelOpenXmlReader.Read(stream);
+
+        // Assert: each value is the concatenated text, matching the SDK's inner text, and nothing is counted
+        var values = Assert.Single(model.Sheets).Cells.Select(cell => cell.Value ?? string.Empty).ToList();
+        Assert.Equal(["Rich text", "Base reading", "  padded  "], values);
+        Assert.Equal(SdkSharedStringTexts(bytes), values);
+        Assert.Equal(0, model.CellValuesNotExtracted);
+    }
+
+    /// <summary>
+    ///     Reads the inner text of every shared-string item through the Open XML SDK's object model, the
+    ///     reference the streaming reader must match.
+    /// </summary>
+    /// <param name="bytes">The workbook bytes.</param>
+    /// <returns>The inner text of each item, in index order.</returns>
+    private static List<string> SdkSharedStringTexts(byte[] bytes)
+    {
+        using var stream = new MemoryStream(bytes);
+        using var document = SpreadsheetDocument.Open(stream, isEditable: false);
+        return [.. document.WorkbookPart!.SharedStringTablePart!.SharedStringTable!
+            .Elements<S.SharedStringItem>()
+            .Select(item => item.InnerText)];
     }
 
     /// <summary>

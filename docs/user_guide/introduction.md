@@ -937,12 +937,20 @@ The Excel backend extracts:
 Excel does **not** render pages, because a workbook is not paginated. A `--pages` request is
 honored with silence.
 
-Two practical limits are still worth stating plainly:
+Three practical limits are still worth stating plainly:
 
 - **A chart saved without cached values yields only its labels and source references.** The chart
   part says what was available, and a note can record that the plotted values were not present.
 - **A chart table is bounded at 500 plotted points.** The content part says when that bound applies,
   so one very large chart does not crowd out the rest of the workbook.
+- **A workbook's text is bounded at 16,000,000 characters.** A workbook stores text once in a shared table that any
+  number of cells can refer to, so a small file can stand for gigabytes of text. DocDown takes at most 16,000,000
+  characters of cell text from one workbook (the same limit it applies to the text of a PDF), counting every
+  reference to a shared string at its full length, and loads at most 1,048,576 shared strings (Excel's row limit
+  for one worksheet). The cells that fit are extracted in full, in sheet order; the rest are left out and one note
+  gives their count, for example "11,985 cell values were not extracted because the workbook's text exceeds what
+  DocDown reads from one workbook (16,000,000 characters of cell text or 1,048,576 shared strings)." No value is
+  ever cut short. Ordinary workbooks are far below both limits.
 
 An encrypted, malformed, or truncated workbook becomes `Unreadable`, and the failure explanation
 says the workbook could not be opened.

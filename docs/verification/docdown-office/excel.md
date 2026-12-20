@@ -268,3 +268,13 @@ Evidence for `DocDownExcel-MissingPartsSkipped`.
 Extracts a workbook whose main part opens with a document type declaration and proves the result is unreadable,
 with an explanation that says the workbook contains a DTD, which DocDown refuses for safety, and the output layout
 still written. Evidence for `DocDownExcel-DtdRefusalExplained`.
+
+### A shared-string memory bomb stops at the text limit with a note
+
+**Test**: `DocDownExcel_Extract_AmplifiedSharedString_StopsAtTextBudgetWithNote`
+
+Extracts a workbook of 100 cells that all refer to one 1,048,576-character shared string, about 105 million
+characters if every reference were resolved, and proves the result is produced with exactly one note counting 85 cell
+values not extracted and naming both limits, a sheet part listing 15 cells with cell `A15` present and cell `A16`
+absent, and the full layout written. The test asserts the outcome and the note only, never time or memory. Evidence
+for `DocDownExcel-TextBudget`.

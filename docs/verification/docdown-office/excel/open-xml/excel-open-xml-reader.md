@@ -34,8 +34,11 @@ rejected; when a legacy-only comment is read with its author, a threaded-only co
 a cell carrying both grammars keeps only the threaded comment, a multi-reply thread keeps every reply in order, a
 threaded-only cell is appended after the legacy-ordered cells, comments stay with their owning sheet, and a workbook
 with no comment parts yields no comments, and a comment whose legacy author index or threaded person identifier names
-nobody is reported with no author and its text intact. Any truncated value, reformatted number, dropped formula, lost
-sheet name, lost image association, or lost, duplicated, or misattributed comment is a failure.
+nobody is reported with no author and its text intact; and when the shared-string table and the cell text stay within
+the text limits, with the first cell that does not fit and every later cell skipped whole and counted, cells past a
+table cut short by a limit counted, and rich-text, phonetic, and padded shared strings resolved to the text the SDK
+reports. Any truncated value, reformatted number, dropped formula, lost sheet name, lost image association, uncounted
+skipped cell, or lost, duplicated, or misattributed comment is a failure.
 
 ### Test Scenarios
 
@@ -243,3 +246,27 @@ Evidence for `DocDownExcel-OpenXml-ExcelOpenXmlReader-ContainsDeepNesting`.
 Proves reading a workbook whose main part opens with a DTD raises `InvalidDataException` whose message says the
 workbook contains a DTD, which DocDown refuses for safety, with the parser's original error kept as the inner
 exception. Evidence for `DocDownExcel-OpenXml-ExcelOpenXmlReader-ExplainsDtdRefusal`.
+
+#### Workbook text stays within the limits, and what is left out is counted
+
+**Tests**: `ExcelOpenXmlReader_Read_CellTextBeyondCharacterBudget_SkipsRemainingCellsAndCountsThem`,
+`ExcelOpenXmlReader_Read_SharedStringsBeyondItemLimit_CountsUnresolvedCells`,
+`ExcelOpenXmlReader_Read_SharedStringTableBeyondCharacterBudget_CountsUnresolvedCells`
+
+Read small workbooks through the internal overload with small limits, which exercises the same code as the
+production limits. Five references to a 5-character string on one sheet and one 2-character string on a second
+sheet, under a 12-character budget, yield the first two cells, whole, and a count of 4: the second sheet's cell is
+skipped although it would fit, because the budget is shared and spent for good. Five shared strings each referenced
+once, under a three-item limit, yield the first three values and a count of 2. Items of 4, 4, and 2 characters under a
+6-character budget load only the first item, whole, and count the two cells referring past it. Evidence for
+`DocDownExcel-OpenXml-ExcelOpenXmlReader-BoundsWorkbookText`.
+
+#### The streamed shared strings resolve as the SDK reports them
+
+**Test**: `ExcelOpenXmlReader_Read_RichTextAndPhoneticSharedString_ResolvesAsBefore`
+
+Proves a two-run rich-text item, an item with a phonetic run and phonetic properties, and an item with preserved
+leading and trailing spaces resolve to "Rich text", "Base reading", and "  padded  ", equal to the inner text the
+Open XML SDK reports for each item, with nothing counted as not extracted. Evidence for
+`DocDownExcel-OpenXml-ExcelOpenXmlReader-PreservesVerbatimValues` and
+`DocDownExcel-OpenXml-ExcelOpenXmlReader-BoundsWorkbookText`.

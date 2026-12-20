@@ -233,6 +233,35 @@ public class DocDownExcelTests
     }
 
     /// <summary>
+    ///     Proves a workbook whose cells all refer to one long shared string, the shape of a shared-string
+    ///     memory bomb, is produced with the cells that fit the 16,000,000-character text limit, whole,
+    ///     and one note counting the cell values left out.
+    /// </summary>
+    [Fact]
+    public async Task DocDownExcel_Extract_AmplifiedSharedString_StopsAtTextBudgetWithNote()
+    {
+        // Arrange / Act: extract 100 references to one 1,048,576-character shared string (about 105
+        // million characters if every reference were resolved)
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(
+            temp, "amplified.xlsx", XlsxFixtures.AmplifiedSharedStringWorkbook(1_048_576, 100), FixedOptions());
+
+        // Assert: produced; 15 whole values fit the limit and the other 85 are counted in one note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var note = Assert.Single(result.Notes);
+        Assert.Equal(
+            "85 cell values were not extracted because the workbook's text exceeds what DocDown reads from one "
+            + "workbook (16,000,000 characters of cell text or 1,048,576 shared strings).",
+            note.Message);
+        var sheetText = string.Concat(
+            Directory.GetFiles(Path.Join(scratch, "parts"), "*.md").Select(File.ReadAllText));
+        Assert.Contains("15 cells", sheetText, StringComparison.Ordinal);
+        Assert.Contains("- `A15`: ", sheetText, StringComparison.Ordinal);
+        Assert.DoesNotContain("`A16`", sheetText, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Extracts a fixture through the full Excel subsystem and returns the folder and result.
     /// </summary>
     private static async Task<(string Folder, ExtractionResult Result)> ExtractAsync(

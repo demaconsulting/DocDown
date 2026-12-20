@@ -634,6 +634,31 @@ public class ExcelContentEmitterTests
     }
 
     /// <summary>
+    ///     Proves a non-zero count of cell values not extracted is stated in exactly one note naming the
+    ///     count and both text limits.
+    /// </summary>
+    [Fact]
+    public async Task ExcelContentEmitter_EmitAsync_CellValuesNotExtracted_ReportsOneNote()
+    {
+        // Arrange: a workbook model whose reader left 11,985 cell values out
+        var model = new ExcelWorkbookModel([new ExcelSheetModel("S", [new ExcelCellModel("A1", "x", null)], [])]) with
+        {
+            CellValuesNotExtracted = 11_985
+        };
+        var sink = new RecordingSink();
+
+        // Act: emit it
+        await ExcelContentEmitter.EmitAsync(sink, new ExtractionOptions(), model, Ct);
+
+        // Assert: one note states the count and the limits
+        var note = Assert.Single(sink.Notes);
+        Assert.Equal(
+            "11,985 cell values were not extracted because the workbook's text exceeds what DocDown reads from one "
+            + "workbook (16,000,000 characters of cell text or 1,048,576 shared strings).",
+            note.Message);
+    }
+
+    /// <summary>
     ///     Proves a workbook showing no chart records no chart-related note, so the chart ledger
     ///     never invents incomplete work for an ordinary chart-free workbook.
     /// </summary>

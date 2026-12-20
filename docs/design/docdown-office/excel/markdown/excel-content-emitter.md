@@ -24,7 +24,8 @@ its explanatory note.
   `ContentPartKind.Chart` part per chart the worksheet shows, records a note for each unreadable chart,
   reports document info and metadata, reports every cell comment as a review comment, reports each of the
   model's `PackageNotes` as given (the reader's note about a worksheet or other part it left unread because it
-  nested too deeply to load safely),
+  nested too deeply to load safely), reports one note for a non-zero `CellValuesNotExtracted` (the cell values the
+  reader's text limits kept out),
   reports image-write notes for caller-supplied size-limit misses,
   and reports the content inventory from the model. An empty workbook is conveyed by
   zero-count inventory entries; an empty worksheet says so in its own sheet part.
@@ -52,6 +53,11 @@ its explanatory note.
   backend could not finish: images skipped because they exceed caller-supplied size limits.
 - **`BuildUnreadableChartNote`** (private) — builds the one-sentence note naming the chart and part URI
   when the chart part could not be read.
+- **`BuildTextLimitNote`** (private) — builds the one-sentence note for the workbook, for example "11,985 cell values
+  were not extracted because the workbook's text exceeds what DocDown reads from one workbook (16,000,000 characters
+  of cell text or 1,048,576 shared strings)." It names both limits, because either can be the one reached, and takes
+  their values from `ExcelOpenXmlReader.MaxWorkbookTextCharacters` and `ExcelOpenXmlReader.MaxSharedStringItems`
+  so the note cannot drift from the limits applied.
 
 ### Error Handling
 
@@ -66,6 +72,8 @@ content, a note, or an unreadable result upstream in the reader or Core.
   `ExtractionNote`, `DocumentInfo`, `ContentFeature`, `EmbeddedImageWriter`, and `EmbeddedImageWriteResult`.
 - **ExcelWorkbookModel** and the chart model — the read model it renders. See *ExcelOpenXmlReader
   Design*.
+- **ExcelOpenXmlReader** — only its two text-limit constants, quoted in the text-limit note. See
+  *ExcelOpenXmlReader Design*.
 - **ExcelChartWriter** — renders each chart's cached series. See *ExcelChartWriter Design*.
 
 ### Callers

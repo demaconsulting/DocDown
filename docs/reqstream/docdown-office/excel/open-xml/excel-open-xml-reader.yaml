@@ -22,6 +22,7 @@ sections:
                   resolve to their complete text, with rich-text runs concatenated into the whole value.
                 tests:
                   - ExcelOpenXmlReader_Read_LongProseCell_PreservedVerbatimAtFullLength
+                  - ExcelOpenXmlReader_Read_RichTextAndPhoneticSharedString_ResolvesAsBefore
 
               - id: DocDownExcel-OpenXml-ExcelOpenXmlReader-ReadsNumericValuesVerbatim
                 title: >-
@@ -215,3 +216,25 @@ sections:
                   - DocDownOffice-OfficePackageGuard-IdentifiesDtd
                 tests:
                   - ExcelOpenXmlReader_Read_WorkbookWithDtd_ThrowsDtdRefusal
+
+              - id: DocDownExcel-OpenXml-ExcelOpenXmlReader-BoundsWorkbookText
+                title: >-
+                  ExcelOpenXmlReader shall stream the shared-string table, loading at most 1,048,576 items
+                  and 16,000,000 characters, and shall take at most 16,000,000 characters of cell text from
+                  one workbook, charging every cell its full value and formula length, skipping whole the
+                  first cell that does not fit and every later cell, and counting each cell value it did not
+                  extract.
+                justification: |
+                  A cell refers to a shared string by index, so a small table can resolve to an unbounded
+                  amount of text: one 1 MiB string referenced by 12,000 cells is 12 GiB of text, which
+                  exhausted memory and then failed with a raw error. Streaming the table keeps its tree out
+                  of memory, the item and character limits bound what is decoded, and charging each
+                  reference in full bounds what is resolved. 16,000,000 characters is the same ceiling the
+                  PDF backend places on one document's text; 1,048,576 is Excel's own row limit per sheet.
+                  Cells are skipped whole rather than cut short, so every extracted value is still verbatim,
+                  and the count lets the emitter state the loss instead of hiding it.
+                tests:
+                  - ExcelOpenXmlReader_Read_CellTextBeyondCharacterBudget_SkipsRemainingCellsAndCountsThem
+                  - ExcelOpenXmlReader_Read_SharedStringsBeyondItemLimit_CountsUnresolvedCells
+                  - ExcelOpenXmlReader_Read_SharedStringTableBeyondCharacterBudget_CountsUnresolvedCells
+                  - ExcelOpenXmlReader_Read_RichTextAndPhoneticSharedString_ResolvesAsBefore

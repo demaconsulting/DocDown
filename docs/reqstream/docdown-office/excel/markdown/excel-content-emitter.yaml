@@ -269,3 +269,15 @@ sections:
                   vanish between the reader and the sink.
                 tests:
                   - ExcelContentEmitter_EmitAsync_PackageNotes_ReportsEachNote
+
+              - id: DocDownExcel-Markdown-ExcelContentEmitter-ReportsTextBudgetNote
+                title: >-
+                  ExcelContentEmitter shall, when the reader counted cell values it did not extract because
+                  the workbook's text exceeds its limits, report one note stating that count and both
+                  limits.
+                justification: |
+                  Values left out at a limit are an attempted step that could not complete. One note for
+                  the workbook tells a consumer how much is missing and why, without repeating the fact
+                  for every skipped cell, so a partial workbook is never mistaken for a complete one.
+                tests:
+                  - ExcelContentEmitter_EmitAsync_CellValuesNotExtracted_ReportsOneNote
