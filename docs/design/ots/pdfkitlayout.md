@@ -24,8 +24,8 @@ it is the layout companion of `PdfKit.Core`, is fully managed with no dependency
   `PdfTextExtractionOptions` (from `PdfKit.Core`) with `HiddenText = Mark`, `ApplyActualText = false`, and every
   other text option stated
 - `PdfBlockTextOptions` (`LineBreaks = false`, `Dehyphenate = true`, `ExpandLigatures = true`,
-  `UnicodeNormalization = NFC`, and, for a block that mixes hidden and visible words, `ExcludeHiddenText = true`)
-  through `PdfLayoutBlock.GetText`
+  `UnicodeNormalization = NFC`, and, for a block that mixes hidden and visible words, `ExcludeHiddenText = true`,
+  which drops only the letters PdfKit marks hidden for a definite reason) through `PdfLayoutBlock.GetText`
 - `PdfLayoutDocument.Pages` and `Issues`; `PdfLayoutPage.PageIndex`, `Items`, `Blocks`, `Regions`, `Figures`,
   `Decorations` (with `PdfLayoutDecoration.Block` and its `Letters`), `ContentKind`, `Statistics`, and `IsTruncated`
   (a page whose letters the analysis cut short, which `PdfTextExtractor` names in a plain note)
@@ -59,7 +59,9 @@ promoted. A block whose hidden letters are all left
 out is read with `ExcludeHiddenText = true`, so PdfKit drops them before it joins and cleans the visible words; a
 block holding a glyph DocDown leaves out itself, or mixing kept OCR words with hidden words that are left out, is
 rebuilt by DocDown instead, because the option drops every hidden letter and knows nothing of DocDown's own glyph
-checks.
+checks. A letter whose visibility PdfKit leaves undetermined is not hidden, so a word, line, or block holding one is
+not marked hidden and `ExcludeHiddenText` keeps it; its reasons are still kept per letter, which is how
+`PdfTextExtractor` finds the soft-masked letters it leaves out itself.
 
 ### Integration Pattern
 

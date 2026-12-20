@@ -314,3 +314,15 @@ are marked as glyphs that draw nothing. Each is left out and counted under that 
 artifact, file name, or note,
 while text in 0.65, 0.85, and 0.94 gray on white is kept with nothing counted. Evidence for
 `DocDown-OTS-PdfKitCore-HiddenTextDetection`.
+
+#### Undetermined visibility
+
+**Tests**: `PdfTextExtractor_Extract_UndeterminedVisibilityText_OmitsItAndCountsItByReason`,
+`PdfTextExtractor_Extract_DarkTextOverUnknownBackdrop_KeepsIt`,
+`DocDownPdf_Extract_UndeterminedVisibilityText_IsQuotedInNoArtifact`
+
+Black text under a luminosity soft mask is reported with every letter of undetermined visibility, not hidden, and
+`SoftMasked` among its reasons; DocDown leaves it out, counts it as possibly hidden by a soft mask, and quotes it in no
+artifact, file name, or note. Black text over a light shape with curved edges is reported of undetermined visibility
+with `BackdropUnknown`; DocDown keeps it and counts nothing. Evidence for
+`DocDown-OTS-PdfKitCore-UndeterminedVisibility`.

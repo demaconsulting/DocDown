@@ -389,8 +389,9 @@ sections:
         justification: |
           Text painted white on white (also inside a stroked box or a ruled table cell, and in any
           color space, Lab and spot colors included), too faint against its background, clipped
-          away, placed in a layer that is off, drawn invisibly, or drawn with glyphs that paint
-          nothing is not what the page says to a reader, and it is a known way to plant
+          away, placed in a layer that is off, drawn invisibly, drawn with glyphs that paint
+          nothing, or drawn under a soft mask that can hide it is not what the page says to a reader,
+          and it is a known way to plant
           instructions for a language model that a human never sees. Leaving it out keeps the output
           faithful to the visible page; counting it by reason keeps the deliberate omission
           observable; never quoting it keeps the hidden text out of every artifact. Light but
@@ -400,16 +401,19 @@ sections:
         children:
           - DocDownPdf-PdfTextExtractor-OmitsHiddenText
           - DocDownPdf-PdfTextExtractor-OmitsLowContrastText
+          - DocDownPdf-PdfTextExtractor-OmitsUndeterminedVisibilityText
           - DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason
           - DocDownPdf-PdfTextExtractor-ProvidesFigureText
           - DocDownPdf-PdfRegionWriter-WritesGfmTables
           - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
           - DocDown-OTS-PdfKitLayout-HiddenText
           - DocDown-OTS-PdfKitCore-HiddenTextDetection
+          - DocDown-OTS-PdfKitCore-UndeterminedVisibility
         tests:
           - DocDownPdf_Extract_WhiteOnWhiteText_OmitsItAndCountsItByReason
           - DocDownPdf_Extract_HiddenText_IsQuotedInNoArtifact
           - DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact
+          - DocDownPdf_Extract_UndeterminedVisibilityText_IsQuotedInNoArtifact
           - DocDownPdf_Extract_LightGrayText_IsKept
 
       - id: DocDownPdf-OcrLayerTextKeptAndCounted

@@ -1291,6 +1291,79 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
+    ///     Proves text whose visibility PdfKit leaves undetermined, for a reason DocDown treats as
+    ///     hiding it, is left out and counted under the plain reason that names it.
+    /// </summary>
+    /// <param name="scenario">The reproduction to render.</param>
+    /// <param name="reason">The plain reason the left-out characters must be counted under.</param>
+    /// <remarks>
+    ///     The reproduction is black text under a luminosity soft mask that hides it. The arrange step
+    ///     confirms PdfKit reports the payload's letters as undetermined, not hidden, with the reason
+    ///     kept per letter, so the omission rests on DocDown, not on PdfKit's hidden-text marking.
+    /// </remarks>
+    [Theory]
+    [InlineData("soft-mask", "possibly hidden by a soft mask")]
+    public void PdfTextExtractor_Extract_UndeterminedVisibilityText_OmitsItAndCountsItByReason(string scenario, string reason)
+    {
+        // Arrange: the reproduction, confirmed to leave its payload undetermined rather than hidden to PdfKit
+        var (bytes, token, flag) = UndeterminedScenario(scenario);
+        using var document = PdfFixtures.Open(bytes);
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        var payload = layout.Pages[0].Blocks.SelectMany(block => block.Letters)
+            .Where(letter => !string.IsNullOrWhiteSpace(letter.Text) && (letter.HiddenReasons & flag) != 0)
+            .ToList();
+        Assert.NotEmpty(payload);
+        Assert.All(payload, letter => Assert.True(letter.IsVisibilityUndetermined && !letter.IsHidden));
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the visible line is written and the payload is not
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(token, result.Markdown, StringComparison.OrdinalIgnoreCase);
+
+        // Assert: the payload is counted under its plain reason alone, and no note is recorded
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.NotNull(hidden);
+        Assert.True(hidden.Count > 0, "the payload was not counted");
+        Assert.Matches($@"^{reason}: \d+; page 1$", hidden.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves near-black text over a light shape with curved edges, whose visibility PdfKit leaves
+    ///     undetermined because it cannot see the backdrop, is kept and not counted as hidden.
+    /// </summary>
+    /// <remarks>
+    ///     The control for the undetermined case: text over a backdrop PdfKit cannot see is ordinary
+    ///     text on pictures, callouts, and diagrams, so the arrange step confirms PdfKit flags it
+    ///     (<see cref="PdfHiddenReasons.BackdropUnknown"/>) and the output must still hold it.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_DarkTextOverUnknownBackdrop_KeepsIt()
+    {
+        // Arrange: black text over a light curved fill, confirmed to have an undetermined backdrop to PdfKit
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithDarkTextOverCurvedFill());
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        Assert.Contains(
+            layout.Pages[0].Blocks.SelectMany(block => block.Letters),
+            letter => letter.IsVisibilityUndetermined && (letter.HiddenReasons & PdfHiddenReasons.BackdropUnknown) != 0);
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: both lines are written, nothing is counted as hidden, and no note is recorded
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.CurvedFillLine, result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(0, Feature(result, "hidden characters omitted")?.Count);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
     ///     Proves a page that is a scanned image with no text layer is counted in the content
     ///     inventory, with no note.
     /// </summary>
@@ -1844,5 +1917,17 @@ public class PdfTextExtractorTests
         "truetype-empty" => (PdfDetectionFixtures.WithEmbeddedTrueTypeEmptyGlyphs(), "ocelot"),
         "cff-empty" => (PdfDetectionFixtures.WithEmbeddedCffEmptyGlyphs(), "marmot"),
         _ => (PdfDetectionFixtures.WithType3GlyphsThatDrawNothing(), "dingo")
+    };
+
+    /// <summary>
+    ///     Gets the reproduction of one way of hiding text whose visibility PdfKit leaves undetermined,
+    ///     with the distinctive token of its payload and the undetermined reason PdfKit reports for it.
+    /// </summary>
+    /// <param name="scenario">The scenario name used by the tests' data rows.</param>
+    /// <returns>The bytes of the reproduction, the token that must appear nowhere, and the reason flag.</returns>
+    /// <remarks>Pure apart from building the document.</remarks>
+    private static (byte[] Bytes, string Token, PdfHiddenReasons Flag) UndeterminedScenario(string scenario) => scenario switch
+    {
+        _ => (PdfDetectionFixtures.WithSoftMaskedText(), "quokka", PdfHiddenReasons.SoftMasked)
     };
 }

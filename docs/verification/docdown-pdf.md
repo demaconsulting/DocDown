@@ -392,6 +392,17 @@ Proves lines in 0.65, 0.85, and 0.94 gray on white reach `content.md` and `summa
 `0 hidden characters omitted`. Evidence for `DocDownPdf-HiddenTextOmittedAndCounted` and
 `DocDown-OTS-PdfKitCore-HiddenTextDetection`.
 
+### Text of undetermined visibility that may be hidden is quoted nowhere and counted
+
+**Test**: `DocDownPdf_Extract_UndeterminedVisibilityText_IsQuotedInNoArtifact`
+
+A theory whose row is `soft-mask`: black text drawn under a luminosity soft mask whose group paints black, which hides
+it, and which PdfKit reports as of undetermined visibility rather than hidden. With page images requested, the row
+proves the visible line is in `content.md`, the payload token (`quokka`) appears, ignoring case, in the content of no
+Markdown, text, or JSON file of the scratch folder, in no file name, and in no note, and `summary.txt` counts the
+characters left out as `possibly hidden by a soft mask` on page 1. Evidence for
+`DocDownPdf-HiddenTextOmittedAndCounted` and `DocDown-OTS-PdfKitCore-UndeterminedVisibility`.
+
 ### Replacement text is quoted nowhere
 
 **Test**: `DocDownPdf_Extract_ReplacementText_IsQuotedInNoArtifact`

@@ -307,3 +307,20 @@ sections:
               - PdfTextExtractor_Extract_LightGrayText_KeepsIt
               - DocDownPdf_Extract_NewlyDetectedHiddenText_IsQuotedInNoArtifact
               - DocDownPdf_Extract_LightGrayText_IsKept
+
+          - id: DocDown-OTS-PdfKitCore-UndeterminedVisibility
+            title: >-
+              PdfKit.Core shall report a glyph drawn under a soft mask, and near-white or near-black text
+              over a backdrop it cannot see, as of undetermined visibility rather than hidden, keeping
+              the reason with the glyph.
+            justification: |
+              DemaConsulting.DocDown.Pdf decides itself about text PdfKit cannot judge from the content
+              alone: it leaves out text under a soft mask, which can hide it entirely, and keeps dark or
+              light text over a picture or a curved shape, which is ordinary text a reader sees. That
+              decision needs each glyph's undetermined reason, kept apart from the definite reasons that
+              make a glyph hidden.
+            tags: [ots]
+            tests:
+              - PdfTextExtractor_Extract_UndeterminedVisibilityText_OmitsItAndCountsItByReason
+              - PdfTextExtractor_Extract_DarkTextOverUnknownBackdrop_KeepsIt
+              - DocDownPdf_Extract_UndeterminedVisibilityText_IsQuotedInNoArtifact

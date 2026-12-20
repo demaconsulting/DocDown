@@ -87,8 +87,16 @@ document tally live only for the duration of one call.
   2.9). It is slightly stricter than PdfKit's default of 1.1 (which lets gray up to about 0.957 through), so text at
   95 percent lightness is caught, and far below the WCAG reading minimums of 3 and 4.5, which would leave out
   legitimate watermarks and light-gray captions.
-- **`GlyphOmissions`** (private `[Flags]` enum) - the two glyph checks DocDown makes itself: `TextLongerThanGlyph`
-  and `TooNarrow`.
+- **`OmittedUndeterminedReasons`** (private `const PdfHiddenReasons`, `SoftMasked`) - the undetermined reasons whose
+  text is left out as if hidden. PdfKit sorts its reasons into definite ones, which make a letter hidden
+  (`PdfLetter.IsHidden`), and undetermined ones, for a letter it cannot judge from the content alone
+  (`PdfLetter.IsVisibilityUndetermined`), which it keeps. A soft mask can hide its text entirely and is not
+  evaluated, so text under one is suspect and is left out. `BackdropUnknown` (near-white or near-black text over a
+  backdrop PdfKit cannot see) is not listed: that is ordinary text on pictures and diagrams, so it is kept, and the flag
+  is never counted. **`OmittedReasons`** is `PdfHiddenReasons.Definite` with these reasons added: the reasons whose
+  text is left out and counted.
+- **`GlyphOmissions`** (private `[Flags]` enum) - the glyph checks DocDown makes itself: `TextLongerThanGlyph`,
+  `TooNarrow`, and `VisibilityUndetermined`.
 - **`UnmappedCharacter`** (private `const`, U+FFFD) - the text of a glyph without Unicode text, stated once so the
   layout options and a word rebuilt glyph by glyph write the same character.
 - **`PageTextReader`** (private nested class) - reads one page's visible text, decides once per page whether it keeps
@@ -192,25 +200,31 @@ document tally live only for the duration of one call.
   line's own text separates it (one space, or none for touching words), the lines joined by `TextJoiner.JoinLines`,
   and the result normalized with `PdfTextNormalizer.Normalize(text, true, NFC)`. Under PdfKit's marking a word is
   wholly hidden or wholly visible, so a rebuilt line leaves a hidden word out whole, unless the page keeps its OCR
-  layer and the word's only hidden reason is `OcrLayerReason`. Within a word that is kept, a glyph that fails a glyph
+  layer and the word's only reason to be left out is `OcrLayerReason` (its reasons are compared within
+  `OmittedReasons`, so a `BackdropUnknown` flag raised by a visible stamp over a scan does not take an OCR word off
+  the page). Within a word that is kept, a glyph that fails a glyph
   check is left out on its own and the word is rebuilt from the text of the glyphs it keeps (a glyph without Unicode
   text as `UnmappedCharacter`), because a crafted period sits inside the visible word it ends. The same reader
   supplies the text of table cells, table captions, list items, and figure captions, so hidden text is left out of
   each of them exactly as from a paragraph. Each hidden letter left out (explicit spaces excluded) is counted once in
-  the total and once per reason; each kept invisible letter is counted as OCR text kept.
-- **`PageTextReader.OmissionOf`** (private) - the glyph checks PdfKit does not make. `TextLongerThanGlyph`: the
-  letter's `Text` holds more than `MaxGlyphTextLength` Unicode scalar values. `TooNarrow`: the letter's size along
-  the baseline is below `MinimumLegibleSize`, where that size is the length of the glyph box's baseline edge
-  (`Quad.BottomLeft` to `Quad.BottomRight`, the advance as drawn) divided by `Font.GetWidth(CharacterCode)` (the
-  glyph's width at font size 1). The quotient is the font size as horizontal scaling (`Tz`), the text matrix, and the
-  page transformation leave it along the baseline, the counterpart of PdfKit's `PointSize` across it, so a narrow
-  glyph such as `i` or a period is measured by its font size rather than its own width. It is not measured for a
-  glyph PdfKit already marked `BelowMinimumSize` or `ZeroSize`, for vertical text, or when the font states no
-  width. A narrow glyph is counted under `BelowMinimumSize` ("too small to read"); a glyph with text too long under
-  its own reason, "glyph text longer than the glyph". Character spacing (`Tc`) is not part of the glyph box, so it
-  does not affect the measure. `TooNarrow` is kept although PdfKit now measures width too, because PdfKit's rule
-  (advance below a quarter of the minimum) is not an equivalent guarantee: a regression test proves twelve-point text
-  at 10 and 20 percent horizontal scaling passes PdfKit's check and is left out only by this one.
+  the total and once per reason within `OmittedReasons`; each kept invisible letter is counted as OCR text kept. A
+  page's visible letters, which decide whether it keeps an OCR layer, exclude the letters left out for an undetermined
+  reason.
+- **`PageTextReader.OmissionOf`** (private) - the glyph checks PdfKit's hidden-text marking does not settle.
+  `VisibilityUndetermined`: PdfKit leaves the letter's visibility undetermined (`IsVisibilityUndetermined`) and one of
+  its reasons is in `OmittedUndeterminedReasons`; the letter is counted under that reason ("possibly hidden by a soft
+  mask"). `TextLongerThanGlyph`: the letter's `Text` holds more than `MaxGlyphTextLength` Unicode scalar values.
+  `TooNarrow`: the letter's size along the baseline is below `MinimumLegibleSize`, where that size is the length of the
+  glyph box's baseline edge (`Quad.BottomLeft` to `Quad.BottomRight`, the advance as drawn) divided by
+  `Font.GetWidth(CharacterCode)` (the glyph's width at font size 1). The quotient is the font size as horizontal scaling
+  (`Tz`), the text matrix, and the page transformation leave it along the baseline, the counterpart of PdfKit's
+  `PointSize` across it, so a narrow glyph such as `i` or a period is measured by its font size rather than its own
+  width. It is not measured for a glyph PdfKit already marked `BelowMinimumSize` or `ZeroSize`, for vertical text, or
+  when the font states no width. A narrow glyph is counted under `BelowMinimumSize` ("too small to read"); a glyph with
+  text too long under its own reason, "glyph text longer than the glyph". Character spacing (`Tc`) is not part of the
+  glyph box, so it does not affect the measure. `TooNarrow` is kept although PdfKit now measures width too, because
+  PdfKit's rule (advance below a quarter of the minimum) is not an equivalent guarantee: a regression test proves
+  twelve-point text at 10 and 20 percent horizontal scaling passes PdfKit's check and is left out only by this one.
 - **`TextJoiner.JoinParts`** - a soft hyphen at the end of the earlier piece is removed and the pieces touch; a
   hyphen after a letter is removed before a lowercase letter and kept, touching, before any other letter; anything
   else is joined with one space. This is the core of PdfKit's rule, not all of it: PdfKit also weighs the document's

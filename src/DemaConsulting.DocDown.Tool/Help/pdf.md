@@ -55,8 +55,9 @@ The "Contains" line of summary.txt counts what was left out on purpose; the text
 
 - Hidden text: White on white (also inside an outlined box or table border, and in Lab or spot
   colors), too faint against its background (light but readable gray is kept), clipped, in a layer
-  that is off, drawn invisibly, drawn with glyphs that paint nothing, or smaller than 3 points (in
-  height, or in width when squeezed), counted as hidden characters omitted, by reason. A
+  that is off, drawn invisibly, drawn with glyphs that paint nothing, drawn under a soft mask that
+  can hide it, or smaller than 3 points (in height, or in width when squeezed), counted as hidden
+  characters omitted, by reason. A
   glyph whose font maps it to more than four characters (a period that reads as a sentence) is left
   out too, counted as glyph text longer than the glyph. The invisible OCR text of a page that is one
   scanned image with almost no visible text is kept, and counted as pages with OCR-layer text.

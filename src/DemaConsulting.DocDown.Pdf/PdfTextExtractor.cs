@@ -32,9 +32,10 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         background, clipped away, in a layer that is off, drawn invisibly, smaller than
 ///         <see cref="MinimumLegibleSize"/>, drawn with a glyph that paints nothing, and so on)
 ///         is left out word by word, and a glyph whose own text is longer than
-///         <see cref="MaxGlyphTextLength"/> or that is squeezed narrower than
-///         <see cref="MinimumLegibleSize"/> is left out letter by letter; both are counted, by
-///         reason, in the content inventory, without ever quoting them.
+///         <see cref="MaxGlyphTextLength"/>, that is squeezed narrower than
+///         <see cref="MinimumLegibleSize"/>, or that is drawn under a soft mask PdfKit cannot
+///         evaluate (<see cref="OmittedUndeterminedReasons"/>) is left out letter by letter; all
+///         are counted, by reason, in the content inventory, without ever quoting them.
 ///         The one exception is the invisible OCR text layer of a scanned page, which is that page's
 ///         only text: it is kept only on a page that one image nearly covers and that carries almost
 ///         no visible text, and only where its sole hidden reason is the invisible rendering mode.
@@ -118,6 +119,32 @@ internal static class PdfTextExtractor
     ///     on any other page.
     /// </remarks>
     private const PdfHiddenReasons OcrLayerReason = PdfHiddenReasons.InvisibleRenderMode;
+
+    /// <summary>
+    ///     The undetermined hidden-text reasons whose text is left out as if it were hidden.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         PdfKit sorts its reasons into definite ones, which make a glyph hidden
+    ///         (<see cref="PdfLetter.IsHidden"/>), and undetermined ones, for a glyph it cannot decide
+    ///         about from the content alone (<see cref="PdfLetter.IsVisibilityUndetermined"/>); a glyph
+    ///         with only undetermined reasons is not hidden, so PdfKit's own hidden-text handling
+    ///         keeps it. A soft mask (<see cref="PdfHiddenReasons.SoftMasked"/>) can hide the text it
+    ///         is in effect for entirely, and PdfKit does not evaluate it, so text under one is
+    ///         suspect and is left out and counted here (see <see cref="PageTextReader"/>), as for a
+    ///         definite reason.
+    ///     </para>
+    ///     <para>
+    ///         Near-white or near-black text over a backdrop PdfKit cannot see
+    ///         (<see cref="PdfHiddenReasons.BackdropUnknown"/>) is not listed: that is ordinary text
+    ///         on pictures and diagrams, which a reader sees, so it is kept and its flag is never
+    ///         counted.
+    ///     </para>
+    /// </remarks>
+    private const PdfHiddenReasons OmittedUndeterminedReasons = PdfHiddenReasons.SoftMasked;
+
+    /// <summary>The hidden-text reasons whose text is left out and counted: every definite reason and <see cref="OmittedUndeterminedReasons"/>.</summary>
+    private const PdfHiddenReasons OmittedReasons = PdfHiddenReasons.Definite | OmittedUndeterminedReasons;
 
     /// <summary>The text that stands for a glyph without Unicode text.</summary>
     /// <remarks>
@@ -237,7 +264,9 @@ internal static class PdfTextExtractor
     ///     <para>
     ///         The text-extraction options mark hidden text rather than drop it, so this unit can
     ///         leave it out word by word, count it, and keep the OCR layer of a scanned page;
-    ///         invisible text is therefore extracted. Annotation appearance text is not mixed into
+    ///         invisible text is therefore extracted. Text whose visibility PdfKit leaves undetermined
+    ///         is not hidden to PdfKit and is kept by its own handling, so this unit decides about it
+    ///         itself (<see cref="OmittedUndeterminedReasons"/>). Annotation appearance text is not mixed into
     ///         the body. Replacement text (a marked-content <c>/ActualText</c> entry) is not applied,
     ///         so every word, line, and block holds the text of the glyphs the page actually draws:
     ///         a replacement is supplied text that is never drawn, and one visible glyph can carry a
@@ -317,9 +346,10 @@ internal static class PdfTextExtractor
     ///     <see cref="BlockTextOptions"/> with every hidden letter left out
     ///     (<see cref="PdfBlockTextOptions.ExcludeHiddenText"/>), so PdfKit joins, de-hyphenates, and
     ///     cleans the visible text of such a block exactly as it cleans a block with nothing hidden.
-    ///     It leaves out every hidden letter, an OCR layer's included, and knows nothing of the glyphs
-    ///     this unit leaves out itself, so it is used only for a block that keeps no OCR word and holds
-    ///     no such glyph (see <see cref="PageTextReader"/>).
+    ///     It leaves out every letter PdfKit marks hidden (a definite reason), an OCR layer's included,
+    ///     and knows nothing of the glyphs this unit leaves out itself, those whose visibility PdfKit
+    ///     leaves undetermined included, so it is used only for a block that keeps no OCR word and
+    ///     holds no such glyph (see <see cref="PageTextReader"/>).
     /// </remarks>
     private static readonly PdfBlockTextOptions VisibleBlockTextOptions = BlockTextOptions with
     {
@@ -1002,8 +1032,8 @@ internal static class PdfTextExtractor
     ///         also keeps the visible words of a block that mixes both.
     ///     </para>
     ///     <para>
-    ///         Two more kinds of glyph are left out here, letter by letter, because PdfKit does not
-    ///         mark them and they can sit inside an otherwise visible word: a glyph whose text is
+    ///         Other glyphs are left out here, letter by letter, because PdfKit does not
+    ///         mark them hidden and they can sit inside an otherwise visible word: a glyph whose text is
     ///         longer than <see cref="MaxGlyphTextLength"/> (a ToUnicode map can give one visible
     ///         period a whole sentence), counted as text longer than the glyph; and a glyph squeezed
     ///         along its baseline below <see cref="MinimumLegibleSize"/> (horizontal scaling or a
@@ -1011,7 +1041,10 @@ internal static class PdfTextExtractor
     ///         <see cref="PdfHiddenReasons.BelowMinimumSize"/> as PdfKit counts glyphs too small to
     ///         read. PdfKit flags a squeezed glyph only when its own advance is below a quarter of
     ///         the minimum, so twelve-point text at 10 or 20 percent horizontal scaling, 1.2 or 2.4
-    ///         points along its baseline, would otherwise be written in part or in full.
+    ///         points along its baseline, would otherwise be written in part or in full. A glyph
+    ///         whose visibility PdfKit leaves undetermined for a reason in
+    ///         <see cref="OmittedUndeterminedReasons"/> (a soft mask) is left out the same way and
+    ///         counted under that reason.
     ///     </para>
     ///     <para>
     ///         Invisible text is kept only on a page that is shaped like a scan with an OCR layer, and
@@ -1073,7 +1106,8 @@ internal static class PdfTextExtractor
         /// </returns>
         /// <remarks>
         ///     Every letter of the page is counted — body blocks, figures, and decorations — and
-        ///     whitespace is not. Pure.
+        ///     whitespace is not. A letter left out for an undetermined reason
+        ///     (<see cref="OmittedUndeterminedReasons"/>) is not visible text. Pure.
         /// </remarks>
         private static bool HasNoMeaningfulVisibleText(PdfLayoutPage page)
         {
@@ -1082,7 +1116,7 @@ internal static class PdfTextExtractor
                 .Concat(page.Decorations.SelectMany(decoration => decoration.Block.Letters))
                 .Where(letter => !string.IsNullOrWhiteSpace(letter.Text))
                 .ToList();
-            var visible = letters.Count(letter => !letter.IsHidden);
+            var visible = letters.Count(letter => !letter.IsHidden && !IsOmittedUndetermined(letter));
             return visible < OcrPageVisibleLetterAllowance || visible <= letters.Count * OcrPageMaxVisibleLetterShare;
         }
 
@@ -1112,8 +1146,9 @@ internal static class PdfTextExtractor
         ///         PdfKit has no equivalent for the two remaining cases, so their block is rebuilt here
         ///         from its visible words, line by line, with the same joining, de-hyphenation,
         ///         ligature, and normalization rules: a block holding a glyph this unit leaves out itself
-        ///         (text longer than <see cref="MaxGlyphTextLength"/>, or squeezed narrower than
-        ///         <see cref="MinimumLegibleSize"/>), and a block of a scanned page that mixes kept OCR
+        ///         (text longer than <see cref="MaxGlyphTextLength"/>, squeezed narrower than
+        ///         <see cref="MinimumLegibleSize"/>, or of undetermined visibility that is left out), and
+        ///         a block of a scanned page that mixes kept OCR
         ///         words with hidden words that are left out. Side effect: tallies.
         ///     </para>
         /// </remarks>
@@ -1244,13 +1279,17 @@ internal static class PdfTextExtractor
         /// <summary>
         ///     Decides whether text hidden for the given reasons is kept.
         /// </summary>
-        /// <param name="reasons">The union of the reasons the text's letters are hidden.</param>
+        /// <param name="reasons">The union of the reasons the text's letters are hidden or undetermined.</param>
         /// <returns>
         ///     <see langword="true"/> only on a page that qualifies as a scanned page, for text whose
-        ///     sole hidden reason is the invisible rendering mode of an OCR layer.
+        ///     sole reason to be left out is the invisible rendering mode of an OCR layer.
         /// </returns>
-        /// <remarks>Pure.</remarks>
-        private bool IsKept(PdfHiddenReasons reasons) => _keepsOcrLayer && reasons == OcrLayerReason;
+        /// <remarks>
+        ///     An undetermined reason that does not leave text out (a backdrop PdfKit cannot see,
+        ///     which a visible stamp or signature over a scan can raise) is not compared, so it
+        ///     never takes an OCR word off the scanned page. Pure.
+        /// </remarks>
+        private bool IsKept(PdfHiddenReasons reasons) => _keepsOcrLayer && (reasons & OmittedReasons) == OcrLayerReason;
 
         /// <summary>
         ///     Counts the hidden letters of kept text, without its whitespace.
@@ -1262,11 +1301,16 @@ internal static class PdfTextExtractor
             letters.Count(letter => letter.IsHidden && !string.IsNullOrWhiteSpace(letter.Text));
 
         /// <summary>
-        ///     Decides which of the glyph checks PdfKit does not make leave a letter out.
+        ///     Decides which of the glyph checks PdfKit's hidden-text marking does not settle leave a letter out.
         /// </summary>
         /// <param name="letter">The letter to check.</param>
-        /// <returns>The checks the letter fails; <see cref="GlyphOmissions.None"/> when it passes both.</returns>
+        /// <returns>The checks the letter fails; <see cref="GlyphOmissions.None"/> when it passes them all.</returns>
         /// <remarks>
+        ///     <para>
+        ///         A letter whose visibility PdfKit leaves undetermined for a reason in
+        ///         <see cref="OmittedUndeterminedReasons"/> (see <see cref="IsOmittedUndetermined"/>) is
+        ///         not hidden to PdfKit, so it is left out here, letter by letter, like the glyphs below.
+        ///     </para>
         ///     <para>
         ///         A letter's text is too long when it holds more than <see cref="MaxGlyphTextLength"/>
         ///         Unicode scalar values, so a supplementary-plane character counts once. Scalar values
@@ -1289,7 +1333,7 @@ internal static class PdfTextExtractor
         /// </remarks>
         public static GlyphOmissions OmissionOf(PdfLetter letter)
         {
-            var omissions = GlyphOmissions.None;
+            var omissions = IsOmittedUndetermined(letter) ? GlyphOmissions.VisibilityUndetermined : GlyphOmissions.None;
             if (letter.Text is { Length: > MaxGlyphTextLength } text && text.EnumerateRunes().Count() > MaxGlyphTextLength)
             {
                 omissions |= GlyphOmissions.TextLongerThanGlyph;
@@ -1317,13 +1361,29 @@ internal static class PdfTextExtractor
         }
 
         /// <summary>
+        ///     Decides whether a letter is left out for an undetermined reason.
+        /// </summary>
+        /// <param name="letter">The letter to check.</param>
+        /// <returns>
+        ///     <see langword="true"/> when PdfKit leaves the letter's visibility undetermined and one of
+        ///     its reasons is in <see cref="OmittedUndeterminedReasons"/>; <see langword="false"/> for a
+        ///     hidden letter, which PdfKit never also reports as undetermined.
+        /// </returns>
+        /// <remarks>Pure.</remarks>
+        private static bool IsOmittedUndetermined(PdfLetter letter) =>
+            letter.IsVisibilityUndetermined && (letter.HiddenReasons & OmittedUndeterminedReasons) != 0;
+
+        /// <summary>
         ///     Counts letters left out, each once in the total and once per reason.
         /// </summary>
         /// <param name="letters">The letters left out, hidden by PdfKit or failing a glyph check.</param>
         /// <remarks>
-        ///     Explicit spaces are not counted. A glyph too narrow to read is counted under
-        ///     <see cref="PdfHiddenReasons.BelowMinimumSize"/>, as PdfKit counts one too short to read,
-        ///     and a glyph whose text is too long under its own reason. Side effect: updates the tally.
+        ///     Explicit spaces are not counted. Only the reasons that leave text out
+        ///     (<see cref="OmittedReasons"/>) are counted, so an undetermined flag that keeps text, such
+        ///     as an unknown backdrop, is never listed as a reason for an omission. A glyph too narrow
+        ///     to read is counted under <see cref="PdfHiddenReasons.BelowMinimumSize"/>, as PdfKit
+        ///     counts one too short to read, and a glyph whose text is too long under its own reason.
+        ///     Side effect: updates the tally.
         /// </remarks>
         private void TallyLetters(IEnumerable<PdfLetter> letters)
         {
@@ -1335,7 +1395,7 @@ internal static class PdfTextExtractor
                 }
 
                 var omissions = OmissionOf(letter);
-                var reasons = letter.HiddenReasons;
+                var reasons = letter.HiddenReasons & OmittedReasons;
                 if ((omissions & GlyphOmissions.TooNarrow) != 0)
                 {
                     reasons |= PdfHiddenReasons.BelowMinimumSize;
@@ -1442,18 +1502,24 @@ internal static class PdfTextExtractor
     ///     The glyph checks DocDown makes itself, beyond PdfKit's hidden-text marking, that leave a
     ///     glyph out of the text.
     /// </summary>
-    /// <remarks>A glyph can fail both, so the values are flags.</remarks>
+    /// <remarks>A glyph can fail several, so the values are flags.</remarks>
     [Flags]
     private enum GlyphOmissions
     {
-        /// <summary>The glyph passes both checks.</summary>
+        /// <summary>The glyph passes every check.</summary>
         None = 0,
 
         /// <summary>The glyph's text is longer than <see cref="MaxGlyphTextLength"/>.</summary>
         TextLongerThanGlyph = 1,
 
         /// <summary>The glyph is squeezed along its baseline below <see cref="MinimumLegibleSize"/>.</summary>
-        TooNarrow = 2
+        TooNarrow = 2,
+
+        /// <summary>
+        ///     PdfKit leaves the glyph's visibility undetermined for a reason in
+        ///     <see cref="OmittedUndeterminedReasons"/>, so it is not hidden to PdfKit but is left out.
+        /// </summary>
+        VisibilityUndetermined = 4
     }
 
     /// <summary>

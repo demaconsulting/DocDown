@@ -1206,6 +1206,46 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves text whose visibility PdfKit leaves undetermined, for a reason DocDown treats as
+    ///     hiding it, is quoted in no artifact, names no file, and is counted under its plain reason.
+    /// </summary>
+    /// <param name="scenario">The reproduction to extract.</param>
+    /// <param name="token">The word of the payload that must appear nowhere.</param>
+    /// <param name="reason">The plain reason the payload must be counted under in summary.txt.</param>
+    /// <remarks>
+    ///     The reproduction is black text under a luminosity soft mask that hides it. The token must
+    ///     appear in no file content, file name, or note, page images requested too.
+    /// </remarks>
+    [Theory]
+    [InlineData("soft-mask", "quokka", "possibly hidden by a soft mask")]
+    public async Task DocDownPdf_Extract_UndeterminedVisibilityText_IsQuotedInNoArtifact(string scenario, string token, string reason)
+    {
+        // Arrange: the reproduction of the scenario
+        var bytes = scenario switch
+        {
+            _ => PdfDetectionFixtures.WithSoftMaskedText()
+        };
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "undetermined.pdf", bytes);
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the visible line is written, and the token appears in no file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, content, StringComparison.Ordinal);
+        await AssertQuotedNowhereAsync(scratch, result, token);
+
+        // Assert: the payload is counted as hidden characters omitted under its plain reason
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Matches($@"[1-9]\d* hidden characters omitted \({reason}: \d+; page 1\)", summary);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves light but readable gray text, as light as 0.94 gray on white, is written to
     ///     content.md and not counted as hidden.
     /// </summary>

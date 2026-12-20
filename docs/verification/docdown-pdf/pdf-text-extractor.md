@@ -424,6 +424,21 @@ the white cell text is not. Evidence for `DocDownPdf-PdfTextExtractor-OmitsHidde
 `DocDownPdf-PdfTextExtractor-OmitsLowContrastText` (the gray rows),
 `DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason`, and `DocDown-OTS-PdfKitCore-HiddenTextDetection`.
 
+#### Text of undetermined visibility is left out or kept by its reason
+
+**Tests**: `PdfTextExtractor_Extract_UndeterminedVisibilityText_OmitsItAndCountsItByReason`,
+`PdfTextExtractor_Extract_DarkTextOverUnknownBackdrop_KeepsIt`
+
+The first is a theory whose row is `soft-mask`: black text under a luminosity soft mask that hides it. The row first
+confirms that PdfKit reports every letter of the payload as of undetermined visibility (`IsVisibilityUndetermined`),
+not hidden, with `SoftMasked` kept among its reasons, and then proves the visible line is written, the token
+(`quokka`) is not, the `hidden characters omitted` detail is only `possibly hidden by a soft mask: N; page 1`, and
+no note is recorded. The second draws black text over a light gray shape with curved edges, first confirms PdfKit
+reports its letters as of undetermined visibility with `BackdropUnknown`, and then proves the line is written,
+nothing is counted as hidden, and no note is recorded. Evidence for
+`DocDownPdf-PdfTextExtractor-OmitsUndeterminedVisibilityText`, `DocDown-OTS-PdfKitCore-UndeterminedVisibility`, and
+(the first) `DocDown-OTS-PdfKitLayout-HiddenText`.
+
 #### Light but readable gray text is kept
 
 **Test**: `PdfTextExtractor_Extract_LightGrayText_KeepsIt`

@@ -150,7 +150,11 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   figure captions — counted by reason in the content inventory, and quoted nowhere: not in
   `content.md`, not in an image's link text, file name, or manifest description, not in a note
   (PdfKit's messages are never quoted, in issue notes, the repair note, or the page-loss explanation,
-  because they can echo document text), and not in the summary or manifest.
+  because they can echo document text), and not in the summary or manifest. PdfKit reports text it cannot judge from
+  the content alone as of undetermined visibility rather than hidden, and DocDown decides about it itself: text drawn
+  under a soft mask, which can hide it entirely, is suspect, so it is left out letter by letter and counted as possibly
+  hidden by a soft mask; near-white or near-black text over a backdrop PdfKit cannot see (a picture, a shading, a
+  curved shape) is ordinary text on pictures and diagrams, so it is kept and nothing is counted for it.
 - **Drawn glyphs only, never replacement text.** A PDF can attach replacement text to the glyphs of a marked-content
   span (`/ActualText`); the replacement is never drawn, and one visible glyph can carry a replacement of any length.
   PdfKit's replacement is therefore turned off for the layout analysis (`ApplyActualText = false`), so the text of

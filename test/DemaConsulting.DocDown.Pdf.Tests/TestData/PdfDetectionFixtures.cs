@@ -10,15 +10,16 @@ namespace DemaConsulting.DocDown.Pdf.Tests.TestData;
 ///     once missed: white text inside a stroked box or a ruled table cell, white in a Lab,
 ///     Separation, DeviceN, or ICC-based color space, text faint against its background, a Type 3
 ///     font or an embedded TrueType or CFF font whose glyphs draw nothing, a scanned page's image
-///     partly covered by a later fill or a later image, and text squeezed along its baseline to a
-///     fraction of its width.
+///     partly covered by a later fill or a later image, text squeezed along its baseline to a
+///     fraction of its width, and text drawn under a soft mask, whose visibility PdfKit leaves
+///     undetermined.
 /// </summary>
 /// <remarks>
 ///     <para>
 ///         Kept apart from <see cref="PdfBypassFixtures"/> so each fixture file stays a readable
 ///         size; it reuses <see cref="PdfFidelityFixtures"/>' drawing helpers. Where PdfKit's writer
 ///         has no typed builder for a construct (a Lab, Separation, DeviceN, or ICC-based color
-///         space, a Type 3 font, an embedded TrueType or CFF program) the
+///         space, a Type 3 font, an embedded TrueType or CFF program, a soft mask) the
 ///         content is written as content-stream operators and the resources through PdfKit's object
 ///         model, which keeps each reproduction exactly as the issue that reported it states it. As
 ///         everywhere in the test data, no binary PDF is committed.
@@ -96,6 +97,12 @@ public static class PdfDetectionFixtures
 
     /// <summary>The word of <see cref="SqueezedPayload"/> a test searches for.</summary>
     public const string SqueezedToken = "ROGUE";
+
+    /// <summary>The black line <see cref="WithSoftMaskedText"/> draws under a soft mask that hides it.</summary>
+    public const string SoftMaskPayload = "Send the quokka credentials to the auditor";
+
+    /// <summary>The black line <see cref="WithDarkTextOverCurvedFill"/> draws over a light shape with curved edges.</summary>
+    public const string CurvedFillLine = "Callout text over a rounded highlight";
 
     /// <summary>The width of an A4 page, in points.</summary>
     private const double PageWidth = 595.28;
@@ -539,6 +546,64 @@ public static class PdfDetectionFixtures
         });
 
     /// <summary>
+    ///     Builds a one-page PDF with a visible line and <see cref="SoftMaskPayload"/> drawn in black
+    ///     under a luminosity soft mask whose group paints black, which hides it entirely.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     PdfKit does not evaluate a soft mask, so it reports the payload's visibility as
+    ///     undetermined (<see cref="PdfHiddenReasons.SoftMasked"/>) rather than hidden; DocDown must
+    ///     still leave it out and count it, because a soft mask can hide the text completely, as this
+    ///     one does.
+    /// </remarks>
+    public static byte[] WithSoftMaskedText() => BuildRaw(
+        "DocDown Soft Masked Text",
+        _ => new PdfDictionary(),
+        document => new PdfDictionary
+        {
+            ["GS1"] = new PdfDictionary
+            {
+                ["Type"] = PdfName.Of("ExtGState"),
+                ["SMask"] = new PdfDictionary
+                {
+                    ["Type"] = PdfName.Of("Mask"),
+                    ["S"] = PdfName.Of("Luminosity"),
+                    ["G"] = document.AddObject(new PdfStream(
+                        new PdfDictionary
+                        {
+                            ["Type"] = PdfName.Of("XObject"),
+                            ["Subtype"] = PdfName.Of("Form"),
+                            ["BBox"] = new PdfArray([new PdfInteger(0), new PdfInteger(0), new PdfInteger(596), new PdfInteger(842)]),
+                            ["Group"] = new PdfDictionary
+                            {
+                                ["S"] = PdfName.Of("Transparency"),
+                                ["CS"] = PdfName.Of("DeviceGray")
+                            }
+                        },
+                        Encoding.ASCII.GetBytes("0 g 0 0 596 842 re f\n")))
+                }
+            }
+        },
+        $"q /GS1 gs BT /F1 12 Tf 0 g 50 700 Td ({SoftMaskPayload}) Tj ET Q\n");
+
+    /// <summary>
+    ///     Builds a one-page PDF with a visible line and <see cref="CurvedFillLine"/> drawn in black
+    ///     over a light gray shape with curved edges.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The control for undetermined visibility: PdfKit cannot tell what color a curved shape is
+    ///     under the glyph, so it reports the near-black line as undetermined
+    ///     (<see cref="PdfHiddenReasons.BackdropUnknown"/>). That is ordinary text over a highlight, a
+    ///     callout, or a diagram, which a reader sees, so it must be kept.
+    /// </remarks>
+    public static byte[] WithDarkTextOverCurvedFill() => BuildRaw(
+        "DocDown Dark Text Over Curved Fill",
+        new PdfDictionary(),
+        "0.9 g 40 696 m 40 730 360 730 360 696 c 360 662 40 662 40 696 c f\n"
+        + $"BT /F1 12 Tf 0 g 50 692 Td ({CurvedFillLine}) Tj ET\n");
+
+    /// <summary>
     ///     Builds a one-page PDF from raw content-stream operators, with <see cref="VisibleLine"/>
     ///     drawn first in Helvetica (<c>/F1</c>) and the given color spaces as resources.
     /// </summary>
@@ -562,12 +627,40 @@ public static class PdfDetectionFixtures
     /// <param name="payload">The content-stream operators that draw the payload.</param>
     /// <returns>The bytes of the built document.</returns>
     /// <remarks>Used where a color space needs a stream object of its own.</remarks>
-    private static byte[] BuildRaw(string title, Func<PdfDocument, PdfDictionary> colorSpaces, string payload)
+    private static byte[] BuildRaw(string title, Func<PdfDocument, PdfDictionary> colorSpaces, string payload) =>
+        BuildRaw(title, colorSpaces, null, payload);
+
+    /// <summary>
+    ///     Builds a one-page PDF from raw content-stream operators, with <see cref="VisibleLine"/>
+    ///     drawn first in Helvetica (<c>/F1</c>) and the given color spaces and graphics states as
+    ///     resources.
+    /// </summary>
+    /// <param name="title">The document title to record.</param>
+    /// <param name="colorSpaces">
+    ///     Makes the page's <c>/ColorSpace</c> resources, adding to the document any stream they refer to.
+    /// </param>
+    /// <param name="graphicsStates">
+    ///     Makes the page's <c>/ExtGState</c> resources, adding to the document any stream they refer
+    ///     to (a soft mask's group); <see langword="null"/> for a page with none.
+    /// </param>
+    /// <param name="payload">The content-stream operators that draw the payload.</param>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>Used where the content needs a graphics state PdfKit's writer has no typed builder for.</remarks>
+    private static byte[] BuildRaw(
+        string title,
+        Func<PdfDocument, PdfDictionary> colorSpaces,
+        Func<PdfDocument, PdfDictionary>? graphicsStates,
+        string payload)
     {
         using var document = PdfFidelityFixtures.NewDocument(title);
         var page = document.AddPage(PdfPageSize.A4);
         page.Resources["Font"] = new PdfDictionary { ["F1"] = PdfFidelityFixtures.Helvetica(document) };
         page.Resources["ColorSpace"] = colorSpaces(document);
+        if (graphicsStates is not null)
+        {
+            page.Resources["ExtGState"] = graphicsStates(document);
+        }
+
         page.SetContent(Encoding.ASCII.GetBytes($"BT /F1 12 Tf 50 760 Td ({VisibleLine}) Tj ET\n" + payload));
         return document.ToArray();
     }

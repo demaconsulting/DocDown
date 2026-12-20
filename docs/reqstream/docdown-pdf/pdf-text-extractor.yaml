@@ -157,6 +157,25 @@ sections:
               - PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason
               - PdfTextExtractor_Extract_WhiteTextInRuledTableCell_KeepsTheOtherCells
 
+          - id: DocDownPdf-PdfTextExtractor-OmitsUndeterminedVisibilityText
+            title: >-
+              PdfTextExtractor shall leave out of the markdown every glyph drawn under a soft mask, count
+              it among the hidden characters omitted as possibly hidden by a soft mask, and keep near-black
+              or near-white text whose only uncertainty is a backdrop that cannot be seen.
+            justification: |
+              A soft mask can hide the text it is in effect for entirely, and it is not evaluated without
+              rendering the page, so text drawn under one is suspect: leaving it out keeps planted
+              instructions out of the output, as for any other hidden text, at the cost of rare
+              legitimate text under a mask. Dark or light text over a picture, a shading, or a curved
+              shape is ordinary text on pictures, callouts, and diagrams, which a reader sees, so leaving
+              it out would drop a large share of legitimate text from design-heavy documents.
+            children:
+              - DocDown-OTS-PdfKitCore-UndeterminedVisibility
+              - DocDown-OTS-PdfKitLayout-HiddenText
+            tests:
+              - PdfTextExtractor_Extract_UndeterminedVisibilityText_OmitsItAndCountsItByReason
+              - PdfTextExtractor_Extract_DarkTextOverUnknownBackdrop_KeepsIt
+
           - id: DocDownPdf-PdfTextExtractor-OmitsLowContrastText
             title: >-
               PdfTextExtractor shall leave out each drawn glyph whose WCAG contrast ratio with the color

@@ -90,12 +90,14 @@ sections:
 
           - id: DocDown-OTS-PdfKitLayout-HiddenText
             title: >-
-              PdfKit.Layout shall, when hidden text is marked, keep hidden letters with their reasons and
-              mark each word and block that holds them, never mixing hidden and visible letters in a word.
+              PdfKit.Layout shall, when hidden text is marked, keep hidden letters and letters of
+              undetermined visibility with their reasons, and mark each word and block that holds hidden
+              letters, never mixing hidden and visible letters in a word.
             justification: |
               Hidden text is left out and counted by reason, which needs the reasons per letter and a
               marking that never mixes hidden and visible letters in a word, so a word is either written
-              or left out whole.
+              or left out whole. Text whose visibility is undetermined is not hidden, so it must reach
+              DemaConsulting.DocDown.Pdf with its reason, which decides whether it is left out.
             tags: [ots]
             tests:
               - PdfTextExtractor_Extract_WhiteOnWhiteText_OmitsHiddenWordsAndCountsThemByReason
@@ -103,6 +105,7 @@ sections:
               - PdfTextExtractor_Extract_HiddenLayerText_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_InvisibleTextOnTextPage_OmitsItAndCountsIt
               - PdfTextExtractor_Extract_OcrLayerPageWithClippedInvisibleLine_KeepsLayerAndOmitsClippedLine
+              - PdfTextExtractor_Extract_UndeterminedVisibilityText_OmitsItAndCountsItByReason
               - DocDownPdf_Extract_WhiteOnWhiteText_OmitsItAndCountsItByReason
 
           - id: DocDown-OTS-PdfKitLayout-DrawnGlyphText

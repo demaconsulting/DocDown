@@ -523,7 +523,8 @@ out. Leaving it out is a choice, not a failure, so it is counted in the content 
 - **Hidden text** — text painted white on white (also inside an outlined box or a table's borders, and in any color
   the PDF reader can convert, such as Lab or spot colors), too faint against its background (such as 0.95 gray on
   white; light gray that you can read, such as a 0.85 gray watermark, is kept), clipped out of view, in a layer that is
-  turned off, drawn invisibly, drawn with a font whose glyphs paint nothing, smaller than 3 points (in height, or in
+  turned off, drawn invisibly, drawn with a font whose glyphs paint nothing, drawn under a soft mask (a see-through
+  mask that can hide it entirely and that DocDown does not evaluate), smaller than 3 points (in height, or in
   width when it is squeezed by horizontal scaling), and the like, wherever it
   is: in a paragraph, a table cell or caption, a list item, or a figure caption. Hidden text is a known way to plant
   content a person never sees. It is counted as `hidden characters omitted`, by reason and page; the count is always
