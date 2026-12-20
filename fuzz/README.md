@@ -19,6 +19,10 @@ resource guard, the sandbox, the libFuzzer limits, and the checksum repair of th
   breaks the documented contract or writes outside its sandbox, when the engine contained resource exhaustion, or
   when the engine contained a backend exception that is not on the reviewed allow-list (a
   `NullReferenceException` in a backend is a crash, not an unreadable document).
+- The sandbox check sees a write outside the scratch folder within the per-process temporary folder
+  (`{temp}/docdown-fuzz/{process id}`) and any output path the engine reports. It does not watch the rest of the
+  file system: a write to any other absolute path is guarded by DocDown's own path containment (`ExtractionSink`
+  and `ScratchFolder`) and its unit tests, not by the harness.
 - The targets are `sniff`, `image-dimensions`, `pdf`, `docx`, `xlsx`, `pptx`, `vsdx`, and `cli`.
 
 With `FUZZ_REPORT_CONTAINED=1`, the document targets also print, once per distinct exception type and first line,

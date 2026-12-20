@@ -14,8 +14,15 @@ namespace DemaConsulting.DocDown.Fuzz.Targets;
 ///         <c>.../box/scratch/</c>, the scratch folder not yet existing when the extraction starts. The whole
 ///         per-process folder belongs to the harness, so the containment check lists all of it: an output written
 ///         through <c>..</c> up to three levels out of the scratch folder, or into any folder of the process other than
-///         a live execution, is found. A write further out (for example to an absolute path elsewhere) is not listed;
-///         the paths of the result are checked separately, and the engine writes only through the scratch folder.
+///         a live execution, is found, and every output path the result reports must resolve inside the scratch
+///         folder.
+///     </para>
+///     <para>
+///         That is the whole of what the harness observes. It does not watch the rest of the file system: a write to
+///         any other absolute path (outside the per-process folder and not reported in the result) is not detected
+///         here. Writes elsewhere are guarded by the path-containment design of DocDown itself (every output goes
+///         through <see cref="ExtractionSink"/> and <see cref="ScratchFolder"/>, which reject a path that escapes the
+///         scratch folder) and by the unit tests of those types, not by this harness.
 ///     </para>
 ///     <para>
 ///         The per-process folder is removed when the type is first used (a folder left by an earlier process with
@@ -103,8 +110,13 @@ internal sealed class FuzzSandbox : IDisposable
     }
 
     /// <summary>
-    ///     Checks that an extraction wrote nothing outside the scratch folder and left the input untouched.
+    ///     Checks that an extraction wrote nothing outside the scratch folder within the per-process folder, that every
+    ///     output path the result reports lies inside the scratch folder, and that the input is untouched.
     /// </summary>
+    /// <remarks>
+    ///     A write to an absolute path outside the per-process folder that the result does not report is not observed;
+    ///     see the remarks of the class.
+    /// </remarks>
     /// <param name="result">The result the extraction returned; must not be null.</param>
     /// <exception cref="FuzzCrashException">
     ///     Thrown when a path of the result resolves outside the scratch folder or names no file, when a file or folder
@@ -134,7 +146,8 @@ internal sealed class FuzzSandbox : IDisposable
             AssertInsideScratch("artifact", Path.Join(ScratchPath, path));
         }
 
-        // Nothing else exists in the per-process folder: every entry is this execution's folder or a known one
+        // Nothing else exists in the per-process folder: every entry is this execution's folder or a known one. Only
+        // this folder is listed; writes anywhere else are guarded by DocDown's own path containment, not here
         foreach (var entry in new DirectoryInfo(ProcessRoot).EnumerateFileSystemInfos())
         {
             var isOther = !SamePath(entry.FullName, Root) && KnownRoots.ContainsKey(entry.FullName) && entry is DirectoryInfo;

@@ -16,11 +16,12 @@ namespace DemaConsulting.DocDown.Fuzz.Targets;
 ///         library's concern and is not fuzzed.
 ///     </para>
 ///     <para>
-///         The repair is best effort and never throws: it walks the central directory, and for each entry stored with
-///         method 0 whose local header and data lie inside the input and whose sizes agree, writes the CRC-32 of the
-///         data into the central directory entry and the local header. Anything it cannot follow (no end record, a
-///         truncated or ZIP64 entry, a deflated entry) is left as it is. Pure and thread-safe; the input is not
-///         modified.
+///         The repair is best effort and never throws, whatever the input: it walks the central directory, and for
+///         each entry stored with method 0 whose local header and data lie inside the input and whose sizes agree,
+///         writes the CRC-32 of the data into the central directory entry and the local header. Every offset and
+///         length read from the input is bounded against the input before it is used. Anything it cannot follow (an
+///         input shorter than the end record, no end record, a header or data range outside the input, a truncated or
+///         ZIP64 entry, a deflated entry) is left as it is. Pure and thread-safe; the input is not modified.
 ///     </para>
 /// </remarks>
 internal static class ZipCrcRepair
@@ -59,19 +60,26 @@ internal static class ZipCrcRepair
     /// <returns>A copy of <paramref name="data"/>, with the checksums of its stored entries recomputed where possible.</returns>
     internal static byte[] Repair(ReadOnlySpan<byte> data)
     {
+        // An input shorter than the end record cannot be a package; it is returned before any offset is computed
         var bytes = data.ToArray();
+        if (bytes.Length < EndOfCentralDirectoryLength)
+        {
+            return bytes;
+        }
+
         var end = FindEndOfCentralDirectory(bytes);
         if (end < 0)
         {
             return bytes;
         }
 
-        // Walk the central directory and repair each stored entry it describes
+        // Walk the central directory and repair each stored entry it describes; every header is bounded against the
+        // input before it is read, and the walk stops at the first header that is not wholly inside the input
         var entries = BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(end + 10));
-        var position = (long)BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(end + 16));
+        long position = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(end + 16));
         for (var entry = 0; entry < entries; entry++)
         {
-            if (position < 0 || position + CentralHeaderLength > bytes.Length
+            if (!Fits(bytes, position, CentralHeaderLength)
                 || BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan((int)position)) != CentralHeaderSignature)
             {
                 break;
@@ -114,19 +122,19 @@ internal static class ZipCrcRepair
         var method = BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(header + 10));
         var compressed = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(header + 20));
         var uncompressed = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(header + 24));
-        var local = (long)BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(header + 42));
+        long local = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(header + 42));
         if (method != 0 || compressed != uncompressed || compressed == Zip64Marker
-            || local + LocalHeaderLength > bytes.Length
+            || !Fits(bytes, local, LocalHeaderLength)
             || BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan((int)local)) != LocalHeaderSignature)
         {
             return;
         }
 
-        // The data follows the local header and its own name and extra field
+        // The data follows the local header and its own name and extra field, and must lie wholly inside the input
         var start = local + LocalHeaderLength
                     + BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan((int)local + 26))
                     + BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan((int)local + 28));
-        if (start + compressed > bytes.Length)
+        if (!Fits(bytes, start, compressed))
         {
             return;
         }
@@ -141,8 +149,10 @@ internal static class ZipCrcRepair
     /// </summary>
     /// <param name="bytes">The bytes of the package.</param>
     /// <returns>The offset of the record, or -1 when there is none.</returns>
+    /// <remarks>The caller guarantees the input is at least as long as the record, so every candidate offset is valid.</remarks>
     private static int FindEndOfCentralDirectory(byte[] bytes)
     {
+
         var lowest = Math.Max(0, bytes.Length - EndOfCentralDirectoryLength - MaxCommentLength);
         for (var offset = bytes.Length - EndOfCentralDirectoryLength; offset >= lowest; offset--)
         {
@@ -154,6 +164,17 @@ internal static class ZipCrcRepair
 
         return -1;
     }
+
+    /// <summary>
+    ///     Determines whether a range of bytes, given by an offset and a length read from the input, lies wholly
+    ///     inside the input.
+    /// </summary>
+    /// <param name="bytes">The bytes of the package.</param>
+    /// <param name="offset">The start of the range; any value, including a negative one.</param>
+    /// <param name="length">The length of the range.</param>
+    /// <returns>True when the whole range lies inside <paramref name="bytes"/>.</returns>
+    private static bool Fits(byte[] bytes, long offset, long length) =>
+        offset >= 0 && length >= 0 && offset + length <= bytes.Length;
 
     /// <summary>
     ///     Builds the CRC-32 lookup table.

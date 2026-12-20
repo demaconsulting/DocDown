@@ -50,3 +50,6 @@ sections:
               - FuzzCorpus_ExceptionPolicy_InnerExceptionsAndThrower_AreJudged
               - FuzzCorpus_Cli_LogOption_WritesNoFile
               - FuzzCorpus_ZipCrcRepair_EditedStoredEntry_GetsItsChecksum
+              - FuzzCorpus_ZipCrcRepair_InputShorterThanEndRecord_IsReturnedUnchanged
+              - FuzzCorpus_ZipCrcRepair_TruncatedCentralDirectory_ReturnsTheBytes
+              - FuzzCorpus_ZipCrcRepair_BogusOffsets_AreReturnedUnchanged

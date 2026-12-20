@@ -161,9 +161,12 @@ holds the input file and the scratch folder, which does not exist when the extra
 `FuzzSandbox` checks containment: every path of the result resolves inside the scratch folder and names a file;
 nothing exists in the whole per-process folder other than the input file, the scratch folder, and the folders of
 other live executions (the replay tests may run several at once); nothing in the scratch folder is a link; and the
-input file is unchanged. A write further out than the per-process folder (for example to an unrelated absolute
-path) is not listed; the paths of the result are checked separately, and the engine writes only through the
-scratch folder. The execution folder is deleted afterwards, best effort; a folder that cannot be deleted is
+input file is unchanged. The scope of this check is deliberately narrow: the harness detects a write outside the
+scratch folder within the per-process folder, and any output path the engine reports. It does not watch the rest of
+the file system, so a write to any other absolute path that the result does not report is not detected by the
+harness. Writes elsewhere are guarded by DocDown's path-containment design instead (every output goes through
+`ExtractionSink` and `ScratchFolder`, which reject a path that escapes the scratch folder) and by the unit tests of
+those types. The execution folder is deleted afterwards, best effort; a folder that cannot be deleted is
 remembered and not reported later. The per-process folder is removed when the harness first uses it (a folder left
 by an earlier process with the same id) and when the process exits normally.
 
@@ -173,6 +176,10 @@ The Office seeds are re-packed with stored (uncompressed) zip entries so that th
 and the dictionaries. A zip reader that validates the CRC-32 of an entry would reject almost every mutation of the
 XML before the Open XML or Visio parser sees it, so the Office targets recompute the CRC-32 of every stored entry of
 the input first (`ZipCrcRepair`); deflated entries and every other byte are left untouched, and a damaged checksum
-is the zip library's concern and is not fuzzed. libFuzzer saves a crash input as it generated it, before this
+is the zip library's concern and is not fuzzed. The repair accepts any bytes and never throws: an input shorter than
+the 22-byte end of central directory record is returned unchanged before any search, and every offset and length
+read from the input (the directory offset, each central and local header, the name and extra field lengths, and the
+entry size) is bounded against the input before it is used, so an entry it cannot follow is left as it is.
+libFuzzer saves a crash input as it generated it, before this
 repair; replaying it through the target (the replay mode or the replay tests) applies the same repair
 automatically, and a unit test that reads a saved input directly must apply `ZipCrcRepair.Repair` first.

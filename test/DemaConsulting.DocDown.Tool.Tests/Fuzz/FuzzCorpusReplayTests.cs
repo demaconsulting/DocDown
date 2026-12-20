@@ -414,6 +414,158 @@ public class FuzzCorpusReplayTests
     }
 
     /// <summary>
+    ///     Verifies that the checksum repair returns every input shorter than the 22-byte end of central directory
+    ///     record unchanged, including the empty input, instead of searching it at a negative offset.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_ZipCrcRepair_InputShorterThanEndRecord_IsReturnedUnchanged()
+    {
+        // Arrange: every length from 0 to 21 bytes, filled with the end record signature so a search would match
+        byte[] signature = [0x50, 0x4B, 0x05, 0x06];
+        var inputs = Enumerable.Range(0, 22)
+            .Select(length => Enumerable.Range(0, length).Select(index => signature[index % signature.Length]).ToArray())
+            .ToList();
+
+        // Act: repair each input
+        var repaired = inputs.Select(input => ZipCrcRepair.Repair(input)).ToList();
+
+        // Assert: each comes back as an equal copy
+        for (var index = 0; index < inputs.Count; index++)
+        {
+            Assert.Equal(inputs[index], repaired[index]);
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that the checksum repair accepts a package whose central directory is truncated, for every
+    ///     truncation of the directory, and changes at most the two checksum fields of the entry.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_ZipCrcRepair_TruncatedCentralDirectory_ReturnsTheBytes()
+    {
+        // Arrange: a one-entry stored package with a stale checksum, then every cut of its central directory that
+        // keeps the end record, which still points at the directory and still claims one entry
+        var package = StoredPackage();
+        var end = package.Length - 22;
+        var directory = (int)BitConverter.ToUInt32(package, end + 16);
+        var inputs = Enumerable.Range(0, end - directory)
+            .Select(kept => package[..(directory + kept)].Concat(package[end..]).ToArray())
+            .ToList();
+
+        // Act: repair each truncated package; an out-of-range read would throw here
+        var repaired = inputs.Select(input => ZipCrcRepair.Repair(input)).ToList();
+
+        // Assert: each comes back as a copy of the same length that differs at most in the two checksum fields
+        for (var index = 0; index < inputs.Count; index++)
+        {
+            Assert.Equal(MaskChecksums(inputs[index], directory), MaskChecksums(repaired[index], directory));
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that the checksum repair returns a package unchanged when its directory offset, its local header
+    ///     offset, the name length of its local header, or its entry size points outside the input.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_ZipCrcRepair_BogusOffsets_AreReturnedUnchanged()
+    {
+        // Arrange: a one-entry stored package with a stale checksum, which the repair does change, and copies with
+        // one field pointing outside the input
+        var package = StoredPackage();
+        Assert.NotEqual(package, ZipCrcRepair.Repair(package));
+        var end = package.Length - 22;
+        var directory = (int)BitConverter.ToUInt32(package, end + 16);
+        var inputs = new List<byte[]>
+        {
+            WithField(package, end + 16, 4, uint.MaxValue),                 // directory offset far past the end
+            WithField(package, end + 16, 4, (uint)(package.Length - 4)),    // directory offset at the last bytes
+            WithField(package, directory + 42, 4, uint.MaxValue - 8),       // local header offset far past the end
+            WithField(package, directory + 42, 4, (uint)(package.Length - 10)), // local header offset at the last bytes
+            WithField(package, 26, 2, ushort.MaxValue),                     // local name length past the end
+            WithField(WithField(package, directory + 20, 4, int.MaxValue), directory + 24, 4, int.MaxValue) // data size
+        };
+
+        // Act: repair each damaged package
+        var repaired = inputs.Select(input => ZipCrcRepair.Repair(input)).ToList();
+
+        // Assert: none had an entry wholly inside the input, so each comes back unchanged
+        for (var index = 0; index < inputs.Count; index++)
+        {
+            Assert.Equal(inputs[index], repaired[index]);
+        }
+    }
+
+    /// <summary>
+    ///     Builds a stored zip package with one entry whose recorded CRC-32 is stale, so a repair that follows the
+    ///     entry changes the bytes and a repair that gives up does not.
+    /// </summary>
+    /// <returns>The bytes of the package; it has no archive comment, so its last 22 bytes are the end record.</returns>
+    private static byte[] StoredPackage()
+    {
+        using var buffer = new MemoryStream();
+        using (var writer = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using var stream = writer.CreateEntry("entry.xml", CompressionLevel.NoCompression).Open();
+            stream.Write(Encoding.ASCII.GetBytes("<root>content</root>"));
+        }
+
+        // Invert the checksum in both the local header and the central directory header
+        var bytes = buffer.ToArray();
+        var directory = (int)BitConverter.ToUInt32(bytes, bytes.Length - 22 + 16);
+        WriteField(bytes, 14, 4, ~BitConverter.ToUInt32(bytes, 14));
+        WriteField(bytes, directory + 16, 4, ~BitConverter.ToUInt32(bytes, directory + 16));
+        return bytes;
+    }
+
+    /// <summary>
+    ///     Returns a copy of a package with the checksum fields of its first local header and of the central directory
+    ///     header at a given offset zeroed, where they lie inside the bytes.
+    /// </summary>
+    /// <param name="bytes">The bytes of the package; not modified.</param>
+    /// <param name="directory">The offset of the central directory header.</param>
+    /// <returns>The copy with the checksum fields zeroed.</returns>
+    private static byte[] MaskChecksums(byte[] bytes, int directory)
+    {
+        var copy = (byte[])bytes.Clone();
+        foreach (var field in new[] { 14, directory + 16 }.Where(field => field + 4 <= copy.Length))
+        {
+            WriteField(copy, field, 4, 0);
+        }
+
+        return copy;
+    }
+
+    /// <summary>
+    ///     Returns a copy of bytes with one little-endian field replaced.
+    /// </summary>
+    /// <param name="bytes">The bytes; not modified.</param>
+    /// <param name="offset">The offset of the field.</param>
+    /// <param name="size">The size of the field: 2 or 4 bytes.</param>
+    /// <param name="value">The new value, truncated to the size.</param>
+    /// <returns>The modified copy.</returns>
+    private static byte[] WithField(byte[] bytes, int offset, int size, long value)
+    {
+        var copy = (byte[])bytes.Clone();
+        WriteField(copy, offset, size, value);
+        return copy;
+    }
+
+    /// <summary>
+    ///     Writes one little-endian field in place.
+    /// </summary>
+    /// <param name="bytes">The bytes to modify.</param>
+    /// <param name="offset">The offset of the field.</param>
+    /// <param name="size">The size of the field: 2 or 4 bytes.</param>
+    /// <param name="value">The new value, truncated to the size.</param>
+    private static void WriteField(byte[] bytes, int offset, int size, long value)
+    {
+        for (var index = 0; index < size; index++)
+        {
+            bytes[offset + index] = (byte)(value >> (8 * index));
+        }
+    }
+
+    /// <summary>
     ///     Runs an action that throws and returns its exception, with the stack trace of the throw.
     /// </summary>
     /// <param name="action">The action; it must throw.</param>

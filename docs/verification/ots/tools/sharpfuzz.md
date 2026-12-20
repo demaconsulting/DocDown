@@ -232,6 +232,37 @@ so a mutation of the XML reaches the Open XML or Visio parser instead of failing
 
 **Requirement coverage**: `DocDown-OTS-SharpFuzz-Instrumentation`.
 
+#### FuzzCorpus_ZipCrcRepair_InputShorterThanEndRecord_IsReturnedUnchanged
+
+**Scenario**: The checksum repair is applied to every input from 0 to 21 bytes long (shorter than the 22-byte end of
+central directory record), each filled with the end record signature.
+
+**Expected**: Each input is returned as an equal copy, without an exception.
+
+**Requirement coverage**: `DocDown-OTS-SharpFuzz-Instrumentation`.
+
+#### FuzzCorpus_ZipCrcRepair_TruncatedCentralDirectory_ReturnsTheBytes
+
+**Scenario**: A one-entry stored package with a stale checksum has its central directory cut to every shorter length,
+keeping the end record, which still points at the directory and claims one entry; the checksum repair is applied to
+each.
+
+**Expected**: Each package is returned without an exception as a copy of the same length that differs from the input at
+most in the two checksum fields of the entry.
+
+**Requirement coverage**: `DocDown-OTS-SharpFuzz-Instrumentation`.
+
+#### FuzzCorpus_ZipCrcRepair_BogusOffsets_AreReturnedUnchanged
+
+**Scenario**: A one-entry stored package with a stale checksum, which the repair does change, is damaged six ways: the
+directory offset far past the end and at the last bytes, the local header offset far past the end and at the last
+bytes, a local name length that runs past the end, and an entry size that runs past the end; the checksum repair is
+applied to each.
+
+**Expected**: Each damaged package is returned unchanged, without an exception.
+
+**Requirement coverage**: `DocDown-OTS-SharpFuzz-Instrumentation`.
+
 ### Requirements Coverage
 
 - **`DocDown-OTS-SharpFuzz-Instrumentation`**: FuzzCorpus_Replay_Cli_EveryInputIsHandled,
@@ -246,11 +277,14 @@ so a mutation of the XML reaches the Open XML or Visio parser instead of failing
   FuzzCorpus_ResourceGuard_ContainedStackExhaustion_IsReportedAsCrash,
   FuzzCorpus_ExceptionPolicy_ContainedDefectException_IsReportedAsCrash,
   FuzzCorpus_ExceptionPolicy_InnerExceptionsAndThrower_AreJudged, FuzzCorpus_Cli_LogOption_WritesNoFile,
-  FuzzCorpus_ZipCrcRepair_EditedStoredEntry_GetsItsChecksum
+  FuzzCorpus_ZipCrcRepair_EditedStoredEntry_GetsItsChecksum,
+  FuzzCorpus_ZipCrcRepair_InputShorterThanEndRecord_IsReturnedUnchanged,
+  FuzzCorpus_ZipCrcRepair_TruncatedCentralDirectory_ReturnsTheBytes,
+  FuzzCorpus_ZipCrcRepair_BogusOffsets_AreReturnedUnchanged
 
 ### Acceptance Criteria
 
-- The twenty scenarios above pass on every supported runtime, and the requirement
+- The twenty-three scenarios above pass on every supported runtime, and the requirement
   `DocDown-OTS-SharpFuzz-Instrumentation` is linked to them in the ReqStream trace matrix.
 - `pwsh ./fuzz/run-fuzz.ps1 -Mode Build` publishes and instruments the harness without error, and a campaign run of
   every target shows coverage features that grow (the supplementary evidence above).
