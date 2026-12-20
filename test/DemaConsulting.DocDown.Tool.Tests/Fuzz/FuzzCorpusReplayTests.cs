@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.IO.Compression;
+using System.Text;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.Fuzz.Targets;
 using DemaConsulting.DocDown.Pdf;
@@ -223,7 +225,7 @@ public class FuzzCorpusReplayTests
         // Arrange: a command line that names a log file in a folder that does not exist
         var folder = Path.Join(Path.GetTempPath(), $"docdown-fuzz-cli-{Guid.NewGuid():N}");
         var log = Path.Join(folder, "run.log");
-        var input = System.Text.Encoding.UTF8.GetBytes($"--silent\n--log\n{log}");
+        var input = Encoding.UTF8.GetBytes($"--silent\n--log\n{log}");
 
         // Act: run the target
         FuzzTargets.Get("cli")(input);
@@ -231,6 +233,56 @@ public class FuzzCorpusReplayTests
         // Assert: neither the folder nor the file was created, and the option was replaced by one that only records
         Assert.False(Directory.Exists(folder), "the cli target created the log folder");
         Assert.Equal(["--silent", "--results", log], CliTarget.Arguments(input));
+    }
+
+    /// <summary>
+    ///     Verifies that the checksum repair of the Office targets gives an edited stored zip entry the CRC-32 of its
+    ///     new content, so a mutation of the XML reaches the parsers instead of failing the checksum.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_ZipCrcRepair_EditedStoredEntry_GetsItsChecksum()
+    {
+        // Arrange: a stored Word seed with one byte of its text changed, which leaves the recorded checksum stale
+        var bytes = File.ReadAllBytes(Seeds("docx").First(seed => Path.GetFileName(seed) == "clean.seed"));
+        var text = Encoding.Latin1.GetString(bytes);
+        var edit = text.IndexOf("</w:t>", StringComparison.Ordinal) - 1;
+        Assert.True(edit > 0, "the seed holds no text run");
+        bytes[edit] = (byte)(bytes[edit] == (byte)'Z' ? 'Y' : 'Z');
+
+        // Act: repair the checksums
+        var repaired = ZipCrcRepair.Repair(bytes);
+
+        // Assert: every entry records the checksum the zip writer computes for its content
+        using var archive = new ZipArchive(new MemoryStream(repaired), ZipArchiveMode.Read);
+        foreach (var entry in archive.Entries)
+        {
+            using var content = new MemoryStream();
+            using (var stream = entry.Open())
+            {
+                stream.CopyTo(content);
+            }
+
+            Assert.Equal(ExpectedCrc32(content.ToArray()), entry.Crc32);
+        }
+    }
+
+    /// <summary>
+    ///     Gets the CRC-32 the .NET zip writer records for some content, as an oracle independent of the repair.
+    /// </summary>
+    /// <param name="content">The content of an entry.</param>
+    /// <returns>The checksum recorded for the content.</returns>
+    private static uint ExpectedCrc32(byte[] content)
+    {
+        using var buffer = new MemoryStream();
+        using (var writer = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using var stream = writer.CreateEntry("entry", CompressionLevel.NoCompression).Open();
+            stream.Write(content);
+        }
+
+        buffer.Position = 0;
+        using var reader = new ZipArchive(buffer, ZipArchiveMode.Read);
+        return reader.Entries[0].Crc32;
     }
 
     /// <summary>

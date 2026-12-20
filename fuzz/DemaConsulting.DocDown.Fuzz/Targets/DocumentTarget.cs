@@ -20,7 +20,9 @@ namespace DemaConsulting.DocDown.Fuzz.Targets;
 ///         Each format registers only its own backend, plus its page-rendering backend where rendering is cheap enough
 ///         to run per execution (PDF, PowerPoint, Visio), exactly as the tool registers them. Rendering targets
 ///         request page images at the lowest resolution the tool accepts and for the first pages only; the page range
-///         restricts the extraction too, which bounds the cost of an execution without leaving out a code path.
+///         restricts the extraction too, which bounds the cost of an execution without leaving out a code path. The
+///         Office targets repair the checksums of the stored zip entries of the input first
+///         (<see cref="ZipCrcRepair"/>), so a mutation of the XML reaches the parsers.
 ///     </para>
 ///     <para>
 ///         The engine is documented never to throw for document content: only argument faults and cancellation
@@ -60,33 +62,38 @@ internal sealed class DocumentTarget
     /// <summary>Whether the target requests page images.</summary>
     private readonly bool _renderPages;
 
+    /// <summary>Whether the input is a zip package whose stored entries get their checksums repaired (<see cref="ZipCrcRepair"/>).</summary>
+    private readonly bool _repairZip;
+
     /// <summary>
     ///     Initializes a new instance of the <see cref="DocumentTarget"/> class.
     /// </summary>
     /// <param name="extension">The extension of the input file, without the dot.</param>
     /// <param name="renderPages">Whether to request page images.</param>
+    /// <param name="repairZip">Whether the input is a zip package whose stored entries get their checksums repaired.</param>
     /// <param name="register">Registers the format's backends on a builder.</param>
-    private DocumentTarget(string extension, bool renderPages, Func<DocDownBuilder, DocDownBuilder> register)
+    private DocumentTarget(string extension, bool renderPages, bool repairZip, Func<DocDownBuilder, DocDownBuilder> register)
     {
         _extension = extension;
         _renderPages = renderPages;
+        _repairZip = repairZip;
         _engine = register(new DocDownBuilder()).Build();
     }
 
     /// <summary>Gets the PDF target: the managed PDF backend and its page renderer.</summary>
-    public static DocumentTarget Pdf { get; } = new("pdf", true, builder => builder.AddPdf().AddPdfRendering());
+    public static DocumentTarget Pdf { get; } = new("pdf", true, false, builder => builder.AddPdf().AddPdfRendering());
 
     /// <summary>Gets the Word target: the Word backend.</summary>
-    public static DocumentTarget Docx { get; } = new("docx", false, builder => builder.AddWord());
+    public static DocumentTarget Docx { get; } = new("docx", false, true, builder => builder.AddWord());
 
     /// <summary>Gets the Excel target: the Excel backend.</summary>
-    public static DocumentTarget Xlsx { get; } = new("xlsx", false, builder => builder.AddExcel());
+    public static DocumentTarget Xlsx { get; } = new("xlsx", false, true, builder => builder.AddExcel());
 
     /// <summary>Gets the PowerPoint target: the PowerPoint backend and its slide renderer.</summary>
-    public static DocumentTarget Pptx { get; } = new("pptx", true, builder => builder.AddPowerPoint().AddPowerPointRendering());
+    public static DocumentTarget Pptx { get; } = new("pptx", true, true, builder => builder.AddPowerPoint().AddPowerPointRendering());
 
     /// <summary>Gets the Visio target: the Visio backend and its page renderer.</summary>
-    public static DocumentTarget Vsdx { get; } = new("vsdx", true, builder => builder.AddVisio().AddVisioRendering());
+    public static DocumentTarget Vsdx { get; } = new("vsdx", true, true, builder => builder.AddVisio().AddVisioRendering());
 
     /// <summary>
     ///     Runs the target.
@@ -98,7 +105,7 @@ internal sealed class DocumentTarget
     /// </exception>
     public void Run(ReadOnlySpan<byte> data)
     {
-        using var sandbox = FuzzSandbox.Create(_extension, data);
+        using var sandbox = FuzzSandbox.Create(_extension, _repairZip ? ZipCrcRepair.Repair(data) : data);
         ExtractionResult? result = null;
 
         // Extract with the resource guard watching for contained memory or stack exhaustion

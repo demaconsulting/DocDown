@@ -53,7 +53,11 @@ up), so the engines of the document targets are created on the first input.
   folder under the temporary folder, extracting into a scratch folder beside it that is deleted afterwards. Each
   target registers only its own backend, plus its page renderer where rendering is cheap (PDF, PowerPoint, Visio),
   as the tool registers them. The rendering targets request page images at 36 DPI for the first four pages only; the
-  page range also restricts the extraction, which bounds the cost of an execution.
+  page range also restricts the extraction, which bounds the cost of an execution. The Office targets (`docx`,
+  `xlsx`, `pptx`, `vsdx`) first recompute the CRC-32 of every stored zip entry of the input
+  (`Targets/ZipCrcRepair.cs`): the seeds are re-packed with stored entries so the XML is visible to the mutations,
+  and a zip reader that validates the checksum would otherwise reject almost every mutation before the Open XML or
+  Visio parser sees it. A damaged checksum is the zip library's concern and is not fuzzed.
 - `cli`: `Context.Create` (the command-line parser of the tool) on the input decoded as UTF-8 and split on line feeds,
   one argument per line, then the projection onto extraction options. Every exact `--log` argument is replaced by
   `--results`, which takes one value the same way and opens nothing, so the fuzzer cannot create files. Handled by
