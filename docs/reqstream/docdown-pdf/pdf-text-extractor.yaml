@@ -361,7 +361,9 @@ sections:
               baseline of the page, whichever block holds either, covers by more than half of its width, except
               a redraw of an earlier glyph — the same text with its origin within 5 percent of the larger
               point size of that glyph's origin, along the baseline and across it — when that glyph is
-              written, writing such a redraw once, and shall count each glyph left out among the hidden
+              written, writing such a redraw once, and not comparing a glyph it leaves out for its own
+              sake (sheared below the minimum size, with text longer than the glyph, or of undetermined
+              visibility that is left out), and shall count each glyph left out among the hidden
               characters omitted under the reason "glyphs drawn on top of each other".
             justification: |
               Negative character spacing can draw each glyph of a line over most of the one before it,
@@ -380,7 +382,10 @@ sections:
               that share a baseline are never compared into an omission, because the gap between them
               keeps their boxes apart. A letter outside the Basic Multilingual Plane is written in UTF-16
               as a surrogate pair, so the first Unicode scalar value, not the first code unit, decides
-              whether a glyph is a letter or digit. Counting the glyphs left out keeps the omission
+              whether a glyph is a letter or digit. A glyph DocDown leaves out for its own sake is never
+              written, so it must not be the glyph a legitimate neighbor is judged drawn over: a sheared
+              or over-long payload glyph drawn over the first letter of a word would otherwise take that
+              letter out. Counting the glyphs left out keeps the omission
               observable without quoting it.
             children:
               - DocDown-OTS-PdfKitCore-GlyphMetrics
@@ -393,6 +398,7 @@ sections:
               - PdfTextExtractor_Extract_FauxBoldRedrawAndDoubleLetters_KeepsThemOnce
               - PdfTextExtractor_Extract_OverlappedGlyphsOnePerTextObject_OmitsThemAndCountsThem
               - PdfTextExtractor_Extract_AstralLetterOverlappedGlyphs_OmitsThemAndCountsThem
+              - PdfTextExtractor_Extract_OmittedGlyphOverLetter_KeepsCoveredLetter
               - PdfTextExtractor_Extract_ColumnsAndCellsAtSameBaseline_KeepsThem
 
           - id: DocDownPdf-PdfTextExtractor-CountsPagesWithoutTextLayer

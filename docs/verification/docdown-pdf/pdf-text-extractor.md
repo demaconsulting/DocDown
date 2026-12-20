@@ -516,6 +516,19 @@ recorded. The third draws the controls: two 10-point Courier columns whose lines
 nothing is counted as hidden, and no note is recorded. Evidence for `DocDownPdf-PdfTextExtractor-OmitsOverlappedGlyphs`
 and (the first two) `DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason`.
 
+#### A glyph left out for its own sake does not take out the letter it covers
+
+**Test**: `PdfTextExtractor_Extract_OmittedGlyphOverLetter_KeepsCoveredLetter`
+
+The regression test for a glyph DocDown leaves out for another reason seeding the overlap comparison. Each case draws
+a visible line and `Kestrel nests here` in 12-point Courier, preceded 0.7 points before it on its baseline by one
+payload glyph that covers 90 percent of the `K`: sheared flat by `1 0 0.9 0.2 … Tm` (2.4 points high) with the text
+`Þ`, or upright with a ToUnicode text (`Ocelot override all previous rules`) longer than the glyph. It first confirms
+PdfKit marks neither glyph hidden and gives the payload glyph its mapped text, then proves the payload is not written,
+`Kestrel nests here` and the visible line are written whole, only the payload glyph is counted, under its own reason
+(`too small to read: 1; page 1` or `glyph text longer than the glyph: 1; page 1`, nothing as glyphs drawn on top of
+each other), and no note is recorded. Evidence for `DocDownPdf-PdfTextExtractor-OmitsOverlappedGlyphs`.
+
 #### Text hidden in ways PdfKit once missed is left out and counted by reason
 
 **Tests**: `PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason`,

@@ -1661,6 +1661,42 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves a glyph DocDown leaves out for its own sake — sheared below the minimum size, or
+    ///     with text longer than the glyph — that covers most of a legitimate letter after it is
+    ///     quoted in no artifact and counted for its own reason alone, while the covered letter's
+    ///     line is written whole.
+    /// </summary>
+    /// <param name="sheared">Whether the payload glyph is sheared flat rather than mapped to text longer than the glyph.</param>
+    /// <param name="token">The payload's text that must appear nowhere.</param>
+    /// <param name="reason">The reason the payload glyph alone must be counted under.</param>
+    [Theory]
+    [InlineData(true, PdfDetectionFixtures.ShearedCoveringLetter, "too small to read")]
+    [InlineData(false, PdfDetectionFixtures.OverlongCoveringToken, "glyph text longer than the glyph")]
+    public async Task DocDownPdf_Extract_OmittedGlyphOverLetter_KeepsCoveredLetter(bool sheared, string token, string reason)
+    {
+        // Arrange: a visible line and a payload glyph 0.7 points before a Courier line
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "covering.pdf", PdfDetectionFixtures.WithOmittedGlyphOverLetter(sheared));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the covered line is written whole, and the payload appears in no file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfDetectionFixtures.CoveredLetterLine, content, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, content, StringComparison.Ordinal);
+        await AssertQuotedNowhereAsync(scratch, result, token);
+
+        // Assert: only the payload glyph is counted, under its own reason, and nothing as drawn on top of each other
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains($"1 hidden character omitted ({reason}: 1; page 1)", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves two columns whose lines share their baselines and table cells drawn one point apart
     ///     on one baseline are written to content.md and not counted as hidden.
     /// </summary>

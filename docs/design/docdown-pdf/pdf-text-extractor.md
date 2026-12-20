@@ -151,8 +151,13 @@ document tally live only for the duration of one call.
   boxes apart, so neither is counted as drawn over the other. The other box's corners are expressed in the frame of the
   glyph's own box (the unit square), so the share is the overlap of the two extents along the baseline, counted only
   when the extents across it overlap too; it is therefore independent of rotation, shear, and mirroring. Only a glyph
-  PdfKit does not mark hidden, whose text starts with a letter or digit, and whose box has width and height takes part
-  (`IsCompared`), as the glyph checked and as the glyph before the next. The text is classified by its first Unicode
+  PdfKit does not mark hidden, whose text starts with a letter or digit, whose box has width and height, and that
+  passes DocDown's own checks of the glyph alone (`PageTextReader.OwnOmissionOf` finds nothing) takes part
+  (`IsCompared`), as the glyph checked and as the glyph before the next. The checks of the glyph alone do not depend on
+  the overlap, so they are decided first and the overlap is compared over the glyphs that remain: a glyph DocDown never
+  writes (sheared below the minimum size, with text longer than the glyph, or of undetermined visibility that is left
+  out) can therefore neither be marked overlapped nor be the glyph a legitimate neighbor is judged drawn over, which
+  would leave that neighbor out. The text is classified by its first Unicode
   scalar value (`Rune.IsLetterOrDigit` of the first rune of `string.EnumerateRunes`), so a letter outside the Basic
   Multilingual Plane, such as a Mathematical Bold Capital, which UTF-16 writes as a surrogate pair, is compared like any
   other. The walk keeps the last compared glyph that is not itself a redraw (the original); a glyph that `IsRedraw`
@@ -205,7 +210,9 @@ document tally live only for the duration of one call.
   title is the document's declared title metadata (`/Title`), not drawn text, and is written as the level-one heading
   unfiltered, as declared metadata is written to `metadata.json`; the system design records this as an accepted risk.
   A page PdfKit classifies as an OCR layer is first measured with `LargestImageCoverage` on its `PdfPage` from `pages`;
-  no other page is measured, so the extra image listing costs nothing on an ordinary page.
+  no other page is measured, so the extra image listing costs nothing on an ordinary page. Every page's
+  `PageTextReader` is made in a first pass, before any page is written, so each page's overlap set is computed once
+  and serves both the page's text and the lazily measured body style.
 - **`LargestImageCoverage`** (private) - lists the page's drawn images with PdfKit.Core's image listing (PdfKit.Layout
   sets a page-sized image apart as a page background, not a figure) and returns the largest share of the page area
   that the visible part of one image covers. An image PdfKit marks hidden for any reason (`IsHidden`: clipped out
@@ -252,8 +259,10 @@ document tally live only for the duration of one call.
   carries.
 - **`IsVisiblyHeading`** (private) - confirms an inferred heading from the visible letters alone.
   `VisibleStyle.OfPages` measures the body style once over every block of the analyzed pages (the scope PdfKit's body
-  size has), each page with its own overlap set, and `VisibleStyle.OfBlock` the block's own style with the page
-  reader's `Overlapped`. The body style is measured lazily, when the first inferred heading is checked, so a document
+  size has), each page with the overlap set its reader already computed (`Overlapped`), and `VisibleStyle.OfBlock`
+  the block's own style with the page reader's `Overlapped`. `Extract` makes every page's reader before it writes the
+  first page, so the overlap sets are computed once per page and reused rather than compared again. The body style is
+  measured lazily, when the first inferred heading is checked, so a document
   whose layout carries no inferred heading (a tagged one, or one with no text set apart) never walks its letters for
   it. Both styles are: the most common point size, rounded to 0.1 point and weighted by letter count (the smaller
   size on a tie), and the share of letters in bold words. A letter counts only when `PageTextReader.IsVisibleLetter`
@@ -295,14 +304,15 @@ document tally live only for the duration of one call.
   reader writes exactly the letters that are not hidden (or are a kept OCR layer) and pass `OmissionOf`;
   `HasNoMeaningfulVisibleText` counts the letters this check accepts when it decides whether a page is a scan; and
   `VisibleStyle` measures a heading from them (`OfBlock` with the reader's `Overlapped`, `OfPages` for the body style
-  with each page's own overlap set). One predicate for all three means a glyph sheared flat, drawn over
+  with each page reader's `Overlapped`). One predicate for all three means a glyph sheared flat, drawn over
   the glyph before it, of undetermined visibility, or carrying text longer than the glyph, which DocDown never
   writes, can neither make a heading look large nor make a scanned page look like a page of visible text and take its
   OCR layer away.
 - **`PageTextReader.OmissionOf`** (internal, so that `VisibleStyle` counts only the letters the reader writes) - the
   glyph checks PdfKit's hidden-text marking does not settle, given the letter and its page's
-  `GlyphGeometry.OverlappedLetters` (computed once per page by `PageTextReader`, and once per analyzed page by
-  `VisibleStyle.OfPages` for the body style).
+  `GlyphGeometry.OverlappedLetters` (computed once per page by `PageTextReader` and shared with `VisibleStyle`): the
+  checks of the letter alone (`OwnOmissionOf`, internal so that `GlyphGeometry.IsCompared` excludes the same letters
+  from the overlap comparison) and `DrawnOverPreviousGlyph`.
   `VisibilityUndetermined`: PdfKit leaves the letter's visibility undetermined (`IsVisibilityUndetermined`) and one of
   its reasons is in `OmittedUndeterminedReasons`; the letter is counted under that reason ("possibly hidden by a soft
   mask", "possibly hidden by a blend mode"). `TextLongerThanGlyph`: the letter's `Text` holds more than

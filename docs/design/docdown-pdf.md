@@ -188,7 +188,10 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   kerning pairs about a third), punctuation and accents, which legitimately overlap more and carry no words, are not
   compared, and a glyph that repeats the text of an earlier glyph with its origin within 5 percent of the point size of
   that glyph's, along the baseline and across it (`MaxRedrawOffset`), is a redraw for a bold effect, which is written
-  once and left out only with that glyph. The text alone does not make a redraw: a letter repeated under `-6.5 Tc`
+  once and left out only with that glyph. A glyph DocDown already leaves out for its own sake (sheared below the
+  minimum size, text longer than the glyph, or of undetermined visibility that is left out) is not compared either, so
+  such a payload glyph drawn over a legitimate letter cannot take that letter out. The text alone does not make a
+  redraw: a letter repeated under `-6.5 Tc`
   (`AAAA`) is drawn too far along and is left out by the overlap rule, and a run repeated closer than the redraw
   distance (`-6.9 Tc` to `-7.2 Tc`) is a glyph with its redraws, written once, so it carries no more than one character.
 - **Readable contrast only.** Text whose WCAG contrast ratio with its background is below 1.12

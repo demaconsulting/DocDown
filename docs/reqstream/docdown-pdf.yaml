@@ -540,9 +540,9 @@ sections:
           Basic Multilingual Plane, drawn over more than half of its width by the letter or digit
           before it on the same baseline, also when each glyph is laid out in a block of its own, keep
           text set with ordinary kerning, tight tracking, in columns or table cells sharing a
-          baseline, or a glyph drawn twice a fraction of a point apart for a bold effect, written
-          once, and count the glyphs left out in the content inventory as glyphs drawn on top of
-          each other.
+          baseline, a glyph drawn twice a fraction of a point apart for a bold effect, written
+          once, or a letter covered by a glyph the system leaves out for another reason, and count
+          the glyphs left out in the content inventory as glyphs drawn on top of each other.
         tags: [system]
         justification: |
           Negative character spacing can pull the glyphs of a line together until each is drawn over
@@ -555,7 +555,9 @@ sections:
           along to be one, so a run of repeated letters is left out like any other ink blob. A
           payload drawn one glyph per text object or tagged element is laid out one block per glyph,
           so the comparison follows the page's baselines rather than its blocks, while the gap
-          between columns or cells on one baseline keeps their glyphs apart. Counting the glyphs
+          between columns or cells on one baseline keeps their glyphs apart. A glyph left out for
+          another reason (sheared flat, or carrying text longer than the glyph) is never written, so
+          it must not take out the legitimate letter it is drawn over. Counting the glyphs
           left out keeps the omission observable without quoting it.
         children:
           - DocDownPdf-PdfTextExtractor-OmitsOverlappedGlyphs
@@ -569,6 +571,7 @@ sections:
           - DocDownPdf_Extract_FauxBoldRedrawAndDoubleLetters_IsKeptOnce
           - DocDownPdf_Extract_OverlappedGlyphsOnePerTextObject_IsQuotedInNoArtifactAndCounted
           - DocDownPdf_Extract_AstralLetterOverlappedGlyphs_IsQuotedInNoArtifactAndCounted
+          - DocDownPdf_Extract_OmittedGlyphOverLetter_KeepsCoveredLetter
           - DocDownPdf_Extract_ColumnsAndCellsAtSameBaseline_AreKept
 
       - id: DocDownPdf-DecorationsOmittedAndCounted

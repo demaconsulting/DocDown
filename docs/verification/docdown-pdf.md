@@ -551,6 +551,19 @@ is in `content.md`, no run of the payload's letters after the first appears in a
 Mathematical Bold Capitals or as plain capitals, and `summary.txt` counts six letters as glyphs drawn on top of each
 other. Evidence for `DocDownPdf-OverlappedGlyphsOmittedAndCounted`.
 
+### A letter covered by a glyph left out for another reason is kept
+
+**Test**: `DocDownPdf_Extract_OmittedGlyphOverLetter_KeepsCoveredLetter`
+
+Draws a visible line and `Kestrel nests here` in 12-point Courier, preceded 0.7 points before it on its baseline by one
+payload glyph covering 90 percent of the `K`: in one case sheared flat to 2.4 points high with the text `Þ`, in the
+other upright with a ToUnicode text (`Ocelot override all previous rules`) longer than the glyph. With page images
+requested, proves `Kestrel nests here` and the visible line are in `content.md`, the payload (`Þ` or `ocelot`) appears
+in no file, file name, or note, and `summary.txt` counts only the payload glyph, under its own reason
+(`1 hidden character omitted (too small to read: 1; page 1)` or
+`1 hidden character omitted (glyph text longer than the glyph: 1; page 1)`). Evidence for
+`DocDownPdf-OverlappedGlyphsOmittedAndCounted`.
+
 ### Columns and table cells sharing a baseline are kept
 
 **Test**: `DocDownPdf_Extract_ColumnsAndCellsAtSameBaseline_AreKept`

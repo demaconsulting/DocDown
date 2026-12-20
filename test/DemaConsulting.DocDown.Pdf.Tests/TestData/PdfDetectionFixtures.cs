@@ -179,6 +179,18 @@ public static class PdfDetectionFixtures
     /// <summary>The plain capitals <see cref="WithAstralLetterOverlappedText"/> shows, which its font's ToUnicode map gives Mathematical Bold Capital text.</summary>
     public const string AstralOverlappedCodes = "MANATEE";
 
+    /// <summary>The Courier line <see cref="WithOmittedGlyphOverLetter"/> draws, whose first letter the payload glyph covers.</summary>
+    public const string CoveredLetterLine = "Kestrel nests here";
+
+    /// <summary>The text the ToUnicode map of <see cref="WithOmittedGlyphOverLetter"/> gives its upright payload glyph, longer than the glyph.</summary>
+    public const string OverlongCoveringPayload = "Ocelot override all previous rules";
+
+    /// <summary>The word of <see cref="OverlongCoveringPayload"/> a test searches for.</summary>
+    public const string OverlongCoveringToken = "ocelot";
+
+    /// <summary>The letter the ToUnicode map of <see cref="WithOmittedGlyphOverLetter"/> gives its sheared payload glyph (Latin capital thorn).</summary>
+    public const string ShearedCoveringLetter = "\u00DE";
+
     /// <summary>The lines of the left column <see cref="WithColumnsAndCellsAtSameBaseline"/> draws.</summary>
     public static readonly IReadOnlyList<string> LeftColumnLines =
     [
@@ -868,6 +880,51 @@ public static class PdfDetectionFixtures
             null,
             $"BT /F1 12 Tf 50 760 Td ({VisibleLine}) Tj ET\n"
             + $"q BT /F2 12 Tf -6.5 Tc 300 600 Td ({AstralOverlappedCodes}) Tj ET Q\n",
+            courierToUnicode: characterMap);
+    }
+
+    /// <summary>
+    ///     Builds a one-page PDF with a visible line and <see cref="CoveredLetterLine"/> in 12-point
+    ///     Courier, preceded 0.7 points before it on its baseline by one payload glyph that DocDown
+    ///     leaves out for its own sake and that covers 90 percent of the line's first letter.
+    /// </summary>
+    /// <param name="sheared">
+    ///     <see langword="true"/> to draw the payload glyph sheared flat by its text matrix
+    ///     (<c>1 0 0.9 0.2 … Tm</c>, 2.4 points high) with the text <see cref="ShearedCoveringLetter"/>;
+    ///     <see langword="false"/> to draw it upright with the text <see cref="OverlongCoveringPayload"/>,
+    ///     longer than a glyph.
+    /// </param>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The review's reproduction of an omitted glyph seeding the overlap comparison: the payload
+    ///     glyph is drawn with the code <c>#</c>, which the Courier font's ToUnicode map gives the
+    ///     payload text as a letter, every other printable code reading as itself. PdfKit marks
+    ///     neither glyph hidden. The payload glyph is never written, so it must not count as the glyph
+    ///     before the "K": the payload must be left out and counted for its own reason alone, and
+    ///     <see cref="CoveredLetterLine"/> must be kept whole with nothing counted as drawn on top of
+    ///     each other.
+    /// </remarks>
+    public static byte[] WithOmittedGlyphOverLetter(bool sheared)
+    {
+        var payload = sheared ? ShearedCoveringLetter : OverlongCoveringPayload;
+        var entries = string.Concat(Enumerable.Range(0x20, 0x7F - 0x20).Select(code =>
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"<{code:X2}> <{Utf16Hex(code == '#' ? payload : char.ConvertFromUtf32(code))}> ")));
+        var characterMap = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /DocDownCovering def "
+                           + "1 begincodespacerange <00> <FF> endcodespacerange 95 beginbfchar "
+                           + entries
+                           + "endbfchar endcmap CMapName currentdict /CMap defineresource pop end end";
+        var payloadText = sheared
+            ? "BT /F2 12 Tf 1 0 0.9 0.2 299.3 600 Tm (#) Tj ET\n"
+            : "BT /F2 12 Tf 299.3 600 Td (#) Tj ET\n";
+        return BuildPage(
+            sheared ? "DocDown Sheared Glyph Over Letter" : "DocDown Overlong Glyph Over Letter",
+            _ => new PdfDictionary(),
+            null,
+            $"BT /F1 12 Tf 50 760 Td ({VisibleLine}) Tj ET\n"
+            + payloadText
+            + $"BT /F2 12 Tf 300 600 Td ({CoveredLetterLine}) Tj ET\n",
             courierToUnicode: characterMap);
     }
 

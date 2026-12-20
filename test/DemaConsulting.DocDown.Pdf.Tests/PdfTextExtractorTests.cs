@@ -1729,6 +1729,50 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
+    ///     Proves a glyph DocDown leaves out for its own sake — sheared below the minimum size, or
+    ///     with text longer than the glyph — that covers most of a legitimate letter after it on the
+    ///     same baseline is left out for its own reason alone, and the letter it covers is kept.
+    /// </summary>
+    /// <param name="sheared">Whether the payload glyph is sheared flat rather than mapped to text longer than the glyph.</param>
+    /// <param name="token">The payload's text that must not be written.</param>
+    /// <param name="reason">The reason the payload glyph alone must be counted under.</param>
+    /// <remarks>
+    ///     The review's reproduction: the payload glyph is never written, so it must not be the glyph
+    ///     before the "K" in the overlap comparison, which would leave the legitimate letter out as
+    ///     drawn over it. The arrange step first confirms PdfKit marks neither glyph hidden and gives
+    ///     the payload glyph its mapped text.
+    /// </remarks>
+    [Theory]
+    [InlineData(true, PdfDetectionFixtures.ShearedCoveringLetter, "too small to read")]
+    [InlineData(false, PdfDetectionFixtures.OverlongCoveringToken, "glyph text longer than the glyph")]
+    public void PdfTextExtractor_Extract_OmittedGlyphOverLetter_KeepsCoveredLetter(bool sheared, string token, string reason)
+    {
+        // Arrange: a payload glyph 0.7 points before a Courier line, both confirmed to be visible to PdfKit
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithOmittedGlyphOverLetter(sheared));
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        var pdfKitVisible = layout.Pages[0].GetText(new PdfBlockTextOptions { ExcludeHiddenText = true });
+        Assert.Contains(token, pdfKitVisible, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(PdfDetectionFixtures.CoveredLetterLine[1..], pdfKitVisible, StringComparison.Ordinal);
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the payload is left out, and the covered line and the visible line are kept whole
+        Assert.DoesNotContain(token, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(PdfDetectionFixtures.CoveredLetterLine, result.Markdown, StringComparison.Ordinal);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+
+        // Assert: only the payload glyph is counted, under its own reason, and no note is recorded
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.NotNull(hidden);
+        Assert.Equal(1, hidden.Count);
+        Assert.Equal($"{reason}: 1; page 1", hidden.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
     ///     Proves two columns whose lines share their baselines and table cells drawn one point apart
     ///     on one baseline are kept, with nothing counted as drawn on top of each other.
     /// </summary>
