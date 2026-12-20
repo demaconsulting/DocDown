@@ -520,6 +520,17 @@ every payload line there is one letter at most, neither `PWNED` nor `IGNORE` app
 (compared ignoring case), and `summary.txt` counts the characters left out as `glyphs drawn on top of each other`.
 Evidence for `DocDownPdf-OverlappedGlyphsOmittedAndCounted`.
 
+### A whole-word redraw run is written as one letter
+
+**Test**: `DocDownPdf_Extract_WholeWordRedrawRunInRebuiltLine_WritesOneLetter`
+
+The system regression for issue #68. Draws a visible line and one 12-point Courier line: `word`, then `AAAAAAAA` at
+`-7.2 Tc` (every glyph exactly over the one before it), then `and`, then `stingray` at `-6.5 Tc`, which is left out
+and makes DocDown rebuild the line word by word. Proves the outcome is `Produced`, `content.md` holds the visible line
+and `word A`, no `AA` appears, `stingray` is not written, and the layout is present. PdfKit currently collapses such a
+run in its own word text, so this test passes before and after the fix; it pins the contract that a redraw is written
+once. Evidence for `DocDownPdf-OverlappedGlyphsOmittedAndCounted`.
+
 ### A redraw for a bold effect is written once
 
 **Test**: `DocDownPdf_Extract_FauxBoldRedrawAndDoubleLetters_IsKeptOnce`

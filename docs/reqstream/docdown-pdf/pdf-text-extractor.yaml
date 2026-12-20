@@ -396,6 +396,9 @@ sections:
               - PdfTextExtractor_Extract_RepeatedLetterOverlappedGlyphs_OmitsThemAndCountsThem
               - PdfTextExtractor_Extract_RepeatedLettersWithinRedrawDistance_WritesAtMostOneLetterPerRun
               - PdfTextExtractor_Extract_FauxBoldRedrawAndDoubleLetters_KeepsThemOnce
+              - PdfTextExtractor_ComposeWordText_WholeWordRedrawRun_WritesOneLetter
+              - PdfTextExtractor_ComposeWordText_NoRedrawOrOmission_KeepsPdfKitText
+              - PdfTextExtractor_Extract_WholeWordRedrawRunInRebuiltLine_WritesOneLetter
               - PdfTextExtractor_Extract_OverlappedGlyphsOnePerTextObject_OmitsThemAndCountsThem
               - PdfTextExtractor_Extract_AstralLetterOverlappedGlyphs_OmitsThemAndCountsThem
               - PdfTextExtractor_Extract_OmittedGlyphOverLetter_KeepsCoveredLetter
