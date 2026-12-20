@@ -85,6 +85,9 @@ Per IEC 62304 §5.7.2, a system-level test run passes when:
   appears as one column per cached value; the managed extraction of the same deck delivers every slide's text and writes
   both the SVG and its raster fallback as images.
 - Every extraction scenario ends with `ContractAssert.LayoutPresent`.
+- A slide that would exceed the 8,192-pixel image limit at the requested DPI is rendered within it, at
+  the largest whole DPI that fits, with no note and with a `slides rendered at reduced resolution`
+  inventory count.
 - No successful render scenario emits notes; forced per-slide faults emit one plain note per reason,
   `Slide N could not be rasterized (reason).`, naming at most 20 slides, and still return `Produced`;
   a slide the rasterizer refuses is noted with the stable feature token as its reason; a forced slide-count fault emits
@@ -263,3 +266,22 @@ Extracts the probe with a third slide nested 303 levels deep, with page renderin
 rendering backend produced the result, rendered all three slides, and carried the managed reader's note that
 the slide part was not read. A regression test with no requirement of its own: it proves the depth guard holds
 on the delegated managed path and that the rasterizer, which parses iteratively, needs no guard.
+
+### Slides beyond the image size limit are rendered at reduced resolution
+
+**Test**: `DocDownPowerPointRendering_Extract_AtMaximumDpi_CountsSlidesAtReducedResolution`
+
+Renders the probe deck with its slide size set to 20 by 1 inches at the maximum DPI of 1200, which would be
+24,000 pixels wide, and proves both slides are written no wider than 8,192 pixels, no note is recorded, and
+the summary counts `2 slides rendered at reduced resolution (slides 1 and 2; lowered from 1200 dpi to fit the
+8,192-pixel image limit, down to 409 dpi)`. Evidence for
+`DocDownPowerPointRendering-OversizedSlidesReducedResolution`.
+
+### A deck with a zero slide width keeps its text
+
+**Test**: `DocDownPowerPointRendering_Extract_ZeroWidthSlideSize_ReportsCountNoteAndKeepsText`
+
+A regression test with no linked requirement. CanvasNet.Pptx refuses to open a deck whose slide size is not
+positive, so the slides cannot be counted; the test proves the run is `Produced`, records
+`Slides could not be counted, so no slide images were rendered.`, writes no slide image, and still writes the
+deck's text to `content.md`.

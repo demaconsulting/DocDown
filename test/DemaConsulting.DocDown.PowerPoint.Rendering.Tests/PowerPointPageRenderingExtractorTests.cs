@@ -1,6 +1,8 @@
+using System.Text.RegularExpressions;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.PowerPoint.Rendering;
 using DemaConsulting.DocDown.PowerPoint.Rendering.Tests.TestData;
+using DemaConsulting.DocDown.Rendering.Shared;
 using DemaConsulting.DocDown.TestSupport;
 using CoreFormat = DemaConsulting.DocDown.Core.DocumentFormat;
 
@@ -144,6 +146,68 @@ public class PowerPointPageRenderingExtractorTests
             note.Message);
         Assert.Empty(result.PagePaths);
         ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a slide DocDown itself finds unrenderable is noted with that fixed reason, phrased
+    ///     in terms of slides.
+    /// </summary>
+    [Fact]
+    public async Task PowerPointPageRenderingExtractor_ExtractAsync_UnrenderableSlide_NotesReasonInSlideTerms()
+    {
+        // Arrange: a rendering function that reports the slide has no area, as the DPI fit does
+        using var temp = new TempScratch();
+        var engine = new DocDownBuilder()
+            .AddExtractor(() => new PowerPointPageRenderingExtractor(
+                (_, _, _) => throw new UnrenderablePageException("has zero width or height")))
+            .Build();
+        var input = WriteFixture(temp, "probe.pptx", PptxRenderingFixtures.Probe());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, RenderOptions(), Ct);
+
+        // Assert: the fixed reason, with "slide" in place of "page"
+        Assert.Contains(
+            result.Notes,
+            note => string.Equals(
+                "Slides 1 and 2 could not be rasterized (the slide has zero width or height).",
+                note.Message,
+                StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Proves a slide the renderer had to render below the requested DPI is written and counted in
+    ///     the inventory, in terms of slides, and is not reported as a note.
+    /// </summary>
+    [Fact]
+    public async Task PowerPointPageRenderingExtractor_ExtractAsync_ReducedResolutionSlide_CountsItInInventory()
+    {
+        // Arrange: slide 1 is reported as rendered at 72 DPI instead of the requested 150
+        using var temp = new TempScratch();
+        var engine = new DocDownBuilder()
+            .AddExtractor(() => new PowerPointPageRenderingExtractor((bytes, index, dpi) =>
+            {
+                var rendered = SlideRenderer.Render(bytes, index, dpi);
+                return index == 0 ? rendered with { Dpi = 72 } : rendered;
+            }))
+            .Build();
+        var input = WriteFixture(temp, "probe.pptx", PptxRenderingFixtures.Probe());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, RenderOptions(), Ct);
+
+        // Assert: both slides written, no note, and one inventory count naming slide 1 and the DPIs
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Equal(2, result.PagePaths.Count);
+        Assert.Empty(result.Notes);
+        var summary = Regex.Replace(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct), @"\s+", " ");
+        Assert.Contains(
+            "1 slide rendered at reduced resolution (slide 1; lowered from 150 dpi to fit the 8,192-pixel image "
+            + "limit, down to 72 dpi)",
+            summary,
+            StringComparison.Ordinal);
     }
 
     /// <summary>

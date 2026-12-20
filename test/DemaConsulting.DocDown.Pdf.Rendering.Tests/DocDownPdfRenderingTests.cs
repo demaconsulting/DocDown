@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.Pdf;
 using DemaConsulting.DocDown.Pdf.Rendering;
@@ -234,6 +235,95 @@ public class DocDownPdfRenderingTests
         Assert.Equal(RenderingFixtures.CroppedVisibleHeight, height);
         ContractAssert.LayoutPresent(scratch);
     }
+
+    /// <summary>
+    ///     Proves a page too wide for the image size limit at the requested DPI is still rendered,
+    ///     within the limit, and counted as a page rendered at reduced resolution.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdfRendering_Extract_OversizedPage_RendersWithinSurfaceLimitAndCountsIt()
+    {
+        // Arrange: a 200-inch-wide page, which would be 30,000 pixels wide at the default 150 DPI
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "wide.pdf", RenderingFixtures.WidePage());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, RenderingOptions(), Ct);
+
+        // Assert: the page was written within the limit, with no note, and counted in the summary
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Empty(result.Notes);
+        var (width, _) = Png.ReadDimensions(
+            await File.ReadAllBytesAsync(Path.Join(scratch, "pages", "page0001.png"), Ct));
+        Assert.Equal(8000, width);
+        var summary = await ReadSummaryAsync(scratch);
+        Assert.Contains("1 page rendered at reduced resolution", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves an ordinary page at the maximum DPI is rendered at the largest DPI that fits rather
+    ///     than failing.
+    /// </summary>
+    /// <remarks>
+    ///     The 10-by-1-inch strip would be 12,000 pixels wide at 1200 DPI; the largest whole DPI that
+    ///     fits is 819, giving 8,190 by 819 pixels. A short page keeps the render small in memory.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdfRendering_Extract_PageAtMaximumDpi_RendersAtReducedResolution()
+    {
+        // Arrange: the strip page at the top of the documented DPI range
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "strip.pdf", RenderingFixtures.StripPage());
+        var scratch = Path.Join(temp.Path, "out");
+        var options = RenderingOptions();
+        options.PageRenderDpi = 1200;
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, options, Ct);
+
+        // Assert: rendered at 819 DPI, within the limit, with no note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Empty(result.Notes);
+        var (width, height) = Png.ReadDimensions(
+            await File.ReadAllBytesAsync(Path.Join(scratch, "pages", "page0001.png"), Ct));
+        Assert.Equal(8190, width);
+        Assert.Equal(819, height);
+        var summary = await ReadSummaryAsync(scratch);
+        Assert.Contains("1 page rendered at reduced resolution", summary, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a page with zero width is noted with DocDown's zero-size reason while the other
+    ///     pages are still rendered.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdfRendering_Extract_ZeroWidthPage_NotesZeroSizeReason()
+    {
+        // Arrange: page 1 has a zero-width media box; page 2 is ordinary A4
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "zero.pdf", RenderingFixtures.ZeroWidthPage());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, RenderingOptions(), Ct);
+
+        // Assert: page 1 noted with the fixed reason, page 2 written
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Contains(
+            result.Notes,
+            note => string.Equals(
+                "Page 1 could not be rasterized (the page has zero width or height).",
+                note.Message,
+                StringComparison.Ordinal));
+        Assert.True(File.Exists(Path.Join(scratch, "pages", "page0002.png")));
+        Assert.False(File.Exists(Path.Join(scratch, "pages", "page0001.png")));
+        ContractAssert.LayoutPresent(scratch);
+    }
     /// <summary>
     ///     Builds an engine with the managed PDF backend and the rendering backend registered.
     /// </summary>
@@ -254,6 +344,15 @@ public class DocDownPdfRenderingTests
     /// <returns>A default options instance.</returns>
     /// <remarks>Used by the base-backend selection scenario, which must not request rendered pages.</remarks>
     private static ExtractionOptions FixedOptions() => new();
+
+    /// <summary>
+    ///     Reads a scratch folder's summary with every run of whitespace collapsed to one space.
+    /// </summary>
+    /// <param name="scratch">The scratch folder the extraction wrote.</param>
+    /// <returns>The summary text on one logical line.</returns>
+    /// <remarks>The summary wraps long lines, so a phrase is matched against the text with its line breaks collapsed.</remarks>
+    private static async Task<string> ReadSummaryAsync(string scratch) =>
+        Regex.Replace(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct), @"\s+", " ");
 
     /// <summary>
     ///     Materializes a generated fixture as a file on disk.

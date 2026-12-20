@@ -99,6 +99,19 @@ sections:
             tests:
               - VisioPageRenderingExtractor_ExtractAsync_PageRenderFault_NoteNamesPageAndReason
 
+          - id: DocDownVisioRendering-VisioPageRenderingExtractor-CountsReducedResolutionPages
+            title: >-
+              VisioPageRenderingExtractor shall report the pages rendered below the requested DPI as
+              the inventory count `pages rendered at reduced resolution`, with a detail naming the
+              pages and stating the requested and lowest DPI, and shall not report them as notes.
+            justification: |
+              A reader of the inventory needs to know which page images carry less detail than was
+              asked for, and by how much. A reduced resolution is a deliberate choice, not a failure,
+              so it belongs in the inventory rather than among the notes of things that could not be
+              done.
+            tests:
+              - VisioPageRenderingExtractor_ExtractAsync_ReducedResolutionPage_CountsItInInventory
+
           - id: DocDownVisioRendering-VisioPageRenderingExtractor-ReportsPageCountFailureAsNote
             title: >-
               VisioPageRenderingExtractor shall report a page-count failure as the single plain note

@@ -69,15 +69,15 @@ public sealed class VisioPageRenderingExtractor : IDocumentExtractor, ISelfValid
     ///     with a supplied rasterization function.
     /// </summary>
     /// <param name="render">
-    ///     The function that renders one page (source bytes, zero-based page index, DPI) to PNG
-    ///     bytes. Must not be null.
+    ///     The function that renders one page (source bytes, zero-based page index, requested DPI) to its
+    ///     PNG bytes and the DPI it was rendered at. Must not be null.
     /// </param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="render"/> is <see langword="null"/>.</exception>
     /// <remarks>
     ///     Internal so tests can inject a faulting renderer to prove per-page failures become
     ///     recorded notes; production always flows through the parameterless constructor.
     /// </remarks>
-    internal VisioPageRenderingExtractor(Func<byte[], int, int, byte[]> render)
+    internal VisioPageRenderingExtractor(Func<byte[], int, int, RenderedPage> render)
         : this(render, PageRenderer.GetPageCount)
     {
     }
@@ -87,8 +87,8 @@ public sealed class VisioPageRenderingExtractor : IDocumentExtractor, ISelfValid
     ///     with a supplied rasterization function and page-count function.
     /// </summary>
     /// <param name="render">
-    ///     The function that renders one page (source bytes, zero-based page index, DPI) to PNG
-    ///     bytes. Must not be null.
+    ///     The function that renders one page (source bytes, zero-based page index, requested DPI) to its
+    ///     PNG bytes and the DPI it was rendered at. Must not be null.
     /// </param>
     /// <param name="pageCount">
     ///     The function that reports how many pages the source drawing has. Must not be null.
@@ -102,7 +102,7 @@ public sealed class VisioPageRenderingExtractor : IDocumentExtractor, ISelfValid
     ///     through the production <see cref="PageRenderer.DescribeFailure"/>, so an injected fault
     ///     is reported exactly as a real one would be.
     /// </remarks>
-    internal VisioPageRenderingExtractor(Func<byte[], int, int, byte[]> render, Func<byte[], int> pageCount)
+    internal VisioPageRenderingExtractor(Func<byte[], int, int, RenderedPage> render, Func<byte[], int> pageCount)
     {
         _pipeline = new PageRenderingPipeline(render, pageCount, "page", PageRenderer.DescribeFailure);
     }

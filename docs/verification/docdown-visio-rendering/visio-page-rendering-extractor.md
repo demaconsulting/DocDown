@@ -33,10 +33,10 @@ Per IEC 62304 §5.5.2, a `VisioPageRenderingExtractor` unit test run passes when
 stable; when it unconditionally reports rendered-page support without throwing; when a render delegates the managed
 aspects and writes a valid page PNG; when rasterization is skipped and no note is recorded for a plain (non-rendering)
 request even as the sole registered backend; when a per-page render fault or a page-count fault each become a plain note
-without an exception reaching the caller, a render fault's note naming the page and the reason; when page rendering is
-requested but no page is selected to render, yielding the single note explaining that outcome itself; when a null render
-function is rejected at construction; and when it contributes a distinctly named render round-trip case that always
-passes.
+without an exception reaching the caller, a render fault's note naming the page and the reason; when a page rendered at
+reduced resolution is counted in the inventory rather than noted; when page rendering is requested but no page is
+selected to render, yielding the single note explaining that outcome itself; when a null render function is rejected at
+construction; and when it contributes a distinctly named render round-trip case that always passes.
 
 ### Test Scenarios
 
@@ -134,3 +134,12 @@ Proves the backend contributes exactly one case, named `visio-rendering.renderRo
 category `visio-rendering`, that passes unconditionally since CanvasNet.Vsdx carries no
 environment-dependent failure mode. Evidence for
 `DocDownVisioRendering-VisioPageRenderingExtractor-ContributesSelfTests`.
+
+#### A page rendered at reduced resolution is counted, not noted
+
+**Test**: `VisioPageRenderingExtractor_ExtractAsync_ReducedResolutionPage_CountsItInInventory`
+
+Injects a render function that reports the page as rendered at 72 DPI instead of the requested 150, and proves
+the page is written, no note is recorded, and the summary counts `1 page rendered at reduced resolution (page 1;
+lowered from 150 dpi to fit the 8,192-pixel image limit, down to 72 dpi)`. Evidence for
+`DocDownVisioRendering-VisioPageRenderingExtractor-CountsReducedResolutionPages`.

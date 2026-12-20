@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.Office;
 using DemaConsulting.DocDown.PowerPoint.Rendering;
@@ -364,6 +365,74 @@ public class DocDownPowerPointRenderingTests
                 StringComparison.Ordinal));
         var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
         Assert.Contains(PptxRenderingFixtures.UnsupportedShapeCaption, content, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves slides too wide for the image size limit at the maximum DPI are still rendered,
+    ///     within the limit, and counted as slides rendered at reduced resolution rather than noted.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPowerPointRendering_Extract_AtMaximumDpi_CountsSlidesAtReducedResolution()
+    {
+        // Arrange: the probe with a 20-by-1-inch slide size, rendered at 1200 DPI
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "banner.pptx", PptxRenderingFixtures.ProbeWithSlideSize(20 * 914400, 914400));
+        var scratch = Path.Join(temp.Path, "out");
+        var options = RenderingOptions();
+        options.PageRenderDpi = 1200;
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, options, Ct);
+
+        // Assert: both slides written within the limit, no note, and both counted in the summary
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Empty(result.Notes);
+        Assert.Equal(2, result.PagePaths.Count);
+        var (width, _) = Png.ReadDimensions(await ReadPageAsync(scratch, 0));
+        Assert.True(width <= 8192, $"slide width {width} exceeds the 8,192-pixel limit");
+        var summary = Regex.Replace(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct), @"\s+", " ");
+        Assert.Contains(
+            "2 slides rendered at reduced resolution (slides 1 and 2; lowered from 1200 dpi to fit the 8,192-pixel "
+            + "image limit, down to 409 dpi)",
+            summary,
+            StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a deck whose slide size has zero width keeps its extracted text and reports the lost
+    ///     slide images in one plain note.
+    /// </summary>
+    /// <remarks>
+    ///     A regression test with no requirement of its own: CanvasNet.Pptx refuses to open a deck
+    ///     whose slide size is not positive, so the slides cannot even be counted, and the count-failure
+    ///     note is the one that explains the missing images. DocDown's own zero-size check therefore
+    ///     never sees such a deck.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPowerPointRendering_Extract_ZeroWidthSlideSize_ReportsCountNoteAndKeepsText()
+    {
+        // Arrange: the probe with a zero slide width
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "zero.pptx", PptxRenderingFixtures.ProbeWithSlideSize(0, 914400));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, RenderingOptions(), Ct);
+
+        // Assert: produced with the count note, no page images, and the text still extracted
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Contains(
+            result.Notes,
+            note => string.Equals(
+                "Slides could not be counted, so no slide images were rendered.",
+                note.Message,
+                StringComparison.Ordinal));
+        Assert.Empty(result.PagePaths);
+        Assert.True(new FileInfo(Path.Join(scratch, "content.md")).Length > 0);
         ContractAssert.LayoutPresent(scratch);
     }
 

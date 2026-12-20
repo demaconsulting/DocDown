@@ -1,4 +1,5 @@
 using DemaConsulting.CanvasNet.Vsdx;
+using DemaConsulting.DocDown.Rendering.Shared;
 using DemaConsulting.DocDown.Visio.Rendering.Tests.TestData;
 
 namespace DemaConsulting.DocDown.Visio.Rendering.Tests;
@@ -26,7 +27,7 @@ public class PageRendererTests
         var vsdx = VsdxRenderingFixtures.Probe();
 
         // Act: rasterize page 0 at 96 DPI
-        var png = PageRenderer.Render(vsdx, 0, 96);
+        var png = PageRenderer.Render(vsdx, 0, 96).Png;
 
         // Assert: the bytes are a valid PNG with positive dimensions
         Assert.True(Png.HasSignature(png), "the rendered bytes do not carry the PNG signature");
@@ -44,8 +45,8 @@ public class PageRendererTests
         var vsdx = VsdxRenderingFixtures.Probe();
 
         // Act
-        var low = Png.ReadDimensions(PageRenderer.Render(vsdx, 0, 96));
-        var high = Png.ReadDimensions(PageRenderer.Render(vsdx, 0, 192));
+        var low = Png.ReadDimensions(PageRenderer.Render(vsdx, 0, 96).Png);
+        var high = Png.ReadDimensions(PageRenderer.Render(vsdx, 0, 192).Png);
 
         // Assert: doubling the DPI doubles the pixel dimensions
         Assert.True(high.Width > low.Width, "doubling the DPI should widen the rendered page");
@@ -69,7 +70,7 @@ public class PageRendererTests
 
         // Act: render in parallel
         var results = new byte[8][];
-        Parallel.For(0, results.Length, index => results[index] = PageRenderer.Render(vsdx, 0, 96));
+        Parallel.For(0, results.Length, index => results[index] = PageRenderer.Render(vsdx, 0, 96).Png);
 
         // Assert: every parallel render produced a valid PNG
         Assert.All(results, png => Assert.True(Png.HasSignature(png)));
@@ -143,4 +144,29 @@ public class PageRendererTests
         // Assert: no description, so the pipeline falls back to the type and sanitized message
         Assert.Null(description);
     }
+
+    /// <summary>
+    ///     Proves a page too wide for the image size limit at the maximum DPI is rendered at the
+    ///     largest DPI that fits, and reports that DPI.
+    /// </summary>
+    /// <remarks>
+    ///     A 20-by-1-inch page would be 24,000 pixels wide at 1200 DPI; 8,192 / 20 is 409.6, so 409
+    ///     DPI is the largest that fits, giving 8,180 by 409 pixels.
+    /// </remarks>
+    [Fact]
+    public void PageRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit()
+    {
+        // Arrange: the probe with a 20-by-1-inch page
+        var vsdx = VsdxRenderingFixtures.ProbeWithPageSize(20, 1);
+
+        // Act: request the maximum DPI
+        var rendered = PageRenderer.Render(vsdx, 0, 1200);
+
+        // Assert: rendered at 409 DPI, within the limit
+        Assert.Equal(409, rendered.Dpi);
+        var (width, height) = Png.ReadDimensions(rendered.Png);
+        Assert.Equal(8180, width);
+        Assert.Equal(409, height);
+    }
+
 }

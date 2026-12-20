@@ -99,6 +99,36 @@ sections:
               - PdfPageRenderingExtractor_ExtractAsync_DifferentFaults_ReportsOneNotePerReason
               - PdfPageRenderingExtractor_ExtractAsync_FaultMessageQuotingDocumentText_LeavesQuotedTextOut
 
+          - id: DocDownPdfRendering-PdfPageRenderingExtractor-ChoosesFittingDpi
+            title: >-
+              PdfPageRenderingExtractor shall choose, for a page that would exceed a given pixel limit
+              at the requested DPI, the largest whole DPI at which its longer side fits, keep the
+              requested DPI for a page that fits, and refuse with a fixed reason a page with zero,
+              negative, or non-finite width or height, or one too large to fit even at 1 DPI.
+            justification: |
+              The rasterizer cannot create an image beyond its surface limit, so the DPI must be lowered
+              before rendering rather than after a failure. Choosing the largest whole DPI that fits
+              keeps as much detail as the limit allows, and refusing a page with no area, or one no DPI
+              can fit, with DocDown's own wording gives the note a reason a reader understands.
+            tests:
+              - PdfPageRenderingExtractor_FitDpi_PageWithinLimit_KeepsRequestedDpi
+              - PdfPageRenderingExtractor_FitDpi_PageBeyondLimit_LowersDpiToFit
+              - PdfPageRenderingExtractor_FitDpi_ZeroOrNonFiniteSize_ThrowsUnrenderablePage
+              - PdfPageRenderingExtractor_FitDpi_PageTooLargeForOneDpi_ThrowsUnrenderablePage
+
+          - id: DocDownPdfRendering-PdfPageRenderingExtractor-CountsReducedResolutionPages
+            title: >-
+              PdfPageRenderingExtractor shall report the pages rendered below the requested DPI as the
+              inventory count `pages rendered at reduced resolution`, with a detail naming the pages and
+              stating the requested and lowest DPI, and shall not report them as notes.
+            justification: |
+              A reader of the inventory needs to know which page images carry less detail than was
+              asked for, and by how much. A reduced resolution is a deliberate choice, not a failure,
+              so it belongs in the inventory rather than among the notes of things that could not be
+              done.
+            tests:
+              - PdfPageRenderingExtractor_ExtractAsync_ReducedResolutionPage_CountsItInInventory
+
           - id: DocDownPdfRendering-PdfPageRenderingExtractor-ReportsPageCountFailureAsNote
             title: >-
               PdfPageRenderingExtractor shall report the plain note "Pages could not be counted, so no

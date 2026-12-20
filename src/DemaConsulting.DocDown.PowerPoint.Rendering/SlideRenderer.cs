@@ -1,3 +1,4 @@
+using DemaConsulting.CanvasNet.Canvas;
 using DemaConsulting.CanvasNet.Charts.OpenXml;
 using DemaConsulting.CanvasNet.Codecs;
 using DemaConsulting.CanvasNet.ImageSources;
@@ -36,15 +37,27 @@ namespace DemaConsulting.DocDown.PowerPoint.Rendering;
 /// </remarks>
 internal static class SlideRenderer
 {
+    /// <summary>The number of English Metric Units in one inch.</summary>
+    /// <remarks>CanvasNet.Pptx reports the slide size in EMUs, and a DPI is per inch.</remarks>
+    private const double EmuPerInch = 914400.0;
+
     /// <summary>
     ///     Rasterizes one slide of a PowerPoint presentation to PNG bytes at a given DPI.
     /// </summary>
     /// <param name="pptx">The full bytes of the source PowerPoint presentation.</param>
     /// <param name="slideIndexZeroBased">The zero-based index of the slide to render.</param>
     /// <param name="dpi">The dots-per-inch to render at; higher values trade file size for fidelity.</param>
-    /// <returns>The PNG-encoded bytes of the rendered slide.</returns>
+    /// <returns>
+    ///     The PNG-encoded bytes of the rendered slide and the DPI it was rendered at: <paramref name="dpi"/>,
+    ///     or lower when the slide would otherwise be wider or taller than CanvasNet's image size limit.
+    /// </returns>
+    /// <exception cref="UnrenderablePageException">
+    ///     Thrown when the slide size has zero width or height, or is too large to fit the image size limit at any DPI.
+    /// </exception>
     /// <remarks>
-    ///     Opens a fresh <see cref="PptxDocument"/> over the supplied bytes, renders the requested
+    ///     Opens a fresh <see cref="PptxDocument"/> over the supplied bytes, reads the presentation's
+    ///     slide size and lowers the DPI for this slide when needed so neither side exceeds
+    ///     <c>Surface.MaxDimension</c> (see <see cref="PageRenderingPipeline.FitDpi"/>), then renders the requested
     ///     slide through <c>PptxDocument.Render(int, float, PptxRenderOptions?)</c> (which reads the
     ///     slide's size in EMUs, scales by <paramref name="dpi"/> / 96, and rounds to the nearest
     ///     pixel, preserving the slide's aspect ratio), and encodes the resulting <c>Surface</c> to
@@ -54,16 +67,22 @@ internal static class SlideRenderer
     ///     a single unrenderable slide never aborts a whole extraction and never reaches the
     ///     library's caller as an exception.
     /// </remarks>
-    public static byte[] Render(byte[] pptx, int slideIndexZeroBased, int dpi)
+    public static RenderedPage Render(byte[] pptx, int slideIndexZeroBased, int dpi)
     {
         ArgumentNullException.ThrowIfNull(pptx);
 
         using var source = new MemoryStream(pptx, writable: false);
         using var document = PptxDocument.Open(source);
-        using var surface = document.Render(slideIndexZeroBased, (float)dpi);
+
+        // Lower the DPI for this slide if its image would exceed the surface limit
+        var size = document.SlideSize;
+        var fitted = PageRenderingPipeline.FitDpi(
+            size.WidthEmu / EmuPerInch, size.HeightEmu / EmuPerInch, dpi, Surface.MaxDimension);
+
+        using var surface = document.Render(slideIndexZeroBased, (float)fitted);
         using var buffer = new MemoryStream();
         PngCodec.Save(surface, buffer);
-        return buffer.ToArray();
+        return new RenderedPage(buffer.ToArray(), fitted);
     }
 
     /// <summary>

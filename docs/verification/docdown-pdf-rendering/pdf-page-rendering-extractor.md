@@ -33,7 +33,9 @@ render delegates the managed aspects and writes a valid page PNG; when rasteriza
 entirely when page rendering was not requested; when a per-page render fault or a page-count fault
 each become a plain note without an exception reaching the caller; when page failures are grouped into
 one note per reason that names the pages (at most 20, then a count) and a reason with no quoted document
-text; when page rendering is requested
+text; when the DPI fit keeps a fitting page's DPI, lowers an oversized page's DPI to the largest whole value
+that fits, and refuses a page with no area or one too large for 1 DPI; when a page rendered at reduced
+resolution is counted in the inventory rather than noted; when page rendering is requested
 but no page is selected to render, yielding the single note explaining that outcome itself; when a
 null render function is rejected at construction; and when it contributes a distinctly named render
 round-trip case that always passes.
@@ -150,3 +152,27 @@ than surfacing later as a null-reference fault during extraction. Evidence for
 Proves the backend contributes exactly one case, named `pdf-rendering.renderRoundTrip` in category
 `pdf-rendering`, that passes unconditionally since CanvasNet.Pdf carries no environment-dependent
 failure mode. Evidence for `DocDownPdfRendering-PdfPageRenderingExtractor-ContributesSelfTests`.
+
+#### The DPI fit keeps, lowers, or refuses as the page size requires
+
+**Tests**: `PdfPageRenderingExtractor_FitDpi_PageWithinLimit_KeepsRequestedDpi`,
+`PdfPageRenderingExtractor_FitDpi_PageBeyondLimit_LowersDpiToFit`,
+`PdfPageRenderingExtractor_FitDpi_ZeroOrNonFiniteSize_ThrowsUnrenderablePage`,
+`PdfPageRenderingExtractor_FitDpi_PageTooLargeForOneDpi_ThrowsUnrenderablePage`
+
+The shared pipeline's `FitDpi` is part of this unit's source. These prove a US Letter page keeps 150 DPI;
+that at 1200 DPI it gets 744 DPI, the largest whole value at which its 11-inch side stays within 8,192
+pixels; that a zero, negative, NaN, or infinite width or height is refused with the predicate
+`has zero width or height`; and that a 10,000-inch page is refused with
+`is too large to render within the 8,192-pixel limit`. Evidence for
+`DocDownPdfRendering-PdfPageRenderingExtractor-ChoosesFittingDpi`.
+
+#### A page rendered at reduced resolution is counted, not noted
+
+**Test**: `PdfPageRenderingExtractor_ExtractAsync_ReducedResolutionPage_CountsItInInventory`
+
+Injects a render function that reports page 2 of 3 as rendered at 40 DPI instead of the requested 150, and
+proves all three pages are written, no note is recorded, and `manifest.json` carries the feature
+`pages rendered at reduced resolution` with count 1 and the detail
+`page 2; lowered from 150 dpi to fit the 8,192-pixel image limit, down to 40 dpi`. Evidence for
+`DocDownPdfRendering-PdfPageRenderingExtractor-CountsReducedResolutionPages`.

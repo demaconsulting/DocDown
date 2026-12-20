@@ -660,7 +660,11 @@ A few things are worth knowing:
 - **Selection is still automatic.** For a PDF, DocDown prefers the page-rendering backend only when
   pages were requested and a renderer is available. Otherwise the lighter managed backend runs.
 - **`--dpi` (or `PageRenderDpi`) controls resolution.** A higher DPI produces a larger, more
-  detailed page image and a larger file. The default is 150.
+  detailed page image and a larger file. The default is 150. No page image can be wider or taller
+  than 8,192 pixels, so a page that would be (a poster-sized page, or an 11-inch page at 1200 DPI)
+  is rendered at the largest DPI that fits instead of failing. The summary's inventory counts such
+  pages as `pages rendered at reduced resolution`, naming them and the DPI used; this is not a note,
+  because the page was still rendered.
 - **Notes stay factual.** If a page cannot be rasterized, extraction still produces the layout and
   records a short note naming the page and the renderer's reason, such as `Page 4 could not be rasterized
   (the page has zero width or height).` Pages that fail for the same reason share one
@@ -1040,7 +1044,10 @@ A few things are worth knowing:
   requested and one is available; the fully-managed rendering backend wins that tie over the
   guaranteed-content-only `powerpoint-openxml` backend by priority.
 - **`--dpi` (or `PageRenderDpi`) controls resolution.** A higher DPI produces a larger, more
-  detailed slide image and a larger file. The default is 150.
+  detailed slide image and a larger file. The default is 150. No slide image can be wider or taller
+  than 8,192 pixels, so a slide that would be (a 13.33-inch widescreen slide above 614 DPI) is rendered at
+  the largest DPI that fits instead of failing, and the inventory counts it as one of the
+  `slides rendered at reduced resolution`.
 - **Notes stay factual.** If a slide cannot be rasterized, extraction still produces the layout and
   records a short note naming the slide and the renderer's reason, such as `Slides 4 and 7 could not be
   rasterized (PptxUnsupportedFeatureException: pptx-preset-geometry).` Slides that fail for the same
@@ -1134,7 +1141,11 @@ A few things are worth knowing:
   requested and one is available; the fully-managed rendering backend wins that tie over the
   guaranteed-content-only `visio-openxml` backend by priority.
 - **`--dpi` (or `PageRenderDpi`) controls resolution.** A higher DPI produces a larger, more
-  detailed page image and a larger file. The default is 150.
+  detailed page image and a larger file. The default is 150. No page image can be wider or taller
+  than 8,192 pixels, so a page that would be (a poster-sized page, or an 11-inch page at 1200 DPI)
+  is rendered at the largest DPI that fits instead of failing. The summary's inventory counts such
+  pages as `pages rendered at reduced resolution`, naming them and the DPI used; this is not a note,
+  because the page was still rendered.
 - **A failed page is not fatal to the whole extraction.** Other pages still render, and a note
   identifies the page that could not be rasterized and the renderer's reason, leaving the managed
   content untouched. Pages that fail for the same reason share one note.

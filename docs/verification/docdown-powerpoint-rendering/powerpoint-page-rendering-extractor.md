@@ -33,10 +33,11 @@ Per IEC 62304 §5.5.2, a `PowerPointPageRenderingExtractor` unit test run passes
 stable; when it unconditionally reports rendered-page support without throwing; when a render delegates the managed
 aspects and writes valid slide PNGs; when rasterization is skipped and no note is recorded for a plain (non-rendering)
 request even as the sole registered backend; when a per-slide render fault or a slide-count fault each become a plain
-note without an exception reaching the caller, with slides that fail for one reason named in one note with that reason;
-when page rendering is requested but no slide is selected to render, yielding the single note explaining that outcome
-itself; when a null render function is rejected at construction; and when it contributes a distinctly named render
-round-trip case that always passes.
+note without an exception reaching the caller, with slides that fail for one reason named in one note with that reason
+and a slide DocDown found unrenderable noted with its fixed reason in slide terms; when a slide rendered at reduced
+resolution is counted in the inventory rather than noted; when page rendering is requested but no slide is selected to
+render, yielding the single note explaining that outcome itself; when a null render function is rejected at
+construction; and when it contributes a distinctly named render round-trip case that always passes.
 
 ### Test Scenarios
 
@@ -118,3 +119,21 @@ Proves the backend contributes exactly one case, named `powerpoint-rendering.ren
 category `powerpoint-rendering`, that passes unconditionally since CanvasNet.Pptx carries no
 environment-dependent failure mode. Evidence for
 `DocDownPowerPointRendering-PowerPointPageRenderingExtractor-ContributesSelfTests`.
+
+#### A slide DocDown finds unrenderable is noted in slide terms
+
+**Test**: `PowerPointPageRenderingExtractor_ExtractAsync_UnrenderableSlide_NotesReasonInSlideTerms`
+
+Injects a render function that throws DocDown's `UnrenderablePageException` with the predicate
+`has zero width or height` and proves the note reads
+`Slides 1 and 2 could not be rasterized (the slide has zero width or height).` Evidence for
+`DocDownPowerPointRendering-PowerPointPageRenderingExtractor-ReportsSlideFailuresAsNotes`.
+
+#### A slide rendered at reduced resolution is counted, not noted
+
+**Test**: `PowerPointPageRenderingExtractor_ExtractAsync_ReducedResolutionSlide_CountsItInInventory`
+
+Injects a render function that reports slide 1 as rendered at 72 DPI instead of the requested 150, and proves
+both slides are written, no note is recorded, and the summary counts `1 slide rendered at reduced resolution
+(slide 1; lowered from 150 dpi to fit the 8,192-pixel image limit, down to 72 dpi)`. Evidence for
+`DocDownPowerPointRendering-PowerPointPageRenderingExtractor-CountsReducedResolutionSlides`.

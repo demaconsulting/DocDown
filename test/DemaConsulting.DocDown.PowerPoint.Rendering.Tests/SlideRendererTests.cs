@@ -1,5 +1,6 @@
 using DemaConsulting.DocDown.PowerPoint.Rendering;
 using DemaConsulting.DocDown.PowerPoint.Rendering.Tests.TestData;
+using DemaConsulting.DocDown.Rendering.Shared;
 
 namespace DemaConsulting.DocDown.PowerPoint.Rendering.Tests;
 
@@ -19,6 +20,12 @@ namespace DemaConsulting.DocDown.PowerPoint.Rendering.Tests;
 /// </remarks>
 public class SlideRendererTests
 {
+    /// <summary>The width, in EMUs, of the banner slide size: 20 inches.</summary>
+    private const int BannerWidthEmu = 20 * 914400;
+
+    /// <summary>The height, in EMUs, of the banner slide size: 1 inch.</summary>
+    private const int BannerHeightEmu = 914400;
+
     /// <summary>
     ///     Proves a single slide rasterizes to a valid PNG of plausible dimensions.
     /// </summary>
@@ -29,7 +36,7 @@ public class SlideRendererTests
         var pptx = PptxRenderingFixtures.Probe();
 
         // Act: rasterize slide 0 at 96 DPI
-        var png = SlideRenderer.Render(pptx, 0, 96);
+        var png = SlideRenderer.Render(pptx, 0, 96).Png;
 
         // Assert: the bytes are a valid PNG with positive dimensions
         Assert.True(Png.HasSignature(png), "the rendered bytes do not carry the PNG signature");
@@ -47,8 +54,8 @@ public class SlideRendererTests
         var pptx = PptxRenderingFixtures.Probe();
 
         // Act
-        var low = Png.ReadDimensions(SlideRenderer.Render(pptx, 0, 96));
-        var high = Png.ReadDimensions(SlideRenderer.Render(pptx, 0, 192));
+        var low = Png.ReadDimensions(SlideRenderer.Render(pptx, 0, 96).Png);
+        var high = Png.ReadDimensions(SlideRenderer.Render(pptx, 0, 192).Png);
 
         // Assert: doubling the DPI doubles the pixel dimensions
         Assert.True(high.Width > low.Width, "doubling the DPI should widen the rendered slide");
@@ -72,7 +79,7 @@ public class SlideRendererTests
 
         // Act: render in parallel
         var results = new byte[8][];
-        Parallel.For(0, results.Length, index => results[index] = SlideRenderer.Render(pptx, 0, 96));
+        Parallel.For(0, results.Length, index => results[index] = SlideRenderer.Render(pptx, 0, 96).Png);
 
         // Assert: every parallel render produced a valid PNG
         Assert.All(results, png => Assert.True(Png.HasSignature(png)));
@@ -155,6 +162,31 @@ public class SlideRendererTests
     }
 
     /// <summary>
+    ///     Proves a slide too wide for the image size limit at the maximum DPI is rendered at the
+    ///     largest DPI that fits, and reports that DPI.
+    /// </summary>
+    /// <remarks>
+    ///     A 20-by-1-inch slide would be 24,000 pixels wide at 1200 DPI; 8,192 / 20 is 409.6, so 409
+    ///     DPI is the largest that fits, giving 8,180 by 409 pixels.
+    /// </remarks>
+    [Fact]
+    public void SlideRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit()
+    {
+        // Arrange: the probe with a 20-by-1-inch slide size
+        var pptx = PptxRenderingFixtures.ProbeWithSlideSize(BannerWidthEmu, BannerHeightEmu);
+
+        // Act: request the maximum DPI
+        var rendered = SlideRenderer.Render(pptx, 0, 1200);
+
+        // Assert: rendered at 409 DPI, within the limit
+        Assert.Equal(409, rendered.Dpi);
+        var (width, height) = Png.ReadDimensions(rendered.Png);
+        Assert.Equal(8180, width);
+        Assert.Equal(409, height);
+    }
+
+
+    /// <summary>
     ///     Proves a picture that carries only an SVG is drawn from that SVG.
     /// </summary>
     /// <remarks>
@@ -168,7 +200,7 @@ public class SlideRendererTests
         var pptx = PptxRenderingFixtures.ProbeWithGraphicsSlides();
 
         // Act: rasterize the slide whose picture is SVG-only at 96 DPI
-        var png = SlideRenderer.Render(pptx, PptxRenderingFixtures.SvgOnlySlideIndex, 96);
+        var png = SlideRenderer.Render(pptx, PptxRenderingFixtures.SvgOnlySlideIndex, 96).Png;
 
         // Assert: the four-inch picture area is filled with the SVG's blue
         var blue = RenderedImage.CountPixels(png, RenderedImage.IsBlue);
@@ -192,7 +224,7 @@ public class SlideRendererTests
         var pptx = PptxRenderingFixtures.ProbeWithGraphicsSlides();
 
         // Act: rasterize the slide whose picture carries an SVG and a PNG fallback
-        var png = SlideRenderer.Render(pptx, PptxRenderingFixtures.SvgWithFallbackSlideIndex, 96);
+        var png = SlideRenderer.Render(pptx, PptxRenderingFixtures.SvgWithFallbackSlideIndex, 96).Png;
 
         // Assert: the picture area is filled with the SVG's blue
         var blue = RenderedImage.CountPixels(png, RenderedImage.IsBlue);
@@ -217,7 +249,7 @@ public class SlideRendererTests
         var pptx = PptxRenderingFixtures.ProbeWithGraphicsSlides();
 
         // Act: rasterize the chart slide at 96 DPI
-        var png = SlideRenderer.Render(pptx, PptxRenderingFixtures.ChartSlideIndex, 96);
+        var png = SlideRenderer.Render(pptx, PptxRenderingFixtures.ChartSlideIndex, 96).Png;
 
         // Assert: one column per cached value, each taller than the one before
         var bars = RenderedImage.MeasureColoredBars(png);

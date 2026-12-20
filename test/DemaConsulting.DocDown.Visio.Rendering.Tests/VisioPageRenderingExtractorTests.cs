@@ -1,4 +1,6 @@
+using System.Text.RegularExpressions;
 using DemaConsulting.DocDown.Core;
+using DemaConsulting.DocDown.Rendering.Shared;
 using DemaConsulting.DocDown.TestSupport;
 using DemaConsulting.DocDown.Visio.Rendering.Tests.TestData;
 using CoreFormat = DemaConsulting.DocDown.Core.DocumentFormat;
@@ -146,6 +148,37 @@ public class VisioPageRenderingExtractorTests
     }
 
     /// <summary>
+    ///     Proves a page the renderer had to render below the requested DPI is written and counted in
+    ///     the inventory, and is not reported as a note.
+    /// </summary>
+    [Fact]
+    public async Task VisioPageRenderingExtractor_ExtractAsync_ReducedResolutionPage_CountsItInInventory()
+    {
+        // Arrange: the page is reported as rendered at 72 DPI instead of the requested 150
+        using var temp = new TempScratch();
+        var engine = new DocDownBuilder()
+            .AddExtractor(() => new VisioPageRenderingExtractor(
+                (bytes, index, dpi) => PageRenderer.Render(bytes, index, dpi) with { Dpi = 72 }))
+            .Build();
+        var input = WriteFixture(temp, "probe.vsdx", VsdxRenderingFixtures.Probe());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, RenderOptions(), Ct);
+
+        // Assert: the page written, no note, and one inventory count naming page 1 and the DPIs
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Single(result.PagePaths);
+        Assert.Empty(result.Notes);
+        var summary = Regex.Replace(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct), @"\s+", " ");
+        Assert.Contains(
+            "1 page rendered at reduced resolution (page 1; lowered from 150 dpi to fit the 8,192-pixel image "
+            + "limit, down to 72 dpi)",
+            summary,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Proves this backend records its own "no pages were produced" note when the requested
     ///     page range selects no page, without relying on Core.
     /// </summary>
@@ -226,7 +259,7 @@ public class VisioPageRenderingExtractorTests
             .AddExtractor(() => new VisioPageRenderingExtractor((_, _, _) =>
             {
                 renderCalls++;
-                return [];
+                return new RenderedPage([], 96);
             }))
             .Build();
         var input = WriteFixture(temp, "corrupt.vsdx", "this is not a zip package"u8.ToArray());
@@ -256,7 +289,7 @@ public class VisioPageRenderingExtractorTests
         var extractor = new VisioPageRenderingExtractor((_, _, _) =>
         {
             renderCalls++;
-            return [];
+            return new RenderedPage([], 96);
         });
         var sink = new RecordingSink();
         using var cancellation = new CancellationTokenSource();

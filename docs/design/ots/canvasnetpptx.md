@@ -13,6 +13,8 @@ introducing a native, runtime-identifier-specific dependency of its own.
 - `DemaConsulting.CanvasNet.Pptx.PptxDocument.Open(Stream)` — opens a PPTX presentation from an
   in-memory stream
 - `PptxDocument.SlideCount` — the slide count that drives page-range selection
+- `PptxDocument.SlideSize` — the slide width and height in EMUs, read before rendering so the DPI can be
+  lowered for a slide whose image would exceed the surface limit
 - `PptxDocument.Render(int slideIndex, float dpi)` — rasterizes one slide directly at a requested
   DPI, reading the slide's size in EMUs and scaling by `dpi / 96`, returning a
   `DemaConsulting.CanvasNet.Canvas.Surface`

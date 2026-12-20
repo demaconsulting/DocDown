@@ -24,7 +24,8 @@ page-count function it drives (default `PageRenderer.GetPageCount`); internal co
 substitutes so a test can inject a faulting renderer or counter and exercise the per-page note path
 and the count-failure path without depending on CanvasNet.Vsdx actually failing. Every constructor also
 gives the pipeline `PageRenderer.DescribeFailure`, the failure describer, so an injected fault is described
-exactly as a real one would be.
+exactly as a real one would be. The render function returns a `RenderedPage` (the PNG bytes and the DPI used);
+see *PdfPageRenderingExtractor Design* for that type, `FitDpi`, and `UnrenderablePageException`.
 `PageRenderingPipeline` and `DelegatedExtractionContext` come from
 `src/Shared/PageRendering/PageRenderingPipeline.cs`, the source file linked into all three
 page-rendering assemblies as `internal` types; see *PdfPageRenderingExtractor Design*.
@@ -73,7 +74,11 @@ After the loop the pipeline reports one note per reason, `{Pages} could not be r
 naming at most 20 pages and then the number of further pages; the reason is
 `PageRenderer.DescribeFailure`'s stable token when it has one, and otherwise the fault's type and its
 sanitized message (see *PdfPageRenderingExtractor Design* for the shared composition and sanitizing
-rules). No render fault reaches the caller as an exception.
+rules). No render fault reaches the caller as an exception. Pages whose `RenderedPage.Dpi` is below the
+requested DPI are written as usual and reported once, after the loop, as the inventory count
+`pages rendered at reduced resolution` with the detail
+`{pages}; lowered from {requested} dpi to fit the 8,192-pixel image limit, down to {lowest} dpi` — an inventory
+count rather than a note, because a reduced resolution is a deliberate choice that still produced the page.
 
 ### Dependencies
 

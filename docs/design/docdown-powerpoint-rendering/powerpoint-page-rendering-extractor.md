@@ -22,7 +22,9 @@ function it drives (default `SlideRenderer.Render`), the slide-count function it
 `SlideRenderer.GetSlideCount`), and the unit name `slide` used in its notes; internal constructors accept substitutes so
 a test can inject a faulting renderer or counter and exercise the per-slide note path and the count-failure path without
 depending on CanvasNet.Pptx actually failing. Every constructor also gives the pipeline `SlideRenderer.DescribeFailure`,
-the failure describer, so an injected fault is described exactly as a real one would be. `PageRenderingPipeline` and
+the failure describer, so an injected fault is described exactly as a real one would be. The render function
+returns a `RenderedPage` (the PNG bytes and the DPI used); see *PdfPageRenderingExtractor Design* for that type,
+`FitDpi`, and `UnrenderablePageException`. `PageRenderingPipeline` and
 `DelegatedExtractionContext` come from `src/Shared/PageRendering/PageRenderingPipeline.cs`, the source file linked into
 all three page-rendering assemblies as `internal` types; see *PdfPageRenderingExtractor Design*.
 
@@ -73,7 +75,12 @@ the run continues. After the loop the pipeline reports one note per reason,
 `{Slides} could not be rasterized ({reason}).`, naming at most 20 slides and then the number of further
 slides; the reason is `SlideRenderer.DescribeFailure`'s stable token when it has one, and otherwise the
 fault's type and its sanitized message (see *PdfPageRenderingExtractor Design* for the shared composition
-and sanitizing rules). No render fault reaches the caller as an exception.
+and sanitizing rules). No render fault reaches the caller as an exception. Slides whose `RenderedPage.Dpi` is
+below the requested DPI are written as usual and reported once, after the loop, as the inventory count
+`slides rendered at reduced resolution` with the detail
+`{slides}; lowered from {requested} dpi to fit the 8,192-pixel image limit, down to {lowest} dpi` — an
+inventory count rather than a note, because a reduced resolution is a deliberate choice that still produced
+the slide.
 
 ### Dependencies
 

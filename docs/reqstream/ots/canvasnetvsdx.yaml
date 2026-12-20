@@ -51,3 +51,15 @@ sections:
             tags: [ots]
             tests:
               - PageRenderer_DescribeFailure_UnsupportedFeature_UsesFeatureToken
+
+          - id: DocDown-OTS-CanvasNetVsdx-PageSize
+            title: >-
+              CanvasNet.Vsdx shall report a page's declared size in EMUs and render a page at a DPI as
+              that size scaled by the DPI over 914,400, rounded to whole pixels.
+            justification: |
+              DemaConsulting.DocDown.Visio.Rendering fits each page's DPI to the surface limit before
+              rendering, from `VsdxDocument.GetPageSize`. The fit is only safe if the rendered image has
+              exactly the size that DPI implies.
+            tags: [ots]
+            tests:
+              - PageRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit

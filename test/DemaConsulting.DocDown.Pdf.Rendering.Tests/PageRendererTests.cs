@@ -1,6 +1,7 @@
 using DemaConsulting.CanvasNet.Codecs;
 using DemaConsulting.DocDown.Pdf.Rendering;
 using DemaConsulting.DocDown.Pdf.Rendering.Tests.TestData;
+using DemaConsulting.DocDown.Rendering.Shared;
 
 namespace DemaConsulting.DocDown.Pdf.Rendering.Tests;
 
@@ -28,7 +29,7 @@ public class PageRendererTests
         var pdf = RenderingFixtures.SimpleText();
 
         // Act: rasterize page 0 at 96 DPI
-        var png = PageRenderer.Render(pdf, 0, 96);
+        var png = PageRenderer.Render(pdf, 0, 96).Png;
 
         // Assert: the bytes are a valid PNG with positive dimensions
         Assert.True(Png.HasSignature(png), "the rendered bytes do not carry the PNG signature");
@@ -52,12 +53,69 @@ public class PageRendererTests
         var pdf = RenderingFixtures.CroppedPage();
 
         // Act: rasterize it at 72 DPI
-        var png = PageRenderer.Render(pdf, 0, 72);
+        var png = PageRenderer.Render(pdf, 0, 72).Png;
 
         // Assert: the raster is exactly the crop box limited to the media box
         var (width, height) = Png.ReadDimensions(png);
         Assert.Equal(RenderingFixtures.CroppedVisibleWidth, width);
         Assert.Equal(RenderingFixtures.CroppedVisibleHeight, height);
+    }
+
+    /// <summary>
+    ///     Proves a page wider than the image size limit at the requested DPI is rendered at the
+    ///     largest DPI that fits, and reports that DPI.
+    /// </summary>
+    /// <remarks>
+    ///     The page is 200 inches wide, so at 150 DPI it would be 30,000 pixels; the largest whole DPI
+    ///     that keeps it within 8,192 pixels is 40, which gives an 8,000-pixel-wide image.
+    /// </remarks>
+    [Fact]
+    public void PageRenderer_Render_PageWiderThanSurfaceLimit_RendersAtReducedDpi()
+    {
+        // Arrange: a 14,400-by-600-point page
+        var pdf = RenderingFixtures.WidePage();
+
+        // Act: request 150 DPI
+        var rendered = PageRenderer.Render(pdf, 0, 150);
+
+        // Assert: rendered at 40 DPI, within the limit, at the size that DPI gives
+        Assert.Equal(40, rendered.Dpi);
+        var (width, height) = Png.ReadDimensions(rendered.Png);
+        Assert.Equal(8000, width);
+        Assert.Equal(333, height);
+    }
+
+    /// <summary>
+    ///     Proves a page that fits at the requested DPI is rendered at exactly that DPI.
+    /// </summary>
+    [Fact]
+    public void PageRenderer_Render_PageWithinSurfaceLimit_KeepsRequestedDpi()
+    {
+        // Arrange: an ordinary A4 page
+        var pdf = RenderingFixtures.SimpleText();
+
+        // Act
+        var rendered = PageRenderer.Render(pdf, 0, 150);
+
+        // Assert: the requested DPI is reported unchanged
+        Assert.Equal(150, rendered.Dpi);
+    }
+
+    /// <summary>
+    ///     Proves a page with zero width fails with DocDown's own unrenderable-page reason rather than
+    ///     a rasterizer fault.
+    /// </summary>
+    [Fact]
+    public void PageRenderer_Render_ZeroWidthPage_ThrowsUnrenderablePage()
+    {
+        // Arrange: a document whose first page has a zero-width media box
+        var pdf = RenderingFixtures.ZeroWidthPage();
+
+        // Act
+        var exception = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(pdf, 0, 150));
+
+        // Assert: the fixed zero-size reason
+        Assert.Equal("has zero width or height", exception.Predicate);
     }
 
     /// <summary>
@@ -77,7 +135,7 @@ public class PageRendererTests
 
         // Act: render in parallel
         var results = new byte[8][];
-        Parallel.For(0, results.Length, index => results[index] = PageRenderer.Render(pdf, 0, 96));
+        Parallel.For(0, results.Length, index => results[index] = PageRenderer.Render(pdf, 0, 96).Png);
 
         // Assert: every parallel render produced a valid PNG
         Assert.All(results, png => Assert.True(Png.HasSignature(png)));

@@ -144,6 +144,14 @@ machine-enforced by a reflection test over the package's exported types.
   plain note per reason, such as `Slide 3 could not be rasterized (reason).`, names the slides (at most
   20, then the number of further slides), and the run continues with the remaining slides. No render
   fault reaches the caller as an exception, except cancellation, which always propagates.
+- **Image size limit.** CanvasNet cannot create a surface wider or taller than 8,192 pixels (`Surface.MaxDimension`), so
+  a large Slide, or an ordinary Slide at the top of the 36-1200 DPI range (a 13.33-inch slide at 1200 DPI is 16,000
+  pixels), would fail outright. `SlideRenderer` reads the slide size and lowers the DPI for that Slide to the largest
+  whole value that fits (the shared pipeline's `FitDpi`), inside the same document open. Because
+  `inches × floor(8192 / inches) ≤ 8192`, the rounded image size never exceeds the limit. Each such Slide is counted in
+  the inventory as `slides rendered at reduced resolution`, not noted, because it is a deliberate reduction rather than
+  a failure. CanvasNet already refuses to open a document whose slide size is zero, so such a document is reported
+  through the count-failure note.
 - **No document text in a failure reason.** CanvasNet.Pptx quotes document-derived values in its
   messages (a preset name, a graphic-frame URI, an attribute value), and notes are read by a model
   through `summary.txt`. A reason is therefore the rasterizer's stable token where one exists, checked
@@ -176,7 +184,8 @@ machine-enforced by a reflection test over the package's exported types.
    renderer was available, but no pages were produced.` Otherwise, for each selected slide it renders a
    PNG through `SlideRenderer` and writes it through the sink, named by its slide number. A per-slide
    fault is grouped by its reason and the run continues; after the loop each reason becomes one note,
-   `Slides N and M could not be rasterized (reason).`
+   `Slides N and M could not be rasterized (reason).`, and the slides rendered below the requested DPI to fit
+   the 8,192-pixel image limit become one inventory count, `slides rendered at reduced resolution`.
 5. It returns `Produced` after the attempted slide loop completes.
 6. The engine finalizes the content and writes `summary.txt` and `manifest.json`.
 

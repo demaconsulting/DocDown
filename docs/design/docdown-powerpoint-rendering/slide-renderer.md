@@ -19,10 +19,14 @@ opens its own `PptxDocument`, renders into its own `Surface`, and disposes both 
 ### Key Methods
 
 - **`Render(byte[] pptx, int slideIndexZeroBased, int dpi)`** — opens a `PptxDocument` over the
-  supplied bytes and renders the requested slide through
+  supplied bytes, reads `SlideSize` (EMUs) and passes it in inches with the requested DPI and
+  `Surface.MaxDimension` (8,192) to the shared pipeline's `FitDpi`, which returns the requested DPI or, for a
+  slide that would otherwise be wider or taller than the surface limit, the largest whole DPI that fits
+  (13.33 inches at 1200 DPI would be 16,000 pixels). It then renders the requested slide at that DPI through
   `PptxDocument.Render(int slideIndex, float dpi)`, which reads the slide's size in EMUs, scales by
   `dpi / 96`, and rounds to the nearest pixel, preserving the slide's aspect ratio. The resulting
-  `Surface` is encoded to PNG bytes with `PngCodec.Save`. Rejects a null document up front. Any
+  `Surface` is encoded to PNG bytes with `PngCodec.Save`, and a `RenderedPage` of the PNG bytes and the DPI
+  used is returned. Rejects a null document up front. Any
   fault during open, render, or encode surfaces as a thrown exception the caller isolates per slide.
   The slide's graphics are drawn by the rasterizer with its default options: a picture that carries
   an SVG is drawn from that SVG through CanvasNet.Svg, even when its `a:blip` also names a raster
@@ -49,7 +53,8 @@ encoding propagate so the extractor can isolate it per slide and turn it into a 
 ### Dependencies
 
 - **CanvasNet.Pptx** (OTS) — `PptxDocument.Open`, `SlideCount`, and `Render`, which rasterize the slide into a
-  `Surface`, and `PptxUnsupportedFeatureException.Feature`. See *CanvasNet.Pptx* under the OTS integration design.
+  `Surface`, `SlideSize`, used to fit the DPI, and `PptxUnsupportedFeatureException.Feature`. See *CanvasNet.Pptx* under
+  the OTS integration design.
 - **CanvasNet.Charts** (OTS) — used internally by CanvasNet.Pptx to draw a slide's native charts from
   their cached data; this unit names only its `ChartUnsupportedFeatureException`, whose `Feature` token
   describes a chart the rasterizer refused. See *CanvasNet.Charts* under the OTS integration design.
@@ -57,10 +62,12 @@ encoding propagate so the extractor can isolate it per slide and turn it into a 
   to its raster fallback; this unit references it only so the dependency resolves, and names no type
   from it. See *CanvasNet.Svg* under the OTS integration design.
 - **CanvasNet** (OTS) — `PngCodec.Save`, which encodes the rendered `Surface` to PNG bytes, and the
-  `UnsupportedImageFeatureException.Feature` and `ImageSourceRefusedException.Code` tokens. See
+  `UnsupportedImageFeatureException.Feature` and `ImageSourceRefusedException.Code` tokens, and
+  `Surface.MaxDimension`, the surface limit the DPI is fitted to. See
   *CanvasNet* under the OTS integration design.
 - **PageRenderingPipeline** (linked source, `src/Shared/PageRendering/PageRenderingPipeline.cs`) —
-  `DescribeStableToken`, the shared exception-chain walk and token check `DescribeFailure` delegates to. See
+  `DescribeStableToken`, the shared exception-chain walk and token check `DescribeFailure` delegates to, and
+  `FitDpi` and `RenderedPage`, which `Render` uses to fit the DPI. See
   *PdfPageRenderingExtractor Design*, which describes the pipeline.
 - **System.Numerics.Tensors** (OTS, transitive) — used internally by CanvasNet's pixel processing and
   shipped through CanvasNet; this unit names no type from it. See *System.Numerics.Tensors* under the

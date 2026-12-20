@@ -35,8 +35,9 @@ dimensions; when a higher DPI produces a strictly larger image; when a picture t
 the SVG, a picture that carries an SVG and a raster fallback is drawn from the SVG with none of the fallback showing,
 and a native chart is drawn as one column per cached value, rising as the values do; when the reported slide count of
 the probe presentation matches its real slide count; when several parallel renders all produce valid PNGs; when a
-null document is rejected at the call, for both rendering and slide counting; and when a fault is described by
-CanvasNet's stable token when it carries one and otherwise not described.
+null document is rejected at the call, for both rendering and slide counting; when a fault is described by
+CanvasNet's stable token when it carries one and otherwise not described; and when a slide beyond the surface
+limit at the requested DPI is rendered at the largest whole DPI that fits.
 
 ### Test Scenarios
 
@@ -118,3 +119,11 @@ geometry is described as `PptxUnsupportedFeatureException: pptx-preset-geometry`
 name its message carries; and that a fault with no token gets no description, so the pipeline's sanitized
 fallback applies. Evidence for `DocDownPowerPointRendering-SlideRenderer-DescribesFailures` and the
 CanvasNet.Pptx OTS requirement `DocDown-OTS-CanvasNetPptx-UnsupportedFeatureToken`.
+
+#### A slide beyond the surface limit is rendered at the largest DPI that fits
+
+**Test**: `SlideRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit`
+
+Proves the probe deck with a 20-by-1-inch slide size, requested at 1200 DPI, is rendered at 409 DPI, 8,180 by
+409 pixels, and reports 409 as its DPI. Evidence for `DocDownPowerPointRendering-SlideRenderer-FitsSurfaceLimit`
+and the OTS requirements `DocDown-OTS-CanvasNet-SurfaceLimit` and `DocDown-OTS-CanvasNetPptx-SlideSize`.

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using DemaConsulting.DocDown.Core;
@@ -38,6 +39,56 @@ public static class VsdxRenderingFixtures
     /// <returns>The bytes of the probe drawing.</returns>
     /// <remarks>The anchor fixture for the single-page render, determinism, and PNG-validity scenarios.</remarks>
     public static byte[] Probe() => SelfTestProbe.Load(typeof(VisioPageRenderingExtractor).Assembly, ProbeResourceName);
+
+    /// <summary>
+    ///     Loads the probe drawing with its page size rewritten.
+    /// </summary>
+    /// <param name="widthInches">The page width, in inches; zero for a page with no width.</param>
+    /// <param name="heightInches">The page height, in inches.</param>
+    /// <returns>The bytes of the probe drawing with the new page size.</returns>
+    /// <remarks>
+    ///     Only the page sheet's <c>PageWidth</c> and <c>PageHeight</c> cells change, so the shapes stay
+    ///     as drawn. A 20-by-1-inch page is an ordinary size at ordinary DPIs but too wide for the image
+    ///     size limit at the maximum DPI of 1200, while staying small in memory when rendered.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Thrown when the probe's page-size cells are not found.</exception>
+    public static byte[] ProbeWithPageSize(double widthInches, double heightInches)
+    {
+        const string pagesPart = "visio/pages/pages.xml";
+        const string widthCell = "<Cell N='PageWidth' V='8.5'/>";
+        const string heightCell = "<Cell N='PageHeight' V='11'/>";
+        using var output = new MemoryStream();
+        using (var source = new ZipArchive(new MemoryStream(Probe()), ZipArchiveMode.Read))
+        using (var target = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var entry in source.Entries)
+            {
+                using var reader = entry.Open();
+                using var writer = target.CreateEntry(entry.FullName).Open();
+                if (entry.FullName != pagesPart)
+                {
+                    reader.CopyTo(writer);
+                    continue;
+                }
+
+                using var textReader = new StreamReader(reader, Encoding.UTF8);
+                var xml = textReader.ReadToEnd();
+                if (!xml.Contains(widthCell, StringComparison.Ordinal) || !xml.Contains(heightCell, StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException("The probe's page-size cells were not found.");
+                }
+
+                var width = widthInches.ToString(CultureInfo.InvariantCulture);
+                var height = heightInches.ToString(CultureInfo.InvariantCulture);
+                xml = xml
+                    .Replace(widthCell, $"<Cell N='PageWidth' V='{width}'/>", StringComparison.Ordinal)
+                    .Replace(heightCell, $"<Cell N='PageHeight' V='{height}'/>", StringComparison.Ordinal);
+                writer.Write(Encoding.UTF8.GetBytes(xml));
+            }
+        }
+
+        return output.ToArray();
+    }
 
     /// <summary>
     ///     Loads the probe drawing with its main-part content type rewritten to a variant's.

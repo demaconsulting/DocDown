@@ -22,11 +22,17 @@ all of them before returning.
 
 - **`Render(byte[] pdf, int pageIndexZeroBased, int dpi)`** — opens the bytes with
   `PdfKit.PdfDocument.Open`, wraps that document with CanvasNet.Pdf's non-owning
-  `PdfDocument.Open(PdfKit.PdfDocument)`, renders the requested page at the requested DPI through the
+  `PdfDocument.Open(PdfKit.PdfDocument)`, reads the page's displayed size in points through
+  `GetPageInfo`, and passes it in inches with the requested DPI and `Surface.MaxDimension` (8,192) to the
+  shared pipeline's `FitDpi`, which returns the requested DPI or, for a page that would otherwise be wider
+  or taller than the surface limit, the largest whole DPI that fits; a page with zero width or height makes
+  `FitDpi` throw `UnrenderablePageException`. It then renders the page at that DPI through the
   `Render(pageIndex, dpi)` overload (which computes pixel width/height from the page's crop-box size,
   clipped to its media box, using the standard `pixels = points * dpi / 72` conversion, so the
   raster is the page's visible area), and encodes
-  the resulting `Surface` to PNG bytes with `PngCodec.Save`. Rejects a null document up front. Any
+  the resulting `Surface` to PNG bytes with `PngCodec.Save`, returning a `RenderedPage` of the PNG bytes and
+  the DPI used. Rejects a null document up front. The fit happens inside the one document open, so no page
+  is parsed twice. Any
   fault during open, render, or encode surfaces as a thrown exception the caller isolates per page.
 - **`GetPageCount(byte[] pdf)`** — opens the bytes with `PdfKit.PdfDocument.Open` and returns its `PageCount`. The count
   comes from PdfKit rather than from CanvasNet.Pdf because CanvasNet.Pdf refuses a document with no usable page (its
@@ -58,14 +64,16 @@ password, an exhausted resource limit, or a document with no usable page.
 
 - **PdfKit.Core** (OTS) — `PdfDocument.Open(byte[], string?)` and `PageCount`. See *PdfKit.Core*
   under the OTS integration design.
-- **CanvasNet.Pdf** (OTS) — `PdfDocument.Open(PdfKit.PdfDocument)` and `Render`, which rasterize the
-  page into a `Surface` (`Render` reads the page's size internally; this unit does not call
-  `GetPageInfo` itself). See *CanvasNet.Pdf* under the OTS integration design.
-- **CanvasNet** (OTS) — `PngCodec.Save`, which encodes the rendered `Surface` to PNG bytes, and the
-  `UnsupportedImageFeatureException.Feature` and `ImageSourceRefusedException.Code` tokens. See
+- **CanvasNet.Pdf** (OTS) — `PdfDocument.Open(PdfKit.PdfDocument)`, `GetPageInfo` (the page's displayed size in points,
+  used to fit the DPI), and `Render`, which rasterize the page into a `Surface`. See *CanvasNet.Pdf* under the OTS
+  integration design.
+- **CanvasNet** (OTS) — `PngCodec.Save`, which encodes the rendered `Surface` to PNG bytes, the
+  `UnsupportedImageFeatureException.Feature` and `ImageSourceRefusedException.Code` tokens, and
+  `Surface.MaxDimension`, the surface limit the DPI is fitted to. See
   *CanvasNet* under the OTS integration design.
 - **PageRenderingPipeline** (linked source, `src/Shared/PageRendering/PageRenderingPipeline.cs`) —
-  `DescribeStableToken`, the shared exception-chain walk and token check `DescribeFailure` delegates to. See
+  `DescribeStableToken`, the shared exception-chain walk and token check `DescribeFailure` delegates to, and
+  `FitDpi`, `RenderedPage`, and `UnrenderablePageException`, which `Render` uses to fit the DPI. See
   *PdfPageRenderingExtractor Design*, which describes the pipeline.
 - **System.Numerics.Tensors** (OTS, transitive) — used internally by CanvasNet's pixel processing and
   shipped through CanvasNet; this unit names no type from it. See *System.Numerics.Tensors* under the

@@ -46,6 +46,9 @@ when they ship from the same maintainer in lockstep.
 - `DemaConsulting.CanvasNet.Codecs.PngCodec.Save(Surface, Stream, PngColorType)` — encodes a surface
   as PNG bytes, the final step that turns a rasterized page or slide into the file these packages
   write
+- `DemaConsulting.CanvasNet.Canvas.Surface.MaxDimension` — the largest width and height a surface can have
+  (8,192 pixels); the three page-rendering packages' renderers fit each page's or slide's DPI to it before
+  rendering, so a large page is rendered at reduced resolution instead of failing
 - `DemaConsulting.CanvasNet.Codecs.UnsupportedImageFeatureException.Feature` and
   `DemaConsulting.CanvasNet.ImageSources.ImageSourceRefusedException.Code` — short, stable tokens the three
   page-rendering packages' renderers name as the reason a page or slide could not be rasterized, in place of a

@@ -18,16 +18,18 @@ opens its own `VsdxDocument`, renders into its own `Surface`, and disposes both 
 
 ### Key Methods
 
-- **`Render(byte[] vsdx, int pageIndexZeroBased, int dpi)`** — opens a `VsdxDocument` over the
-  supplied bytes and renders the requested page through
-  `VsdxDocument.Render(int pageIndex, int dpi, VsdxRenderOptions?)`, which reads the page's size in
-  EMUs, scales by `dpi / 96`, and rounds to the nearest pixel, preserving the page's aspect ratio.
-  The resulting `Surface` is encoded to PNG bytes with `PngCodec.Save`. Rejects a null document up
-  front. The DPI overload deliberately accepts `dpi` as an `int`, not a `float`, unlike
-  `CanvasNet.Pptx.PptxDocument`'s own float-DPI overload used by
-  `DemaConsulting.DocDown.PowerPoint.Rendering`'s `SlideRenderer` — this is a documented API
-  deviation in CanvasNet.Vsdx, passed through unchanged here rather than cast. Any fault during open,
-  render, or encode surfaces as a thrown exception the caller isolates per page.
+- **`Render(byte[] vsdx, int pageIndexZeroBased, int dpi)`** — opens a `VsdxDocument` over the supplied bytes, reads the
+  page's declared size (EMUs) through `GetPageSize` and passes it in inches with the requested DPI and
+  `Surface.MaxDimension` (8,192) to the shared pipeline's `FitDpi`, which returns the requested DPI or, for a page that
+  would otherwise be wider or taller than the surface limit, the largest whole DPI that fits. It then renders the
+  requested page at that DPI through `VsdxDocument.Render(int pageIndex, int dpi, VsdxRenderOptions?)`, which reads the
+  page's size in EMUs, scales by `dpi / 96`, and rounds to the nearest pixel, preserving the page's aspect ratio. The
+  resulting `Surface` is encoded to PNG bytes with `PngCodec.Save`, and a `RenderedPage` of the PNG bytes and the DPI
+  used is returned. Rejects a null document up front. The DPI overload deliberately accepts `dpi` as an `int`, not a
+  `float`, unlike `CanvasNet.Pptx.PptxDocument`'s own float-DPI overload used by
+  `DemaConsulting.DocDown.PowerPoint.Rendering`'s `SlideRenderer` — this is a documented API deviation in
+  CanvasNet.Vsdx, passed through unchanged here rather than cast. Any fault during open, render, or encode surfaces as a
+  thrown exception the caller isolates per page.
 - **`GetPageCount(byte[] vsdx)`** — opens a `VsdxDocument` over the supplied bytes and returns its
   `PageCount`. Rejects a null document up front. Kept here rather than in the caller so this type
   stays the package's single rasterization seam: the count comes from the same component that will
@@ -48,12 +50,15 @@ encoding propagate so the extractor can isolate it per page and turn it into a p
 ### Dependencies
 
 - **CanvasNet.Vsdx** (OTS) — `VsdxDocument.Open`, `PageCount`, and `Render`, which rasterize the page into a `Surface`,
-  and `VsdxUnsupportedFeatureException.Feature`. See *CanvasNet.Vsdx* under the OTS integration design.
+  `GetPageSize`, used to fit the DPI, and `VsdxUnsupportedFeatureException.Feature`. See *CanvasNet.Vsdx* under the OTS
+  integration design.
 - **CanvasNet** (OTS) — `PngCodec.Save`, which encodes the rendered `Surface` to PNG bytes, and the
-  `UnsupportedImageFeatureException.Feature` and `ImageSourceRefusedException.Code` tokens. See
+  `UnsupportedImageFeatureException.Feature` and `ImageSourceRefusedException.Code` tokens, and
+  `Surface.MaxDimension`, the surface limit the DPI is fitted to. See
   *CanvasNet* under the OTS integration design.
 - **PageRenderingPipeline** (linked source, `src/Shared/PageRendering/PageRenderingPipeline.cs`) —
-  `DescribeStableToken`, the shared exception-chain walk and token check `DescribeFailure` delegates to. See
+  `DescribeStableToken`, the shared exception-chain walk and token check `DescribeFailure` delegates to, and
+  `FitDpi` and `RenderedPage`, which `Render` uses to fit the DPI. See
   *PdfPageRenderingExtractor Design*, which describes the pipeline.
 - **System.Numerics.Tensors** (OTS, transitive) — used internally by CanvasNet's pixel processing and
   shipped through CanvasNet; this unit names no type from it. See *System.Numerics.Tensors* under the

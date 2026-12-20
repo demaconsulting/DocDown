@@ -1,3 +1,4 @@
+using DemaConsulting.CanvasNet.Canvas;
 using DemaConsulting.CanvasNet.Codecs;
 using DemaConsulting.CanvasNet.ImageSources;
 using DemaConsulting.CanvasNet.Vsdx;
@@ -29,15 +30,28 @@ namespace DemaConsulting.DocDown.Visio.Rendering;
 /// </remarks>
 internal static class PageRenderer
 {
+    /// <summary>The number of English Metric Units in one inch.</summary>
+    /// <remarks>CanvasNet.Vsdx reports page sizes in EMUs, and a DPI is per inch.</remarks>
+    private const double EmuPerInch = 914400.0;
+
     /// <summary>
     ///     Rasterizes one page of a Visio drawing to PNG bytes at a given DPI.
     /// </summary>
     /// <param name="vsdx">The full bytes of the source Visio drawing.</param>
     /// <param name="pageIndexZeroBased">The zero-based index of the page to render.</param>
     /// <param name="dpi">The dots-per-inch to render at; higher values trade file size for fidelity.</param>
-    /// <returns>The PNG-encoded bytes of the rendered page.</returns>
+    /// <returns>
+    ///     The PNG-encoded bytes of the rendered page and the DPI it was rendered at: <paramref name="dpi"/>,
+    ///     or lower when the page would otherwise be wider or taller than CanvasNet's image size limit.
+    /// </returns>
+    /// <exception cref="UnrenderablePageException">
+    ///     Thrown when the page has zero width or height, or is too large to fit the image size limit at any DPI.
+    /// </exception>
     /// <remarks>
-    ///     Opens a fresh <see cref="VsdxDocument"/> over the supplied bytes, renders the requested
+    ///     Opens a fresh <see cref="VsdxDocument"/> over the supplied bytes, reads the page's declared
+    ///     size through <c>VsdxDocument.GetPageSize</c> and lowers the DPI for this page when needed so
+    ///     neither side exceeds <c>Surface.MaxDimension</c> (see <see cref="PageRenderingPipeline.FitDpi"/>),
+    ///     then renders the requested
     ///     page through <c>VsdxDocument.Render(int, int, VsdxRenderOptions?)</c> (which reads the
     ///     page's size in EMUs, scales by <paramref name="dpi"/> / 96, and rounds to the nearest
     ///     pixel, preserving the page's aspect ratio), and encodes the resulting <c>Surface</c> to
@@ -50,16 +64,22 @@ internal static class PageRenderer
     ///     (see <see cref="DescribeFailure"/>), so a single unrenderable page
     ///     never aborts a whole extraction and never reaches the library's caller as an exception.
     /// </remarks>
-    public static byte[] Render(byte[] vsdx, int pageIndexZeroBased, int dpi)
+    public static RenderedPage Render(byte[] vsdx, int pageIndexZeroBased, int dpi)
     {
         ArgumentNullException.ThrowIfNull(vsdx);
 
         using var source = new MemoryStream(vsdx, writable: false);
         using var document = VsdxDocument.Open(source);
-        using var surface = document.Render(pageIndexZeroBased, dpi);
+
+        // Lower the DPI for this page alone if its image would exceed the surface limit
+        var size = document.GetPageSize(pageIndexZeroBased);
+        var fitted = PageRenderingPipeline.FitDpi(
+            size.WidthEmu / EmuPerInch, size.HeightEmu / EmuPerInch, dpi, Surface.MaxDimension);
+
+        using var surface = document.Render(pageIndexZeroBased, fitted);
         using var buffer = new MemoryStream();
         PngCodec.Save(surface, buffer);
-        return buffer.ToArray();
+        return new RenderedPage(buffer.ToArray(), fitted);
     }
 
     /// <summary>

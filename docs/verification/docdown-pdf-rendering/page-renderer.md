@@ -30,8 +30,10 @@ Per IEC 62304 §5.5.2, a `PageRenderer` unit test run passes when a single page 
 PNG of positive, portrait dimensions; when a page is rendered at the size of its crop box limited to
 its media box; when the reported page count of a multi-page document matches its real page count and
 a document with no pages counts zero; when several parallel renders all produce valid PNGs; when a null document
-is rejected at the call, for both rendering and page counting; and when a fault is described by CanvasNet's stable
-token only when it carries one that is a short lower-case identifier.
+is rejected at the call, for both rendering and page counting; when a fault is described by CanvasNet's stable
+token only when it carries one that is a short lower-case identifier; and when a page beyond the surface limit is
+rendered at the largest whole DPI that fits, a page within it keeps the requested DPI, and a zero-width page is
+refused with DocDown's fixed reason.
 
 ### Test Scenarios
 
@@ -102,3 +104,15 @@ that an `UnsupportedImageFeatureException` wrapped inside another exception is d
 `UnsupportedImageFeatureException: jpeg2000-bit-depth`, without any of its message; and that a token that reads
 like free text is refused. Evidence for `DocDownPdfRendering-PageRenderer-DescribesFailures` and the CanvasNet
 OTS requirement `DocDown-OTS-CanvasNet-UnsupportedImageFeatureToken`.
+
+#### A page is fitted to the surface limit, or refused when it has no area
+
+**Tests**: `PageRenderer_Render_PageWiderThanSurfaceLimit_RendersAtReducedDpi`,
+`PageRenderer_Render_PageWithinSurfaceLimit_KeepsRequestedDpi`,
+`PageRenderer_Render_ZeroWidthPage_ThrowsUnrenderablePage`
+
+Prove a 14,400-by-600-point page requested at 150 DPI is rendered at 40 DPI, 8,000 by 333 pixels, and
+reports 40 as its DPI; that an A4 page at 150 DPI reports 150; and that a page with a zero-width media box
+throws `UnrenderablePageException` with the predicate `has zero width or height` rather than reaching the
+rasterizer. Evidence for `DocDownPdfRendering-PageRenderer-FitsSurfaceLimit` and the OTS requirements
+`DocDown-OTS-CanvasNet-SurfaceLimit` and `DocDown-OTS-CanvasNetPdf-PageSize`.

@@ -74,6 +74,20 @@ sections:
               values, which the rasterizer quotes in its messages, out of a note a model will read.
             tests:
               - PowerPointPageRenderingExtractor_ExtractAsync_TwoSlidesFailForOneReason_ReportsOneNote
+              - PowerPointPageRenderingExtractor_ExtractAsync_UnrenderableSlide_NotesReasonInSlideTerms
+
+          - id: DocDownPowerPointRendering-PowerPointPageRenderingExtractor-CountsReducedResolutionSlides
+            title: >-
+              PowerPointPageRenderingExtractor shall report the slides rendered below the requested DPI
+              as the inventory count `slides rendered at reduced resolution`, with a detail naming the
+              slides and stating the requested and lowest DPI, and shall not report them as notes.
+            justification: |
+              A reader of the inventory needs to know which slide images carry less detail than was
+              asked for, and by how much. A reduced resolution is a deliberate choice, not a failure,
+              so it belongs in the inventory rather than among the notes of things that could not be
+              done.
+            tests:
+              - PowerPointPageRenderingExtractor_ExtractAsync_ReducedResolutionSlide_CountsItInInventory
 
           - id: DocDownPowerPointRendering-PowerPointPageRenderingExtractor-ReportsSlideCountFailureAsNote
             title: >-

@@ -30,8 +30,9 @@ Per IEC 62304 §5.5.2, a `PageRenderer` unit test run passes when a single page 
 valid PNG of positive dimensions; when a higher DPI produces a strictly larger image; when the
 reported page count of the probe drawing matches its real page count; when several parallel
 renders all produce valid PNGs; when a null document is rejected at the call, for both
-rendering and page counting; and when a fault is described by CanvasNet's stable token when it carries
-one and otherwise not described.
+rendering and page counting; when a fault is described by CanvasNet's stable token when it carries
+one and otherwise not described; and when a page beyond the surface limit at the requested DPI is rendered at
+the largest whole DPI that fits.
 
 ### Test Scenarios
 
@@ -85,3 +86,11 @@ token gets no description, so the pipeline's sanitized fallback applies. CanvasN
 unsupported-feature exception only when a caller opts in to strict rendering, which this unit does not, so
 the exception is constructed directly. Evidence for `DocDownVisioRendering-PageRenderer-DescribesFailures`
 and the CanvasNet.Vsdx OTS requirement `DocDown-OTS-CanvasNetVsdx-UnsupportedFeatureToken`.
+
+#### A page beyond the surface limit is rendered at the largest DPI that fits
+
+**Test**: `PageRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit`
+
+Proves the probe drawing with a 20-by-1-inch page, requested at 1200 DPI, is rendered at 409 DPI, 8,180 by 409
+pixels, and reports 409 as its DPI. Evidence for `DocDownVisioRendering-PageRenderer-FitsSurfaceLimit` and the
+OTS requirements `DocDown-OTS-CanvasNet-SurfaceLimit` and `DocDown-OTS-CanvasNetVsdx-PageSize`.

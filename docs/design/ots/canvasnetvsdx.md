@@ -14,6 +14,8 @@ rendering without introducing a native, runtime-identifier-specific dependency o
 - `DemaConsulting.CanvasNet.Vsdx.VsdxDocument.Open(Stream)` — opens a Visio drawing from an
   in-memory stream
 - `VsdxDocument.PageCount` — the page count that drives page-range selection
+- `VsdxDocument.GetPageSize(int pageIndex)` — the page's declared width and height in EMUs, read before
+  rendering so the DPI can be lowered for a page whose image would exceed the surface limit
 - `VsdxDocument.Render(int pageIndex, int dpi, VsdxRenderOptions?)` — rasterizes one page directly at
   a requested DPI, reading the page's size in EMUs and scaling by `dpi / 96`, returning a
   `DemaConsulting.CanvasNet.Canvas.Surface`

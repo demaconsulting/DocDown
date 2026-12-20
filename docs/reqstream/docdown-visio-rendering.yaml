@@ -166,6 +166,27 @@ sections:
         tests:
           - DocDownVisioRendering_Render_HigherDpi_ProducesLargerPage
 
+      - id: DocDownVisioRendering-OversizedPagesReducedResolution
+        title: >-
+          The system shall render a page whose image at the requested DPI would be wider or taller
+          than the 8,192-pixel image size limit at the largest whole DPI at which it fits, and report
+          the number of such pages, which pages they are, and the DPIs used as an inventory count
+          rather than a note.
+        tags: [system]
+        justification: |
+          A large drawing page, or an ordinary page at the top of the documented DPI range, would
+          otherwise fail to render at all, losing the image a multimodal reader needs. Lowering the
+          DPI for that page alone keeps a readable image. The reduction is a deliberate choice, not
+          something that failed, so under the notes-versus-inventory contract it is counted in the
+          inventory, where a reader still learns that those pages carry less detail than requested.
+        children:
+          - DocDownVisioRendering-VisioPageRenderingExtractor-CountsReducedResolutionPages
+          - DocDownVisioRendering-PageRenderer-FitsSurfaceLimit
+          - DocDown-OTS-CanvasNet-SurfaceLimit
+          - DocDown-OTS-CanvasNetVsdx-PageSize
+        tests:
+          - DocDownVisioRendering_Extract_AtMaximumDpi_CountsPagesAtReducedResolution
+
       - id: DocDownVisioRendering-HonorsPageRange
         title: The system shall rasterize only the pages within a requested page range.
         tags: [system]

@@ -266,6 +266,33 @@ public static class PptxRenderingFixtures
     }
 
     /// <summary>
+    ///     Loads the probe presentation with its slide size rewritten.
+    /// </summary>
+    /// <param name="widthEmu">The slide width, in EMUs (914,400 per inch); zero for a slide with no width.</param>
+    /// <param name="heightEmu">The slide height, in EMUs.</param>
+    /// <returns>The bytes of the two-slide presentation with the new slide size.</returns>
+    /// <remarks>
+    ///     Only the presentation's <c>p:sldSz</c> changes, so the slides keep their real theme, master,
+    ///     and layout. A 20-by-1-inch banner is an ordinary size at ordinary DPIs but too wide for the
+    ///     image size limit at the maximum DPI of 1200, while staying small in memory when rendered.
+    ///     Pure apart from the allocations.
+    /// </remarks>
+    public static byte[] ProbeWithSlideSize(int widthEmu, int heightEmu)
+    {
+        using var stream = new MemoryStream();
+        stream.Write(Probe());
+        using (var document = PresentationDocument.Open(stream, isEditable: true))
+        {
+            var presentation = document.PresentationPart!.Presentation!;
+            presentation.SlideSize!.Cx = widthEmu;
+            presentation.SlideSize.Cy = heightEmu;
+            presentation.Save();
+        }
+
+        return stream.ToArray();
+    }
+
+    /// <summary>
     ///     Builds a run of nested synthetic elements in a namespace no Office vocabulary knows.
     /// </summary>
     /// <param name="levels">The number of nested elements; at least one.</param>

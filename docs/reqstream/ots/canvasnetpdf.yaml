@@ -111,3 +111,17 @@ sections:
               - PdfImageExtractor_Extract_JpegUnsupportedForNonJpegReason_ReportsUndecodable
               - PdfImageExtractor_Extract_ImageBeyondDecoderPixelBudgetWithoutLimit_ReportsUndecodableWithReason
               - PdfImageExtractor_Extract_FlatePredictorImageWithTruncatedData_ReportsUndecodableNotWritten
+
+          - id: DocDown-OTS-CanvasNetPdf-PageSize
+            title: >-
+              CanvasNet.Pdf shall report a page's displayed size in points and render a page at a DPI
+              as that size scaled by the DPI over 72, rounded to whole pixels.
+            justification: |
+              DemaConsulting.DocDown.Pdf.Rendering fits each page's DPI to the surface limit before
+              rendering, from the size `PdfDocument.GetPageInfo` reports. The fit is only safe if the
+              rendered image has exactly the size that DPI implies, and a page with no area is only
+              caught if the reported size shows it.
+            tags: [ots]
+            tests:
+              - PageRenderer_Render_PageWiderThanSurfaceLimit_RendersAtReducedDpi
+              - PageRenderer_Render_ZeroWidthPage_ThrowsUnrenderablePage

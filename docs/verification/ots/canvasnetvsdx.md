@@ -55,3 +55,11 @@ message that quotes a shape name, and proves `PageRenderer.DescribeFailure` read
 (`vsdx-group-recursion`) rather than the message. CanvasNet.Vsdx throws this exception only when a caller opts in to
 strict rendering, which DocDown does not, so the evidence is the exception's own contract rather than a refused
 drawing. Evidence for `DocDown-OTS-CanvasNetVsdx-UnsupportedFeatureToken`.
+
+#### A page's declared size is reported and rendered at exactly the size a DPI implies
+
+**Test**: `PageRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit`
+
+Proves `VsdxDocument.GetPageSize` reports a 20-by-1-inch page so that the fitted DPI is 409, and that `Render`
+at 409 DPI produces exactly 8,180 by 409 pixels, the size `EMUs × dpi / 914,400` implies. Evidence for
+`DocDown-OTS-CanvasNetVsdx-PageSize`.

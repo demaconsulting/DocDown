@@ -132,6 +132,14 @@ machine-enforced by a reflection test over the package's exported types.
   plain note per reason, such as `Page 3 could not be rasterized (reason).`, names the pages (at most
   20, then the number of further pages), and the run continues with the remaining pages. No render
   fault reaches the caller as an exception, except cancellation, which always propagates.
+- **Image size limit.** CanvasNet cannot create a surface wider or taller than 8,192 pixels (`Surface.MaxDimension`), so
+  a large Page, or an ordinary Page at the top of the 36-1200 DPI range (an 11-inch page at 1200 DPI is 13,200 pixels),
+  would fail outright. `PageRenderer` reads the declared page size and lowers the DPI for that Page to the largest whole
+  value that fits (the shared pipeline's `FitDpi`), inside the same document open. Because
+  `inches × floor(8192 / inches) ≤ 8192`, the rounded image size never exceeds the limit. Each such Page is counted in
+  the inventory as `pages rendered at reduced resolution`, not noted, because it is a deliberate reduction rather than a
+  failure. CanvasNet already refuses to open a document whose declared page size is zero, so such a document is reported
+  through the count-failure note.
 - **No document text in a failure reason.** A rasterizer message may quote document-derived values,
   and notes are read by a model through `summary.txt`. A reason is therefore the rasterizer's stable
   token where one exists, checked to be a short lower-case identifier; otherwise it is the fault's
@@ -160,7 +168,8 @@ machine-enforced by a reflection test over the package's exported types.
 4. It selects the pages to render, honoring any requested range, and for each renders a PNG through
    `PageRenderer` and writes it through the sink, named by its page number. A per-page fault
    is grouped by its reason and the run continues; after the loop each reason becomes one note,
-   `Pages N and M could not be rasterized (reason).`
+   `Pages N and M could not be rasterized (reason).`, and the pages rendered below the requested DPI to fit
+   the 8,192-pixel image limit become one inventory count, `pages rendered at reduced resolution`.
 5. It returns `Produced` after the attempted page loop completes.
 6. The engine finalizes the content and writes `summary.txt` and `manifest.json`.
 

@@ -216,6 +216,45 @@ sections:
         tests:
           - DocDownPdfRendering_Render_HigherDpi_ProducesLargerPage
 
+      - id: DocDownPdfRendering-OversizedPagesReducedResolution
+        title: >-
+          The system shall render a page whose image at the requested DPI would be wider or taller
+          than the 8,192-pixel image size limit at the largest whole DPI at which it fits, and report
+          the number of such pages, which pages they are, and the DPIs used as an inventory count
+          rather than a note.
+        tags: [system]
+        justification: |
+          A poster-sized page, or an ordinary page at the top of the documented DPI range, would
+          otherwise fail to render at all, losing the image a multimodal reader needs. Lowering the
+          DPI for that page alone keeps a readable image. The reduction is a deliberate choice, not
+          something that failed, so under the notes-versus-inventory contract it is counted in the
+          inventory, where a reader still learns that those pages carry less detail than requested.
+        children:
+          - DocDownPdfRendering-PdfPageRenderingExtractor-ChoosesFittingDpi
+          - DocDownPdfRendering-PdfPageRenderingExtractor-CountsReducedResolutionPages
+          - DocDownPdfRendering-PageRenderer-FitsSurfaceLimit
+          - DocDown-OTS-CanvasNet-SurfaceLimit
+          - DocDown-OTS-CanvasNetPdf-PageSize
+        tests:
+          - DocDownPdfRendering_Extract_OversizedPage_RendersWithinSurfaceLimitAndCountsIt
+          - DocDownPdfRendering_Extract_PageAtMaximumDpi_RendersAtReducedResolution
+
+      - id: DocDownPdfRendering-ZeroSizePageReportedAsNote
+        title: >-
+          The system shall report a page with zero width or height as a page that could not be
+          rasterized, giving that as the reason, and continue with the remaining pages.
+        tags: [system]
+        justification: |
+          A page with no area has nothing to draw at any resolution. Without a check the rasterizer
+          fails with a message about surface dimensions that does not tell a reader the page itself is
+          empty; stating the cause plainly lets the reader know no image is missing content.
+        children:
+          - DocDownPdfRendering-PdfPageRenderingExtractor-ChoosesFittingDpi
+          - DocDownPdfRendering-PageRenderer-FitsSurfaceLimit
+          - DocDown-OTS-CanvasNetPdf-PageSize
+        tests:
+          - DocDownPdfRendering_Extract_ZeroWidthPage_NotesZeroSizeReason
+
       - id: DocDownPdfRendering-RendersVisiblePageArea
         title: >-
           The system shall render each page's visible area, its crop box limited to its media box.

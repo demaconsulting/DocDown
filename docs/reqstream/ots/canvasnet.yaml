@@ -60,3 +60,18 @@ sections:
             tags: [ots]
             tests:
               - PageRenderer_DescribeFailure_UnsupportedImageFeature_UsesFeatureToken
+
+          - id: DocDown-OTS-CanvasNet-SurfaceLimit
+            title: >-
+              CanvasNet shall publish the largest width and height a surface can have, and create
+              surfaces up to that size.
+            justification: |
+              The page-rendering packages lower the DPI of a page or slide that would otherwise exceed
+              the largest surface CanvasNet can create, and they read that limit from
+              `Surface.MaxDimension` (8,192 pixels) rather than hard-coding it, so a render sized to the
+              published limit must succeed.
+            tags: [ots]
+            tests:
+              - PageRenderer_Render_PageWiderThanSurfaceLimit_RendersAtReducedDpi
+              - SlideRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit
+              - PageRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit

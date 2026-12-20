@@ -90,3 +90,18 @@ sections:
             tests:
               - SlideRenderer_DescribeFailure_UnsupportedFeature_UsesFeatureToken
               - SlideRenderer_DescribeFailure_ExceptionWithoutToken_ReturnsNull
+
+          - id: DocDownPowerPointRendering-SlideRenderer-FitsSurfaceLimit
+            title: >-
+              SlideRenderer shall render a slide whose image at the requested DPI would exceed the
+              rasterizer's surface limit at the largest whole DPI that fits, and report the DPI it
+              rendered at.
+            justification: |
+              Only this unit opens the presentation and knows its slide size, so it is where the DPI is
+              fitted to the surface limit, within the same document open. Reporting the DPI used lets
+              the caller count reduced-resolution slides.
+            children:
+              - DocDown-OTS-CanvasNet-SurfaceLimit
+              - DocDown-OTS-CanvasNetPptx-SlideSize
+            tests:
+              - SlideRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit

@@ -87,6 +87,16 @@ another exception and with a message that quotes a value, and proves the PDF ren
 `Feature` token (`jpeg2000-bit-depth`) rather than the message. Evidence for
 `DocDown-OTS-CanvasNet-UnsupportedImageFeatureToken`.
 
+#### A surface up to the published size limit can be created
+
+**Tests**: `PageRenderer_Render_PageWiderThanSurfaceLimit_RendersAtReducedDpi`,
+`SlideRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit`,
+`PageRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit`
+
+Each renders a page or slide whose image at the requested DPI would exceed `Surface.MaxDimension` (8,192
+pixels), so the renderer fits the DPI to that published limit, and proves the render succeeds with an image
+8,000 or 8,180 pixels wide — close to, and within, the limit. Evidence for `DocDown-OTS-CanvasNet-SurfaceLimit`.
+
 #### The shipped package carries no native asset
 
 **Test**: `DocDownTool_Package_CarriesNoNativeAssets` (FileAssert, `packages` tag)

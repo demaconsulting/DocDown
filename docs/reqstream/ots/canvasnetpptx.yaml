@@ -44,3 +44,15 @@ sections:
             tests:
               - SlideRenderer_DescribeFailure_UnsupportedFeature_UsesFeatureToken
               - DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteNamesFeatureToken
+
+          - id: DocDown-OTS-CanvasNetPptx-SlideSize
+            title: >-
+              CanvasNet.Pptx shall report a presentation's slide size in EMUs and render a slide at a
+              DPI as that size scaled by the DPI over 914,400, rounded to whole pixels.
+            justification: |
+              DemaConsulting.DocDown.PowerPoint.Rendering fits each slide's DPI to the surface limit
+              before rendering, from `PptxDocument.SlideSize`. The fit is only safe if the rendered image
+              has exactly the size that DPI implies.
+            tags: [ots]
+            tests:
+              - SlideRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit

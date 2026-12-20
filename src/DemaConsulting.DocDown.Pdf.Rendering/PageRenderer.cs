@@ -1,3 +1,4 @@
+using DemaConsulting.CanvasNet.Canvas;
 using DemaConsulting.CanvasNet.Codecs;
 using DemaConsulting.CanvasNet.ImageSources;
 using DemaConsulting.DocDown.Rendering.Shared;
@@ -46,15 +47,28 @@ namespace DemaConsulting.DocDown.Pdf.Rendering;
 /// </remarks>
 internal static class PageRenderer
 {
+    /// <summary>The number of PDF points in one inch.</summary>
+    /// <remarks>CanvasNet.Pdf reports page sizes in points, and a DPI is per inch.</remarks>
+    private const double PointsPerInch = 72.0;
+
     /// <summary>
     ///     Rasterizes one page of a PDF to PNG bytes at a given DPI.
     /// </summary>
     /// <param name="pdf">The full bytes of the source PDF.</param>
     /// <param name="pageIndexZeroBased">The zero-based index of the page to render.</param>
     /// <param name="dpi">The dots-per-inch to render at; higher values trade file size for fidelity.</param>
-    /// <returns>The PNG-encoded bytes of the rendered page.</returns>
+    /// <returns>
+    ///     The PNG-encoded bytes of the rendered page and the DPI it was rendered at: <paramref name="dpi"/>,
+    ///     or lower when the page would otherwise be wider or taller than CanvasNet's image size limit.
+    /// </returns>
+    /// <exception cref="UnrenderablePageException">
+    ///     Thrown when the page has zero width or height, or is too large to fit the image size limit at any DPI.
+    /// </exception>
     /// <remarks>
-    ///     Opens the bytes with PdfKit, wraps that document for CanvasNet.Pdf, renders the requested
+    ///     Opens the bytes with PdfKit, wraps that document for CanvasNet.Pdf, reads the page's displayed
+    ///     size through <c>PdfDocument.GetPageInfo</c> and lowers the DPI for this page alone when needed
+    ///     so neither side exceeds <c>Surface.MaxDimension</c> (see <see cref="PageRenderingPipeline.FitDpi"/>),
+    ///     then renders the requested
     ///     page through <c>PdfDocument.Render(int, float)</c> (which reads the page's
     ///     rotation-adjusted crop-box size in points, scales by <paramref name="dpi"/> / 72, and
     ///     rounds to the nearest pixel — exactly the DPI semantics this method has always
@@ -65,16 +79,22 @@ internal static class PageRenderer
     ///     unrenderable page never aborts a whole extraction and never reaches the library's caller
     ///     as an exception.
     /// </remarks>
-    public static byte[] Render(byte[] pdf, int pageIndexZeroBased, int dpi)
+    public static RenderedPage Render(byte[] pdf, int pageIndexZeroBased, int dpi)
     {
         ArgumentNullException.ThrowIfNull(pdf);
 
         using var kit = KitPdfDocument.Open(pdf);
         using var document = CanvasPdfDocument.Open(kit);
-        using var surface = document.Render(pageIndexZeroBased, (float)dpi);
+
+        // Lower the DPI for this page alone if its image would exceed the surface limit
+        var info = document.GetPageInfo(pageIndexZeroBased);
+        var fitted = PageRenderingPipeline.FitDpi(
+            info.Width / PointsPerInch, info.Height / PointsPerInch, dpi, Surface.MaxDimension);
+
+        using var surface = document.Render(pageIndexZeroBased, (float)fitted);
         using var buffer = new MemoryStream();
         PngCodec.Save(surface, buffer);
-        return buffer.ToArray();
+        return new RenderedPage(buffer.ToArray(), fitted);
     }
 
     /// <summary>

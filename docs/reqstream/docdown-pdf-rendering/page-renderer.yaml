@@ -110,3 +110,21 @@ sections:
               - PageRenderer_DescribeFailure_ExceptionWithoutToken_ReturnsNull
               - PageRenderer_DescribeFailure_UnsupportedImageFeature_UsesFeatureToken
               - PageRenderer_DescribeFailure_TokenThatIsNotIdentifier_ReturnsNull
+
+          - id: DocDownPdfRendering-PageRenderer-FitsSurfaceLimit
+            title: >-
+              PageRenderer shall render a page whose image at the requested DPI would exceed the
+              rasterizer's surface limit at the largest whole DPI that fits, report the DPI it rendered
+              at, and refuse a page with zero width or height with a fixed reason instead of rendering it.
+            justification: |
+              Only this unit opens the page and knows its displayed size, so it is where the DPI is fitted
+              to the surface limit, within the same document open, so no page is parsed twice. Reporting
+              the DPI used lets the caller count reduced-resolution pages, and refusing a page with no
+              area gives the caller a reason a reader understands instead of a surface-size fault.
+            children:
+              - DocDown-OTS-CanvasNet-SurfaceLimit
+              - DocDown-OTS-CanvasNetPdf-PageSize
+            tests:
+              - PageRenderer_Render_PageWiderThanSurfaceLimit_RendersAtReducedDpi
+              - PageRenderer_Render_PageWithinSurfaceLimit_KeepsRequestedDpi
+              - PageRenderer_Render_ZeroWidthPage_ThrowsUnrenderablePage

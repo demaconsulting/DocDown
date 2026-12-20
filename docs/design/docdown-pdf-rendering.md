@@ -77,7 +77,9 @@ the fault's type and its message with every quoted span removed, so no document 
 If the pages cannot be counted it instead reports `Pages could not be counted, so no page images were
 rendered.` and keeps the delegated content, and if no page is selected it reports `Page rendering was
 requested and a renderer was available, but no pages were produced.` itself. The notes stay limited to
-those extraction facts themselves.
+those extraction facts themselves. A page rendered below the requested DPI, so that its image fits the
+8,192-pixel limit, is not a failure: it is a deliberate reduction, so it is counted in the inventory as
+`pages rendered at reduced resolution`, with a detail naming the pages and the DPIs, rather than noted.
 
 ## External Interfaces
 
@@ -140,6 +142,14 @@ machine-enforced by a reflection test over the package's exported types.
   per reason, such as `Page 3 could not be rasterized (reason).`, names the pages (at most 20, then the
   number of further pages), and the run continues with the remaining pages. No render fault reaches the
   caller as an exception.
+- **Image size limit.** CanvasNet cannot create a surface wider or taller than 8,192 pixels
+  (`Surface.MaxDimension`), so a poster-sized page, or an ordinary page at the top of the 36-1200 DPI
+  range (an 11-inch page at 1200 DPI is 13,200 pixels), would fail outright. `PageRenderer` reads the
+  page's displayed size and lowers the DPI for that page alone to the largest whole value that fits
+  (`PageRenderingPipeline.FitDpi`), inside the same document open, so no page is parsed twice. Because
+  `inches × floor(8192 / inches) ≤ 8192`, the rounded image size never exceeds the limit. Each such page
+  is counted in the inventory, not noted, and a page with zero width or height is refused with the
+  reason `the page has zero width or height` instead of reaching the rasterizer.
 - **No document text in a failure reason.** CanvasNet.Pdf quotes document-derived values in its
   messages, and notes are read by a model through `summary.txt`. A reason is therefore the
   rasterizer's stable token where one exists, checked to be a short lower-case identifier; otherwise it
@@ -174,9 +184,11 @@ machine-enforced by a reflection test over the package's exported types.
    requested range. A count fault becomes the note `Pages could not be counted, so no page images were
    rendered.` and rendering stops with the delegated content intact; an empty selection becomes the note
    `Page rendering was requested and a renderer was available, but no pages were produced.` Otherwise,
-   for each selected page it renders a PNG through `PageRenderer` and writes it through the sink, named
-   by its document page number. A per-page fault is grouped by its reason and the run continues; after
-   the loop each reason becomes one note, `Pages N and M could not be rasterized (reason).`
+   for each selected page it renders a PNG through `PageRenderer`, which lowers the DPI for a page that
+   would exceed the 8,192-pixel image limit, and writes it through the sink, named by its document page
+   number. A per-page fault is grouped by its reason and the run continues; after
+   the loop each reason becomes one note, `Pages N and M could not be rasterized (reason).`, and the pages
+   rendered below the requested DPI become one inventory count, `pages rendered at reduced resolution`.
 5. It returns `Produced` after the attempted page loop completes.
 6. The engine finalizes the content and writes `summary.txt` and `manifest.json`.
 
@@ -200,6 +212,9 @@ machine-enforced by a reflection test over the package's exported types.
 - **The rendered extent is the visible page area.** CanvasNet.Pdf sizes a rendered page by its crop
   box limited to its media box, so a page that declares printer's marks or bleed outside its crop box
   renders as a reader sees it.
+- **No page image exceeds 8,192 pixels on a side.** That is CanvasNet's surface limit; a page that
+  would exceed it at the requested DPI is rendered at the largest whole DPI that fits and counted as a
+  page rendered at reduced resolution.
 - **Trim and AOT compatibility are unverified for this stack.** They are not claimed. `PublishTrimmed`
   and AOT are left off, and this constraint is recorded rather than worked around; explicit,
   reflection-free registration keeps single-file publish viable regardless.

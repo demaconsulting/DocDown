@@ -65,6 +65,14 @@ proves the exception it throws is a `PptxUnsupportedFeatureException` whose `Fea
 `pptx-preset-geometry`; the second proves that token, and not the quoted preset name, becomes the reason in the
 slide's note through the full engine. Evidence for `DocDown-OTS-CanvasNetPptx-UnsupportedFeatureToken`.
 
+#### The slide size is reported and rendered at exactly the size a DPI implies
+
+**Test**: `SlideRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit`
+
+Proves `PptxDocument.SlideSize` reports a 20-by-1-inch slide so that the fitted DPI is 409, and that `Render`
+at 409 DPI produces exactly 8,180 by 409 pixels, the size `EMUs × dpi / 914,400` implies. Evidence for
+`DocDown-OTS-CanvasNetPptx-SlideSize`.
+
 #### The shipped package carries no native asset
 
 **Test**: `DocDownTool_Package_CarriesNoNativeAssets` (FileAssert, `packages` tag)

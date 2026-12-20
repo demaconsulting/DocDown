@@ -81,6 +81,9 @@ Per IEC 62304 §5.7.2, a system-level test run passes when:
 - The availability probe is a constant that performs no I/O, never throws, and unconditionally reports
   rendered-page support.
 - A page is rendered at the size of its visible area, its crop box limited to its media box.
+- A page that would exceed the 8,192-pixel image limit at the requested DPI is rendered within it, at the
+  largest whole DPI that fits, with no note and with a `pages rendered at reduced resolution` inventory
+  count; a page with zero width or height is noted with the reason `the page has zero width or height`.
 - Each of the five platform requirements is satisfied by a source-filtered result from the matching
   operating system or runtime; a result from another platform does not count.
 - Two renders of the same document produce byte-identical page images (the PNG bytes carry no timestamp).
@@ -146,6 +149,25 @@ The fixture's media box is 600 by 800 points and its crop box spans (200, 300) t
 the media box, the crop box as written, and their 400-by-500-point overlap all differ in both
 dimensions. Proves that at 72 DPI the written `pages/page0001.png` is exactly 400 by 500 pixels.
 Evidence for `DocDownPdfRendering-RendersVisiblePageArea`.
+
+### A page beyond the image size limit is rendered at reduced resolution
+
+**Tests**: `DocDownPdfRendering_Extract_OversizedPage_RendersWithinSurfaceLimitAndCountsIt`,
+`DocDownPdfRendering_Extract_PageAtMaximumDpi_RendersAtReducedResolution`
+
+The first renders a 14,400-by-600-point page (200 inches wide) at the default 150 DPI, which would be
+30,000 pixels wide, and proves the written page is 8,000 pixels wide (40 DPI), that no note is recorded,
+and that the summary counts `1 page rendered at reduced resolution`. The second renders a 10-by-1-inch
+page at the maximum DPI of 1200 and proves it is written at 819 DPI, 8,190 by 819 pixels, again counted
+and not noted. Evidence for `DocDownPdfRendering-OversizedPagesReducedResolution`.
+
+### A page with zero width is noted with a clear reason
+
+**Test**: `DocDownPdfRendering_Extract_ZeroWidthPage_NotesZeroSizeReason`
+
+Proves a document whose first page has a zero-width media box records
+`Page 1 could not be rasterized (the page has zero width or height).`, writes no image for that page, and
+still renders its ordinary second page. Evidence for `DocDownPdfRendering-ZeroSizePageReportedAsNote`.
 
 ### Availability reporting is unconditional, constant, and honest
 

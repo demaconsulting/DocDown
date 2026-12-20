@@ -71,6 +71,9 @@ Per IEC 62304 §5.7.2, a system-level test run passes when:
   unexpected exception, wrong exception type, or wrong return value.
 - Every rendered page is a valid PNG of plausible dimensions, not merely a file that exists.
 - Every extraction scenario ends with `ContractAssert.LayoutPresent`.
+- A page that would exceed the 8,192-pixel image limit at the requested DPI is rendered within it, at
+  the largest whole DPI that fits, with no note and with a `pages rendered at reduced resolution`
+  inventory count.
 - No successful render scenario emits notes; a forced per-page fault emits one plain note per reason,
   `Page N could not be rasterized (reason).`, and still returns `Produced`; a forced page-count fault emits a
   single note and keeps the delegated managed content; a page range that selects no page emits a
@@ -215,3 +218,21 @@ surface. Evidence for `DocDownVisioRendering-Registration`.
 Proves the backend contributes a distinctly named render round-trip case that rasterizes the embedded
 probe drawing and passes in every environment, since CanvasNet.Vsdx carries no
 environment-dependent failure mode. Evidence for `DocDownVisioRendering-SelfValidation`.
+
+### A page beyond the image size limit is rendered at reduced resolution
+
+**Test**: `DocDownVisioRendering_Extract_AtMaximumDpi_CountsPagesAtReducedResolution`
+
+Renders the probe drawing with its page size set to 20 by 1 inches at the maximum DPI of 1200, which would be
+24,000 pixels wide, and proves the page is written 8,180 pixels wide, no note is recorded, and the summary
+counts `1 page rendered at reduced resolution (page 1; lowered from 1200 dpi to fit the 8,192-pixel image
+limit, down to 409 dpi)`. Evidence for `DocDownVisioRendering-OversizedPagesReducedResolution`.
+
+### A drawing with a zero page width keeps its text
+
+**Test**: `DocDownVisioRendering_Extract_ZeroWidthPage_ReportsCountNoteAndKeepsText`
+
+A regression test with no linked requirement. CanvasNet.Vsdx refuses to open a drawing whose page size is not
+positive, so the pages cannot be counted; the test proves the run is `Produced`, records
+`Pages could not be counted, so no page images were rendered.`, writes no page image, and still writes the
+drawing's text to `content.md`.

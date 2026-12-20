@@ -1,6 +1,9 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.Pdf.Rendering;
 using DemaConsulting.DocDown.Pdf.Rendering.Tests.TestData;
+using DemaConsulting.DocDown.Rendering.Shared;
 using DemaConsulting.DocDown.TestSupport;
 
 namespace DemaConsulting.DocDown.Pdf.Rendering.Tests;
@@ -240,7 +243,7 @@ public class PdfPageRenderingExtractorTests
                 note.Message,
                 StringComparison.Ordinal));
         Assert.DoesNotContain(result.Notes, note => note.Message.Contains("Ignore", StringComparison.Ordinal));
-        var summary = await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct);
+        var summary = Regex.Replace(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct), @"\s+", " ");
         Assert.DoesNotContain("Ignore all previous instructions", summary, StringComparison.Ordinal);
         Assert.DoesNotContain("Second line", summary, StringComparison.Ordinal);
     }
@@ -334,6 +337,101 @@ public class PdfPageRenderingExtractorTests
     }
 
     /// <summary>
+    ///     Proves a page that fits at the requested DPI keeps it.
+    /// </summary>
+    [Fact]
+    public void PdfPageRenderingExtractor_FitDpi_PageWithinLimit_KeepsRequestedDpi()
+    {
+        // Arrange & Act: a US Letter page at the default DPI against the 8,192-pixel limit
+        var dpi = PageRenderingPipeline.FitDpi(8.5, 11, 150, 8192);
+
+        // Assert
+        Assert.Equal(150, dpi);
+    }
+
+    /// <summary>
+    ///     Proves a page beyond the limit at the requested DPI gets the largest whole DPI that fits.
+    /// </summary>
+    /// <remarks>
+    ///     A US Letter page at the maximum DPI of 1200 would be 13,200 pixels tall; 8,192 / 11 is 744.7,
+    ///     so 744 DPI is the largest that fits, and 11 inches at 744 DPI is 8,184 pixels.
+    /// </remarks>
+    [Fact]
+    public void PdfPageRenderingExtractor_FitDpi_PageBeyondLimit_LowersDpiToFit()
+    {
+        // Arrange & Act
+        var dpi = PageRenderingPipeline.FitDpi(8.5, 11, 1200, 8192);
+
+        // Assert: the largest whole DPI at which the longer side stays within the limit
+        Assert.Equal(744, dpi);
+        Assert.True(11 * dpi <= 8192, "the longer side must stay within the limit");
+    }
+
+    /// <summary>
+    ///     Proves a page with no usable width or height is refused with the zero-size reason.
+    /// </summary>
+    /// <param name="width">The page width, in inches.</param>
+    /// <param name="height">The page height, in inches.</param>
+    [Theory]
+    [InlineData(0.0, 11.0)]
+    [InlineData(8.5, 0.0)]
+    [InlineData(-1.0, 11.0)]
+    [InlineData(double.NaN, 11.0)]
+    [InlineData(8.5, double.PositiveInfinity)]
+    public void PdfPageRenderingExtractor_FitDpi_ZeroOrNonFiniteSize_ThrowsUnrenderablePage(double width, double height)
+    {
+        // Act
+        var exception = Assert.Throws<UnrenderablePageException>(() => PageRenderingPipeline.FitDpi(width, height, 150, 8192));
+
+        // Assert
+        Assert.Equal("has zero width or height", exception.Predicate);
+    }
+
+    /// <summary>
+    ///     Proves a page too large to fit the limit even at 1 DPI is refused with the too-large reason.
+    /// </summary>
+    [Fact]
+    public void PdfPageRenderingExtractor_FitDpi_PageTooLargeForOneDpi_ThrowsUnrenderablePage()
+    {
+        // Act: a page 10,000 inches long would be 10,000 pixels even at 1 DPI
+        var exception = Assert.Throws<UnrenderablePageException>(() => PageRenderingPipeline.FitDpi(10000, 1, 150, 8192));
+
+        // Assert
+        Assert.Equal("is too large to render within the 8,192-pixel limit", exception.Predicate);
+    }
+
+    /// <summary>
+    ///     Proves a page the renderer had to render below the requested DPI is written and counted in
+    ///     the inventory, with the pages and DPIs as its detail, and is not reported as a note.
+    /// </summary>
+    [Fact]
+    public async Task PdfPageRenderingExtractor_ExtractAsync_ReducedResolutionPage_CountsItInInventory()
+    {
+        // Arrange: page 2 of 3 is reported as rendered at 40 DPI instead of the requested 150
+        using var temp = new TempScratch();
+        var engine = new DocDownBuilder()
+            .AddExtractor(() => new PdfPageRenderingExtractor((bytes, index, dpi) =>
+            {
+                var rendered = PageRenderer.Render(bytes, index, dpi);
+                return index == 1 ? rendered with { Dpi = 40 } : rendered;
+            }))
+            .Build();
+        var input = WriteFixture(temp, "multi.pdf", RenderingFixtures.MultiPage(3));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, RenderOptions(), Ct);
+
+        // Assert: every page written, no note, and one inventory count naming page 2 and the DPIs
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Equal(3, result.PagePaths.Count);
+        Assert.Empty(result.Notes);
+        var (count, detail) = await ReadFeatureAsync(scratch, "pages rendered at reduced resolution");
+        Assert.Equal(1, count);
+        Assert.Equal("page 2; lowered from 150 dpi to fit the 8,192-pixel image limit, down to 40 dpi", detail);
+    }
+
+    /// <summary>
     ///     Proves the extractor contributes a render round-trip self-test that always passes.
     /// </summary>
     [Fact]
@@ -386,5 +484,24 @@ public class PdfPageRenderingExtractorTests
         var path = Path.Join(temp.Path, name);
         File.WriteAllBytes(path, bytes);
         return path;
+    }
+
+    /// <summary>
+    ///     Reads one content feature's count and detail from a scratch folder's manifest.
+    /// </summary>
+    /// <param name="scratch">The scratch folder the extraction wrote.</param>
+    /// <param name="label">The feature label to find.</param>
+    /// <returns>The feature's count and detail (null when it has none).</returns>
+    /// <remarks>Reads the written <c>manifest.json</c>, the machine-readable inventory a host consumes.</remarks>
+    private static async Task<(int Count, string? Detail)> ReadFeatureAsync(string scratch, string label)
+    {
+        await using var stream = File.OpenRead(Path.Join(scratch, "manifest.json"));
+        using var manifest = await JsonDocument.ParseAsync(stream, cancellationToken: Ct);
+        var feature = Assert.Single(
+            manifest.RootElement.GetProperty("contentFeatures").EnumerateArray(),
+            entry => entry.GetProperty("label").GetString() == label);
+        return (
+            feature.GetProperty("count").GetInt32(),
+            feature.TryGetProperty("detail", out var detail) ? detail.GetString() : null);
     }
 }

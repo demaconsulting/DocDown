@@ -18,6 +18,9 @@ In `DemaConsulting.DocDown.Pdf.Rendering`:
 - `PdfDocument.Render(int pageIndex, float dpi)` — rasterizes one page directly at a requested DPI,
   returning a `DemaConsulting.CanvasNet.Canvas.Surface`; the page size is the rotation-adjusted crop
   box clipped to the media box, converted to pixels as `pixels = points * dpi / 72`
+- `PdfDocument.GetPageInfo(int pageIndex)` — the page's displayed (rotation-adjusted, crop-box clipped)
+  width and height in points, read before rendering so the DPI can be lowered for a page whose image would
+  exceed the surface limit, and so a page with zero width or height is refused rather than rendered
 
 The page count comes from `PdfKit.Core` rather than from `PdfDocument.PageCount`, because `CanvasNet.Pdf` refuses a
 document with no usable page (its stable `pdf-no-pages` code), whereas a valid zero-page document is an ordinary input

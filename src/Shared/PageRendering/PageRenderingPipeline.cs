@@ -50,9 +50,17 @@ internal sealed class PageRenderingPipeline
     /// <remarks>An ellipsis says something was there without repeating any of it.</remarks>
     private const string Redacted = "…";
 
-    /// <summary>The per-page rasterization function (source bytes, zero-based index, DPI) to PNG bytes.</summary>
+    /// <summary>The largest width or height, in pixels, a rendered page image can have.</summary>
+    /// <remarks>
+    ///     CanvasNet's <c>Surface.MaxDimension</c>, which every renderer passes to <see cref="FitDpi"/>; restated
+    ///     here only because the pipeline names the limit in the reduced-resolution inventory detail, and this
+    ///     linked file deliberately names no CanvasNet type.
+    /// </remarks>
+    private const int ImageLimitPixels = 8192;
+
+    /// <summary>The per-page rasterization function (source bytes, zero-based index, DPI) to the rendered page.</summary>
     /// <remarks>Injected so a test can substitute a function that faults on a chosen page.</remarks>
-    private readonly Func<byte[], int, int, byte[]> _render;
+    private readonly Func<byte[], int, int, RenderedPage> _render;
 
     /// <summary>The page-count function the page selection is read from.</summary>
     /// <remarks>Injected for the same reason as <see cref="_render"/>, to exercise the count-failure path.</remarks>
@@ -73,8 +81,8 @@ internal sealed class PageRenderingPipeline
     ///     Initializes a new instance of the <see cref="PageRenderingPipeline"/> class.
     /// </summary>
     /// <param name="render">
-    ///     The function that renders one page (source bytes, zero-based page index, DPI) to PNG
-    ///     bytes. Must not be null.
+    ///     The function that renders one page (source bytes, zero-based page index, requested DPI) to
+    ///     its PNG bytes and the DPI it was actually rendered at. Must not be null.
     /// </param>
     /// <param name="pageCount">The function that reports how many pages the source has. Must not be null.</param>
     /// <param name="unitName">The lower-case name of one rendered unit, such as <c>"page"</c> or <c>"slide"</c>.</param>
@@ -88,7 +96,7 @@ internal sealed class PageRenderingPipeline
     /// </exception>
     /// <remarks>Captures the rasterization seam; performs no I/O.</remarks>
     public PageRenderingPipeline(
-        Func<byte[], int, int, byte[]> render,
+        Func<byte[], int, int, RenderedPage> render,
         Func<byte[], int> pageCount,
         string unitName,
         Func<Exception, string?> describeFailure)
@@ -182,13 +190,13 @@ internal sealed class PageRenderingPipeline
     ///     the caller, so one broken backend cannot abort the whole validation run.
     /// </remarks>
     public static SelfTestResult RunRenderRoundTrip(
-        Assembly assembly, string probeResourceName, Func<byte[], int, int, byte[]> render, string unitName)
+        Assembly assembly, string probeResourceName, Func<byte[], int, int, RenderedPage> render, string unitName)
     {
         var started = DateTimeOffset.UtcNow;
         try
         {
             var bytes = SelfTestProbe.Load(assembly, probeResourceName);
-            var png = render(bytes, 0, 96);
+            var png = render(bytes, 0, 96).Png;
             return IsValidPng(png)
                 ? SelfTestResult.Passed(DateTimeOffset.UtcNow - started)
                 : SelfTestResult.Failed(
@@ -235,10 +243,12 @@ internal sealed class PageRenderingPipeline
     ///     than aborting the whole extraction. Cancellation propagates; every other fault is caught
     ///     per page and grouped by its reason, and after the loop one note per reason names the pages
     ///     that failed for it, so a deck where one unsupported feature fails every slide yields one
-    ///     note rather than one per slide. When no page was selected to render,
+    ///     note rather than one per slide. A page the renderer had to render below the requested DPI
+    ///     to fit the image size limit is a deliberate reduction, not a failure, so it is counted in
+    ///     the inventory rather than noted. When no page was selected to render,
     ///     the outcome is recorded here rather than inferred by Core, because Core cannot tell this
     ///     note apart from an unrelated one the delegated base backend may have already recorded.
-    ///     Side effect: writes pages and notes on the sink.
+    ///     Side effect: writes pages, notes, and an inventory count on the sink.
     /// </remarks>
     private async ValueTask RenderPagesAsync(
         byte[] bytes, IExtractionSink sink, ExtractionOptions options, CancellationToken cancellationToken)
@@ -277,14 +287,18 @@ internal sealed class PageRenderingPipeline
 
         // The pages that failed, grouped by the reason each failed for
         var failures = new Dictionary<string, SortedSet<int>>(StringComparer.Ordinal);
+
+        // The pages rendered below the requested DPI, and the lowest DPI any of them was rendered at
+        var reduced = new SortedSet<int>();
+        var lowestDpi = options.PageRenderDpi;
         foreach (var pageNumber in pageNumbers)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            byte[] png;
+            RenderedPage rendered;
             try
             {
-                png = _render(bytes, pageNumber - 1, options.PageRenderDpi);
+                rendered = _render(bytes, pageNumber - 1, options.PageRenderDpi);
             }
             catch (OperationCanceledException)
             {
@@ -306,11 +320,72 @@ internal sealed class PageRenderingPipeline
                 continue;
             }
 
-            using var pageStream = new MemoryStream(png, writable: false);
+            if (rendered.Dpi < options.PageRenderDpi)
+            {
+                reduced.Add(pageNumber);
+                lowestDpi = Math.Min(lowestDpi, rendered.Dpi);
+            }
+
+            using var pageStream = new MemoryStream(rendered.Png, writable: false);
             await sink.AddPageAsync(pageNumber, pageStream, cancellationToken).ConfigureAwait(false);
         }
 
         ReportPageFailures(sink, failures);
+        ReportReducedResolution(sink, reduced, options.PageRenderDpi, lowestDpi);
+    }
+
+    /// <summary>
+    ///     Chooses the DPI to render a page at so its image fits within the pixel limit.
+    /// </summary>
+    /// <param name="widthInches">The page's displayed width, in inches.</param>
+    /// <param name="heightInches">The page's displayed height, in inches.</param>
+    /// <param name="requestedDpi">The DPI the caller asked for; must be at least 1.</param>
+    /// <param name="maxPixels">The largest width or height, in pixels, the renderer can produce; must be at least 1.</param>
+    /// <returns>
+    ///     <paramref name="requestedDpi"/> when the page fits at it; otherwise the largest whole DPI at which
+    ///     the page's longer side stays within <paramref name="maxPixels"/>.
+    /// </returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    ///     Thrown when <paramref name="requestedDpi"/> or <paramref name="maxPixels"/> is less than 1.
+    /// </exception>
+    /// <exception cref="UnrenderablePageException">
+    ///     Thrown when either size is zero, negative, or not finite (the page has no area to draw), or when
+    ///     the page is so large that even 1 DPI would exceed <paramref name="maxPixels"/>.
+    /// </exception>
+    /// <remarks>
+    ///     <para>
+    ///         The renderers cannot create an image wider or taller than their surface limit, so a large
+    ///         page (a poster, a wide drawing) or an ordinary page at a high requested DPI would otherwise
+    ///         fail outright. Lowering the DPI for that page alone keeps a readable image instead of none,
+    ///         and the caller records the reduction in the inventory.
+    ///     </para>
+    ///     <para>
+    ///         The renderers size the image as <c>round(inches × dpi)</c>. Because
+    ///         <c>inches × floor(maxPixels / inches) ≤ maxPixels</c>, the rounded size never exceeds the
+    ///         limit, so the result is safe without a second check. Pure and thread-safe; called by each
+    ///         renderer inside its single document open, so no page is parsed twice.
+    ///     </para>
+    /// </remarks>
+    internal static int FitDpi(double widthInches, double heightInches, int requestedDpi, int maxPixels)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(requestedDpi, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxPixels, 1);
+
+        // A page with no area cannot be drawn at any resolution
+        if (!double.IsFinite(widthInches) || !double.IsFinite(heightInches) || widthInches <= 0 || heightInches <= 0)
+        {
+            throw new UnrenderablePageException("has zero width or height");
+        }
+
+        // The largest whole DPI at which the longer side still fits
+        var fit = Math.Floor(maxPixels / Math.Max(widthInches, heightInches));
+        if (fit < 1)
+        {
+            throw new UnrenderablePageException(string.Format(
+                CultureInfo.InvariantCulture, "is too large to render within the {0:N0}-pixel limit", maxPixels));
+        }
+
+        return fit < requestedDpi ? (int)fit : requestedDpi;
     }
 
     /// <summary>
@@ -402,13 +477,20 @@ internal sealed class PageRenderingPipeline
     /// <param name="exception">The fault the renderer threw.</param>
     /// <returns>A short, single-line reason that quotes no document text.</returns>
     /// <remarks>
-    ///     The renderer's own stable description wins, because a feature or code token identifies the
+    ///     A page DocDown itself found unrenderable (no area, or too large for any DPI) states that
+    ///     fixed reason. Otherwise the renderer's own stable description wins, because a feature or code token identifies the
     ///     cause exactly and never carries document text. Otherwise the exception's type name and a
     ///     sanitized form of its message are used, since the type alone ("InvalidDataException") rarely
     ///     says enough. Pure apart from invoking the injected describer.
     /// </remarks>
     private string DescribeReason(Exception exception)
     {
+        // A page DocDown itself found unrenderable carries a fixed reason phrased in this backend's unit
+        if (exception is UnrenderablePageException unrenderable)
+        {
+            return $"the {_unitName} {unrenderable.Predicate}";
+        }
+
         var described = _describeFailure(exception);
         if (!string.IsNullOrWhiteSpace(described))
         {
@@ -522,14 +604,52 @@ internal sealed class PageRenderingPipeline
     {
         foreach (var (reason, pages) in failures.OrderBy(failure => failure.Value.Min))
         {
-            sink.ReportNote(new ExtractionNote($"{DescribeUnits(pages)} could not be rasterized ({reason})."));
+            sink.ReportNote(new ExtractionNote($"{DescribeUnits(pages, sentenceStart: true)} could not be rasterized ({reason})."));
         }
     }
 
     /// <summary>
-    ///     States a set of page numbers as a bounded, plain-language list that starts a sentence.
+    ///     Reports the pages rendered below the requested DPI as one inventory count.
+    /// </summary>
+    /// <param name="sink">The sink to report through.</param>
+    /// <param name="reduced">The page numbers rendered at reduced resolution; may be empty.</param>
+    /// <param name="requestedDpi">The DPI the caller requested.</param>
+    /// <param name="lowestDpi">The lowest DPI any of those pages was rendered at.</param>
+    /// <remarks>
+    ///     A reduced resolution is a deliberate choice DocDown made so the page could be rendered at
+    ///     all, not something it failed to do, so it is an inventory count with a detail naming the
+    ///     pages and the DPI range rather than a note. Nothing is reported when no page was reduced.
+    ///     Side effect: records on the sink.
+    /// </remarks>
+    private void ReportReducedResolution(IExtractionSink sink, SortedSet<int> reduced, int requestedDpi, int lowestDpi)
+    {
+        if (reduced.Count == 0)
+        {
+            return;
+        }
+
+        var detail = string.Format(
+            CultureInfo.InvariantCulture,
+            "{0}; lowered from {1} dpi to fit the {2:N0}-pixel image limit, down to {3} dpi",
+            DescribeUnits(reduced, sentenceStart: false),
+            requestedDpi,
+            ImageLimitPixels,
+            lowestDpi);
+        sink.ReportContentFeature(new ContentFeature(
+            $"{_unitName}s rendered at reduced resolution", reduced.Count, $"{_unitName} rendered at reduced resolution")
+        {
+            Detail = detail
+        });
+    }
+
+    /// <summary>
+    ///     States a set of page numbers as a bounded, plain-language list.
     /// </summary>
     /// <param name="numbers">The 1-based page numbers in ascending order; must not be empty.</param>
+    /// <param name="sentenceStart">
+    ///     <see langword="true"/> to capitalize the unit name, for a phrase that starts a note; <see langword="false"/>
+    ///     for a phrase inside an inventory detail.
+    /// </param>
     /// <returns>
     ///     A phrase such as <c>Slide 3</c>, <c>Pages 1 and 2</c>, <c>Pages 1, 2, and 4</c>, or, past
     ///     twenty pages, <c>Pages 1, 2, …, 20, and 7 more pages</c>.
@@ -539,9 +659,9 @@ internal sealed class PageRenderingPipeline
     ///     about pages reads the same way; that rule is internal to another assembly, so it is
     ///     restated here with this backend's unit name. Pure.
     /// </remarks>
-    private string DescribeUnits(SortedSet<int> numbers)
+    private string DescribeUnits(SortedSet<int> numbers, bool sentenceStart)
     {
-        var unit = Capitalize(_unitName);
+        var unit = sentenceStart ? Capitalize(_unitName) : _unitName;
         var named = numbers.Take(MaxNamedUnits).Select(number => number.ToString(CultureInfo.InvariantCulture)).ToList();
         var remaining = numbers.Count - named.Count;
         if (remaining > 0)
@@ -581,6 +701,57 @@ internal sealed class PageRenderingPipeline
     private static bool IsValidPng(byte[] bytes) =>
         bytes.Length > 8 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47
         && bytes[4] == 0x0D && bytes[5] == 0x0A && bytes[6] == 0x1A && bytes[7] == 0x0A;
+}
+
+/// <summary>
+///     One rendered page: its PNG bytes and the DPI it was actually rendered at.
+/// </summary>
+/// <param name="Png">The PNG-encoded page image.</param>
+/// <param name="Dpi">
+///     The DPI the page was rendered at: the requested DPI, or a lower one when the page would
+///     otherwise exceed the renderer's image size limit.
+/// </param>
+/// <remarks>
+///     A renderer returns the DPI with the image because only it knows the page's size and so whether
+///     it had to lower the DPI; the pipeline compares the two to count reduced-resolution pages.
+///     Immutable; the byte array is owned by the caller once returned.
+/// </remarks>
+internal readonly record struct RenderedPage(byte[] Png, int Dpi);
+
+/// <summary>
+///     Signals that DocDown itself found a page unrenderable before asking the rasterizer, with a
+///     fixed reason that quotes nothing from the document.
+/// </summary>
+/// <remarks>
+///     Thrown by <see cref="PageRenderingPipeline.FitDpi"/> for a page with no area or a page too large
+///     for any DPI. The pipeline recognizes this type and phrases the note's reason from
+///     <see cref="Predicate"/> with its own unit name ("the page has zero width or height"), so the
+///     reason reads naturally for pages and slides alike. Never escapes the pipeline's per-page fault
+///     isolation.
+/// </remarks>
+#pragma warning disable S3871 // Internal by design: it never escapes the pipeline's per-page fault isolation, and public would add API to three packages
+internal sealed class UnrenderablePageException : Exception
+#pragma warning restore S3871
+{
+    /// <summary>
+    ///     Initializes a new instance of the <see cref="UnrenderablePageException"/> class.
+    /// </summary>
+    /// <param name="predicate">
+    ///     The reason as a predicate that follows "the page" or "the slide", such as
+    ///     <c>has zero width or height</c>. Must not be null or blank.
+    /// </param>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="predicate"/> is null or blank.</exception>
+    /// <remarks>The exception message reads "The page {predicate}." for diagnostics.</remarks>
+    public UnrenderablePageException(string predicate)
+        : base($"The page {predicate}.")
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(predicate);
+        Predicate = predicate;
+    }
+
+    /// <summary>Gets the reason as a predicate that follows the unit name, such as <c>has zero width or height</c>.</summary>
+    /// <remarks>Fixed DocDown wording, safe to place in a note without sanitizing.</remarks>
+    public string Predicate { get; }
 }
 
 /// <summary>

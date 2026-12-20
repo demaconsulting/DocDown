@@ -68,3 +68,18 @@ sections:
             tests:
               - PageRenderer_DescribeFailure_UnsupportedFeature_UsesFeatureToken
               - PageRenderer_DescribeFailure_ExceptionWithoutToken_ReturnsNull
+
+          - id: DocDownVisioRendering-PageRenderer-FitsSurfaceLimit
+            title: >-
+              PageRenderer shall render a page whose image at the requested DPI would exceed the
+              rasterizer's surface limit at the largest whole DPI that fits, and report the DPI it
+              rendered at.
+            justification: |
+              Only this unit opens the drawing and knows the page's declared size, so it is where the
+              DPI is fitted to the surface limit, within the same document open. Reporting the DPI used
+              lets the caller count reduced-resolution pages.
+            children:
+              - DocDown-OTS-CanvasNet-SurfaceLimit
+              - DocDown-OTS-CanvasNetVsdx-PageSize
+            tests:
+              - PageRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit

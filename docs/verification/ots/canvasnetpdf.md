@@ -126,3 +126,13 @@ Evidence for `DocDown-OTS-CanvasNetPdf-UndecodableReasons`.
 
 Checks the packed tool package, which carries CanvasNet.Pdf and its dependencies, has nothing under `runtimes/`.
 Evidence for `DocDown-OTS-CanvasNetPdf`.
+
+#### A page's displayed size is reported and rendered at exactly the size a DPI implies
+
+**Tests**: `PageRenderer_Render_PageWiderThanSurfaceLimit_RendersAtReducedDpi`,
+`PageRenderer_Render_ZeroWidthPage_ThrowsUnrenderablePage`
+
+The first proves `PdfDocument.GetPageInfo` reports a 14,400-by-600-point page so that the fitted DPI is 40, and
+that `Render` at 40 DPI produces exactly 8,000 by 333 pixels, the size `points × dpi / 72` implies. The second
+proves a page with a zero-width media box is reported with zero width, so DocDown refuses it before rendering.
+Evidence for `DocDown-OTS-CanvasNetPdf-PageSize`.

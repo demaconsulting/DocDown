@@ -62,6 +62,11 @@ page0002.png, and so on, numbered by the page of the document:
 for small print (example: [[#high-dpi]]); larger images cost more to read.
 A value outside that range is an error (example: [[#dpi-out-of-range]]).
 
+No image can be wider or taller than 8,192 pixels. A page that would be
+(a poster, or a letter page at 1200 DPI) is rendered at the largest DPI
+that fits, and summary.txt counts it under pages rendered at reduced
+resolution, with the pages and the DPI used.
+
 ## Page range
 
 --page-range A-B, with 1 <= A <= B, renders only those pages. For a PDF it
