@@ -67,6 +67,54 @@ public class PowerPointOpenXmlReaderTests
     }
 
     /// <summary>
+    ///     Proves a slide whose relationship id the presentation does not declare is skipped and the
+    ///     other slides are read (a fuzz finding: the dangling id made the whole presentation unreadable).
+    /// </summary>
+    [Fact]
+    public void PowerPointOpenXmlReader_Read_UndeclaredSlideRelationship_SkipsSlide()
+    {
+        // Arrange: the two-slide deck, edited so the first slide names an undeclared relationship id
+        var bytes = Edit(PptxFixtures.DeckWithNotes(), document =>
+        {
+            var first = document.PresentationPart!.Presentation!.SlideIdList!.Elements<DocumentFormat.OpenXml.Presentation.SlideId>().First();
+            first.RelationshipId = "rIdUndeclared";
+        });
+        using var stream = new MemoryStream(bytes);
+
+        // Act: read the edited deck
+        var model = PowerPointOpenXmlReader.Read(stream);
+
+        // Assert: only the second slide is read, as the first slide of the result
+        var slide = Assert.Single(model.Slides);
+        Assert.Equal("Details", slide.Title);
+    }
+
+    /// <summary>
+    ///     Proves a picture whose embed id the slide does not declare is skipped instead of failing the
+    ///     presentation (a fuzz finding: the dangling <c>r:embed</c> made the whole presentation unreadable).
+    /// </summary>
+    [Fact]
+    public void PowerPointOpenXmlReader_Read_UndeclaredImageRelationship_SkipsImage()
+    {
+        // Arrange: the deck with an image, edited so the picture names an undeclared relationship id
+        var bytes = Edit(PptxFixtures.DeckWithImage(), document =>
+        {
+            foreach (var blip in document.PresentationPart!.SlideParts.SelectMany(slide => slide.Slide!.Descendants<DocumentFormat.OpenXml.Drawing.Blip>()))
+            {
+                blip.Embed = "rIdUndeclared";
+            }
+        });
+        using var stream = new MemoryStream(bytes);
+
+        // Act: read the edited deck
+        var model = PowerPointOpenXmlReader.Read(stream);
+
+        // Assert: the slide is read; the image part, now named by no picture, no longer takes the picture's description
+        Assert.Single(model.Slides);
+        Assert.All(model.Images, image => Assert.NotEqual("Company logo", image.Description));
+    }
+
+    /// <summary>
     ///     Proves the reader extracts a slide's body text lines, separate from its title.
     /// </summary>
     [Fact]
@@ -273,5 +321,23 @@ public class PowerPointOpenXmlReaderTests
     public void PowerPointOpenXmlReader_Read_NullStream_Throws()
     {
         Assert.Throws<ArgumentNullException>(() => PowerPointOpenXmlReader.Read(null!));
+    }
+
+    /// <summary>
+    ///     Applies an edit to a copy of a deck and returns the saved bytes.
+    /// </summary>
+    /// <param name="bytes">The deck bytes.</param>
+    /// <param name="edit">The edit to apply to the opened, editable deck.</param>
+    /// <returns>The bytes of the edited deck.</returns>
+    private static byte[] Edit(byte[] bytes, Action<DocumentFormat.OpenXml.Packaging.PresentationDocument> edit)
+    {
+        using var stream = new MemoryStream();
+        stream.Write(bytes);
+        using (var document = DocumentFormat.OpenXml.Packaging.PresentationDocument.Open(stream, true))
+        {
+            edit(document);
+        }
+
+        return stream.ToArray();
     }
 }
