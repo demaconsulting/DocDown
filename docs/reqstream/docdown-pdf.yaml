@@ -560,6 +560,7 @@ sections:
           - DocDownPdf_Extract_OverlappedGlyphs_IsQuotedInNoArtifactAndCounted
           - DocDownPdf_Extract_KernedAndTightlyTrackedText_IsKept
           - DocDownPdf_Extract_RepeatedLetterOverlappedGlyphs_IsQuotedInNoArtifactAndCounted
+          - DocDownPdf_Extract_RepeatedLettersWithinRedrawDistance_WritesAtMostOneLetterPerRun
           - DocDownPdf_Extract_FauxBoldRedrawAndDoubleLetters_IsKeptOnce
 
       - id: DocDownPdf-DecorationsOmittedAndCounted

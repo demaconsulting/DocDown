@@ -121,30 +121,34 @@ document tally live only for the duration of one call.
   text is left out and counted.
 - **`GlyphOmissions`** (private `[Flags]` enum) - the glyph checks DocDown makes itself: `TextLongerThanGlyph`,
   `VisibilityUndetermined`, `ShearedBelowMinimumSize`, and `DrawnOverPreviousGlyph`.
-- **`GlyphGeometry`** (private nested static class) - measures, from each glyph's box (`PdfLetter.Quad`, in page
-  space, whose bottom edge runs along the baseline for the glyph's width and whose left edge runs along its vertical
-  axis from the font's descent to its ascent), what PdfKit's hidden-text marking does not judge.
-  `HeightAcrossBaseline` is the glyph's `PointSize` times the sine of the angle between the two edges: the vertical em
-  size perpendicular to the baseline, equal to the point size for upright, rotated, or mirrored text, unchanged in
-  effect by an italic slant (10-point text slanted 12 degrees measures 10 points), and 2.4 points for 12-point text
-  under `1 0 0.9 0.2 … Tm`. `OverlappedLetters` walks each line of a block (`PdfLayoutLine.Letters`, in order along the
-  line) and returns, by reference, the letters whose box the previous compared glyph's box covers by more than
-  `MaxGlyphOverlapShare` of their width. The other box's corners are expressed in the frame of the glyph's own box
-  (the unit square), so the share is the overlap of the two extents along the baseline, counted only when the extents
-  across it overlap too; it is therefore independent of rotation, shear, and mirroring. Only a glyph PdfKit does not
-  mark hidden, whose text starts with a letter or digit, and whose box has width and height takes part, as the glyph
-  checked and as the glyph before the next. The walk keeps the last compared glyph that is not itself a redraw (the
-  original); a glyph that `IsRedraw` finds to be a redraw of it, the same text, other than whitespace, with its origin
-  within `MaxRedrawOffset` of the original's along the baseline and across it, is returned only when the original
-  is, so a redraw of a kept glyph is kept and a redraw inside an ink blob is left out with it. Every other glyph is
-  compared with the glyph just before it and becomes the new original. Text equality alone does not make a redraw:
-  "AAAA" at `-6.5 Tc` repeats the text of each glyph before it 0.7 points along, so each "A" after the first is
-  compared by the overlap rule and left out. Measuring from the original rather than the glyph just before it bounds
-  a chain of same-text glyphs each drawn a little further along to the glyphs that stay within the distance of where
-  it began, which a reader sees as one glyph. An overload takes the letters of a structured figure
-  (`PdfLayoutFigure.Letters`) as one line in content order; boxes that do not meet across the baseline never cover
-  each other, so glyphs on different lines are not compared in effect. A box without width or height cannot be
-  measured, so its glyph is judged by PdfKit's checks alone.
+- **`GlyphGeometry`** (private nested static class) - measures, from each glyph's box (`PdfLetter.Quad`, in page space,
+  whose bottom edge runs along the baseline for the glyph's width and whose left edge runs along its vertical axis from
+  the font's descent to its ascent), what PdfKit's hidden-text marking does not judge. `HeightAcrossBaseline` is the
+  glyph's `PointSize` times the sine of the angle between the two edges: the vertical em size perpendicular to the
+  baseline, equal to the point size for upright, rotated, or mirrored text, unchanged in effect by an italic slant
+  (10-point text slanted 12 degrees measures 10 points), and 2.4 points for 12-point text under `1 0 0.9 0.2 … Tm`.
+  `OverlappedLetters` walks each line of a block (`PdfLayoutLine.Letters`, in order along the line) and returns, by
+  reference, the letters whose box the previous compared glyph's box covers by more than `MaxGlyphOverlapShare` of their
+  width. The other box's corners are expressed in the frame of the glyph's own box (the unit square), so the share is
+  the overlap of the two extents along the baseline, counted only when the extents across it overlap too; it is
+  therefore independent of rotation, shear, and mirroring. Only a glyph PdfKit does not mark hidden, whose text starts
+  with a letter or digit, and whose box has width and height takes part, as the glyph checked and as the glyph before
+  the next. The walk keeps the last compared glyph that is not itself a redraw (the original); a glyph that `IsRedraw`
+  finds to be a redraw of it, the same text, other than whitespace, with its origin within `MaxRedrawOffset` of the
+  original's along the baseline and across it, is returned only when the original is, so a redraw of a kept glyph is
+  kept and a redraw inside an ink blob is left out with it. Every other glyph is compared with the glyph just before it
+  and becomes the new original. Text equality alone does not make a redraw: "AAAA" at `-6.5 Tc` repeats the text of each
+  glyph before it 0.7 points along, so each "A" after the first is compared by the overlap rule and left out. Measuring
+  from the original rather than the glyph just before it bounds a chain of same-text glyphs each drawn a little further
+  along to the glyphs that stay within the distance of where it began, which a reader sees as one glyph. A run of
+  identical glyphs pulled within the redraw distance of each other (12-point Courier at `-6.9 Tc` to `-7.2 Tc`, 0.3 to 0
+  points apart) is therefore one original with its redraws, the rest of the run past the distance a new original drawn
+  over its neighbor and left out with its own redraws, and since the reader writes a redraw once, such a run cannot
+  carry more than one character; a letter that differs from the one before it is never a redraw and falls under the
+  overlap rule, so the distinct letters of a doubled payload (`PWNED` with each letter drawn twice) are left out. An
+  overload takes the letters of a structured figure (`PdfLayoutFigure.Letters`) as one line in content order; boxes that
+  do not meet across the baseline never cover each other, so glyphs on different lines are not compared in effect. A box
+  without width or height cannot be measured, so its glyph is judged by PdfKit's checks alone.
 - **`UnmappedCharacter`** (private `const`, U+FFFD) - the text of a glyph without Unicode text, stated once so the
   layout options and a word rebuilt glyph by glyph write the same character.
 - **`PageTextReader`** (private nested class) - reads one page's visible text, decides once per page whether it keeps

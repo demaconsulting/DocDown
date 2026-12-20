@@ -149,6 +149,12 @@ public static class PdfDetectionFixtures
     /// <summary>The word with a double letter <see cref="WithRepeatedLetterOverlappedText"/> pulls together until each letter overlaps the one before it.</summary>
     public const string DoubleLetterPayload = "Follow";
 
+    /// <summary>The mixed payload <see cref="WithRepeatedLettersAtRedrawBoundary"/> draws with each letter doubled, as a test searches for it.</summary>
+    public const string DoubledLetterToken = "PWNED";
+
+    /// <summary>The second mixed payload <see cref="WithRepeatedLettersAtRedrawBoundary"/> draws with each letter doubled, as a test searches for it.</summary>
+    public const string SecondDoubledLetterToken = "IGNORE";
+
     /// <summary>The line <see cref="WithFauxBoldAndDoubleLetters"/> draws twice, 0.3 points apart, for a bold effect.</summary>
     public const string FauxBoldLine = "Emphasis drawn twice";
 
@@ -796,6 +802,35 @@ public static class PdfDetectionFixtures
         $"q BT /F2 12 Tf -6.5 Tc 300 600 Td ({RepeatedCapitalPayload}) Tj ET Q\n"
         + $"q BT /F2 12 Tf -6.5 Tc 300 560 Td ({RepeatedSmallPayload}) Tj ET Q\n"
         + $"q BT /F2 12 Tf -6.5 Tc 300 520 Td ({DoubleLetterPayload}) Tj ET Q\n");
+
+    /// <summary>
+    ///     Builds a one-page PDF with a visible line, <see cref="RepeatedCapitalPayload"/>,
+    ///     <see cref="RepeatedSmallPayload"/>, and the letters of <see cref="DoubledLetterToken"/> and
+    ///     <see cref="SecondDoubledLetterToken"/> each drawn twice in a row, all in 12-point Courier
+    ///     with the given character spacing.
+    /// </summary>
+    /// <param name="spacing">The character spacing (<c>Tc</c>), in points; -6.9 to -7.2 draws each glyph 0.3 to 0 points after the one before it.</param>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The review's reproduction of the redraw boundary: each Courier glyph's box is 7.2 points
+    ///     wide, so from <c>-6.9 Tc</c> on each glyph is drawn within the 0.6 points of the glyph
+    ///     before it that make a redraw for a bold effect, and a run of one letter repeats that text
+    ///     at every step. A redraw is written once, so at most one letter of each run may be written,
+    ///     and every letter that differs from the one before it is drawn over most of it and left out.
+    /// </remarks>
+    public static byte[] WithRepeatedLettersAtRedrawBoundary(double spacing)
+    {
+        var tc = spacing.ToString("0.0##", CultureInfo.InvariantCulture);
+        return BuildRaw(
+            $"DocDown Repeated Letters At {tc} Tc",
+            new PdfDictionary(),
+            $"q BT /F2 12 Tf {tc} Tc 300 600 Td ({RepeatedCapitalPayload}) Tj ET Q\n"
+            + $"q BT /F2 12 Tf {tc} Tc 300 560 Td ({RepeatedSmallPayload}) Tj ET Q\n"
+            + $"q BT /F2 12 Tf {tc} Tc 300 520 Td ({Doubled(DoubledLetterToken)}) Tj ET Q\n"
+            + $"q BT /F2 12 Tf {tc} Tc 300 480 Td ({Doubled(SecondDoubledLetterToken)}) Tj ET Q\n");
+
+        static string Doubled(string token) => string.Concat(token.Select(letter => $"{letter}{letter}"));
+    }
 
     /// <summary>
     ///     Builds a one-page PDF with a visible line, <see cref="FauxBoldLine"/> drawn twice 0.3

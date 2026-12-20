@@ -482,6 +482,18 @@ letters are kept, and only the `x` and its redraw are counted (`glyphs drawn on 
 for `DocDownPdf-PdfTextExtractor-OmitsOverlappedGlyphs`, `DocDown-OTS-PdfKitCore-GlyphMetrics`, and (the first)
 `DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason`.
 
+#### Repeated letters within the redraw distance write at most one letter per run
+
+**Test**: `PdfTextExtractor_Extract_RepeatedLettersWithinRedrawDistance_WritesAtMostOneLetterPerRun`
+
+The regression test for the redraw boundary, run at `-6.9 Tc`, `-7.0 Tc`, and `-7.2 Tc`, where each 12-point Courier
+glyph is drawn 0.3, 0.2, and 0 points after the one before it, within the 0.6 points of `MaxRedrawOffset`. It draws
+`AAAAAAAA`, `aaaaaaaa`, and `PWNED` and `IGNORE` with each letter drawn twice in a row, first confirms PdfKit's own
+checks write `PWNED`, then proves
+every payload line is written as one letter at most, neither `PWNED` nor `IGNORE` appears (compared ignoring case), the
+visible line is written, the letters left out are counted only as `glyphs drawn on top of each other`, and no note is
+recorded. Evidence for `DocDownPdf-PdfTextExtractor-OmitsOverlappedGlyphs`.
+
 #### Text hidden in ways PdfKit once missed is left out and counted by reason
 
 **Tests**: `PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason`,

@@ -370,7 +370,9 @@ sections:
               of the glyph it repeats; the same text alone does not make a redraw, because a repeated
               letter under large negative spacing (12-point Courier at -6.5 Tc, drawn 0.7 points along)
               also repeats the text of the glyph before it and would otherwise leak a payload of repeated
-              letters. Counting the glyphs left out keeps the omission observable without quoting it.
+              letters; pulled closer still (0.3 points or less), a run of one letter is a glyph with its
+              redraws and is written once, so it carries no more than one character. Counting the glyphs
+              left out keeps the omission observable without quoting it.
             children:
               - DocDown-OTS-PdfKitCore-GlyphMetrics
               - DocDown-OTS-PdfKitLayout-HiddenText
@@ -378,6 +380,7 @@ sections:
               - PdfTextExtractor_Extract_OverlappedGlyphs_OmitsThemAndCountsThem
               - PdfTextExtractor_Extract_KernedAndTightlyTrackedText_KeepsIt
               - PdfTextExtractor_Extract_RepeatedLetterOverlappedGlyphs_OmitsThemAndCountsThem
+              - PdfTextExtractor_Extract_RepeatedLettersWithinRedrawDistance_WritesAtMostOneLetterPerRun
               - PdfTextExtractor_Extract_FauxBoldRedrawAndDoubleLetters_KeepsThemOnce
 
           - id: DocDownPdf-PdfTextExtractor-CountsPagesWithoutTextLayer

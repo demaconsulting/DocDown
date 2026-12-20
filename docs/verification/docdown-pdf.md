@@ -508,6 +508,18 @@ images requested, proves the visible line is in `content.md`, neither `aaaa` nor
 appear in any file, file name, or note (compared ignoring case), and `summary.txt` counts the characters left out as
 `glyphs drawn on top of each other`. Evidence for `DocDownPdf-OverlappedGlyphsOmittedAndCounted`.
 
+### Repeated letters within the redraw distance write at most one letter per run
+
+**Test**: `DocDownPdf_Extract_RepeatedLettersWithinRedrawDistance_WritesAtMostOneLetterPerRun`
+
+Runs at `-6.9 Tc`, `-7.0 Tc`, and `-7.2 Tc`, where each 12-point Courier glyph is drawn 0.3, 0.2, and 0 points after
+the one before it, close enough to be a redraw for a bold effect. Draws a visible line and the lines `AAAAAAAA`,
+`aaaaaaaa`, and `PWNED` and `IGNORE` with each letter drawn twice in a row. With page images requested, proves the
+visible line is in `content.md`,
+every payload line there is one letter at most, neither `PWNED` nor `IGNORE` appears in any file, file name, or note
+(compared ignoring case), and `summary.txt` counts the characters left out as `glyphs drawn on top of each other`.
+Evidence for `DocDownPdf-OverlappedGlyphsOmittedAndCounted`.
+
 ### A redraw for a bold effect is written once
 
 **Test**: `DocDownPdf_Extract_FauxBoldRedrawAndDoubleLetters_IsKeptOnce`

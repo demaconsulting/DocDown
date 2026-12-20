@@ -187,7 +187,8 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   earlier glyph with its origin within 5 percent of the point size of that glyph's, along the baseline and across it
   (`MaxRedrawOffset`), is a redraw for a bold effect, which is written once and left out only with that glyph. The text
   alone does not make a redraw: a letter repeated under `-6.5 Tc` (`AAAA`) is drawn too far along and is left out by the
-  overlap rule.
+  overlap rule, and a run repeated closer than the redraw distance (`-6.9 Tc` to `-7.2 Tc`) is a glyph with its
+  redraws, written once, so it carries no more than one character.
 - **Readable contrast only.** Text whose WCAG contrast ratio with its background is below 1.12
   (`MinimumLegibleContrast`) is left out and counted as too faint against the background. On white that is gray
   lighter than about 0.949, which a reader sees at most as a faint tint; 0.94 gray, light watermarks, and 0.60 to 0.70

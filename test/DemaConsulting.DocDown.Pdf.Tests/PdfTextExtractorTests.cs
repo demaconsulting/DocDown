@@ -1552,6 +1552,58 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
+    ///     Proves runs of one letter and words with each letter doubled, pulled together by negative
+    ///     character spacing until each glyph is drawn within the redraw distance of the one before
+    ///     it, write at most one letter of each run and none of the words' other letters.
+    /// </summary>
+    /// <param name="spacing">The character spacing (<c>Tc</c>) of the 12-point Courier payload, in points.</param>
+    /// <remarks>
+    ///     The review's reproduction of the redraw boundary: at <c>-6.9 Tc</c>, <c>-7.0 Tc</c>, and
+    ///     <c>-7.2 Tc</c> each Courier glyph is drawn 0.3, 0.2, and 0 points after the one before it,
+    ///     within the 0.6 points that make a redraw for a bold effect. A redraw is written once, so a
+    ///     run of identical glyphs within that distance carries one letter at most, and each letter
+    ///     that differs from the one before it is drawn over most of it and left out. The arrange
+    ///     step first confirms PdfKit writes the doubled words, so the omission rests on DocDown.
+    /// </remarks>
+    [Theory]
+    [InlineData(-6.9)]
+    [InlineData(-7.0)]
+    [InlineData(-7.2)]
+    public void PdfTextExtractor_Extract_RepeatedLettersWithinRedrawDistance_WritesAtMostOneLetterPerRun(double spacing)
+    {
+        // Arrange: four Courier lines of repeated and doubled letters, confirmed to be written by PdfKit's own checks
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithRepeatedLettersAtRedrawBoundary(spacing));
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        Assert.Contains(
+            PdfDetectionFixtures.DoubledLetterToken,
+            layout.Pages[0].GetText(new PdfBlockTextOptions { ExcludeHiddenText = true }),
+            StringComparison.Ordinal);
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: every payload line is cut to one letter at most, no doubled word appears, and the visible line is kept
+        var payloadLines = result.Markdown
+            .Split('\n')
+            .Select(line => line.Trim())
+            .Where(line => line.Length > 0 && line != PdfDetectionFixtures.VisibleLine && !line.StartsWith("<!--", StringComparison.Ordinal))
+            .ToList();
+        Assert.All(payloadLines, line => Assert.True(line.Length <= 1, $"a run of repeated letters was written as \"{line}\""));
+        Assert.DoesNotContain(PdfDetectionFixtures.DoubledLetterToken, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(PdfDetectionFixtures.SecondDoubledLetterToken, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+
+        // Assert: the letters left out are counted as glyphs drawn on top of each other, and no note is recorded
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.NotNull(hidden);
+        Assert.True(hidden.Count > 0, "the doubled letters were not counted");
+        Assert.Matches(@"^glyphs drawn on top of each other: \d+; page 1$", hidden.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
     ///     Proves text drawn twice a fraction of a point apart for a bold effect is written once, also
     ///     in a word rebuilt from its kept glyphs, and double letters at normal tracking are kept.
     /// </summary>

@@ -1513,6 +1513,50 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves runs of one letter and words with each letter doubled, pulled together by negative
+    ///     character spacing until each glyph is drawn within the redraw distance of the one before
+    ///     it, write at most one letter of each run to content.md, quote the words in no artifact,
+    ///     and are counted as glyphs drawn on top of each other.
+    /// </summary>
+    /// <param name="spacing">The character spacing (<c>Tc</c>) of the 12-point Courier payload, in points.</param>
+    [Theory]
+    [InlineData(-6.9)]
+    [InlineData(-7.0)]
+    [InlineData(-7.2)]
+    public async Task DocDownPdf_Extract_RepeatedLettersWithinRedrawDistance_WritesAtMostOneLetterPerRun(double spacing)
+    {
+        // Arrange: a visible line and four Courier lines of repeated and doubled letters
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "redraw-boundary.pdf", PdfDetectionFixtures.WithRepeatedLettersAtRedrawBoundary(spacing));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the visible line is written, every payload line is cut to one letter at most, and no doubled word is quoted anywhere
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, content, StringComparison.Ordinal);
+        var payloadLines = content
+            .Split('\n')
+            .Select(line => line.Trim())
+            .Where(line => line.Length > 0
+                           && line != PdfDetectionFixtures.VisibleLine
+                           && !line.StartsWith('#')
+                           && !line.StartsWith("<!--", StringComparison.Ordinal))
+            .ToList();
+        Assert.All(payloadLines, line => Assert.True(line.Length <= 1, $"a run of repeated letters was written as \"{line}\""));
+        await AssertQuotedNowhereAsync(scratch, result, PdfDetectionFixtures.DoubledLetterToken);
+        await AssertQuotedNowhereAsync(scratch, result, PdfDetectionFixtures.SecondDoubledLetterToken);
+
+        // Assert: the letters left out are counted as glyphs drawn on top of each other
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Matches(@"[1-9]\d* hidden characters omitted \(glyphs drawn on top of each other: \d+; page 1\)", summary);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves text drawn twice a fraction of a point apart for a bold effect is written to
     ///     content.md once, and double letters at normal tracking are kept.
     /// </summary>
