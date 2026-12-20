@@ -132,3 +132,28 @@ sections:
               - OfficePackageGuard_Prepare_EssentialXmlBeyondSizeCap_ThrowsInvalidDataException
               - OfficePackageGuard_Prepare_OversizedPartWithUnsafeRoot_ThrowsInvalidDataException
               - OfficePackageGuard_Prepare_OversizedPartWithShortCommentBeforeRoot_BlanksPart
+
+          - id: DocDownOffice-OfficePackageGuard-BoundsSetAsideRewrite
+            title: >-
+              OfficePackageGuard shall, when it rewrites a package to set a part aside, refuse the
+              package with a plain explanation, before writing anything, when the Zip entries it keeps,
+              binary entries included, declare more than 1 GiB of decompressed bytes together, and while
+              streaming, when they turn out to decompress to more than 1 GiB, and shall otherwise hand
+              the reader the buffer the rewritten copy was written into, without copying it.
+            justification: |
+              Setting a part aside copies the package with every other entry decompressed and
+              compressed again, images and embedded files as well as XML, so a small package with one
+              deep part and one highly compressible binary entry could otherwise force gigabytes of
+              decompression and compression and a copy as large in memory. Summing the declared sizes
+              refuses such a package before any work; counting the bytes actually decompressed holds
+              even when a declared size lies, as a stored entry's can. 1 GiB is the package budget
+              already applied to the XML DocDown lets the SDK hold, keeps the in-memory copy well
+              within what one array can hold, and is far above the media of a real document. Handing
+              on the written buffer itself, rather than a trimmed copy, keeps one copy of the rewrite
+              alive instead of two.
+            children:
+              - DocDown-OTS-SystemIoPackaging-PartRewrite
+            tests:
+              - OfficePackageGuard_Prepare_SetAsideAroundRewriteBudget_RewritesAtBudgetRefusesAbove
+              - OfficePackageGuard_Prepare_DeepPartWithHugeCompressibleBinaryEntry_ThrowsRewriteBudgetRefusal
+              - OfficePackageGuard_Prepare_SetAsideWithUnderstatedEntrySize_IsRefused

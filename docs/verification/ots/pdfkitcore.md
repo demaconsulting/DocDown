@@ -302,7 +302,8 @@ every event on to PdfKit's image extractor. The image listing reports a 1×1 ima
 white dot (drawn directly, inside a form XObject, or beside a visible decoy) is shut out; it reports the all-zero soft
 mask of a scan-like image, so that image is not opaque. The interpreter reports the fill alpha of 0.01 in effect when
 a scan-like image is painted, a strip clip as one rectangle (so the 85 percent visible fraction PdfKit measures from
-its bounds is exact and falls short), and an even-odd clip of two subpaths as an irregular clip; each of these images
+its bounds is exact and falls short), an even-odd clip of two subpaths as an irregular clip, and a bow-tie clip as
+one subpath whose vertices, in the drawing order PdfKit reports, cross (so it is irregular too); each of these images
 is shut out, at the unit and system level. A form's paint is paired with the listed image by content order and
 drawing path, so the dot inside a form is matched like one drawn directly. The genuine scan images, a 64-by-64 RGB
 PNG, a 1-bit image, and a JPEG drawn opaque and without a clip, are reported with no mask, full opacity, and no

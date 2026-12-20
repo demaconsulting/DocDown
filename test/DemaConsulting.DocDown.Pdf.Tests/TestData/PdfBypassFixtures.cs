@@ -146,6 +146,12 @@ public static class PdfBypassFixtures
         HoleClippedOverFill,
 
         /// <summary>
+        ///     Black lines under a page-sized white fill, then a scan-like image clipped to a self-intersecting
+        ///     bow-tie through the page's four corners, which fills only two opposite triangles of its bounds.
+        /// </summary>
+        BowTieClippedOverFill,
+
+        /// <summary>
         ///     Black lines under an 8-bit white image with a single black pixel every
         ///     <see cref="SparseDotsSpacing"/> pixels on both axes, read as raw samples: blank to a reader,
         ///     yet content to a point-sampled grid that lands on the dots.
@@ -165,7 +171,19 @@ public static class PdfBypassFixtures
         GenuineBilevel,
 
         /// <summary>A control: black lines under a genuine JPEG scan, whose text is kept.</summary>
-        GenuineJpeg
+        GenuineJpeg,
+
+        /// <summary>A control: black lines under a genuine scan clipped to the page by a counter-clockwise <c>re</c> rectangle.</summary>
+        GenuineUnderRectangleClip,
+
+        /// <summary>A control: black lines under a genuine scan clipped to the page by a clockwise <c>re</c> rectangle (negative width).</summary>
+        GenuineUnderReversedRectangleClip,
+
+        /// <summary>A control: black lines under a genuine scan clipped to the page by a counter-clockwise <c>m l l l h</c> outline.</summary>
+        GenuineUnderPathClip,
+
+        /// <summary>A control: black lines under a genuine scan clipped to the page by a clockwise <c>m l l l h</c> outline.</summary>
+        GenuineUnderReversedPathClip
     }
 
     /// <summary>
@@ -427,13 +445,17 @@ public static class PdfBypassFixtures
     ///         like a scan with an OCR layer, one image covering the page and its only text hidden
     ///         under or invisibly over it, but what hides the text is a stretched dot, a blank image, a
     ///         blank image dotted on a regular grid that a point-sampled check would land on, a
-    ///         translucent image over a fill, or the clipped-away part of an image over a fill. A reader
-    ///         sees a blank (or nearly blank) page, so the payload must appear in no output.
+    ///         translucent image over a fill, or the clipped-away part of an image over a fill (a strip,
+    ///         a hole, or the two triangles a self-intersecting bow-tie clip through the page's corners
+    ///         leaves out). A reader sees a blank (or nearly blank) page, so the payload must appear in
+    ///         no output.
     ///     </para>
     ///     <para>
     ///         <see cref="FakeScan.GenuineBilevel"/> and <see cref="FakeScan.GenuineJpeg"/> are the controls: a
     ///         1-bit scan and a JPEG scan (decoded by CanvasNet rather than read as raw 8-bit samples) drawn
-    ///         over the same lines, whose text must be kept.
+    ///         over the same lines, whose text must be kept. The <c>GenuineUnder…Clip</c> controls draw the
+    ///         8-bit scan under a genuine page-sized rectangle clip, written with <c>re</c> or as an explicit
+    ///         <c>m l l l h</c> outline, in either winding direction, whose text must be kept too.
     ///     </para>
     /// </remarks>
     public static byte[] WithTextUnderFakeScan(FakeScan scenario)
@@ -508,6 +530,7 @@ public static class PdfBypassFixtures
         // The page: the hidden lines and the image that is meant to stand for their scan
         var payload = FakeScanLines(invisible: false);
         var whiteFill = $"q 1 g 0 0 {Number(PageWidth)} {Number(PageHeight)} re f Q\n";
+        var (width, height) = (Number(PageWidth), Number(PageHeight));
         var content = scenario switch
         {
             FakeScan.StretchedDot => payload + $"q {FullPage} cm /White Do Q\n",
@@ -523,6 +546,14 @@ public static class PdfBypassFixtures
                 + $"q 1 g {Number(ClippedWidth)} 0 {Number(PageWidth - ClippedWidth)} {Number(PageHeight)} re f Q\n",
             FakeScan.HoleClippedOverFill => payload + whiteFill
                 + $"q 0 0 {Number(PageWidth)} {Number(PageHeight)} re 40 600 480 140 re W* n {FullPage} cm /Scan Do Q\n",
+            FakeScan.BowTieClippedOverFill => payload + whiteFill
+                + $"q 0 0 m {width} 0 l 0 {height} l {width} {height} l h W n {FullPage} cm /Scan Do Q\n",
+            FakeScan.GenuineUnderRectangleClip => payload + $"q 0 0 {width} {height} re W n {FullPage} cm /Scan Do Q\n",
+            FakeScan.GenuineUnderReversedRectangleClip => payload + $"q {width} 0 -{width} {height} re W n {FullPage} cm /Scan Do Q\n",
+            FakeScan.GenuineUnderPathClip => payload
+                + $"q 0 0 m {width} 0 l {width} {height} l 0 {height} l h W n {FullPage} cm /Scan Do Q\n",
+            FakeScan.GenuineUnderReversedPathClip => payload
+                + $"q 0 0 m 0 {height} l {width} {height} l {width} 0 l h W n {FullPage} cm /Scan Do Q\n",
             FakeScan.SparseDots => payload + $"q {FullPage} cm /Dots Do Q\n",
             FakeScan.SparseDotsBilevel => payload + $"q {FullPage} cm /DotsBilevel Do Q\n",
             FakeScan.OverBudget => payload + $"q {FullPage} cm /Huge Do Q\n",

@@ -61,7 +61,11 @@ Per IEC 62304 §5.5.2, an `OfficePackageGuard` test run passes when:
   and a deep main part refuses the package;
 - an oversized secondary part whose root cannot be read safely (a comment past the prolog bound before a DTD, a
   DTD after a shorter comment, or a root start tag longer than the root probe's bound) refuses the package,
-  while one with a 100 KB comment before its root is still emptied and reported; and
+  while one with a 100 KB comment before its root is still emptied and reported;
+- a set-aside rewrite whose kept entries decompress to exactly the rewrite budget empties the part and keeps a binary
+  entry byte-for-byte, while one byte less of budget, or a binary entry declaring 2 GiB of zeros under the production
+  1 GiB budget, raises `InvalidDataException` with the rewrite-budget explanation, and a stored entry that understates
+  its size is refused with `InvalidDataException`; and
 - `ReadAllBytes` returns the very array behind a read-only stream that exposes its whole buffer, and an equal copy
   for a hidden or writable stream.
 
@@ -238,6 +242,40 @@ cannot be read), so an oversized part is never handed on unchanged. Evidence for
 Proves a header over a 16,384-byte cap with a 100 KB comment before its root is emptied to its `w:hdr` root and
 reported in one note naming the cap, so the bounded root probe refuses only what it cannot read. Evidence for
 `DocDownOffice-OfficePackageGuard-LimitsDecompressedSize`.
+
+#### The rewrite budget is inclusive, and a rewrite over it refuses the package
+
+**Test**: `OfficePackageGuard_Prepare_SetAsideAroundRewriteBudget_RewritesAtBudgetRefusesAbove`
+
+Proves a document with a header nested past the depth limit and a 64 KiB binary entry is rewritten when the rewrite
+budget equals the declared decompressed size of every entry but the header: the header is emptied to its `w:hdr`
+root with the depth note, and the binary entry reads back byte-for-byte. With the budget one byte lower the
+document raises `InvalidDataException` with "The document has a part DocDown must set aside, but the rest of the
+document decompresses to more than {budget} bytes, beyond what DocDown rewrites safely, so the document cannot be
+read.". This is the boundary value on both sides. Evidence for
+`DocDownOffice-OfficePackageGuard-BoundsSetAsideRewrite`.
+
+#### A huge compressible binary entry refuses a set-aside rewrite up front
+
+**Test**: `OfficePackageGuard_Prepare_DeepPartWithHugeCompressibleBinaryEntry_ThrowsRewriteBudgetRefusal`
+
+Proves a document with a header nested past the depth limit and a binary entry of 2 GiB of zeros, compressed to
+about 2 MB, raises `InvalidDataException` with the rewrite-budget explanation naming 1 GiB, and no inner exception,
+under the production caps. The entry's declared size is over the budget, so the rewrite stops before decompressing
+it; only the outcome is asserted. This is the pull-request review's reproduction of unbounded rewrite work. Evidence
+for `DocDownOffice-OfficePackageGuard-BoundsSetAsideRewrite`.
+
+#### A declared size that lies does not escape the rewrite budget
+
+**Test**: `OfficePackageGuard_Prepare_SetAsideWithUnderstatedEntrySize_IsRefused`
+
+Proves a document with a header nested past the depth limit and a stored entry of 4 MiB whose local header and
+central directory both declare 1 KiB, so the declared sizes are within a 1 MiB budget, is still refused with
+`InvalidDataException`. On .NET 10, which reads the entry to its compressed length, the bytes actually decompressed
+are counted while streaming and the rewrite-budget explanation is given; on .NET 11, which detects the mismatch itself,
+the failed rewrite gives the explanation that the part could not be set aside. Both target frameworks run, so both
+paths are covered. This is the error path of the declared-size check. Evidence for
+`DocDownOffice-OfficePackageGuard-BoundsSetAsideRewrite`.
 
 #### The package buffer is reused rather than copied
 

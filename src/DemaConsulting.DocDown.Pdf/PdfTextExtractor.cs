@@ -1369,32 +1369,76 @@ internal static class PdfTextExtractor
     }
 
     /// <summary>
-    ///     Decides whether four or five points are the corners of a rectangle whose edges run along the page axes.
+    ///     Decides whether a closed polygon, given by its vertices in drawing order, is a simple rectangle
+    ///     whose edges run along the page axes.
     /// </summary>
-    /// <param name="points">The points, in page space, in any order; a repeated closing point is allowed.</param>
+    /// <param name="vertices">
+    ///     The vertices, in page space, in the order the outline visits them: four, or five when the
+    ///     last repeats the first to close the outline. The edge from the last vertex back to the first
+    ///     closes the outline.
+    /// </param>
     /// <returns>
-    ///     <see langword="true"/> when every point lies on a corner of the points' bounds, within
-    ///     <see cref="CoverContainmentTolerance"/>, and every corner has a point, or when the bounds have
-    ///     no width or height; otherwise <see langword="false"/>.
+    ///     <see langword="true"/> when the outline is a closed, non-self-intersecting, axis-aligned
+    ///     rectangle: four vertices in order (a fifth only as the closing repeat of the first), each of
+    ///     the four edges horizontal or vertical and the two kinds alternating, every vertex on a corner
+    ///     of the vertices' bounds and every corner taken, all within
+    ///     <see cref="CoverContainmentTolerance"/>; also when the bounds have no width or height.
+    ///     Otherwise <see langword="false"/>.
     /// </returns>
     /// <remarks>
-    ///     A rotated or skewed image or clip has corners off its bounds, so its bounds take in area the
-    ///     image or clip does not; a rectangle without area hides everything it clips. Pure.
+    ///     <para>
+    ///         Visiting the four corners of the bounds is not enough: a bow-tie, which visits them
+    ///         diagonally, crosses itself and fills only two opposite triangles of its bounds, so its
+    ///         bounds claim visible area it hides. Alternating horizontal and vertical edges admit only
+    ///         the rectangle, in either winding direction, from any starting corner. A rotated or skewed
+    ///         image or clip has edges off the axes, so its bounds take in area the image or clip does
+    ///         not.
+    ///     </para>
+    ///     <para>
+    ///         The tolerance is the half point that already absorbs the rounding of coordinates written
+    ///         with a few decimals and carried through the transformations, far below any strip that
+    ///         could hide a letter. A rectangle without area hides everything it clips, so it passes:
+    ///         nothing under it is seen, and the visible fraction PdfKit measures is then zero. Pure.
+    ///     </para>
     /// </remarks>
-    private static bool IsAxisAlignedRectangle(IReadOnlyList<PdfPoint> points)
+    private static bool IsAxisAlignedRectangle(IReadOnlyList<PdfPoint> vertices)
     {
-        var minX = points.Min(point => point.X);
-        var maxX = points.Max(point => point.X);
-        var minY = points.Min(point => point.Y);
-        var maxY = points.Max(point => point.Y);
+        // Four vertices, or five whose last only closes the outline on the first
+        if (vertices.Count == 5 && IsSamePoint(vertices[4], vertices[0]))
+        {
+            vertices = [vertices[0], vertices[1], vertices[2], vertices[3]];
+        }
+
+        if (vertices.Count != 4)
+        {
+            return false;
+        }
+
+        var minX = vertices.Min(point => point.X);
+        var maxX = vertices.Max(point => point.X);
+        var minY = vertices.Min(point => point.Y);
+        var maxY = vertices.Max(point => point.Y);
         if (maxX - minX <= CoverContainmentTolerance || maxY - minY <= CoverContainmentTolerance)
         {
             return true;
         }
 
-        // Each point must sit on a corner, and the four corners must all be taken
+        // Each edge, the closing one included, must run along one axis, alternating between the two
+        var firstHorizontal = IsHorizontalEdge(vertices[0], vertices[1]);
+        for (var index = 0; index < 4; index++)
+        {
+            var from = vertices[index];
+            var to = vertices[(index + 1) % 4];
+            var horizontal = index % 2 == 0 ? firstHorizontal : !firstHorizontal;
+            if (horizontal ? !IsHorizontalEdge(from, to) : !IsVerticalEdge(from, to))
+            {
+                return false;
+            }
+        }
+
+        // Each vertex must sit on a corner of the bounds, and the four corners must all be taken
         var corners = 0;
-        foreach (var point in points)
+        foreach (var point in vertices)
         {
             var onLeft = Math.Abs(point.X - minX) <= CoverContainmentTolerance;
             var onRight = Math.Abs(point.X - maxX) <= CoverContainmentTolerance;
@@ -1411,6 +1455,42 @@ internal static class PdfTextExtractor
 
         return corners == 0b1111;
     }
+
+    /// <summary>
+    ///     Decides whether two points coincide within <see cref="CoverContainmentTolerance"/>.
+    /// </summary>
+    /// <param name="first">The first point.</param>
+    /// <param name="second">The second point.</param>
+    /// <returns><see langword="true"/> when both coordinates agree within the tolerance.</returns>
+    /// <remarks>Pure.</remarks>
+    private static bool IsSamePoint(PdfPoint first, PdfPoint second) =>
+        Math.Abs(first.X - second.X) <= CoverContainmentTolerance && Math.Abs(first.Y - second.Y) <= CoverContainmentTolerance;
+
+    /// <summary>
+    ///     Decides whether an edge runs horizontally with some length.
+    /// </summary>
+    /// <param name="from">The edge's start.</param>
+    /// <param name="to">The edge's end.</param>
+    /// <returns>
+    ///     <see langword="true"/> when its ends agree in y within <see cref="CoverContainmentTolerance"/>
+    ///     and differ in x by more than it.
+    /// </returns>
+    /// <remarks>Pure.</remarks>
+    private static bool IsHorizontalEdge(PdfPoint from, PdfPoint to) =>
+        Math.Abs(from.Y - to.Y) <= CoverContainmentTolerance && Math.Abs(from.X - to.X) > CoverContainmentTolerance;
+
+    /// <summary>
+    ///     Decides whether an edge runs vertically with some length.
+    /// </summary>
+    /// <param name="from">The edge's start.</param>
+    /// <param name="to">The edge's end.</param>
+    /// <returns>
+    ///     <see langword="true"/> when its ends agree in x within <see cref="CoverContainmentTolerance"/>
+    ///     and differ in y by more than it.
+    /// </returns>
+    /// <remarks>Pure.</remarks>
+    private static bool IsVerticalEdge(PdfPoint from, PdfPoint to) =>
+        Math.Abs(from.X - to.X) <= CoverContainmentTolerance && Math.Abs(from.Y - to.Y) > CoverContainmentTolerance;
 
     /// <summary>
     ///     Decides whether an image's decoded samples show a page's content rather than a near-uniform color.
@@ -1878,15 +1958,17 @@ internal static class PdfTextExtractor
         /// </summary>
         /// <param name="path">The clipping path, in page space.</param>
         /// <returns>
-        ///     <see langword="true"/> when the path is one rectangle segment, or one subpath of three or
-        ///     four straight lines, whose corners make an axis-aligned rectangle
+        ///     <see langword="true"/> when the path is one rectangle segment, or one subpath of a move and
+        ///     three or four straight lines with an optional close, whose vertices, in drawing order,
+        ///     outline a closed, non-self-intersecting, axis-aligned rectangle
         ///     (<see cref="IsAxisAlignedRectangle"/>); otherwise <see langword="false"/>.
         /// </returns>
         /// <remarks>
         ///     The intersection of axis-aligned rectangles is the rectangle PdfKit tracks as the clip's
         ///     bounds, so the visible fraction PdfKit measures from those bounds is exact; any other clip
-        ///     (a curve, a rotated rectangle, two subpaths that can cut a hole) can hide part of an image
-        ///     its bounds say is visible. Pure.
+        ///     (a curve, a rotated rectangle, a self-intersecting bow-tie through the four corners of its
+        ///     bounds, two subpaths that can cut a hole) can hide part of an image its bounds say is
+        ///     visible. Pure.
         /// </remarks>
         private static bool IsRectangularPath(PdfPath path)
         {
@@ -1908,7 +1990,7 @@ internal static class PdfTextExtractor
                     break;
                 }
 
-                if (segment.Kind != expected)
+                if (segment.Kind != expected || points.Count == 5)
                 {
                     return false;
                 }
@@ -1916,7 +1998,7 @@ internal static class PdfTextExtractor
                 points.Add(segment.Point1);
             }
 
-            return points.Count is 4 or 5 && IsAxisAlignedRectangle(points);
+            return IsAxisAlignedRectangle(points);
         }
     }
 

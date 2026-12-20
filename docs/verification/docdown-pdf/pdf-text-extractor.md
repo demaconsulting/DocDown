@@ -433,23 +433,25 @@ the text is not a scan. The rows are `StretchedDot` (black text under a 1×1 whi
 `Page 1` drawn over it), `InvisibleUnderDot` and `InvisibleOverDot` (text in rendering mode 3 with the white dot drawn
 after it and before it), `BlankImage` (a 64-by-64 all-white image), `SoftMaskedOverFill` (the text, a page-sized white
 fill, then a scan-like image behind an all-zero `/SMask`), `FaintOverFill` (the same with the image painted at fill
-alpha 0.01), `ClippedOverFill` (the text in a right strip, a scan-like image clipped to the left 85 percent, and a
-white fill over the strip), `HoleClippedOverFill` (the text, a white fill, then a scan-like image whose even-odd
-clip cuts a hole over the text), and `SparseDots` and `SparseDotsBilevel` (black text under a 1,024-by-1,024 white
+alpha 0.01), `ClippedOverFill` (the text in a right strip, a scan-like image clipped to the left 85 percent, and a white
+fill over the strip), `HoleClippedOverFill` (the text, a white fill, then a scan-like image whose even-odd clip cuts a
+hole over the text), `BowTieClippedOverFill` (the text, a white fill, then a scan-like image clipped to a
+self-intersecting bow-tie `m l l l h` through the page's four corners, whose bounds are the whole page but which fills
+only two opposite triangles of it), and `SparseDots` and `SparseDotsBilevel` (black text under a 1,024-by-1,024 white
 image with one black pixel every 16th pixel on both axes, as 8-bit samples read raw and as a 1-bit image decoded by
 CanvasNet: the formal review's aliasing reproduction, scaled down, which renders blank yet put a dot under one point
 sample in 16 of a 256-sample grid), and `OverBudget` (black text under an 8,200-by-8,200 Flate-compressed 8-bit
 checkerboard of 256-pixel squares, which would show content if decoded but whose 67,240,000 pixels and bytes of samples
-exceed the 8,192-by-8,192 pixel budget and the 64 MiB sample budget, so it is refused from its dictionary without
-being inflated). Each row proves the token is not written, no `pages with OCR-layer text` count is
-reported, and the `hidden characters omitted` count is above zero. Each row isolates one condition of
-`IsScanLikeImage`: the source-pixel minimum (the stretched dots), real content (the blank image, and the sparse dots
-on both measuring paths, which prove the luma is averaged over grid cells rather than point-sampled), opacity in the
-image and in the paint state (the soft mask and the 0.01 alpha), and whole drawing (the strip clip and the hole clip),
-and each condition was mutation-tested: removing it from the code makes exactly its rows fail, and restoring point
-sampling makes exactly the two sparse-dot rows fail. The over-budget row proves the decode budget: an image that would
-show content does not qualify once its dictionary declares more than the budget. Evidence for
-`DocDownPdf-PdfTextExtractor-RequiresScanLikePageImage`, `DocDown-OTS-PdfKitCore-ImagePaintState`, and
+exceed the 8,192-by-8,192 pixel budget and the 64 MiB sample budget, so it is refused from its dictionary without being
+inflated). Each row proves the token is not written, no `pages with OCR-layer text` count is reported, and the
+`hidden characters omitted` count is above zero. Each row isolates one condition of `IsScanLikeImage`: the source-pixel
+minimum (the stretched dots), real content (the blank image, and the sparse dots on both measuring paths, which prove
+the luma is averaged over grid cells rather than point-sampled), opacity in the image and in the paint state (the soft
+mask and the 0.01 alpha), and whole drawing (the strip clip, the hole clip, and the bow-tie clip, which passed the
+earlier corners-only rectangle check), and each condition was mutation-tested: removing it from the code makes exactly
+its rows fail, and restoring point sampling makes exactly the two sparse-dot rows fail. The over-budget row proves the
+decode budget: an image that would show content does not qualify once its dictionary declares more than the budget.
+Evidence for `DocDownPdf-PdfTextExtractor-RequiresScanLikePageImage`, `DocDown-OTS-PdfKitCore-ImagePaintState`, and
 `DocDown-OTS-CanvasNet-DecodesToSurface`.
 
 #### Text under a decoded scan is kept
@@ -459,7 +461,11 @@ show content does not qualify once its dictionary declares more than the budget.
 The controls of the same fixture, as a theory: `GenuineBilevel` draws a 1-bit scan of a page with text on it over
 the line, and `GenuineJpeg` a JPEG scan of the same pixels. Neither is read as raw 8-bit samples: each is decoded by
 CanvasNet.Pdf's image decoder (the JPEG passed through and decoded by CanvasNet's JPEG codec, the 1-bit image decoded
-to a PNG and read back by CanvasNet's PNG codec). Each row proves the line is written,
+to a PNG and read back by CanvasNet's PNG codec). `GenuineUnderRectangleClip`, `GenuineUnderReversedRectangleClip`,
+`GenuineUnderPathClip`, and `GenuineUnderReversedPathClip` draw the 8-bit scan under a page-sized rectangle clip written
+with `re` (positive and negative width) or as an explicit `m l l l h` outline (counter-clockwise and clockwise), the
+controls proving the strict rectangle check still accepts a genuine rectangle in either winding. Each row proves the
+line is written,
 nothing is counted as hidden, and the page is counted once under `pages with OCR-layer text`. Evidence for
 `DocDownPdf-PdfTextExtractor-RequiresScanLikePageImage`, `DocDown-OTS-PdfKitCore-ImagePaintState`,
 `DocDown-OTS-CanvasNetPdf-ImageDecoding`, and `DocDown-OTS-CanvasNet-DecodesToSurface`.

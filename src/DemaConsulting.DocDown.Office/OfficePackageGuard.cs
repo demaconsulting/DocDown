@@ -115,9 +115,34 @@ internal static class OfficePackageGuard
     ///     Every XML entry counts, up to the per-part cap plus one byte, including those that will be
     ///     set aside, so the first pass itself never decompresses more than this plus one part. A
     ///     package over it is refused, because no single part can be named as the cause. Binary entries
-    ///     (images, embedded files) do not count: none of them is parsed as XML.
+    ///     (images, embedded files) do not count: none of them is parsed as XML. A rewrite that sets a part
+    ///     aside counts them against <see cref="MaxRewriteBytes"/>, because it decompresses them.
     /// </remarks>
     internal const long MaxPackageXmlBytes = 1024L * 1024 * 1024;
+
+    /// <summary>
+    ///     The most decompressed bytes the entries a set-aside rewrite keeps may hold together, binary
+    ///     entries included: <see cref="MaxPackageXmlBytes"/>, 1 GiB.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Setting a part aside copies the package with every other entry decompressed and compressed
+    ///         again, images and embedded files as well as XML, so a small package with one deep part and
+    ///         one highly compressible binary entry could otherwise force gigabytes of work and a copy as
+    ///         large in memory. The sizes the kept entries declare are summed before anything is written,
+    ///         and the bytes actually decompressed are counted while streaming, because a declared size
+    ///         can lie; either over the budget refuses the document.
+    ///     </para>
+    ///     <para>
+    ///         The package budget is reused because it already bounds what DocDown lets one package
+    ///         decompress to for the SDK, and the rewrite's copy, held in one in-memory buffer, must stay
+    ///         well within the 2 GiB a single .NET array can hold. Real documents that need a part set
+    ///         aside are damaged or crafted, and real documents' media are far below a gigabyte, so the
+    ///         budget refuses nothing a reader would have extracted. A package that needs no rewrite is
+    ///         not affected: its binary entries are never decompressed by the guard.
+    ///     </para>
+    /// </remarks>
+    internal const long MaxRewriteBytes = MaxPackageXmlBytes;
 
     /// <summary>The most decompressed bytes the first pass reads from an entry to decide what it is: 1 MiB.</summary>
     /// <remarks>
@@ -270,7 +295,7 @@ internal static class OfficePackageGuard
     ///         A seekable stream is read from its start, matching the package reader, which addresses a Zip
     ///         container by absolute position whatever the stream's current position. The buffer is what
     ///         <see cref="Prepare(byte[], string)"/> and <see cref="ThrowIfDtd"/> inspect and, when needed,
-    ///         rewrite into a new array; neither ever writes to it.
+    ///         rewrite into a buffer of their own; neither ever writes to it.
     ///     </para>
     ///     <para>
     ///         The extractors already buffer the source into an array and hand the reader a read-only,
@@ -327,20 +352,21 @@ internal static class OfficePackageGuard
     ///     <see cref="MaxPackageXmlBytes"/>, when the main part, a worksheet, the content types entry, or a
     ///     relationship entry exceeds <see cref="MaxPartXmlBytes"/>, when the main part nests deeper than
     ///     <see cref="MaxElementDepth"/>, when an oversized secondary part's root element cannot be read
-    ///     within <see cref="MaxRootProbeBytes"/>, or when a part that must be set aside cannot be. Core
-    ///     reports each as an unreadable document with the message as its explanation; the caller should
-    ///     let it propagate.
+    ///     within <see cref="MaxRootProbeBytes"/>, when setting a part aside would decompress more than
+    ///     <see cref="MaxRewriteBytes"/> of the entries kept, or when a part that must be set aside cannot
+    ///     be. Core reports each as an unreadable document with the message as its explanation; the caller
+    ///     should let it propagate.
     /// </exception>
     /// <remarks>
-    ///     The production path; uses <see cref="MaxPartXmlBytes"/> and <see cref="MaxPackageXmlBytes"/>.
-    ///     See <see cref="Prepare(byte[], string, long, long)"/>.
+    ///     The production path; uses <see cref="MaxPartXmlBytes"/>, <see cref="MaxPackageXmlBytes"/>, and
+    ///     <see cref="MaxRewriteBytes"/>. See <see cref="Prepare(byte[], string, long, long, long)"/>.
     /// </remarks>
     public static PreparedPackage Prepare(byte[] package, string documentNoun) =>
-        Prepare(package, documentNoun, MaxPartXmlBytes, MaxPackageXmlBytes);
+        Prepare(package, documentNoun, MaxPartXmlBytes, MaxPackageXmlBytes, MaxRewriteBytes);
 
     /// <summary>
-    ///     Inspects a package within the supplied size caps and returns the bytes the Open XML SDK may
-    ///     safely open, with any notes about what was set aside.
+    ///     Inspects a package within the supplied size caps, with the production rewrite budget, and
+    ///     returns the bytes the Open XML SDK may safely open, with any notes about what was set aside.
     /// </summary>
     /// <param name="package">The package bytes. Must not be null.</param>
     /// <param name="documentNoun">The plain noun for the document in messages. Must not be null or blank.</param>
@@ -350,6 +376,30 @@ internal static class OfficePackageGuard
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="package"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">Thrown when <paramref name="documentNoun"/> is blank.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Thrown when either cap is less than 1.</exception>
+    /// <exception cref="InvalidDataException">As for <see cref="Prepare(byte[], string)"/>, against the supplied caps.</exception>
+    /// <remarks>
+    ///     For unit tests of the size caps; uses <see cref="MaxRewriteBytes"/>. See
+    ///     <see cref="Prepare(byte[], string, long, long, long)"/>.
+    /// </remarks>
+    internal static PreparedPackage Prepare(byte[] package, string documentNoun, long maxPartXmlBytes, long maxPackageXmlBytes) =>
+        Prepare(package, documentNoun, maxPartXmlBytes, maxPackageXmlBytes, MaxRewriteBytes);
+
+    /// <summary>
+    ///     Inspects a package within the supplied size caps and returns the bytes the Open XML SDK may
+    ///     safely open, with any notes about what was set aside.
+    /// </summary>
+    /// <param name="package">The package bytes. Must not be null.</param>
+    /// <param name="documentNoun">The plain noun for the document in messages. Must not be null or blank.</param>
+    /// <param name="maxPartXmlBytes">The most decompressed bytes one XML entry may hold; at least 1.</param>
+    /// <param name="maxPackageXmlBytes">The most decompressed bytes all XML entries may hold together; at least 1.</param>
+    /// <param name="maxRewriteBytes">
+    ///     The most decompressed bytes the entries kept by a set-aside rewrite, binary entries included,
+    ///     may hold together; at least 1.
+    /// </param>
+    /// <returns>The prepared package, as for <see cref="Prepare(byte[], string)"/>.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="package"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="documentNoun"/> is blank.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when any cap is less than 1.</exception>
     /// <exception cref="InvalidDataException">As for <see cref="Prepare(byte[], string)"/>, against the supplied caps.</exception>
     /// <remarks>
     ///     <para>
@@ -363,6 +413,14 @@ internal static class OfficePackageGuard
     ///         access, so one dangling item would otherwise cost the entire document.
     ///     </para>
     ///     <para>
+    ///         A rewrite is written into one growing buffer, sized up front to the original's length, and that
+    ///         buffer itself, with the length written, is handed on without a trimmed copy; removing
+    ///         dangling relationships edits the same buffer in place. The guard keeps no reference to the
+    ///         original once the rewrite is written, so apart from the caller's own array only the
+    ///         rewritten copy stays alive. A rewrite that would decompress more than
+    ///         <paramref name="maxRewriteBytes"/> refuses the package (see <see cref="MaxRewriteBytes"/>).
+    ///     </para>
+    ///     <para>
     ///         This overload exists so unit tests can prove the caps with small packages. Pure apart from
     ///         allocation: the input array is never modified. A package that cannot be opened or
     ///         surveyed is returned unchanged so the SDK raises its usual error, and so is a package
@@ -370,12 +428,14 @@ internal static class OfficePackageGuard
     ///         Thread-safe.
     ///     </para>
     /// </remarks>
-    internal static PreparedPackage Prepare(byte[] package, string documentNoun, long maxPartXmlBytes, long maxPackageXmlBytes)
+    internal static PreparedPackage Prepare(
+        byte[] package, string documentNoun, long maxPartXmlBytes, long maxPackageXmlBytes, long maxRewriteBytes)
     {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentException.ThrowIfNullOrWhiteSpace(documentNoun);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxPartXmlBytes, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxPackageXmlBytes, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxRewriteBytes, 1);
 
         // Inspect every Zip entry before anything parses one: a DTD or an oversized package is refused outright
         var scan = ScanEntries(package, maxPartXmlBytes, maxPackageXmlBytes, measureSizes: true);
@@ -387,21 +447,27 @@ internal static class OfficePackageGuard
 
         if (survey.SetAsideParts.Count == 0 && survey.DanglingRelationships.Count == 0)
         {
-            return new PreparedPackage(package, []);
+            return new PreparedPackage(package, package.Length, []);
         }
 
-        // Empty each set-aside part, then remove each dangling relationship
-        var rewritten = package;
+        // Empty each set-aside part, then remove each dangling relationship, all in one growing buffer
+        // sized for a copy about as large as the original, so the rewrite holds one package copy at a time
+        using var working = new MemoryStream(package.Length);
+        var withinBudget = true;
         try
         {
             if (survey.SetAsideParts.Count > 0)
             {
-                rewritten = BlankParts(rewritten, survey.SetAsideParts);
+                withinBudget = BlankParts(package, survey.SetAsideParts, maxRewriteBytes, working);
+            }
+            else
+            {
+                working.Write(package);
             }
 
-            if (survey.DanglingRelationships.Count > 0)
+            if (withinBudget && survey.DanglingRelationships.Count > 0)
             {
-                rewritten = RemoveRelationships(rewritten, survey.DanglingRelationships);
+                RemoveRelationships(working, survey.DanglingRelationships);
             }
         }
 #pragma warning disable CA1031 // A rewrite fault either refuses the package or restores the SDK's own behavior; neither hides it
@@ -415,7 +481,13 @@ internal static class OfficePackageGuard
             }
 
             // Only dangling relationships: hand on the original, so the SDK reports them as it always has
-            return new PreparedPackage(package, []);
+            return new PreparedPackage(package, package.Length, []);
+        }
+
+        // A rewrite that would decompress more than the budget refuses the package rather than hand on a part it must keep away
+        if (!withinBudget)
+        {
+            throw new InvalidDataException(DescribeRewriteOverBudget(documentNoun, maxRewriteBytes));
         }
 
         var notes = new List<string>();
@@ -433,7 +505,8 @@ internal static class OfficePackageGuard
             notes.Add(DescribeDanglingRelationships(survey.DanglingRelationships.Count));
         }
 
-        return new PreparedPackage(rewritten, notes);
+        // Hand the reader the working buffer itself, never a trimmed copy of it
+        return new PreparedPackage(working.GetBuffer(), checked((int)working.Length), notes);
     }
 
     /// <summary>
@@ -1185,11 +1258,21 @@ internal static class OfficePackageGuard
     }
 
     /// <summary>
-    ///     Writes a copy of the package in which each set-aside part holds only an empty root element.
+    ///     Writes, into <paramref name="output"/>, a copy of the package in which each set-aside part
+    ///     holds only an empty root element, provided the entries it keeps decompress to no more than
+    ///     <paramref name="maxRewriteBytes"/>.
     /// </summary>
     /// <param name="package">The package bytes.</param>
     /// <param name="setAside">The parts to replace; each must name its Zip entry.</param>
-    /// <returns>The rewritten package bytes.</returns>
+    /// <param name="maxRewriteBytes">
+    ///     The most decompressed bytes the kept entries, binary entries included, may hold together.
+    /// </param>
+    /// <param name="output">The empty, expandable stream the copy is written to; left open.</param>
+    /// <returns>
+    ///     <see langword="true"/> when the copy was written within the budget; <see langword="false"/>
+    ///     when the kept entries declare, or turn out while streaming to hold, more than
+    ///     <paramref name="maxRewriteBytes"/>, in which case <paramref name="output"/> holds no usable copy.
+    /// </returns>
     /// <exception cref="InvalidOperationException">Thrown when a set-aside part's Zip entry is not known.</exception>
     /// <remarks>
     ///     <para>
@@ -1199,14 +1282,25 @@ internal static class OfficePackageGuard
     ///         before replacing it, which is exactly what an oversized part must not cost.
     ///     </para>
     ///     <para>
+    ///         Every kept entry is decompressed and compressed again, binary entries (images, embedded
+    ///         files) included, so the rewrite's cost follows the decompressed size of what it keeps,
+    ///         which a small, highly compressible entry can make enormous. The budget therefore bounds
+    ///         it twice: the sizes the entries declare are summed before anything is written, and the
+    ///         bytes actually decompressed are counted while streaming, because a declared size can lie
+    ///         (.NET 10 reads a stored entry to its compressed length whatever size it declares). Entries are
+    ///         compressed again at <see cref="CompressionLevel.Fastest"/>: the copy lives only in memory
+    ///         for the SDK to read, so speed matters more than its size.
+    ///     </para>
+    ///     <para>
     ///         The empty root keeps the original root's prefix, local name, and namespace, so the SDK
     ///         still recognizes the part's type and simply finds nothing in it, which every reader
     ///         already handles as an empty header, sheet, or slide. Exceptions propagate to
-    ///         <see cref="Prepare(byte[], string, long, long)"/>, which decides what a failed rewrite
-    ///         means. Pure apart from allocation.
+    ///         <see cref="Prepare(byte[], string, long, long, long)"/>, which decides what a failed
+    ///         rewrite means. Side effect: writes to <paramref name="output"/>; otherwise pure apart from
+    ///         allocation.
     ///     </para>
     /// </remarks>
-    private static byte[] BlankParts(byte[] package, IReadOnlyList<SetAsidePart> setAside)
+    private static bool BlankParts(byte[] package, IReadOnlyList<SetAsidePart> setAside, long maxRewriteBytes, Stream output)
     {
         var blanks = new Dictionary<string, XmlQualifiedRoot>(StringComparer.Ordinal);
         foreach (var part in setAside)
@@ -1214,27 +1308,50 @@ internal static class OfficePackageGuard
             blanks[part.EntryName ?? throw new InvalidOperationException("A set-aside part has no known Zip entry.")] = part.Root;
         }
 
-        using var output = new MemoryStream();
-        using (var source = new ZipArchive(new MemoryStream(package, writable: false), ZipArchiveMode.Read))
-        using (var target = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        using var source = new ZipArchive(new MemoryStream(package, writable: false), ZipArchiveMode.Read);
+
+        // Refuse up front when the kept entries already declare more than the budget
+        var remaining = maxRewriteBytes;
+        foreach (var length in source.Entries.Where(entry => !blanks.ContainsKey(entry.FullName)).Select(entry => entry.Length))
         {
-            foreach (var entry in source.Entries)
+            if (length > remaining)
             {
-                var copy = target.CreateEntry(entry.FullName, CompressionLevel.Optimal);
-                copy.LastWriteTime = entry.LastWriteTime;
-                using var writer = copy.Open();
-                if (blanks.TryGetValue(entry.FullName, out var root))
+                return false;
+            }
+
+            remaining -= length;
+        }
+
+        // Stream the kept entries, counting the bytes actually decompressed against the same budget
+        remaining = maxRewriteBytes;
+        var buffer = new byte[ReadBufferLength];
+        using var target = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
+        foreach (var entry in source.Entries)
+        {
+            var copy = target.CreateEntry(entry.FullName, CompressionLevel.Fastest);
+            copy.LastWriteTime = entry.LastWriteTime;
+            using var writer = copy.Open();
+            if (blanks.TryGetValue(entry.FullName, out var root))
+            {
+                WriteEmptyRoot(writer, root);
+                continue;
+            }
+
+            using var reader = entry.Open();
+            int read;
+            while ((read = reader.Read(buffer)) > 0)
+            {
+                if (read > remaining)
                 {
-                    WriteEmptyRoot(writer, root);
-                    continue;
+                    return false;
                 }
 
-                using var reader = entry.Open();
-                reader.CopyTo(writer);
+                remaining -= read;
+                writer.Write(buffer, 0, read);
             }
         }
 
-        return output.ToArray();
+        return true;
     }
 
     /// <summary>
@@ -1253,40 +1370,35 @@ internal static class OfficePackageGuard
     }
 
     /// <summary>
-    ///     Writes a copy of the package in which each dangling relationship is removed.
+    ///     Removes each dangling relationship from the package held in <paramref name="working"/>, in place.
     /// </summary>
-    /// <param name="package">The package bytes.</param>
+    /// <param name="working">
+    ///     An expandable, writable stream holding the whole package; the package reader rewrites it in place.
+    /// </param>
     /// <param name="dangling">The relationships to remove.</param>
-    /// <returns>The rewritten package bytes.</returns>
     /// <remarks>
     ///     Uses the package reader's own relationship editing, which rewrites only the small relationship
-    ///     entries it changes. A removed relationship leaves any reference to its id undeclared, which
-    ///     every reader already skips. Exceptions propagate to
-    ///     <see cref="Prepare(byte[], string, long, long)"/>, which decides what a failed rewrite means.
-    ///     Pure apart from allocation.
+    ///     entries it changes; entries it does not open are carried over in their compressed form. A
+    ///     removed relationship leaves any reference to its id undeclared, which every reader already
+    ///     skips. Editing the working stream in place, rather than a copy of it, keeps a single package
+    ///     buffer alive. Exceptions propagate to <see cref="Prepare(byte[], string, long, long, long)"/>,
+    ///     which decides what a failed rewrite means. Side effect: rewrites <paramref name="working"/>.
     /// </remarks>
-    private static byte[] RemoveRelationships(byte[] package, IReadOnlyList<DanglingRelationship> dangling)
+    private static void RemoveRelationships(MemoryStream working, IReadOnlyList<DanglingRelationship> dangling)
     {
-        using var stream = new MemoryStream();
-        stream.Write(package);
-        stream.Position = 0;
-
-        using (var writable = Package.Open(stream, FileMode.Open, FileAccess.ReadWrite))
+        working.Position = 0;
+        using var writable = Package.Open(working, FileMode.Open, FileAccess.ReadWrite);
+        foreach (var relationship in dangling)
         {
-            foreach (var relationship in dangling)
+            if (relationship.Source is null)
             {
-                if (relationship.Source is null)
-                {
-                    writable.DeleteRelationship(relationship.Id);
-                }
-                else
-                {
-                    writable.GetPart(relationship.Source).DeleteRelationship(relationship.Id);
-                }
+                writable.DeleteRelationship(relationship.Id);
+            }
+            else
+            {
+                writable.GetPart(relationship.Source).DeleteRelationship(relationship.Id);
             }
         }
-
-        return stream.ToArray();
     }
 
     /// <summary>
@@ -1362,6 +1474,22 @@ internal static class OfficePackageGuard
                 + $"not set aside, beyond what DocDown reads safely, so the {documentNoun} cannot be read."
             : $"The {documentNoun} has a part whose XML decompresses to more than {FormatBytes(maxPartXmlBytes)} that "
                 + $"DocDown could not set aside, beyond what DocDown reads safely, so the {documentNoun} cannot be read.";
+
+    /// <summary>
+    ///     Composes the explanation for a package refused because setting a part aside would decompress
+    ///     more than the rewrite budget.
+    /// </summary>
+    /// <param name="documentNoun">The plain noun for the document.</param>
+    /// <param name="maxRewriteBytes">The rewrite budget, named in the explanation.</param>
+    /// <returns>
+    ///     A sentence such as "The document has a part DocDown must set aside, but the rest of the
+    ///     document decompresses to more than 1 GiB, beyond what DocDown rewrites safely, so the document
+    ///     cannot be read."
+    /// </returns>
+    /// <remarks>Names no part, because part names are text the document controls. Pure.</remarks>
+    private static string DescribeRewriteOverBudget(string documentNoun, long maxRewriteBytes) =>
+        $"The {documentNoun} has a part DocDown must set aside, but the rest of the {documentNoun} decompresses to more "
+        + $"than {FormatBytes(maxRewriteBytes)}, beyond what DocDown rewrites safely, so the {documentNoun} cannot be read.";
 
     /// <summary>
     ///     Composes the one note that reports every relationship removed because its part is missing.
@@ -1739,21 +1867,30 @@ internal sealed record XmlQualifiedRoot(string Prefix, string LocalName, string 
 /// <summary>
 ///     A package ready for the Open XML SDK, with the notes describing anything set aside to make it so.
 /// </summary>
-/// <param name="Bytes">
-///     The bytes to open: the original package when nothing needed setting aside, otherwise the
-///     rewritten copy.
+/// <param name="Buffer">
+///     The array holding the bytes to open, from its start: the original package when nothing needed
+///     setting aside, otherwise the buffer the rewritten copy was written into, which may be longer than
+///     the copy.
 /// </param>
+/// <param name="Length">The number of bytes of <paramref name="Buffer"/>, from its start, that make up the package.</param>
 /// <param name="Notes">
 ///     Plain-language notes for the extraction, one per kind of part set aside; empty when the
 ///     package was returned unchanged. A reader carries them on its model so the emitter reports them.
 /// </param>
-/// <remarks>Immutable apart from the byte array, which callers must not modify. Thread-safe.</remarks>
-internal sealed record PreparedPackage(byte[] Bytes, IReadOnlyList<string> Notes)
+/// <remarks>
+///     The rewritten copy is handed on in the buffer it was written into rather than trimmed into a new
+///     array, so preparing a package never holds two copies of the rewrite. Immutable apart from the
+///     byte array, which callers must not modify. Thread-safe.
+/// </remarks>
+internal sealed record PreparedPackage(byte[] Buffer, int Length, IReadOnlyList<string> Notes)
 {
     /// <summary>
     ///     Opens a read-only stream over the prepared bytes for the SDK.
     /// </summary>
-    /// <returns>A new, seekable, read-only stream positioned at the start; the caller disposes it.</returns>
+    /// <returns>
+    ///     A new, seekable, read-only stream over the first <see cref="Length"/> bytes of
+    ///     <see cref="Buffer"/>, positioned at the start; the caller disposes it.
+    /// </returns>
     /// <remarks>Allocates a stream over the existing array without copying it.</remarks>
-    public MemoryStream OpenRead() => new(Bytes, writable: false);
+    public MemoryStream OpenRead() => new(Buffer, 0, Length, writable: false);
 }

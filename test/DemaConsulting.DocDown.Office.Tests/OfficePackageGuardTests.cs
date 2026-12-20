@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using System.IO.Compression;
 using System.IO.Packaging;
@@ -38,7 +39,7 @@ public class OfficePackageGuardTests
         var prepared = OfficePackageGuard.Prepare(package, "document");
 
         // Assert: the very same bytes come back with nothing to report
-        Assert.Same(package, prepared.Bytes);
+        Assert.Same(package, prepared.Buffer);
         Assert.Empty(prepared.Notes);
     }
 
@@ -58,9 +59,9 @@ public class OfficePackageGuardTests
         var preparedHeader = OfficePackageGuard.Prepare(deepHeader, "document");
 
         // Assert: neither is changed nor reported
-        Assert.Same(deepBody, preparedBody.Bytes);
+        Assert.Same(deepBody, preparedBody.Buffer);
         Assert.Empty(preparedBody.Notes);
-        Assert.Same(deepHeader, preparedHeader.Bytes);
+        Assert.Same(deepHeader, preparedHeader.Buffer);
         Assert.Empty(preparedHeader.Notes);
     }
 
@@ -85,10 +86,10 @@ public class OfficePackageGuardTests
         Assert.DoesNotContain(".xml", note, StringComparison.Ordinal);
 
         // Assert: the rewritten header holds only its empty root, and the copy needs no further change
-        Assert.NotSame(package, prepared.Bytes);
-        Assert.Equal("<w:hdr", ReadHeaderXml(prepared.Bytes)[..6]);
-        Assert.DoesNotContain("<d:n", ReadHeaderXml(prepared.Bytes), StringComparison.Ordinal);
-        var again = OfficePackageGuard.Prepare(prepared.Bytes, "document");
+        Assert.NotSame(package, prepared.Buffer);
+        Assert.Equal("<w:hdr", ReadHeaderXml(BytesOf(prepared))[..6]);
+        Assert.DoesNotContain("<d:n", ReadHeaderXml(BytesOf(prepared)), StringComparison.Ordinal);
+        var again = OfficePackageGuard.Prepare(BytesOf(prepared), "document");
         Assert.Empty(again.Notes);
     }
 
@@ -126,7 +127,7 @@ public class OfficePackageGuardTests
         var prepared = OfficePackageGuard.Prepare(package, "document");
 
         // Assert: the very same bytes come back with nothing to report
-        Assert.Same(package, prepared.Bytes);
+        Assert.Same(package, prepared.Buffer);
         Assert.Empty(prepared.Notes);
     }
 
@@ -151,9 +152,9 @@ public class OfficePackageGuardTests
         Assert.DoesNotContain("missing.png", note, StringComparison.Ordinal);
 
         // Assert: the dangling relationship is gone from the copy, and the copy needs no further change
-        Assert.DoesNotContain(MainPartRelationshipTargets(prepared.Bytes), target => target.EndsWith("missing.png", StringComparison.Ordinal));
+        Assert.DoesNotContain(MainPartRelationshipTargets(BytesOf(prepared)), target => target.EndsWith("missing.png", StringComparison.Ordinal));
         Assert.Contains(MainPartRelationshipTargets(package), target => target.EndsWith("missing.png", StringComparison.Ordinal));
-        Assert.Empty(OfficePackageGuard.Prepare(prepared.Bytes, "document").Notes);
+        Assert.Empty(OfficePackageGuard.Prepare(BytesOf(prepared), "document").Notes);
     }
 
     /// <summary>
@@ -169,7 +170,7 @@ public class OfficePackageGuardTests
         var prepared = OfficePackageGuard.Prepare(package, "document");
 
         // Assert: the very same bytes come back with nothing to report
-        Assert.Same(package, prepared.Bytes);
+        Assert.Same(package, prepared.Buffer);
         Assert.Empty(prepared.Notes);
     }
 
@@ -349,15 +350,15 @@ public class OfficePackageGuardTests
         var overCap = OfficePackageGuard.Prepare(package, "document", headerBytes - 1, long.MaxValue);
 
         // Assert: at the cap nothing changes; over it the header is emptied with one role note
-        Assert.Same(package, atCap.Bytes);
+        Assert.Same(package, atCap.Buffer);
         Assert.Empty(atCap.Notes);
         var note = Assert.Single(overCap.Notes);
         Assert.Equal(
             $"1 header part was not read because its XML decompresses to more than "
             + $"{(headerBytes - 1).ToString("N0", CultureInfo.InvariantCulture)} bytes, beyond what DocDown reads safely.",
             note);
-        Assert.Equal("<w:hdr", ReadHeaderXml(overCap.Bytes)[..6]);
-        Assert.DoesNotContain("Large header", ReadHeaderXml(overCap.Bytes), StringComparison.Ordinal);
+        Assert.Equal("<w:hdr", ReadHeaderXml(BytesOf(overCap))[..6]);
+        Assert.DoesNotContain("Large header", ReadHeaderXml(BytesOf(overCap)), StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -514,7 +515,129 @@ public class OfficePackageGuardTests
         Assert.Equal(
             "1 header part was not read because its XML decompresses to more than 16,384 bytes, beyond what DocDown reads safely.",
             Assert.Single(prepared.Notes));
-        Assert.Equal("<w:hdr", ReadHeaderXml(prepared.Bytes)[..6]);
+        Assert.Equal("<w:hdr", ReadHeaderXml(BytesOf(prepared))[..6]);
+    }
+
+    /// <summary>
+    ///     Proves a set-aside rewrite keeps every other entry, binary entries byte-for-byte, when the
+    ///     entries it keeps decompress to exactly the rewrite budget, and refuses the document with a
+    ///     plain explanation when they decompress to one byte more, so the boundary is inclusive.
+    /// </summary>
+    [Fact]
+    public void OfficePackageGuard_Prepare_SetAsideAroundRewriteBudget_RewritesAtBudgetRefusesAbove()
+    {
+        // Arrange: a document with a too-deep header and a 64 KiB binary entry, and the kept entries' size
+        var media = Enumerable.Range(0, 64 * 1024).Select(index => (byte)((index * 31) ^ (index >> 7))).ToArray();
+        var package = WithEntry(
+            DocxFixtures.DocumentWithHeaderDepth(OfficePackageGuard.MaxElementDepth + 1),
+            "word/media/blob.bin",
+            output => output.Write(media),
+            CompressionLevel.Optimal);
+        var keptBytes = KeptEntriesLength(package);
+
+        // Act: prepare it with the rewrite budget at, and one byte below, the kept entries' size
+        var atBudget = OfficePackageGuard.Prepare(package, "document", long.MaxValue, long.MaxValue, keptBytes);
+        var exception = Assert.Throws<InvalidDataException>(
+            () => OfficePackageGuard.Prepare(package, "document", long.MaxValue, long.MaxValue, keptBytes - 1));
+
+        // Assert: at the budget the header is emptied, reported, and the binary entry survives unchanged
+        Assert.Equal(
+            "1 header part was not read because its XML nests more than 256 levels deep, beyond what DocDown reads safely.",
+            Assert.Single(atBudget.Notes));
+        var rewritten = BytesOf(atBudget);
+        Assert.Equal("<w:hdr", ReadHeaderXml(rewritten)[..6]);
+        Assert.Equal(media, ReadEntry(rewritten, "word/media/blob.bin"));
+
+        // Assert: over the budget the document is refused with an explanation naming the budget
+        Assert.Equal(
+            $"The document has a part DocDown must set aside, but the rest of the document decompresses to more than "
+            + $"{(keptBytes - 1).ToString("N0", CultureInfo.InvariantCulture)} bytes, beyond what DocDown rewrites safely, "
+            + "so the document cannot be read.",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Proves a document with a too-deep secondary part and a binary entry declaring 2 GiB of zeros,
+    ///     compressed to about 2 MB, is refused cleanly by the production rewrite budget before the entry
+    ///     is decompressed, rather than decompressed and compressed again in memory.
+    /// </summary>
+    /// <remarks>
+    ///     The pull-request review's reproduction of unbounded rewrite work. Only the outcome is asserted;
+    ///     the declared size is over the budget, so the rewrite stops before writing anything.
+    /// </remarks>
+    [Fact]
+    public void OfficePackageGuard_Prepare_DeepPartWithHugeCompressibleBinaryEntry_ThrowsRewriteBudgetRefusal()
+    {
+        // Arrange: a document with a too-deep header and 2 GiB of zeros in one binary entry
+        const int chunks = 2048;
+        var package = WithEntry(
+            DocxFixtures.DocumentWithHeaderDepth(OfficePackageGuard.MaxElementDepth + 1),
+            "word/media/zeros.bin",
+            output =>
+            {
+                var zeros = new byte[1024 * 1024];
+                for (var chunk = 0; chunk < chunks; chunk++)
+                {
+                    output.Write(zeros);
+                }
+            },
+            CompressionLevel.Optimal);
+
+        // Act: prepare it with the production caps
+        var exception = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.Prepare(package, "document"));
+
+        // Assert: the document is refused with the rewrite-budget explanation, naming 1 GiB
+        Assert.Equal(
+            "The document has a part DocDown must set aside, but the rest of the document decompresses to more than 1 GiB, "
+            + "beyond what DocDown rewrites safely, so the document cannot be read.",
+            exception.Message);
+        Assert.Null(exception.InnerException);
+    }
+
+    /// <summary>
+    ///     Proves the rewrite budget is enforced on the bytes actually decompressed, not only on the
+    ///     sizes the entries declare: a stored entry that declares 1 KiB but holds 4 MiB refuses the
+    ///     document under a 1 MiB budget.
+    /// </summary>
+    /// <remarks>
+    ///     The runtimes differ in how they read the understated entry: .NET 10 reads it to its
+    ///     compressed length, all 4 MiB, so the streaming count refuses the document with the
+    ///     rewrite-budget explanation; .NET 11 detects the mismatch itself and faults, so the failed
+    ///     rewrite refuses the document with the explanation that the part could not be set aside. Both
+    ///     target frameworks run, so both paths are covered; either way the document is refused.
+    /// </remarks>
+    [Fact]
+    public void OfficePackageGuard_Prepare_SetAsideWithUnderstatedEntrySize_IsRefused()
+    {
+        // Arrange: a document with a too-deep header and a stored 4 MiB entry whose declared size says 1 KiB
+        var package = WithEntry(
+            DocxFixtures.DocumentWithHeaderDepth(OfficePackageGuard.MaxElementDepth + 1),
+            "word/media/liar.bin",
+            output => output.Write(new byte[4 * 1024 * 1024]),
+            CompressionLevel.NoCompression);
+        DeclareEntryLength(package, "word/media/liar.bin", 1024);
+        const long budget = 1024L * 1024;
+        Assert.True(KeptEntriesLength(package) < budget);
+
+        // Act: prepare it with a 1 MiB rewrite budget
+        var exception = Assert.Throws<InvalidDataException>(
+            () => OfficePackageGuard.Prepare(package, "document", long.MaxValue, long.MaxValue, budget));
+
+        // Assert: the document is refused, by the streaming count or by the runtime's own size check
+        if (exception.InnerException is null)
+        {
+            Assert.StartsWith(
+                "The document has a part DocDown must set aside, but the rest of the document decompresses to more than 1 MiB",
+                exception.Message,
+                StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.StartsWith(
+                "The document nests its XML more than 256 levels deep in a part DocDown could not set aside",
+                exception.Message,
+                StringComparison.Ordinal);
+        }
     }
 
     /// <summary>
@@ -541,6 +664,106 @@ public class OfficePackageGuardTests
         Assert.Equal(bytes, fromHidden);
         Assert.NotSame(bytes, fromWritable);
         Assert.Equal(bytes, fromWritable);
+    }
+
+    /// <summary>
+    ///     Copies the bytes a prepared package hands the SDK into an array of their own.
+    /// </summary>
+    /// <param name="prepared">The prepared package.</param>
+    /// <returns>The first <see cref="PreparedPackage.Length"/> bytes of its buffer.</returns>
+    private static byte[] BytesOf(PreparedPackage prepared)
+    {
+        using var stream = prepared.OpenRead();
+        return stream.ToArray();
+    }
+
+    /// <summary>
+    ///     Copies a package with one more Zip entry appended, streamed in by <paramref name="write"/>.
+    /// </summary>
+    /// <param name="package">The package bytes.</param>
+    /// <param name="name">The new entry's name.</param>
+    /// <param name="write">Writes the new entry's content to the stream it is given.</param>
+    /// <param name="level">The new entry's compression level.</param>
+    /// <returns>The new package bytes.</returns>
+    private static byte[] WithEntry(byte[] package, string name, Action<Stream> write, CompressionLevel level)
+    {
+        using var output = new MemoryStream();
+        using (var source = new ZipArchive(new MemoryStream(package, writable: false), ZipArchiveMode.Read))
+        using (var target = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var entry in source.Entries)
+            {
+                using var reader = entry.Open();
+                using var writer = target.CreateEntry(entry.FullName).Open();
+                reader.CopyTo(writer);
+            }
+
+            using var added = target.CreateEntry(name, level).Open();
+            write(added);
+        }
+
+        return output.ToArray();
+    }
+
+    /// <summary>
+    ///     Overwrites the uncompressed size a Zip entry declares, in its local header and its central
+    ///     directory record, leaving its data unchanged.
+    /// </summary>
+    /// <param name="package">The package bytes, changed in place.</param>
+    /// <param name="name">The entry's name.</param>
+    /// <param name="length">The uncompressed size to declare.</param>
+    private static void DeclareEntryLength(byte[] package, string name, uint length)
+    {
+        var nameBytes = Encoding.UTF8.GetBytes(name);
+        var patched = 0;
+        for (var offset = 0; offset + 46 <= package.Length; offset++)
+        {
+            var signature = BinaryPrimitives.ReadUInt32LittleEndian(package.AsSpan(offset));
+            var (sizeOffset, nameLengthOffset, nameOffset) = signature switch
+            {
+                0x04034b50 => (22, 26, 30),
+                0x02014b50 => (24, 28, 46),
+                _ => (-1, -1, -1)
+            };
+            if (sizeOffset < 0
+                || BinaryPrimitives.ReadUInt16LittleEndian(package.AsSpan(offset + nameLengthOffset)) != nameBytes.Length
+                || !package.AsSpan(offset + nameOffset, nameBytes.Length).SequenceEqual(nameBytes))
+            {
+                continue;
+            }
+
+            BinaryPrimitives.WriteUInt32LittleEndian(package.AsSpan(offset + sizeOffset), length);
+            patched++;
+        }
+
+        Assert.Equal(2, patched);
+    }
+
+    /// <summary>
+    ///     Sums the decompressed sizes the Zip entries of a document package declare, leaving out its
+    ///     single header entry, which a set-aside rewrite writes afresh.
+    /// </summary>
+    /// <param name="package">The package bytes.</param>
+    /// <returns>The declared sizes of every entry but the header, in bytes.</returns>
+    private static long KeptEntriesLength(byte[] package)
+    {
+        using var archive = new ZipArchive(new MemoryStream(package, writable: false), ZipArchiveMode.Read);
+        return archive.Entries.Sum(entry => entry.Length) - HeaderEntryLength(package);
+    }
+
+    /// <summary>
+    ///     Reads the decompressed content of one Zip entry.
+    /// </summary>
+    /// <param name="package">The package bytes.</param>
+    /// <param name="name">The entry's name.</param>
+    /// <returns>The entry's bytes.</returns>
+    private static byte[] ReadEntry(byte[] package, string name)
+    {
+        using var archive = new ZipArchive(new MemoryStream(package, writable: false), ZipArchiveMode.Read);
+        using var reader = archive.GetEntry(name)!.Open();
+        using var content = new MemoryStream();
+        reader.CopyTo(content);
+        return content.ToArray();
     }
 
     /// <summary>

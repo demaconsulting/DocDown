@@ -1172,7 +1172,8 @@ public class PdfTextExtractorTests
     ///     The formal review's reproductions: a 1×1 white image stretched over the page (also inside a
     ///     form and with a visible decoy, and with the text drawn invisibly under or over it), a large
     ///     blank image, a soft-masked or 0.01-alpha image over a white fill, an image clipped away
-    ///     (to 85 percent, or around a hole) over a white fill, and a 1,024-pixel white image with a
+    ///     (to 85 percent, around a hole, or to a self-intersecting bow-tie through the page's four
+    ///     corners, whose bounds are the whole page) over a white fill, and a 1,024-pixel white image with a
     ///     black pixel every 16th pixel on both axes (8-bit samples read raw, or 1-bit decoded by
     ///     CanvasNet), which renders blank yet put a dot under one point sample in 16 of a 256-sample
     ///     grid; its luma averaged over each grid cell is near-uniform. The last case is a page-content
@@ -1190,6 +1191,7 @@ public class PdfTextExtractorTests
     [InlineData(PdfBypassFixtures.FakeScan.FaintOverFill)]
     [InlineData(PdfBypassFixtures.FakeScan.ClippedOverFill)]
     [InlineData(PdfBypassFixtures.FakeScan.HoleClippedOverFill)]
+    [InlineData(PdfBypassFixtures.FakeScan.BowTieClippedOverFill)]
     [InlineData(PdfBypassFixtures.FakeScan.SparseDots)]
     [InlineData(PdfBypassFixtures.FakeScan.SparseDotsBilevel)]
     [InlineData(PdfBypassFixtures.FakeScan.OverBudget)]
@@ -1210,12 +1212,23 @@ public class PdfTextExtractorTests
 
     /// <summary>
     ///     Proves text under a genuine scan whose samples CanvasNet decodes (a 1-bit image, a JPEG) is
-    ///     kept as the page's OCR text and counted.
+    ///     kept as the page's OCR text and counted, and so is text under a genuine scan drawn under a
+    ///     genuine page-sized rectangle clip, written with <c>re</c> or as an explicit <c>m l l l h</c>
+    ///     outline, in either winding direction.
     /// </summary>
-    /// <param name="scenario">The kind of genuine scan.</param>
+    /// <param name="scenario">The kind of genuine scan, or how its rectangle clip is written.</param>
+    /// <remarks>
+    ///     The clip cases are the controls for the strict rectangle check that refuses a
+    ///     self-intersecting bow-tie: a closed, non-self-intersecting, axis-aligned rectangle still leaves
+    ///     the image drawn whole.
+    /// </remarks>
     [Theory]
     [InlineData(PdfBypassFixtures.FakeScan.GenuineBilevel)]
     [InlineData(PdfBypassFixtures.FakeScan.GenuineJpeg)]
+    [InlineData(PdfBypassFixtures.FakeScan.GenuineUnderRectangleClip)]
+    [InlineData(PdfBypassFixtures.FakeScan.GenuineUnderReversedRectangleClip)]
+    [InlineData(PdfBypassFixtures.FakeScan.GenuineUnderPathClip)]
+    [InlineData(PdfBypassFixtures.FakeScan.GenuineUnderReversedPathClip)]
     public void PdfTextExtractor_Extract_TextUnderDecodedScan_KeepsItAsOcrLayer(PdfBypassFixtures.FakeScan scenario)
     {
         // Arrange: the lines under a scan of a page with text on it

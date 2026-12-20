@@ -315,8 +315,8 @@ sections:
               mask) of at least 16 by 16 source pixels; fully opaque (no soft mask, explicit or color-key
               mask, or JPEG 2000 opacity, painted at fill alpha 1 in the Normal blend mode with no soft mask
               in effect, also through any form or group it is drawn in); drawn whole (an axis-aligned
-              rectangle under rectangular clips only, at least 99.99 percent of its part inside the crop box
-              visible); and whose decoded luma, averaged over the cells of a grid of at most 256 cells a side
+              rectangle under clips that are each a closed, non-self-intersecting, axis-aligned rectangle,
+              at least 99.99 percent of its part inside the crop box visible); and whose decoded luma, averaged over the cells of a grid of at most 256 cells a side
               (each cell the mean of every pixel it covers), is not near-uniform (a standard deviation of at
               least 8 of 255 levels, and at least 1 percent of the cells more than 32 levels from the most
               common cell luma); an image that cannot be decoded, or that has more than 8,192 by 8,192
@@ -329,7 +329,9 @@ sections:
               or a stencil mask shows no page and only hides what is under it; an image with a mask or
               alpha, or drawn translucently, does not cover what is under it, so a fill beneath it hides
               that text; and an image clipped away (to a strip, or around a hole) or partly painted over
-              leaves the text under the clip or the paint hidden by something else. Each of these was shown
+              leaves the text under the clip or the paint hidden by something else; a clip through the four
+              corners of its bounds that crosses itself (a bow-tie) hides two triangles its bounds claim are
+              visible, so only a genuine rectangle's bounds are trusted. Each of these was shown
               to pass planted text as OCR text; requiring a raster image of real resolution, opacity,
               drawing it whole, and a spread of luma that only content gives, rules them out. The luma
               thresholds sit far above the noise of a flat area and far below the spread of a page with a

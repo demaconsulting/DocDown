@@ -353,11 +353,17 @@ document tally live only for the duration of one call.
   4. *Showing content*: `HasPageContent` finds that its decoded luma, averaged over grid cells, is not
      near-uniform, so a blank white or colored image, or one dotted only where a point grid would sample, does not
      count. An image that cannot be decoded does not qualify.
-- **`IsAxisAlignedRectangle`** (private, pure) - decides whether four or five points (a repeated closing point is
-  allowed) are the corners of a rectangle whose edges run along the page axes: every point lies on a corner of the
-  points' bounds within `CoverContainmentTolerance`, and every corner has a point. Bounds without width or height also
-  pass, because a rectangle without area hides everything it clips. A rotated or skewed image or clip has corners off
-  its bounds, so its bounds take in area the image or clip does not.
+- **`IsAxisAlignedRectangle`** (private, pure) - decides whether a closed polygon, given by its vertices in drawing
+  order, is a simple rectangle whose edges run along the page axes: exactly four vertices (five only when the last
+  repeats the first to close the outline), each of the four edges, the closing edge included, horizontal or vertical
+  with some length and the two kinds alternating, and every vertex on a corner of the vertices' bounds with every
+  corner taken, all within `CoverContainmentTolerance` (the half point that already absorbs coordinate rounding).
+  Visiting the four corners is not enough: a bow-tie that visits them diagonally crosses itself and fills only two
+  opposite triangles of its bounds, so its bounds claim visible area it hides; alternating edges admit only the
+  rectangle, in either winding direction, from any starting corner. Bounds without width or height also pass,
+  because a rectangle without area hides everything it clips. A rotated or skewed image or clip has edges off the
+  axes, so its bounds take in area the image or clip does not. The image's quadrilateral is passed in the order
+  bottom-left, bottom-right, top-right, top-left, which is cyclic for any upright, flipped, or rotated image.
 - **`HasPageContent`** (private) - decides whether an image's decoded samples show a page's content rather than a
   near-uniform color, from what a reader sees rather than from the image's dictionary, because a tint transform, a
   palette, or a decode array can turn varied stored data into a flat color. It first refuses, from the dictionary
@@ -383,9 +389,10 @@ document tally live only for the duration of one call.
     them and drops the clips saved inside the run that ends.
   - `Clip` marks the clip irregular when it is a text clip (`PdfClipKind.Text`) or its path is not one axis-aligned
     rectangle (`IsRectangularPath`: one rectangle segment, or one subpath of a move and three or four straight lines
-    with an optional close, whose corners pass `IsAxisAlignedRectangle`), because only the intersection of
-    axis-aligned rectangles is exactly the rectangle PdfKit tracks as the clip's bounds; a curve, a rotated rectangle,
-    or two subpaths that cut a hole (an even-odd clip) can hide part of an image those bounds say is visible.
+    with an optional close, whose vertices, in drawing order, pass `IsAxisAlignedRectangle`), because only the
+    intersection of axis-aligned rectangles is exactly the rectangle PdfKit tracks as the clip's bounds; a curve, a
+    rotated rectangle, a self-intersecting bow-tie through the corners of its bounds, or two subpaths that cut a hole
+    (an even-odd clip) can hide part of an image those bounds say is visible.
   - `SaveState` saves the clip shape when PdfKit stored the state (`PdfStateEvent.IsStored`), and `RestoreState`
     restores it when PdfKit applied a stored restore (`IsApplied`), so the clip shape follows the graphics state
     exactly as PdfKit's own stack does.

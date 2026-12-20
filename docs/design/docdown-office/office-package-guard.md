@@ -56,6 +56,14 @@ in one place; the Visio reader shares its DTD refusal.
   the package is closed). Each XML entry counts up to the per-part cap plus one byte, including entries that will
   be set aside, so the first pass itself decompresses at most this much plus one part. Binary entries (images,
   embedded files) do not count, because none is parsed as XML.
+- **`MaxRewriteBytes = MaxPackageXmlBytes` (1 GiB)** — the most decompressed bytes the entries a set-aside rewrite
+  keeps may hold together, binary entries included. The rewrite decompresses and compresses again every entry it
+  keeps, so without a bound a small package with one deep part and one highly compressible binary entry (2 GiB of
+  zeros compresses to about 2 MB) would force gigabytes of work and an in-memory copy as large. The package budget
+  is reused because it already bounds what one package may decompress to for the SDK, and the copy, held in one
+  in-memory buffer, must stay well within the 2 GiB a single .NET array can hold. Real documents that need a part
+  set aside are damaged or crafted, and real media are far below a gigabyte; a package that needs no rewrite is
+  unaffected, because the guard never decompresses its binary entries.
 - **`MaxPrologBytes = 1 MiB`** — the most decompressed bytes the first pass reads from an entry to decide what it
   is. Office writes a declaration of under a hundred bytes before the first element, so a real prolog is far below
   it. An entry still undecided at the bound (whitespace, comments, or declarations running on without reaching a
@@ -71,9 +79,11 @@ in one place; the Visio reader shares its DTD refusal.
   header, footer, footnotes, endnotes, comments, styles, numbering, worksheet, shared strings, slide, notes
   slide, slide layout, slide master, chart, and drawing. Any other part is an "other" part. The content type
   is fixed by the Open Packaging Conventions grammar, so the table never repeats text the document controls.
-- **`PreparedPackage(byte[] Bytes, IReadOnlyList<string> Notes)`** — the result: the bytes the SDK may open
-  and the notes describing anything set aside. When nothing was set aside, `Bytes` is the caller's own array
-  and `Notes` is empty. It offers `OpenRead()`, a read-only stream over `Bytes`.
+- **`PreparedPackage(byte[] Buffer, int Length, IReadOnlyList<string> Notes)`** — the result: the package the SDK
+  may open, as the first `Length` bytes of `Buffer`, and the notes describing anything set aside. When nothing was
+  set aside, `Buffer` is the caller's own array, `Length` its length, and `Notes` is empty; after a rewrite,
+  `Buffer` is the very buffer the copy was written into, which may be longer than the copy, so it is handed on
+  without a trimmed copy. It offers `OpenRead()`, a read-only stream over the first `Length` bytes of `Buffer`.
 - **`XmlQualifiedRoot(string Prefix, string LocalName, string NamespaceUri)`** — the name of a part's root
   element, kept so an emptied part declares the root the SDK expects for its type.
 - **`SetAsidePart(string? EntryName, string Role, XmlQualifiedRoot Root, SetAsideReason Reason)`** (private) — one
@@ -137,8 +147,21 @@ in one place; the Visio reader shares its DTD refusal.
   7. Otherwise writes a copy in which each set-aside part holds only an empty root element of the same prefix,
      local name, and namespace, entry by entry at the Zip level: every kept entry is streamed from the original
      and each set-aside entry is written afresh, so an oversized part is never decompressed again (the package
-     reader's update mode would load a whole entry into memory before replacing it). Each dangling relationship
-     is then deleted through `System.IO.Packaging`. The result carries one note per reason, for example "1
+     reader's update mode would load a whole entry into memory before replacing it). Every kept entry, binary
+     entries included, is decompressed and compressed again (at `CompressionLevel.Fastest`, since the copy only
+     lives in memory for the SDK), so the work is bounded by `MaxRewriteBytes` twice: the sizes the kept entries
+     declare are summed before anything is written, and the bytes actually decompressed are counted while
+     streaming, because a declared size can lie (.NET 10 reads a stored entry to its compressed length whatever size it
+     declares). Either over the budget refuses the package ("The {noun} has a part DocDown must set aside, but the
+     rest of the {noun} decompresses to more than 1 GiB, beyond what DocDown rewrites safely, so the {noun}
+     cannot be read."). The copy is written into one growing `MemoryStream`, sized up front to the original's length,
+     and each dangling relationship is then deleted through `System.IO.Packaging` in that same stream, in place.
+     The stream's own buffer (`GetBuffer()`) and length are handed on, never a `ToArray()` copy, and the guard
+     keeps no reference to the original once the copy is written, so apart from the caller's array one copy of
+     the package is alive. Not rewriting at all, by giving the SDK a part-filtering `Package` or stream that
+     substitutes the empty root on the fly, was considered and rejected: it would have to reimplement the
+     package reader's part, content type, and relationship handling behind the SDK's back, a far larger surface
+     to get wrong than one bounded copy. The result carries one note per reason, for example "1
      header part was not read because its XML nests more than 256 levels deep, beyond what DocDown reads
      safely." or "1 comments part was not read because its XML decompresses to more than 256 MiB, beyond what
      DocDown reads safely." Each lists the counts by role in the fixed table order, other parts last. A further
@@ -181,6 +204,8 @@ the copy; and the input array is never modified.
 - **XML over the package cap, or a structure entry, the main part, or a worksheet over the per-part cap** —
   `InvalidDataException` naming the cap.
 - **Main part too deep** — `InvalidDataException` naming the depth limit.
+- **A set-aside rewrite over `MaxRewriteBytes`** — `InvalidDataException` naming the budget, whether the kept
+  entries' declared sizes or the bytes actually decompressed exceed it. No part of the copy reaches the SDK.
 - **A set-aside part that cannot be set aside** — when writing the copy fails, `InvalidDataException` naming the
   depth limit (or, when no part was too deep, the size cap) with the fault as its inner exception. A set-aside
   part never reaches the SDK.
@@ -204,8 +229,8 @@ the copy; and the input array is never modified.
 ### Dependencies
 
 - **System.IO.Packaging** (OTS) — `Package.Open` read-only to list and stream the parts, and read-write on a copy to
-  delete a relationship; `GetRelationships` and `PartExists` to find a relationship whose target part is missing;
-  `PackUriHelper` to resolve and compare part names. See the *System.IO.Packaging* OTS design.
+  delete a relationship in place; `GetRelationships` and `PartExists` to find a relationship whose target part is
+  missing; `PackUriHelper` to resolve and compare part names. See the *System.IO.Packaging* OTS design.
 - **System.IO.Compression** (.NET runtime) — `ZipArchive` to read every entry of the container, including the
   content types and relationship entries, and to write the copy in which a set-aside part is emptied.
 - **System.Text** (.NET runtime) — the UTF-8, UTF-16, and UTF-32 decoders the prolog scan reads characters with.

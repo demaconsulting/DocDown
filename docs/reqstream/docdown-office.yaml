@@ -146,6 +146,7 @@ sections:
           document controls out of the notes.
         children:
           - DocDownOffice-OfficePackageGuard-LimitsDecompressedSize
+          - DocDownOffice-OfficePackageGuard-BoundsSetAsideRewrite
           - DocDownExcel-DecompressedSizeContained
         tests:
           - OfficeContainment_OversizedWorksheet_IsUnreadableWithExplanation
