@@ -29,15 +29,14 @@ CanvasNet.Vsdx fault.
 
 ### Acceptance Criteria
 
-Per IEC 62304 §5.5.2, a `VisioPageRenderingExtractor` unit test run passes when the backend's
-public identity stays stable; when it unconditionally reports rendered-page support without
-throwing; when a render delegates the managed aspects and writes a valid page PNG; when
-rasterization is skipped and no note is recorded for a plain (non-rendering) request even as the
-sole registered backend; when a per-page render fault or a page-count fault each become a plain
-note without an exception reaching the caller; when page rendering is requested but no page is
-selected to render, yielding the single note explaining that outcome itself; when a null render
-function is rejected at construction; and when it contributes a distinctly named render
-round-trip case that always passes.
+Per IEC 62304 §5.5.2, a `VisioPageRenderingExtractor` unit test run passes when the backend's public identity stays
+stable; when it unconditionally reports rendered-page support without throwing; when a render delegates the managed
+aspects and writes a valid page PNG; when rasterization is skipped and no note is recorded for a plain (non-rendering)
+request even as the sole registered backend; when a per-page render fault or a page-count fault each become a plain note
+without an exception reaching the caller, a render fault's note naming the page and the reason; when page rendering is
+requested but no page is selected to render, yielding the single note explaining that outcome itself; when a null render
+function is rejected at construction; and when it contributes a distinctly named render round-trip case that always
+passes.
 
 ### Test Scenarios
 
@@ -75,12 +74,13 @@ Proves that, even when this backend is the only one registered for `.vsdx`/`.vsd
 backend a non-rendering request never costs a rasterization pass. Evidence for
 `DocDownVisioRendering-VisioPageRenderingExtractor-SkipsRasterizationWhenNotRequested`.
 
-#### A per-page fault becomes a note without throwing
+#### A per-page fault becomes a note naming the page and the reason
 
-**Test**: `VisioPageRenderingExtractor_ExtractAsync_PageRenderFaults_ReportsNoteWithoutThrowing`
+**Test**: `VisioPageRenderingExtractor_ExtractAsync_PageRenderFault_NoteNamesPageAndReason`
 
-Proves an injected rasterization fault records the plain note `Page N could not be rasterized.` for
-each affected page, produces no image for that page, still returns `Produced`, and does not throw.
+Proves an injected rasterization fault records the plain note
+`Page 1 could not be rasterized (InvalidOperationException: simulated render fault).`, produces no image
+for that page, still returns `Produced`, and does not throw.
 Evidence for `DocDownVisioRendering-VisioPageRenderingExtractor-ReportsPageFailuresAsNotes`.
 
 #### A page-count fault is reported without losing delegated content

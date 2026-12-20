@@ -16,15 +16,15 @@ CanvasNet.Pptx is fully managed, so `ProbeAvailability()` is unconditional.
 
 ### Data Model
 
-`PowerPointPageRenderingExtractor` is a `public sealed class` implementing `IDocumentExtractor` and
-`ISelfValidating`. It holds no per-extraction state. Its single field is a `PageRenderingPipeline`
-configured with the rasterization function it drives (default `SlideRenderer.Render`), the
-slide-count function it drives (default `SlideRenderer.GetSlideCount`), and the unit name `slide`
-used in its notes; internal constructors accept substitutes so a test can inject a faulting renderer
-or counter and exercise the per-slide note path and the count-failure path without depending on
-CanvasNet.Pptx actually failing. `PageRenderingPipeline` and `DelegatedExtractionContext` come from
-`src/Shared/PageRendering/PageRenderingPipeline.cs`, the source file linked into all three
-page-rendering assemblies as `internal` types; see *PdfPageRenderingExtractor Design*.
+`PowerPointPageRenderingExtractor` is a `public sealed class` implementing `IDocumentExtractor` and `ISelfValidating`.
+It holds no per-extraction state. Its single field is a `PageRenderingPipeline` configured with the rasterization
+function it drives (default `SlideRenderer.Render`), the slide-count function it drives (default
+`SlideRenderer.GetSlideCount`), and the unit name `slide` used in its notes; internal constructors accept substitutes so
+a test can inject a faulting renderer or counter and exercise the per-slide note path and the count-failure path without
+depending on CanvasNet.Pptx actually failing. Every constructor also gives the pipeline `SlideRenderer.DescribeFailure`,
+the failure describer, so an injected fault is described exactly as a real one would be. `PageRenderingPipeline` and
+`DelegatedExtractionContext` come from `src/Shared/PageRendering/PageRenderingPipeline.cs`, the source file linked into
+all three page-rendering assemblies as `internal` types; see *PdfPageRenderingExtractor Design*.
 
 ### Key Methods
 
@@ -68,14 +68,19 @@ propagates; every other per-slide rasterization fault —
 `InvalidDataException`, `ArgumentOutOfRangeException`, `OutOfMemoryException`, and a final
 catch-all covering any other exception CanvasNet.Pptx throws (including its own
 `PptxUnsupportedFeatureException`, caught generically rather than named here so this unit does not
-need its own reference to that CanvasNet.Pptx type) — is caught in place, reported as `Slide N could
-not be rasterized.`, and the run continues. No render fault reaches the caller as an exception.
+need its own reference to that CanvasNet.Pptx type) — is caught in place and grouped by its reason, and
+the run continues. After the loop the pipeline reports one note per reason,
+`{Slides} could not be rasterized ({reason}).`, naming at most 20 slides and then the number of further
+slides; the reason is `SlideRenderer.DescribeFailure`'s stable token when it has one, and otherwise the
+fault's type and its sanitized message (see *PdfPageRenderingExtractor Design* for the shared composition
+and sanitizing rules). No render fault reaches the caller as an exception.
 
 ### Dependencies
 
 - **DemaConsulting.DocDown.Core** — the extractor contract, the sink, the options, and the self-test types.
 - **DemaConsulting.DocDown.Office** — `PowerPointOpenXmlExtractor`, delegated to for the managed aspects.
-- **SlideRenderer** — the rasterization seam. See *SlideRenderer Design*.
+- **SlideRenderer** — the rasterization seam, which also counts slides and describes a render fault by
+  CanvasNet's stable token (`DescribeFailure`). See *SlideRenderer Design*.
 
 ### Callers
 

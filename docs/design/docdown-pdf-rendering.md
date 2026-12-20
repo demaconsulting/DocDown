@@ -25,7 +25,8 @@ rasterization — rather than several. Three units divide the work.
   PDF-rendering identity this package uses for selection and reporting; reports itself
   unconditionally available for rendered pages, since CanvasNet.Pdf has no load-time dependency that
   could be absent; delegates the managed aspects to the base PDF backend; drives the rasterization of
-  the requested pages; reports a plain note when a page it attempted could not be rasterized; and
+  the requested pages; reports one plain note per reason, naming the pages and the renderer's reason,
+  when pages it attempted could not be rasterized; and
   returns `Produced` unless the delegated managed extraction reports `Unreadable`.
 - **PageRenderer** is the single rasterization seam. On every call it opens the document with PdfKit,
   wraps that document for CanvasNet.Pdf (`PdfDocument.Open(PdfKit.PdfDocument)`), rasterizes one page
@@ -68,8 +69,11 @@ a PDF reader knows: which encoding an image used and whether the pages carried g
 supplies the third layer — the facts only a rasterizer knows.
 
 Rendering is always available, so this package never reports a selection-time unavailability. If
-rendering begins and a specific page cannot be rasterized, this package reports one short factual
-note — `Page N could not be rasterized.` — because it attempted that step and could not complete it.
+rendering begins and specific pages cannot be rasterized, this package reports one short factual note per
+reason — for example `Pages 3 and 5 could not be rasterized (the page has zero width or height).` —
+because it attempted that step and could not complete it, and a reader needs to know why the image is
+missing. The reason is the rasterizer's stable token when it has one, and otherwise
+the fault's type and its message with every quoted span removed, so no document text reaches a note.
 If the pages cannot be counted it instead reports `Pages could not be counted, so no page images were
 rendered.` and keeps the delegated content, and if no page is selected it reports `Page rendering was
 requested and a renderer was available, but no pages were produced.` itself. The notes stay limited to
@@ -132,9 +136,16 @@ machine-enforced by a reflection test over the package's exported types.
   runtime-identifier-specific dependencies. That the PDF packages ship no native asset is asserted against their
   produced `.nupkg` files, not merely their build output.
 - **Per-page fault isolation.** Each page is rasterized independently. An unsupported page or an
-  out-of-memory at a high DPI is caught per page, recorded as the plain note
-  `Page N could not be rasterized.`, and the run continues with the remaining pages. No render
-  fault reaches the caller as an exception.
+  out-of-memory at a high DPI is caught per page and grouped by its reason; after the loop one plain note
+  per reason, such as `Page 3 could not be rasterized (reason).`, names the pages (at most 20, then the
+  number of further pages), and the run continues with the remaining pages. No render fault reaches the
+  caller as an exception.
+- **No document text in a failure reason.** CanvasNet.Pdf quotes document-derived values in its
+  messages, and notes are read by a model through `summary.txt`. A reason is therefore the
+  rasterizer's stable token where one exists, checked to be a short lower-case identifier; otherwise it
+  is the fault's type and its message cut to the first line, with every quoted span replaced by an
+  ellipsis (an unclosed quote removes the rest), non-ASCII characters removed, and the length capped
+  at 100 characters.
 - **Unconditional, honest availability.** CanvasNet.Pdf is a fully-managed dependency resolved at
   restore time, with nothing to probe for at run time, so `ProbeAvailability()` always reports page
   rendering as available; a plain extraction that does not request rendering still pays nothing,
@@ -164,8 +175,8 @@ machine-enforced by a reflection test over the package's exported types.
    rendered.` and rendering stops with the delegated content intact; an empty selection becomes the note
    `Page rendering was requested and a renderer was available, but no pages were produced.` Otherwise,
    for each selected page it renders a PNG through `PageRenderer` and writes it through the sink, named
-   by its document page number. A per-page fault becomes the note `Page N could not be rasterized.`; the
-   run continues.
+   by its document page number. A per-page fault is grouped by its reason and the run continues; after
+   the loop each reason becomes one note, `Pages N and M could not be rasterized (reason).`
 5. It returns `Produced` after the attempted page loop completes.
 6. The engine finalizes the content and writes `summary.txt` and `manifest.json`.
 

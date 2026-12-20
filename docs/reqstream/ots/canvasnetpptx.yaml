@@ -29,3 +29,18 @@ sections:
               - DocDownPowerPointRendering_Render_ProbePresentation_ProducesValidPngPages
               - DocDownPowerPointRendering_Render_SvgAndChartSlides_RendersGraphicsAndExtractsContent
               - DocDownTool_Package_CarriesNoNativeAssets
+
+          - id: DocDown-OTS-CanvasNetPptx-UnsupportedFeatureToken
+            title: >-
+              CanvasNet.Pptx shall refuse a slide construct it does not draw with an exception that
+              carries a short, stable, machine-matchable feature token.
+            justification: |
+              DemaConsulting.DocDown.PowerPoint.Rendering names the reason a slide could not be
+              rasterized in its note. CanvasNet.Pptx's messages quote document values (a preset name,
+              a graphic-frame URI), which must not reach a note, so the reason is the stable token on
+              `PptxUnsupportedFeatureException.Feature` (for example `pptx-preset-geometry`). The
+              reason is only as useful as that token is stable and free of document text.
+            tags: [ots]
+            tests:
+              - SlideRenderer_DescribeFailure_UnsupportedFeature_UsesFeatureToken
+              - DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteNamesFeatureToken

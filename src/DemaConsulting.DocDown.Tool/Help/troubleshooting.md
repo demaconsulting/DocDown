@@ -83,7 +83,7 @@ Output was written, but a line such as `1 note(s) recorded` means that
 something could not be extracted. Read the Could not read section of
 summary.txt: each note says what DocDown tried and could not complete, and
 why, such as a chart that is not read, an image over a size limit, a page
-that could not be rendered, an Office part nested too deeply to read
+that could not be rendered (with the renderer's reason), an Office part nested too deeply to read
 safely, an Office item that links to a missing part, or a problem the PDF
 reader reported.
 

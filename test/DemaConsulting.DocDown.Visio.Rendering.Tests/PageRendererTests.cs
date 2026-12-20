@@ -1,3 +1,4 @@
+using DemaConsulting.CanvasNet.Vsdx;
 using DemaConsulting.DocDown.Visio.Rendering.Tests.TestData;
 
 namespace DemaConsulting.DocDown.Visio.Rendering.Tests;
@@ -108,5 +109,38 @@ public class PageRendererTests
 
         // Assert
         Assert.Equal(1, count);
+    }
+
+    /// <summary>
+    ///     Proves an unsupported drawing feature is described by its stable token rather than by its
+    ///     message.
+    /// </summary>
+    [Fact]
+    public void PageRenderer_DescribeFailure_UnsupportedFeature_UsesFeatureToken()
+    {
+        // Arrange: CanvasNet.Vsdx's unsupported-feature exception, whose message quotes a document value
+        var exception = new VsdxUnsupportedFeatureException("vsdx-group-recursion", "Group 'Sheet.7' nests too deeply.");
+
+        // Act
+        var description = PageRenderer.DescribeFailure(exception);
+
+        // Assert: the exception type and the stable token, and none of the message
+        Assert.Equal("VsdxUnsupportedFeatureException: vsdx-group-recursion", description);
+    }
+
+    /// <summary>
+    ///     Proves a fault that carries no CanvasNet token is left to the pipeline's generic reason.
+    /// </summary>
+    [Fact]
+    public void PageRenderer_DescribeFailure_ExceptionWithoutToken_ReturnsNull()
+    {
+        // Arrange: an ordinary fault with a message but no stable token
+        var exception = new InvalidDataException("Unexpected end of stream.");
+
+        // Act
+        var description = PageRenderer.DescribeFailure(exception);
+
+        // Assert: no description, so the pipeline falls back to the type and sanitized message
+        Assert.Null(description);
     }
 }

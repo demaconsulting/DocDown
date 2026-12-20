@@ -34,8 +34,9 @@ Per IEC 62304 §5.5.2, a `SlideRenderer` unit test run passes when a single slid
 dimensions; when a higher DPI produces a strictly larger image; when a picture that carries only an SVG is drawn from
 the SVG, a picture that carries an SVG and a raster fallback is drawn from the SVG with none of the fallback showing,
 and a native chart is drawn as one column per cached value, rising as the values do; when the reported slide count of
-the probe presentation matches its real slide count; when several parallel renders all produce valid PNGs; and when a
-null document is rejected at the call, for both rendering and slide counting.
+the probe presentation matches its real slide count; when several parallel renders all produce valid PNGs; when a
+null document is rejected at the call, for both rendering and slide counting; and when a fault is described by
+CanvasNet's stable token when it carries one and otherwise not described.
 
 ### Test Scenarios
 
@@ -106,3 +107,14 @@ callers succeed without corrupting one another's output. Evidence for
 Prove a null document is rejected up front, for both rendering and slide counting, rather than
 carried into the rasterization call. Evidence for
 `DocDownPowerPointRendering-SlideRenderer-RejectsNullDocument`.
+
+#### A render fault is described by its stable token, or not at all
+
+**Tests**: `SlideRenderer_DescribeFailure_UnsupportedFeature_UsesFeatureToken`,
+`SlideRenderer_DescribeFailure_ExceptionWithoutToken_ReturnsNull`
+
+Prove that the exception CanvasNet.Pptx actually throws for a real slide carrying an unsupported preset
+geometry is described as `PptxUnsupportedFeatureException: pptx-preset-geometry`, without the quoted preset
+name its message carries; and that a fault with no token gets no description, so the pipeline's sanitized
+fallback applies. Evidence for `DocDownPowerPointRendering-SlideRenderer-DescribesFailures` and the
+CanvasNet.Pptx OTS requirement `DocDown-OTS-CanvasNetPptx-UnsupportedFeatureToken`.

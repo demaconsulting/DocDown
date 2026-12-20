@@ -29,8 +29,9 @@ opens its own document with no shared mutable state in this unit.
 Per IEC 62304 §5.5.2, a `PageRenderer` unit test run passes when a single page rasterizes to a
 valid PNG of positive dimensions; when a higher DPI produces a strictly larger image; when the
 reported page count of the probe drawing matches its real page count; when several parallel
-renders all produce valid PNGs; and when a null document is rejected at the call, for both
-rendering and page counting.
+renders all produce valid PNGs; when a null document is rejected at the call, for both
+rendering and page counting; and when a fault is described by CanvasNet's stable token when it carries
+one and otherwise not described.
 
 ### Test Scenarios
 
@@ -72,3 +73,15 @@ callers succeed without corrupting one another's output. Evidence for
 Prove a null document is rejected up front, for both rendering and page counting, rather than
 carried into the rasterization call. Evidence for
 `DocDownVisioRendering-PageRenderer-RejectsNullDocument`.
+
+#### A render fault is described by its stable token, or not at all
+
+**Tests**: `PageRenderer_DescribeFailure_UnsupportedFeature_UsesFeatureToken`,
+`PageRenderer_DescribeFailure_ExceptionWithoutToken_ReturnsNull`
+
+Prove a `VsdxUnsupportedFeatureException` whose message quotes a shape name is described as
+`VsdxUnsupportedFeatureException: vsdx-group-recursion`, without its message; and that a fault with no
+token gets no description, so the pipeline's sanitized fallback applies. CanvasNet.Vsdx throws its
+unsupported-feature exception only when a caller opts in to strict rendering, which this unit does not, so
+the exception is constructed directly. Evidence for `DocDownVisioRendering-PageRenderer-DescribesFailures`
+and the CanvasNet.Vsdx OTS requirement `DocDown-OTS-CanvasNetVsdx-UnsupportedFeatureToken`.

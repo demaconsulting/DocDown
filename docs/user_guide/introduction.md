@@ -662,7 +662,11 @@ A few things are worth knowing:
 - **`--dpi` (or `PageRenderDpi`) controls resolution.** A higher DPI produces a larger, more
   detailed page image and a larger file. The default is 150.
 - **Notes stay factual.** If a page cannot be rasterized, extraction still produces the layout and
-  records a short note about what could not be completed.
+  records a short note naming the page and the renderer's reason, such as `Page 4 could not be rasterized
+  (the page has zero width or height).` Pages that fail for the same reason share one
+  note, which names at most 20 pages and then says how many more. The reason is the renderer's stable
+  feature code where it has one, otherwise its message with any quoted text removed, so no text from the
+  document is repeated in a note.
 - **A page image shows the visible page.** A rendered page covers the page's crop box (the area a
   PDF viewer shows), limited to its media box, so printer's marks or bleed outside it are not drawn.
 - **Fully managed, like the rest of the library.** `DemaConsulting.DocDown.Pdf.Rendering` depends on the
@@ -1038,8 +1042,11 @@ A few things are worth knowing:
 - **`--dpi` (or `PageRenderDpi`) controls resolution.** A higher DPI produces a larger, more
   detailed slide image and a larger file. The default is 150.
 - **Notes stay factual.** If a slide cannot be rasterized, extraction still produces the layout and
-  records a short note about what could not be completed; a failed slide count is recorded the same
-  way and leaves the managed content untouched.
+  records a short note naming the slide and the renderer's reason, such as `Slides 4 and 7 could not be
+  rasterized (PptxUnsupportedFeatureException: pptx-preset-geometry).` Slides that fail for the same
+  reason share one note, which names at most 20 slides and then says how many more; no text from the
+  deck is repeated in a note. A failed slide count is recorded the same way and leaves the managed
+  content untouched.
 - **Fully managed, like the rest of the library.** `DemaConsulting.DocDown.PowerPoint.Rendering` depends on the
   `DemaConsulting.CanvasNet.Pptx`/`DemaConsulting.CanvasNet`/`DemaConsulting.CanvasNet.Charts`
   and `DemaConsulting.CanvasNet.Svg`
@@ -1129,7 +1136,8 @@ A few things are worth knowing:
 - **`--dpi` (or `PageRenderDpi`) controls resolution.** A higher DPI produces a larger, more
   detailed page image and a larger file. The default is 150.
 - **A failed page is not fatal to the whole extraction.** Other pages still render, and a note
-  identifies the page that could not be rasterized, leaving the managed content untouched.
+  identifies the page that could not be rasterized and the renderer's reason, leaving the managed
+  content untouched. Pages that fail for the same reason share one note.
 - **Fully managed, like the rest of the library.** `DemaConsulting.DocDown.Visio.Rendering` depends
   on the `DemaConsulting.CanvasNet.Vsdx`/`DemaConsulting.CanvasNet` packages, which carry no native
   assets, so a reference works the same way on every supported platform and there is no

@@ -50,6 +50,12 @@ public static class PptxRenderingFixtures
     /// <summary>The caption text of the slide carrying the chart.</summary>
     public const string ChartCaption = "Quarterly revenue chart";
 
+    /// <summary>The zero-based index of the slide <see cref="ProbeWithUnsupportedPresetGeometry"/> appends.</summary>
+    public const int UnsupportedShapeSlideIndex = 2;
+
+    /// <summary>The caption text of the slide carrying a preset geometry the rasterizer does not draw.</summary>
+    public const string UnsupportedShapeCaption = "Slide with an unsupported shape";
+
     /// <summary>The cached values of the chart's one series, in category order.</summary>
     /// <remarks>Strictly increasing, so a rendered chart drawn from them has bars rising left to right.</remarks>
     public static IReadOnlyList<int> ChartValues { get; } = [4, 7, 9];
@@ -230,6 +236,36 @@ public static class PptxRenderingFixtures
     }
 
     /// <summary>
+    ///     Builds the probe presentation with one slide appended whose only shape uses a preset
+    ///     geometry the rasterizer does not draw.
+    /// </summary>
+    /// <returns>The bytes of the three-slide presentation.</returns>
+    /// <remarks>
+    ///     The appended slide (slide 3) carries a caption and a <c>smileyFace</c> preset shape, one of
+    ///     the preset geometries CanvasNet.Pptx refuses with its stable <c>pptx-preset-geometry</c>
+    ///     token, so slide 3 cannot be rasterized while slides 1 and 2 still can. Pure apart from the
+    ///     allocations.
+    /// </remarks>
+    public static byte[] ProbeWithUnsupportedPresetGeometry()
+    {
+        using var stream = new MemoryStream();
+        stream.Write(Probe());
+        using (var document = PresentationDocument.Open(stream, isEditable: true))
+        {
+            var presentationPart = document.PresentationPart!;
+            var layout = presentationPart.SlideParts.First().SlideLayoutPart!;
+            AddSlide(presentationPart, layout, _ =>
+                Caption(UnsupportedShapeCaption)
+                + "<p:sp><p:nvSpPr><p:cNvPr id=\"3\" name=\"Smiley\"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>"
+                + PresetShapeProperties(1828800, 1371600, 1828800, 1828800, D.ShapeTypeValues.SmileyFace)
+                + "</p:sp>");
+            presentationPart.Presentation!.Save();
+        }
+
+        return stream.ToArray();
+    }
+
+    /// <summary>
     ///     Builds a run of nested synthetic elements in a namespace no Office vocabulary knows.
     /// </summary>
     /// <param name="levels">The number of nested elements; at least one.</param>
@@ -326,9 +362,22 @@ public static class PptxRenderingFixtures
     /// <returns>The <c>p:spPr</c> XML.</returns>
     /// <remarks>Written through the Open XML SDK's typed model, so the transform and geometry markup is well formed.</remarks>
     private static string RectangleShapeProperties(long x, long y, long width, long height) =>
+        PresetShapeProperties(x, y, width, height, D.ShapeTypeValues.Rectangle);
+
+    /// <summary>
+    ///     Builds the shape properties of a preset-geometry shape at a position and size.
+    /// </summary>
+    /// <param name="x">The left edge, in EMUs.</param>
+    /// <param name="y">The top edge, in EMUs.</param>
+    /// <param name="width">The width, in EMUs.</param>
+    /// <param name="height">The height, in EMUs.</param>
+    /// <param name="preset">The preset geometry the shape is drawn with.</param>
+    /// <returns>The <c>p:spPr</c> XML.</returns>
+    /// <remarks>Written through the Open XML SDK's typed model, so the transform and geometry markup is well formed.</remarks>
+    private static string PresetShapeProperties(long x, long y, long width, long height, D.ShapeTypeValues preset) =>
         new P.ShapeProperties(
             new D.Transform2D(new D.Offset { X = x, Y = y }, new D.Extents { Cx = width, Cy = height }),
-            new D.PresetGeometry { Preset = D.ShapeTypeValues.Rectangle, AdjustValueList = new D.AdjustValueList() }).OuterXml;
+            new D.PresetGeometry { Preset = preset, AdjustValueList = new D.AdjustValueList() }).OuterXml;
 
     /// <summary>
     ///     Builds the graphic frame that places the chart part on the slide.

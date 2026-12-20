@@ -20,12 +20,12 @@ runtime-identifier agnostic.
 The system is flat: it has no subsystems, because there is one architectural boundary here —
 rasterization — rather than several. Three units divide the work.
 
-- **PowerPointPageRenderingExtractor** is the backend the engine selects and invokes. It exposes the
-  stable PowerPoint-rendering identity this package uses for selection and reporting; reports itself
-  unconditionally available for rendered pages, since CanvasNet.Pptx has no load-time dependency that
-  could be absent; delegates the managed aspects to the base PowerPoint backend; drives the
-  rasterization of the requested slides; reports a plain note when a slide it attempted could not be
-  rasterized; and returns `Produced` unless the delegated managed extraction reports `Unreadable`.
+- **PowerPointPageRenderingExtractor** is the backend the engine selects and invokes. It exposes the stable
+  PowerPoint-rendering identity this package uses for selection and reporting; reports itself unconditionally available
+  for rendered pages, since CanvasNet.Pptx has no load-time dependency that could be absent; delegates the managed
+  aspects to the base PowerPoint backend; drives the rasterization of the requested slides; reports one plain note per
+  reason, naming the slides and the renderer's reason, when slides it attempted could not be rasterized; and returns
+  `Produced` unless the delegated managed extraction reports `Unreadable`.
 - **SlideRenderer** is the single rasterization seam. It opens a `CanvasNet.Pptx.PptxDocument` per
   call, rasterizes one slide to a `Surface`, and encodes it to PNG bytes with `PngCodec`. It is the
   only place a CanvasNet.Pptx or CanvasNet type appears; no other DocDown type names either package.
@@ -65,9 +65,12 @@ an Open XML reader knows: which slide layout, master, and theme a slide inherite
 slide carried text. This package supplies the third layer — the facts only a rasterizer knows.
 
 Rendering is always available, so this package never reports a selection-time unavailability. If
-rendering begins and a specific slide cannot be rasterized, this package reports one short factual
-note — `Slide N could not be rasterized.` — because it attempted that step and could not complete
-it. Two further cases are reported the same way: if the deck's slides cannot be counted, it reports
+rendering begins and specific slides cannot be rasterized, this package reports one short factual note
+per reason — for example `Slides 4 and 7 could not be rasterized (PptxUnsupportedFeatureException:
+pptx-preset-geometry).` — because it attempted that step and could not complete it, and a reader needs
+to know why the image is missing. The reason is the rasterizer's stable token when it has one, and
+otherwise the fault's type and its message with every quoted span removed, so no document text reaches
+a note. Two further cases are reported the same way: if the deck's slides cannot be counted, it reports
 `Slides could not be counted, so no slide images were rendered.` and keeps the delegated content; and if
 no slide is selected to render (an empty deck, or a page range matching nothing), it reports
 `Page rendering was requested and a renderer was available, but no pages were produced.` itself, because
@@ -137,9 +140,16 @@ machine-enforced by a reflection test over the package's exported types.
   runtime-identifier-specific dependencies. That this package ships no native asset is asserted
   against its produced `.nupkg` file, not merely its build output.
 - **Per-slide fault isolation.** Each slide is rasterized independently. An unsupported slide feature
-  or an out-of-memory at a high DPI is caught per slide, recorded as the plain note
-  `Slide N could not be rasterized.`, and the run continues with the remaining slides. No render
+  or an out-of-memory at a high DPI is caught per slide and grouped by its reason; after the loop one
+  plain note per reason, such as `Slide 3 could not be rasterized (reason).`, names the slides (at most
+  20, then the number of further slides), and the run continues with the remaining slides. No render
   fault reaches the caller as an exception, except cancellation, which always propagates.
+- **No document text in a failure reason.** CanvasNet.Pptx quotes document-derived values in its
+  messages (a preset name, a graphic-frame URI, an attribute value), and notes are read by a model
+  through `summary.txt`. A reason is therefore the rasterizer's stable token where one exists, checked
+  to be a short lower-case identifier; otherwise it is the fault's type and its message cut to the
+  first line, with every quoted span replaced by an ellipsis (an unclosed quote removes the rest),
+  non-ASCII characters removed, and the length capped at 100 characters.
 - **Unconditional, honest availability.** CanvasNet.Pptx is a fully-managed dependency resolved at
   restore time, with nothing to probe for at run time, so `ProbeAvailability()` always reports page
   rendering as available; a plain extraction that does not request rendering still pays nothing,
@@ -165,7 +175,8 @@ machine-enforced by a reflection test over the package's exported types.
    delegated content intact; an empty selection becomes the note `Page rendering was requested and a
    renderer was available, but no pages were produced.` Otherwise, for each selected slide it renders a
    PNG through `SlideRenderer` and writes it through the sink, named by its slide number. A per-slide
-   fault becomes the note `Slide N could not be rasterized.`; the run continues.
+   fault is grouped by its reason and the run continues; after the loop each reason becomes one note,
+   `Slides N and M could not be rasterized (reason).`
 5. It returns `Produced` after the attempted slide loop completes.
 6. The engine finalizes the content and writes `summary.txt` and `manifest.json`.
 

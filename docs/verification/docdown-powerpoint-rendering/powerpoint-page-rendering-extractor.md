@@ -29,14 +29,14 @@ CanvasNet.Pptx fault.
 
 ### Acceptance Criteria
 
-Per IEC 62304 §5.5.2, a `PowerPointPageRenderingExtractor` unit test run passes when the backend's
-public identity stays stable; when it unconditionally reports rendered-page support without
-throwing; when a render delegates the managed aspects and writes valid slide PNGs; when rasterization
-is skipped and no note is recorded for a plain (non-rendering) request even as the sole registered
-backend; when a per-slide render fault or a slide-count fault each become a plain note without an
-exception reaching the caller; when page rendering is requested but no slide is selected to render,
-yielding the single note explaining that outcome itself; when a null render function is rejected at
-construction; and when it contributes a distinctly named render round-trip case that always passes.
+Per IEC 62304 §5.5.2, a `PowerPointPageRenderingExtractor` unit test run passes when the backend's public identity stays
+stable; when it unconditionally reports rendered-page support without throwing; when a render delegates the managed
+aspects and writes valid slide PNGs; when rasterization is skipped and no note is recorded for a plain (non-rendering)
+request even as the sole registered backend; when a per-slide render fault or a slide-count fault each become a plain
+note without an exception reaching the caller, with slides that fail for one reason named in one note with that reason;
+when page rendering is requested but no slide is selected to render, yielding the single note explaining that outcome
+itself; when a null render function is rejected at construction; and when it contributes a distinctly named render
+round-trip case that always passes.
 
 ### Test Scenarios
 
@@ -75,12 +75,13 @@ request writes no `pages/` content and records no note, so selection handing thi
 non-rendering request never costs a rasterization pass. Evidence for
 `DocDownPowerPointRendering-PowerPointPageRenderingExtractor-SkipsRasterizationWhenNotRequested`.
 
-#### A per-slide fault becomes a note without throwing
+#### Slides that fail for one reason become one note
 
-**Test**: `PowerPointPageRenderingExtractor_ExtractAsync_SlideRenderFaults_ReportsNoteWithoutThrowing`
+**Test**: `PowerPointPageRenderingExtractor_ExtractAsync_TwoSlidesFailForOneReason_ReportsOneNote`
 
-Proves an injected rasterization fault records the plain note `Slide N could not be rasterized.` for
-each affected slide, produces no image for that slide, still returns `Produced`, and does not throw.
+Proves an injected rasterization fault on both slides records exactly one rasterization note,
+`Slides 1 and 2 could not be rasterized (InvalidOperationException: simulated render fault).`, produces no
+image, still returns `Produced`, and does not throw.
 Evidence for `DocDownPowerPointRendering-PowerPointPageRenderingExtractor-ReportsSlideFailuresAsNotes`.
 
 #### A slide-count fault is reported without losing delegated content

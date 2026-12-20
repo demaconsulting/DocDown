@@ -106,19 +106,26 @@ sections:
 
       - id: DocDownVisioRendering-PerPageFailureReportedAsNote
         title: >-
-          The system shall report any per-page rasterization failure as a plain one-sentence note
-          naming the page, continue with the remaining pages, and still complete normally.
+          The system shall report per-page rasterization failures as plain notes, one note per
+          reason, each naming the failed pages (at most 20, then the number of further pages) and the
+          renderer's reason without quoting document text, continue with the remaining pages, and
+          still complete normally.
         tags: [system]
         justification: |
           Rendering can fail on one page — an unsupported drawing feature or an out-of-memory at a
-          high DPI — while the rest succeed. Recording only the factual note that the attempted page
+          high DPI — while the rest succeed. Recording the factual note that the attempted page
           could not be rasterized keeps the run alive and keeps the report aligned with DocDown's
           reduced output model: report what was attempted and what was produced, without adding an
-          acceptability judgment.
+          acceptability judgment. A note without a reason leaves a reader unable to tell why the
+          page is missing, so the note names the renderer's reason; one note per reason, with a
+          bounded page list, keeps one cause from flooding the summary; and a reason never quotes
+          the drawing, because notes are read by a model and quoted document text would be a
+          channel for planted instructions.
         children:
           - DocDownVisioRendering-VisioPageRenderingExtractor-ReportsPageFailuresAsNotes
+          - DocDownVisioRendering-PageRenderer-DescribesFailures
         tests:
-          - VisioPageRenderingExtractor_ExtractAsync_PageRenderFaults_ReportsNoteWithoutThrowing
+          - VisioPageRenderingExtractor_ExtractAsync_PageRenderFault_NoteNamesPageAndReason
 
       - id: DocDownVisioRendering-PageCountFailureReportedAsNote
         title: >-

@@ -36,3 +36,18 @@ sections:
               - VisioPageRenderingExtractor_ExtractAsync_RenderRequested_WritesPagePng
               - DocDownVisioRendering_Render_ProbeDrawing_ProducesValidPngPages
               - DocDownTool_Package_CarriesNoNativeAssets
+
+          - id: DocDown-OTS-CanvasNetVsdx-UnsupportedFeatureToken
+            title: >-
+              CanvasNet.Vsdx shall identify a drawing construct it refuses to draw by a short, stable,
+              machine-matchable feature token on its unsupported-feature exception.
+            justification: |
+              DemaConsulting.DocDown.Visio.Rendering names the reason a page could not be rasterized
+              in its note, and prefers a stable token to a message that may quote document values.
+              `VsdxUnsupportedFeatureException.Feature` carries that token (for example
+              `vsdx-group-recursion`). CanvasNet.Vsdx renders tolerantly by default and throws this
+              exception only when a caller opts in, which DocDown does not, so the evidence is the
+              exception's own contract rather than a refused drawing.
+            tags: [ots]
+            tests:
+              - PageRenderer_DescribeFailure_UnsupportedFeature_UsesFeatureToken

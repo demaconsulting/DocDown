@@ -117,10 +117,11 @@ public class PowerPointPageRenderingExtractorTests
     }
 
     /// <summary>
-    ///     Proves a slide whose rasterization faults becomes a recorded note, not an exception.
+    ///     Proves two slides that fail for one reason become one recorded note naming both slides and
+    ///     the reason, not an exception.
     /// </summary>
     [Fact]
-    public async Task PowerPointPageRenderingExtractor_ExtractAsync_SlideRenderFaults_ReportsNoteWithoutThrowing()
+    public async Task PowerPointPageRenderingExtractor_ExtractAsync_TwoSlidesFailForOneReason_ReportsOneNote()
     {
         // Arrange: a rendering backend whose rasterization function always throws
         using var temp = new TempScratch();
@@ -134,15 +135,13 @@ public class PowerPointPageRenderingExtractorTests
         // Act: the fault must be isolated to the slide, not propagated to the caller
         var result = await engine.ExtractAsync(input, scratch, RenderOptions(), Ct);
 
-        // Assert: the run still produced the standard layout, recorded both slide notes, and wrote no page file
+        // Assert: the run still produced the standard layout, recorded one note for both slides, and wrote no page file
         Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
         Assert.Equal("powerpoint-rendering", result.SelectedExtractor?.Id);
-        Assert.Contains(
-            result.Notes,
-            note => string.Equals("Slide 1 could not be rasterized.", note.Message, StringComparison.Ordinal));
-        Assert.Contains(
-            result.Notes,
-            note => string.Equals("Slide 2 could not be rasterized.", note.Message, StringComparison.Ordinal));
+        var note = Assert.Single(result.Notes, note => note.Message.Contains("could not be rasterized", StringComparison.Ordinal));
+        Assert.Equal(
+            "Slides 1 and 2 could not be rasterized (InvalidOperationException: simulated render fault).",
+            note.Message);
         Assert.Empty(result.PagePaths);
         ContractAssert.LayoutPresent(scratch);
     }

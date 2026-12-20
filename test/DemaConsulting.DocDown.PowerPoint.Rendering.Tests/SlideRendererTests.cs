@@ -115,6 +115,46 @@ public class SlideRendererTests
     }
 
     /// <summary>
+    ///     Proves a slide CanvasNet.Pptx refuses for an unsupported feature is described by the
+    ///     feature's stable token rather than by its message.
+    /// </summary>
+    /// <remarks>
+    ///     Renders a real slide carrying a preset geometry the rasterizer does not draw, so the
+    ///     described exception is the one CanvasNet.Pptx actually throws; its message quotes the
+    ///     preset name, which the description must not repeat.
+    /// </remarks>
+    [Fact]
+    public void SlideRenderer_DescribeFailure_UnsupportedFeature_UsesFeatureToken()
+    {
+        // Arrange: a fault from rasterizing the slide with an unsupported preset geometry
+        var pptx = PptxRenderingFixtures.ProbeWithUnsupportedPresetGeometry();
+        var exception = Assert.ThrowsAny<Exception>(
+            () => SlideRenderer.Render(pptx, PptxRenderingFixtures.UnsupportedShapeSlideIndex, 96));
+
+        // Act
+        var description = SlideRenderer.DescribeFailure(exception);
+
+        // Assert: the exception type and CanvasNet's stable token, and not the quoted preset name
+        Assert.Equal("PptxUnsupportedFeatureException: pptx-preset-geometry", description);
+    }
+
+    /// <summary>
+    ///     Proves a fault that carries no CanvasNet token is left to the pipeline's generic reason.
+    /// </summary>
+    [Fact]
+    public void SlideRenderer_DescribeFailure_ExceptionWithoutToken_ReturnsNull()
+    {
+        // Arrange: an ordinary fault with a message but no stable token
+        var exception = new InvalidDataException("Unexpected trailing data after the GIF trailer.");
+
+        // Act
+        var description = SlideRenderer.DescribeFailure(exception);
+
+        // Assert: no description, so the pipeline falls back to the type and sanitized message
+        Assert.Null(description);
+    }
+
+    /// <summary>
     ///     Proves a picture that carries only an SVG is drawn from that SVG.
     /// </summary>
     /// <remarks>

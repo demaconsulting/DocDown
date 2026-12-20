@@ -38,8 +38,10 @@ reports rendered-page support.
 A real CanvasNet.Pptx fault cannot be produced reliably on cue, so both fault-isolation paths are
 exercised by injecting delegates that throw, through the extractor's internal injectable-delegate
 constructors. One scenario proves a per-slide rasterization fault still completes as `Produced`,
-records the one-sentence note `Slide N could not be rasterized.` for each faulting slide, produces no
-image for that slide, and does not throw to the caller. A second scenario proves a slide-count fault
+records one note per reason, such as `Slides 1 and 2 could not be rasterized (reason).`, produces no
+image for those slides, and does not throw to the caller. A system scenario then renders a real slide
+the rasterizer refuses for an unsupported preset geometry and proves its note names CanvasNet.Pptx's
+stable token rather than the quoted preset name. A second scenario proves a slide-count fault
 is reported once, as `Slides could not be counted, so no slide images were rendered.`, with the
 delegated managed content (text, images, metadata) left intact.
 
@@ -83,8 +85,9 @@ Per IEC 62304 §5.7.2, a system-level test run passes when:
   appears as one column per cached value; the managed extraction of the same deck delivers every slide's text and writes
   both the SVG and its raster fallback as images.
 - Every extraction scenario ends with `ContractAssert.LayoutPresent`.
-- No successful render scenario emits notes; a forced per-slide fault emits the plain note
-  `Slide N could not be rasterized.` and still returns `Produced`; a forced slide-count fault emits
+- No successful render scenario emits notes; forced per-slide faults emit one plain note per reason,
+  `Slide N could not be rasterized (reason).`, naming at most 20 slides, and still return `Produced`;
+  a slide the rasterizer refuses is noted with the stable feature token as its reason; a forced slide-count fault emits
   the single note `Slides could not be counted, so no slide images were rendered.` and keeps the
   delegated managed content.
 - A requested page range that selects no slide emits the single note
@@ -182,13 +185,19 @@ and metadata are written — and adds valid slide PNGs, so both the delegation a
 happen in one run. Evidence for `DocDownPowerPointRendering-ManagedInputsDelegated` and
 `DocDownPowerPointRendering-RendersSlidesToPng`.
 
-### A per-slide render fault becomes a note without throwing
+### Per-slide render faults become one note per reason without throwing
 
-**Test**: `PowerPointPageRenderingExtractor_ExtractAsync_SlideRenderFaults_ReportsNoteWithoutThrowing`
+**Tests**: `PowerPointPageRenderingExtractor_ExtractAsync_TwoSlidesFailForOneReason_ReportsOneNote`,
+`DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteNamesFeatureToken`
 
-Proves a faulting rasterization function records the plain note `Slide N could not be rasterized.`
-for each affected slide, produces no image for that slide, still returns `Produced`, and does not
-throw to the caller. Evidence for `DocDownPowerPointRendering-PerSlideFailureReportedAsNote`.
+Prove a faulting rasterization function that fails both slides of the probe for one reason records the
+single note `Slides 1 and 2 could not be rasterized (InvalidOperationException: simulated render fault).`,
+produces no image, still returns `Produced`, and does not throw to the caller; and that a real third slide
+carrying a `smileyFace` preset geometry, which CanvasNet.Pptx refuses, is noted as
+`Slide 3 could not be rasterized (PptxUnsupportedFeatureException: pptx-preset-geometry).` while slides 1
+and 2 are still rendered and the third slide's text is still extracted. Evidence for
+`DocDownPowerPointRendering-PerSlideFailureReportedAsNote` and the CanvasNet.Pptx OTS requirement
+`DocDown-OTS-CanvasNetPptx-UnsupportedFeatureToken`.
 
 ### A slide-count fault becomes a single note and preserves delegated content
 

@@ -45,3 +45,13 @@ to end through the engine, producing a valid PNG of plausible dimensions for the
 Together they are direct evidence that CanvasNet.Vsdx rasterizes a page at a requested integer DPI
 through its managed API, without DocDown naming any CanvasNet.Vsdx type outside `PageRenderer.cs`.
 Evidence for `DocDown-OTS-CanvasNetVsdx`.
+
+#### An unsupported drawing construct is identified by a stable feature token
+
+**Test**: `PageRenderer_DescribeFailure_UnsupportedFeature_UsesFeatureToken`
+
+Constructs CanvasNet.Vsdx's `VsdxUnsupportedFeatureException` through its feature-carrying constructor, with a
+message that quotes a shape name, and proves `PageRenderer.DescribeFailure` reads the `Feature` token`
+(`vsdx-group-recursion`) rather than the message. CanvasNet.Vsdx throws this exception only when a caller opts in to
+strict rendering, which DocDown does not, so the evidence is the exception's own contract rather than a refused
+drawing. Evidence for `DocDown-OTS-CanvasNetVsdx-UnsupportedFeatureToken`.

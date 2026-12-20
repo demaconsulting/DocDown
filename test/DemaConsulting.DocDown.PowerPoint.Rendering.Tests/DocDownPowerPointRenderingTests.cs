@@ -338,6 +338,36 @@ public class DocDownPowerPointRenderingTests
     }
 
     /// <summary>
+    ///     Proves a slide the rasterizer refuses for an unsupported feature is noted with that
+    ///     feature's stable token, while its text and the other slides are still produced.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteNamesFeatureToken()
+    {
+        // Arrange: the probe with a third slide carrying a preset geometry the rasterizer does not draw
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "unsupported.pptx", PptxRenderingFixtures.ProbeWithUnsupportedPresetGeometry());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract with page rendering requested
+        var result = await engine.ExtractAsync(input, scratch, RenderingOptions(), Ct);
+
+        // Assert: slides 1 and 2 rendered, slide 3 noted with its reason, and its text still extracted
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Equal(2, result.PagePaths.Count);
+        Assert.Contains(
+            result.Notes,
+            note => string.Equals(
+                "Slide 3 could not be rasterized (PptxUnsupportedFeatureException: pptx-preset-geometry).",
+                note.Message,
+                StringComparison.Ordinal));
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PptxRenderingFixtures.UnsupportedShapeCaption, content, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Builds an engine with every Office backend and the rendering backend registered.
     /// </summary>
     /// <returns>A configured engine.</returns>

@@ -55,6 +55,16 @@ by default for a picture that carries an SVG. The second runs the full engine ov
 Office-shaped SVG picture, an SVG-only picture, and a native chart appended, and finds each slide's graphic on its page
 image. Evidence for `DocDown-OTS-CanvasNetPptx`.
 
+#### An unsupported slide construct is refused with a stable feature token
+
+**Tests**: `SlideRenderer_DescribeFailure_UnsupportedFeature_UsesFeatureToken`,
+`DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteNamesFeatureToken`
+
+Both render a real slide carrying a `smileyFace` preset geometry, which CanvasNet.Pptx does not draw. The first
+proves the exception it throws is a `PptxUnsupportedFeatureException` whose `Feature` token is
+`pptx-preset-geometry`; the second proves that token, and not the quoted preset name, becomes the reason in the
+slide's note through the full engine. Evidence for `DocDown-OTS-CanvasNetPptx-UnsupportedFeatureToken`.
+
 #### The shipped package carries no native asset
 
 **Test**: `DocDownTool_Package_CarriesNoNativeAssets` (FileAssert, `packages` tag)

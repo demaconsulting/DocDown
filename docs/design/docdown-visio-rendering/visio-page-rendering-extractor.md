@@ -22,7 +22,9 @@ CanvasNet.Vsdx is fully managed, so `ProbeAvailability()` is unconditional.
 configured with the rasterization function it drives (default `PageRenderer.Render`) and the
 page-count function it drives (default `PageRenderer.GetPageCount`); internal constructors accept
 substitutes so a test can inject a faulting renderer or counter and exercise the per-page note path
-and the count-failure path without depending on CanvasNet.Vsdx actually failing.
+and the count-failure path without depending on CanvasNet.Vsdx actually failing. Every constructor also
+gives the pipeline `PageRenderer.DescribeFailure`, the failure describer, so an injected fault is described
+exactly as a real one would be.
 `PageRenderingPipeline` and `DelegatedExtractionContext` come from
 `src/Shared/PageRendering/PageRenderingPipeline.cs`, the source file linked into all three
 page-rendering assemblies as `internal` types; see *PdfPageRenderingExtractor Design*.
@@ -66,14 +68,19 @@ page range matching nothing — this unit reports that outcome itself, rather th
 infer it: Core cannot tell this unit's own explanation apart from an unrelated note the delegated
 managed backend may already have recorded during its earlier content phase, so this unit records the
 note from its own selected-page count instead. During rendering, cancellation propagates; every
-other per-page rasterization fault is caught in place, reported as `Page N could not be
-rasterized.`, and the run continues. No render fault reaches the caller as an exception.
+other per-page rasterization fault is caught in place and grouped by its reason, and the run continues.
+After the loop the pipeline reports one note per reason, `{Pages} could not be rasterized ({reason}).`,
+naming at most 20 pages and then the number of further pages; the reason is
+`PageRenderer.DescribeFailure`'s stable token when it has one, and otherwise the fault's type and its
+sanitized message (see *PdfPageRenderingExtractor Design* for the shared composition and sanitizing
+rules). No render fault reaches the caller as an exception.
 
 ### Dependencies
 
 - **DemaConsulting.DocDown.Core** — the extractor contract, the sink, the options, and the self-test types.
 - **DemaConsulting.DocDown.Office** — `VisioOpenXmlExtractor`, delegated to for the managed aspects.
-- **PageRenderer** — the rasterization seam. See *PageRenderer Design*.
+- **PageRenderer** — the rasterization seam, which also counts pages and describes a render fault by
+  CanvasNet's stable token (`DescribeFailure`). See *PageRenderer Design*.
 
 ### Callers
 

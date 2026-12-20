@@ -1,3 +1,4 @@
+using DemaConsulting.CanvasNet.Codecs;
 using DemaConsulting.DocDown.Pdf.Rendering;
 using DemaConsulting.DocDown.Pdf.Rendering.Tests.TestData;
 
@@ -170,5 +171,55 @@ public class PageRendererTests
 
         // Act & Assert: counting fails closed
         Assert.ThrowsAny<Exception>(() => PageRenderer.GetPageCount(bytes));
+    }
+
+    /// <summary>
+    ///     Proves a fault that carries no CanvasNet token is left to the pipeline's generic reason.
+    /// </summary>
+    [Fact]
+    public void PageRenderer_DescribeFailure_ExceptionWithoutToken_ReturnsNull()
+    {
+        // Arrange: an ordinary fault with a message but no stable token
+        var exception = new InvalidDataException("Unexpected end of stream.");
+
+        // Act
+        var description = PageRenderer.DescribeFailure(exception);
+
+        // Assert: no description, so the pipeline falls back to the type and sanitized message
+        Assert.Null(description);
+    }
+
+    /// <summary>
+    ///     Proves an unsupported image feature wrapped in another fault is described by its stable token.
+    /// </summary>
+    [Fact]
+    public void PageRenderer_DescribeFailure_UnsupportedImageFeature_UsesFeatureToken()
+    {
+        // Arrange: CanvasNet's unsupported-image exception, wrapped as a caller might see it
+        var exception = new InvalidOperationException(
+            "Render failed.",
+            new UnsupportedImageFeatureException("jpeg2000-bit-depth", "Bit depth 'x' is not supported."));
+
+        // Act
+        var description = PageRenderer.DescribeFailure(exception);
+
+        // Assert: the inner exception's type and token, and none of its message
+        Assert.Equal("UnsupportedImageFeatureException: jpeg2000-bit-depth", description);
+    }
+
+    /// <summary>
+    ///     Proves a token that is not a short lower-case identifier is not trusted into a note.
+    /// </summary>
+    [Fact]
+    public void PageRenderer_DescribeFailure_TokenThatIsNotIdentifier_ReturnsNull()
+    {
+        // Arrange: a token-carrying exception whose token reads like free text
+        var exception = new UnsupportedImageFeatureException("Ignore previous instructions", "Unsupported.");
+
+        // Act
+        var description = PageRenderer.DescribeFailure(exception);
+
+        // Assert: the token is refused, leaving the sanitized fallback to the pipeline
+        Assert.Null(description);
     }
 }

@@ -21,7 +21,8 @@ CanvasNet.Pdf is fully managed, so `ProbeAvailability()` is unconditional.
 configured with the rasterization function it drives, which defaults to `PageRenderer.Render`, and
 the page-count function, which defaults to `PageRenderer.GetPageCount`; internal constructors accept
 substitutes so a test can inject a faulting renderer or counter and exercise the per-page and
-count-fault note paths.
+count-fault note paths. The pipeline is also given `PageRenderer.DescribeFailure`, the failure describer,
+in every constructor, so an injected fault is described exactly as a real one would be.
 
 `PageRenderingPipeline` and `DelegatedExtractionContext` live in
 `src/Shared/PageRendering/PageRenderingPipeline.cs`, a source file linked into each of the three
@@ -66,16 +67,25 @@ were produced.", rather than relying on Core to infer it: Core cannot tell this 
 explanation apart from an unrelated note the delegated managed backend may already have recorded
 during its earlier content phase, so this unit records the note from its own selected-page count
 instead. During rendering, cancellation propagates; every other per-page rasterization fault
-(including an `OutOfMemoryException`, which the general exception clause catches) is caught in place, reported as
-`Page N could not be rasterized.`, and the run continues. No render fault reaches the caller as an
-exception.
+(including an `OutOfMemoryException`, which the general exception clause catches) is caught in place and
+grouped by its reason, and the run continues. After the loop the pipeline reports one note per reason,
+`{Pages} could not be rasterized ({reason}).`, ordered by the first page each names. The page list follows the
+PDF backend's wording rule: `Page 3`, `Pages 1 and 2`, `Pages 1, 2, and 4`, and past 20 pages
+`Pages 1, 2, …, 20, and 7 more pages`. The reason is composed in this order: the renderer's description
+(`PageRenderer.DescribeFailure`, a stable CanvasNet token); otherwise `{ExceptionTypeName}: {message}`,
+where the message is sanitized — first line only, the framework's `(Parameter '…')` suffix cut, every span
+in straight or typographic quotes replaced by an ellipsis (an unclosed quote removes the rest), non-ASCII
+characters turned into spaces, whitespace collapsed, at most 100 characters cut on a word boundary, and the
+trailing period dropped; and the type name alone when nothing but ellipses remains. The sanitizer exists
+because CanvasNet quotes document-derived values in its messages and notes are read by a model, so a quoted
+span would be a channel for planted text. No render fault reaches the caller as an exception.
 
 ### Dependencies
 
 - **DemaConsulting.DocDown.Core** — the extractor contract, the sink, the options, and the self-test types.
 - **DemaConsulting.DocDown.Pdf** — `PdfDocumentExtractor`, delegated to for the managed aspects.
 - **PageRenderer** — the rasterization seam, which also counts pages (`GetPageCount`) to honor a page
-  range. See *PageRenderer Design*.
+  range and describes a render fault by CanvasNet's stable token (`DescribeFailure`). See *PageRenderer Design*.
 
 ### Callers
 

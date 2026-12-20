@@ -91,3 +91,22 @@ sections:
             tests:
               - PageRenderer_Render_NullPdf_Throws
               - PageRenderer_GetPageCount_NullPdf_Throws
+
+          - id: DocDownPdfRendering-PageRenderer-DescribesFailures
+            title: >-
+              PageRenderer shall describe a rasterization failure by the exception type and the
+              rasterizer's stable feature or code token when the failure carries a token that is a
+              short lower-case identifier, and otherwise give no description.
+            justification: |
+              A failure note needs a reason, and the rasterizer's stable token names the cause exactly
+              without repeating anything from the document, whereas its messages quote document
+              values. This unit is the only place that knows the rasterizer's exception types, so it
+              supplies the token; giving no description otherwise lets the caller apply its sanitized
+              fallback. A token that is not a short identifier is not trusted, even from a
+              token-carrying type.
+            children:
+              - DocDown-OTS-CanvasNet-UnsupportedImageFeatureToken
+            tests:
+              - PageRenderer_DescribeFailure_ExceptionWithoutToken_ReturnsNull
+              - PageRenderer_DescribeFailure_UnsupportedImageFeature_UsesFeatureToken
+              - PageRenderer_DescribeFailure_TokenThatIsNotIdentifier_ReturnsNull

@@ -78,6 +78,15 @@ The first proves the Visio page-rendering call path inside a real extraction wri
 the second proves it end to end through the engine, producing a valid PNG of plausible dimensions. Evidence for
 `DocDown-OTS-CanvasNet`.
 
+#### An unsupported image feature is identified by a stable feature token
+
+**Test**: `PageRenderer_DescribeFailure_UnsupportedImageFeature_UsesFeatureToken`
+
+Constructs CanvasNet's `UnsupportedImageFeatureException` through its feature-carrying constructor, wrapped inside
+another exception and with a message that quotes a value, and proves the PDF renderer's `DescribeFailure` reads its
+`Feature` token (`jpeg2000-bit-depth`) rather than the message. Evidence for
+`DocDown-OTS-CanvasNet-UnsupportedImageFeatureToken`.
+
 #### The shipped package carries no native asset
 
 **Test**: `DocDownTool_Package_CarriesNoNativeAssets` (FileAssert, `packages` tag)

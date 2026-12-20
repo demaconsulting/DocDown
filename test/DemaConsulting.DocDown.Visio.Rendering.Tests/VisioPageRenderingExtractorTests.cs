@@ -114,10 +114,11 @@ public class VisioPageRenderingExtractorTests
     }
 
     /// <summary>
-    ///     Proves a page whose rasterization faults becomes a recorded note, not an exception.
+    ///     Proves a page whose rasterization faults becomes a recorded note naming the page and the
+    ///     renderer's reason, not an exception.
     /// </summary>
     [Fact]
-    public async Task VisioPageRenderingExtractor_ExtractAsync_PageRenderFaults_ReportsNoteWithoutThrowing()
+    public async Task VisioPageRenderingExtractor_ExtractAsync_PageRenderFault_NoteNamesPageAndReason()
     {
         // Arrange: a rendering backend whose rasterization function always throws
         using var temp = new TempScratch();
@@ -131,12 +132,15 @@ public class VisioPageRenderingExtractorTests
         // Act: the fault must be isolated to the page, not propagated to the caller
         var result = await engine.ExtractAsync(input, scratch, RenderOptions(), Ct);
 
-        // Assert: the run still produced the standard layout, recorded the page's note, and wrote no page file
+        // Assert: the run still produced the standard layout, recorded the page's note with its reason, and wrote no page file
         Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
         Assert.Equal("visio-rendering", result.SelectedExtractor?.Id);
         Assert.Contains(
             result.Notes,
-            note => string.Equals("Page 1 could not be rasterized.", note.Message, StringComparison.Ordinal));
+            note => string.Equals(
+                "Page 1 could not be rasterized (InvalidOperationException: simulated render fault).",
+                note.Message,
+                StringComparison.Ordinal));
         Assert.Empty(result.PagePaths);
         ContractAssert.LayoutPresent(scratch);
     }

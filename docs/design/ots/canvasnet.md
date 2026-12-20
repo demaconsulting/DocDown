@@ -46,6 +46,10 @@ when they ship from the same maintainer in lockstep.
 - `DemaConsulting.CanvasNet.Codecs.PngCodec.Save(Surface, Stream, PngColorType)` — encodes a surface
   as PNG bytes, the final step that turns a rasterized page or slide into the file these packages
   write
+- `DemaConsulting.CanvasNet.Codecs.UnsupportedImageFeatureException.Feature` and
+  `DemaConsulting.CanvasNet.ImageSources.ImageSourceRefusedException.Code` — short, stable tokens the three
+  page-rendering packages' renderers name as the reason a page or slide could not be rasterized, in place of a
+  message that may quote document values
 
 No other `CanvasNet` surface is called from DocDown code: no BMP, TIFF, JPEG, GIF, or SVG codec, and no
 drawing or compositing API, because these packages only ever encode a page or slide `CanvasNet.Pdf`,

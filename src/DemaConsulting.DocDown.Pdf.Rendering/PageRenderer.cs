@@ -1,4 +1,6 @@
 using DemaConsulting.CanvasNet.Codecs;
+using DemaConsulting.CanvasNet.ImageSources;
+using DemaConsulting.DocDown.Rendering.Shared;
 using CanvasPdfDocument = DemaConsulting.CanvasNet.Pdf.PdfDocument;
 using KitPdfDocument = DemaConsulting.PdfKit.PdfDocument;
 
@@ -58,7 +60,8 @@ internal static class PageRenderer
     ///     rounds to the nearest pixel — exactly the DPI semantics this method has always
     ///     documented), and encodes the resulting <c>Surface</c> to PNG through
     ///     <c>PngCodec.Save</c>. Any parsing or rasterization fault surfaces here as a thrown
-    ///     exception; the caller isolates it per page and converts it into a plain note, so a single
+    ///     exception; the caller isolates it per page and converts it into a plain note naming the
+    ///     page and the reason (see <see cref="DescribeFailure"/>), so a single
     ///     unrenderable page never aborts a whole extraction and never reaches the library's caller
     ///     as an exception.
     /// </remarks>
@@ -73,6 +76,33 @@ internal static class PageRenderer
         PngCodec.Save(surface, buffer);
         return buffer.ToArray();
     }
+
+    /// <summary>
+    ///     Describes a rasterization fault by the stable token CanvasNet attaches to it, when it has one.
+    /// </summary>
+    /// <param name="exception">The fault <see cref="Render"/> threw. Must not be null.</param>
+    /// <returns>
+    ///     <c>{ExceptionTypeName}: {token}</c> for an unsupported image feature
+    ///     (<c>UnsupportedImageFeatureException.Feature</c>) or a refused image source
+    ///     (<c>ImageSourceRefusedException.Code</c>) anywhere in the exception chain; otherwise
+    ///     <see langword="null"/>.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="exception"/> is null.</exception>
+    /// <remarks>
+    ///     Lives here because this unit is the package's only CanvasNet seam, so it alone knows which
+    ///     CanvasNet exception types carry a stable, machine-matchable token. A token names the cause
+    ///     exactly and never carries document text, so it is preferred to the message. CanvasNet.Pdf's
+    ///     own render-limit and image-size exceptions carry no token (the limit exception type is not
+    ///     public), so for them, and for every other fault, this returns <see langword="null"/> and
+    ///     the pipeline falls back to the exception type and a sanitized message. Pure and thread-safe.
+    /// </remarks>
+    public static string? DescribeFailure(Exception exception) =>
+        PageRenderingPipeline.DescribeStableToken(exception, static candidate => candidate switch
+        {
+            UnsupportedImageFeatureException unsupported => unsupported.Feature,
+            ImageSourceRefusedException refused => refused.Code,
+            _ => null
+        });
 
     /// <summary>
     ///     Reads the number of pages in a PDF.

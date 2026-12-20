@@ -29,8 +29,9 @@ expected since each call opens its own document with no shared mutable state in 
 Per IEC 62304 §5.5.2, a `PageRenderer` unit test run passes when a single page rasterizes to a valid
 PNG of positive, portrait dimensions; when a page is rendered at the size of its crop box limited to
 its media box; when the reported page count of a multi-page document matches its real page count and
-a document with no pages counts zero; when several parallel renders all produce valid PNGs; and when a null document
-is rejected at the call, for both rendering and page counting.
+a document with no pages counts zero; when several parallel renders all produce valid PNGs; when a null document
+is rejected at the call, for both rendering and page counting; and when a fault is described by CanvasNet's stable
+token only when it carries one that is a short lower-case identifier.
 
 ### Test Scenarios
 
@@ -89,3 +90,15 @@ it as a note. These are defensive tests of the fail-closed behavior, with no lin
 
 Prove a null document is rejected up front, for both rendering and page counting, rather than carried
 into the rasterization call. Evidence for `DocDownPdfRendering-PageRenderer-RejectsNullDocument`.
+
+#### A render fault is described by its stable token, or not at all
+
+**Tests**: `PageRenderer_DescribeFailure_ExceptionWithoutToken_ReturnsNull`,
+`PageRenderer_DescribeFailure_UnsupportedImageFeature_UsesFeatureToken`,
+`PageRenderer_DescribeFailure_TokenThatIsNotIdentifier_ReturnsNull`
+
+Prove a fault with no CanvasNet token gets no description (so the pipeline's sanitized fallback applies);
+that an `UnsupportedImageFeatureException` wrapped inside another exception is described as
+`UnsupportedImageFeatureException: jpeg2000-bit-depth`, without any of its message; and that a token that reads
+like free text is refused. Evidence for `DocDownPdfRendering-PageRenderer-DescribesFailures` and the CanvasNet
+OTS requirement `DocDown-OTS-CanvasNet-UnsupportedImageFeatureToken`.

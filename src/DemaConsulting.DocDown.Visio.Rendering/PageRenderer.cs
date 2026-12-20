@@ -1,5 +1,7 @@
 using DemaConsulting.CanvasNet.Codecs;
+using DemaConsulting.CanvasNet.ImageSources;
 using DemaConsulting.CanvasNet.Vsdx;
+using DemaConsulting.DocDown.Rendering.Shared;
 
 namespace DemaConsulting.DocDown.Visio.Rendering;
 
@@ -44,7 +46,8 @@ internal static class PageRenderer
     ///     <c>DemaConsulting.CanvasNet.Pptx.PptxDocument</c>'s own float-DPI overload — this is a
     ///     documented API deviation in CanvasNet.Vsdx, passed through unchanged here rather than cast.
     ///     Any parsing or rasterization fault surfaces here as a thrown exception; the caller
-    ///     isolates it per page and converts it into a plain note, so a single unrenderable page
+    ///     isolates it per page and converts it into a plain note naming the page and the reason
+    ///     (see <see cref="DescribeFailure"/>), so a single unrenderable page
     ///     never aborts a whole extraction and never reaches the library's caller as an exception.
     /// </remarks>
     public static byte[] Render(byte[] vsdx, int pageIndexZeroBased, int dpi)
@@ -58,6 +61,34 @@ internal static class PageRenderer
         PngCodec.Save(surface, buffer);
         return buffer.ToArray();
     }
+
+    /// <summary>
+    ///     Describes a rasterization fault by the stable token CanvasNet attaches to it, when it has one.
+    /// </summary>
+    /// <param name="exception">The fault <see cref="Render"/> threw. Must not be null.</param>
+    /// <returns>
+    ///     <c>{ExceptionTypeName}: {token}</c> for an unsupported drawing feature
+    ///     (<c>VsdxUnsupportedFeatureException.Feature</c>), an unsupported image feature
+    ///     (<c>UnsupportedImageFeatureException.Feature</c>), or a refused image source
+    ///     (<c>ImageSourceRefusedException.Code</c>) anywhere in the exception chain; otherwise
+    ///     <see langword="null"/>.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="exception"/> is null.</exception>
+    /// <remarks>
+    ///     Lives here because this unit is the package's only CanvasNet seam, so it alone knows which
+    ///     CanvasNet exception types carry a stable, machine-matchable token. A token names the cause
+    ///     exactly and never carries document text. For every other fault this returns
+    ///     <see langword="null"/> and the pipeline falls back to the exception type and a sanitized
+    ///     message. Pure and thread-safe.
+    /// </remarks>
+    public static string? DescribeFailure(Exception exception) =>
+        PageRenderingPipeline.DescribeStableToken(exception, static candidate => candidate switch
+        {
+            VsdxUnsupportedFeatureException drawing => drawing.Feature,
+            UnsupportedImageFeatureException image => image.Feature,
+            ImageSourceRefusedException refused => refused.Code,
+            _ => null
+        });
 
     /// <summary>
     ///     Reads the number of pages in a Visio drawing.

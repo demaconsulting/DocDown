@@ -51,3 +51,20 @@ sections:
             tests:
               - PageRenderer_Render_NullVsdx_Throws
               - PageRenderer_GetPageCount_NullVsdx_Throws
+
+          - id: DocDownVisioRendering-PageRenderer-DescribesFailures
+            title: >-
+              PageRenderer shall describe a rasterization failure by the exception type and the
+              rasterizer's stable feature or code token when the failure carries a token that is a
+              short lower-case identifier, and otherwise give no description.
+            justification: |
+              A failure note needs a reason, and the rasterizer's stable token names the cause exactly
+              without repeating anything from the drawing, whereas its messages may quote document
+              values. This unit is the only place that knows the rasterizer's exception types, so it
+              supplies the token; giving no description otherwise lets the caller apply its sanitized
+              fallback.
+            children:
+              - DocDown-OTS-CanvasNetVsdx-UnsupportedFeatureToken
+            tests:
+              - PageRenderer_DescribeFailure_UnsupportedFeature_UsesFeatureToken
+              - PageRenderer_DescribeFailure_ExceptionWithoutToken_ReturnsNull

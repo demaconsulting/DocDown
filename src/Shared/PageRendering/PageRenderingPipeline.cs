@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Reflection;
+using System.Text;
 using DemaConsulting.DocDown.Core;
 
 namespace DemaConsulting.DocDown.Rendering.Shared;
@@ -26,6 +27,29 @@ namespace DemaConsulting.DocDown.Rendering.Shared;
 /// </remarks>
 internal sealed class PageRenderingPipeline
 {
+    /// <summary>The largest number of page numbers one failure note names before it states how many more.</summary>
+    /// <remarks>
+    ///     The same bound the PDF backend's notes use, so a deck or document where one cause fails
+    ///     every page still produces one short note rather than an unbounded list.
+    /// </remarks>
+    private const int MaxNamedUnits = 20;
+
+    /// <summary>The largest number of characters a sanitized renderer message keeps.</summary>
+    /// <remarks>
+    ///     Long enough for every renderer message seen in practice ("Width must not exceed 8192"),
+    ///     short enough that a note stays one readable line and a message cannot carry a paragraph of
+    ///     anything into the summary.
+    /// </remarks>
+    private const int MaxReasonLength = 100;
+
+    /// <summary>The longest stable token a renderer's failure description may carry.</summary>
+    /// <remarks>Renderer feature and code tokens are short identifiers such as <c>pptx-preset-geometry</c>.</remarks>
+    private const int MaxTokenLength = 64;
+
+    /// <summary>The text that stands in for a quoted span removed from a renderer message.</summary>
+    /// <remarks>An ellipsis says something was there without repeating any of it.</remarks>
+    private const string Redacted = "…";
+
     /// <summary>The per-page rasterization function (source bytes, zero-based index, DPI) to PNG bytes.</summary>
     /// <remarks>Injected so a test can substitute a function that faults on a chosen page.</remarks>
     private readonly Func<byte[], int, int, byte[]> _render;
@@ -38,6 +62,13 @@ internal sealed class PageRenderingPipeline
     /// <remarks>Keeps each backend's notes phrased in its document's own vocabulary.</remarks>
     private readonly string _unitName;
 
+    /// <summary>The renderer-specific failure describer, returning a stable reason or <see langword="null"/>.</summary>
+    /// <remarks>
+    ///     Supplied by each backend's renderer, the only code that knows its rasterizer's exception
+    ///     types; a <see langword="null"/> result selects the shared sanitized-message fallback.
+    /// </remarks>
+    private readonly Func<Exception, string?> _describeFailure;
+
     /// <summary>
     ///     Initializes a new instance of the <see cref="PageRenderingPipeline"/> class.
     /// </summary>
@@ -47,19 +78,29 @@ internal sealed class PageRenderingPipeline
     /// </param>
     /// <param name="pageCount">The function that reports how many pages the source has. Must not be null.</param>
     /// <param name="unitName">The lower-case name of one rendered unit, such as <c>"page"</c> or <c>"slide"</c>.</param>
+    /// <param name="describeFailure">
+    ///     The function that describes a render fault by a stable renderer reason, returning
+    ///     <see langword="null"/> when it has none. Must not be null.
+    /// </param>
     /// <exception cref="ArgumentNullException">
-    ///     Thrown when <paramref name="render"/>, <paramref name="pageCount"/>, or <paramref name="unitName"/> is
-    ///     <see langword="null"/>.
+    ///     Thrown when <paramref name="render"/>, <paramref name="pageCount"/>, <paramref name="unitName"/>, or
+    ///     <paramref name="describeFailure"/> is <see langword="null"/>.
     /// </exception>
     /// <remarks>Captures the rasterization seam; performs no I/O.</remarks>
-    public PageRenderingPipeline(Func<byte[], int, int, byte[]> render, Func<byte[], int> pageCount, string unitName)
+    public PageRenderingPipeline(
+        Func<byte[], int, int, byte[]> render,
+        Func<byte[], int> pageCount,
+        string unitName,
+        Func<Exception, string?> describeFailure)
     {
         ArgumentNullException.ThrowIfNull(render);
         ArgumentNullException.ThrowIfNull(pageCount);
         ArgumentNullException.ThrowIfNull(unitName);
+        ArgumentNullException.ThrowIfNull(describeFailure);
         _render = render;
         _pageCount = pageCount;
         _unitName = unitName;
+        _describeFailure = describeFailure;
     }
 
     /// <summary>
@@ -192,7 +233,9 @@ internal sealed class PageRenderingPipeline
     /// <remarks>
     ///     Renders each selected page independently so one unrenderable page records a note rather
     ///     than aborting the whole extraction. Cancellation propagates; every other fault is caught
-    ///     per page and recorded as a note naming that page. When no page was selected to render,
+    ///     per page and grouped by its reason, and after the loop one note per reason names the pages
+    ///     that failed for it, so a deck where one unsupported feature fails every slide yields one
+    ///     note rather than one per slide. When no page was selected to render,
     ///     the outcome is recorded here rather than inferred by Core, because Core cannot tell this
     ///     note apart from an unrelated one the delegated base backend may have already recorded.
     ///     Side effect: writes pages and notes on the sink.
@@ -232,6 +275,8 @@ internal sealed class PageRenderingPipeline
             return;
         }
 
+        // The pages that failed, grouped by the reason each failed for
+        var failures = new Dictionary<string, SortedSet<int>>(StringComparer.Ordinal);
         foreach (var pageNumber in pageNumbers)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -247,16 +292,25 @@ internal sealed class PageRenderingPipeline
                 throw;
             }
 #pragma warning disable CA1031 // Per-page fault isolation: any render fault becomes a note, never an exception to the caller
-            catch (Exception)
+            catch (Exception exception)
 #pragma warning restore CA1031
             {
-                ReportPageFailure(sink, pageNumber);
+                var reason = DescribeReason(exception);
+                if (!failures.TryGetValue(reason, out var pages))
+                {
+                    pages = [];
+                    failures.Add(reason, pages);
+                }
+
+                pages.Add(pageNumber);
                 continue;
             }
 
             using var pageStream = new MemoryStream(png, writable: false);
             await sink.AddPageAsync(pageNumber, pageStream, cancellationToken).ConfigureAwait(false);
         }
+
+        ReportPageFailures(sink, failures);
     }
 
     /// <summary>
@@ -287,18 +341,223 @@ internal sealed class PageRenderingPipeline
     }
 
     /// <summary>
-    ///     Reports a single page's render failure as a plain note.
+    ///     Describes a render fault by its renderer's stable token, for a renderer's failure describer.
+    /// </summary>
+    /// <param name="exception">The fault to describe. Must not be null.</param>
+    /// <param name="tokenOf">
+    ///     Returns the stable feature or code token one exception carries, or <see langword="null"/>
+    ///     when that exception type carries none. Must not be null.
+    /// </param>
+    /// <returns>
+    ///     <c>{ExceptionTypeName}: {token}</c> for the outermost exception in the chain whose token is a
+    ///     short lower-case identifier (letters, digits, and hyphens, at most 64 characters, starting
+    ///     with a letter or digit); otherwise <see langword="null"/>, which selects the sanitized-message
+    ///     fallback.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="exception"/> or <paramref name="tokenOf"/> is null.</exception>
+    /// <remarks>
+    ///     Each renderer knows which of its rasterizer's exception types carry a stable token; this
+    ///     method holds the shared chain walk and token check once so the three renderers cannot
+    ///     disagree on what counts as stable. The token check is what keeps document text out: a
+    ///     token that is not a short identifier is not trusted, even from a token-carrying type.
+    ///     Walks the chain from the outside in, because the outermost exception is the one the
+    ///     renderer chose to throw. Pure and thread-safe.
+    /// </remarks>
+    internal static string? DescribeStableToken(Exception exception, Func<Exception, string?> tokenOf)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        ArgumentNullException.ThrowIfNull(tokenOf);
+
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            var token = tokenOf(current);
+            if (token is not null && IsStableToken(token))
+            {
+                return $"{current.GetType().Name}: {token}";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    ///     Tests whether a renderer token is a short lower-case identifier safe to put in a note.
+    /// </summary>
+    /// <param name="token">The token to test.</param>
+    /// <returns><see langword="true"/> when the token matches <c>^[a-z0-9][a-z0-9-]{0,63}$</c>; otherwise <see langword="false"/>.</returns>
+    /// <remarks>Written as a character check rather than a regular expression so the linked file needs no generator. Pure.</remarks>
+    private static bool IsStableToken(string token)
+    {
+        if (token.Length is 0 or > MaxTokenLength || token[0] == '-')
+        {
+            return false;
+        }
+
+        return token.All(character => character is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-');
+    }
+
+    /// <summary>
+    ///     Composes the short reason a page failed for, as it appears in parentheses in the note.
+    /// </summary>
+    /// <param name="exception">The fault the renderer threw.</param>
+    /// <returns>A short, single-line reason that quotes no document text.</returns>
+    /// <remarks>
+    ///     The renderer's own stable description wins, because a feature or code token identifies the
+    ///     cause exactly and never carries document text. Otherwise the exception's type name and a
+    ///     sanitized form of its message are used, since the type alone ("InvalidDataException") rarely
+    ///     says enough. Pure apart from invoking the injected describer.
+    /// </remarks>
+    private string DescribeReason(Exception exception)
+    {
+        var described = _describeFailure(exception);
+        if (!string.IsNullOrWhiteSpace(described))
+        {
+            return described;
+        }
+
+        var typeName = exception.GetType().Name;
+        var message = SanitizeMessage(exception.Message);
+        return message.Length == 0 ? typeName : $"{typeName}: {message}";
+    }
+
+    /// <summary>
+    ///     Reduces a renderer's exception message to a short line that cannot quote document text.
+    /// </summary>
+    /// <param name="message">The raw exception message; may be null or empty.</param>
+    /// <returns>The sanitized message, with no trailing period; empty when nothing but ellipses and punctuation remain.</returns>
+    /// <remarks>
+    ///     <para>
+    ///         Notes reach a consuming model through summary.txt, so a message must never become a
+    ///         channel for text the document controls. The renderers quote document-derived values
+    ///         (a preset name, an attribute value, a relationship id), so every quoted span is removed,
+    ///         and an unclosed quote removes the rest of the message. What remains is the renderer's
+    ///         own wording.
+    ///     </para>
+    ///     <para>
+    ///         The steps, in order: keep the first line; cut a trailing <c>(Parameter '…')</c>; replace
+    ///         every span inside straight or typographic quotes with an ellipsis; turn any character
+    ///         outside printable ASCII into a space; collapse whitespace; cap the length on a word
+    ///         boundary; and drop a trailing period, because the note adds its own. Pure.
+    ///     </para>
+    /// </remarks>
+    private static string SanitizeMessage(string? message)
+    {
+        if (string.IsNullOrEmpty(message))
+        {
+            return string.Empty;
+        }
+
+        // Keep only the first line and drop the framework's parameter-name suffix
+        var lineEnd = message.AsSpan().IndexOfAny('\r', '\n');
+        var text = lineEnd >= 0 ? message[..lineEnd] : message;
+        var parameter = text.IndexOf(" (Parameter", StringComparison.Ordinal);
+        if (parameter >= 0)
+        {
+            text = text[..parameter];
+        }
+
+        // Remove every quoted span (and everything after an unclosed quote), then keep printable ASCII
+        var builder = new StringBuilder(text.Length);
+        var index = 0;
+        while (index < text.Length)
+        {
+            var character = text[index];
+            var closing = ClosingQuote(character);
+            if (closing is { } close)
+            {
+                builder.Append(Redacted);
+                var end = text.IndexOf(close, index + 1);
+                if (end < 0)
+                {
+                    break;
+                }
+
+                index = end + 1;
+                continue;
+            }
+
+            builder.Append(character is >= ' ' and <= '~' ? character : ' ');
+            index++;
+        }
+
+        // Collapse whitespace and cap the length on a word boundary
+        var collapsed = string.Join(' ', builder.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        if (collapsed.Length > MaxReasonLength)
+        {
+            var cut = collapsed.LastIndexOf(' ', MaxReasonLength);
+            collapsed = string.Concat(collapsed.AsSpan(0, cut > 0 ? cut : MaxReasonLength), Redacted);
+        }
+
+        return collapsed.Any(char.IsAsciiLetterOrDigit) ? collapsed.TrimEnd('.', ' ') : string.Empty;
+    }
+
+    /// <summary>
+    ///     Returns the character that closes a quote opened by a given character.
+    /// </summary>
+    /// <param name="character">The character that may open a quote.</param>
+    /// <returns>The closing character, or <see langword="null"/> when the character opens no quote.</returns>
+    /// <remarks>Covers straight, typographic, and angle quotes, since any of them can wrap a document value. Pure.</remarks>
+    private static char? ClosingQuote(char character) => character switch
+    {
+        '\'' => '\'',
+        '"' => '"',
+        '\u2018' => '\u2019',
+        '\u201C' => '\u201D',
+        '\u00AB' => '\u00BB',
+        _ => null
+    };
+
+    /// <summary>
+    ///     Reports the page failures as plain notes, one per reason.
     /// </summary>
     /// <param name="sink">The sink to report through.</param>
-    /// <param name="pageNumber">The 1-based page number that failed.</param>
+    /// <param name="failures">The failed page numbers grouped by reason; may be empty.</param>
     /// <remarks>
-    ///     The note states only the extraction fact that this page could not be rasterized, without
-    ///     assigning a code, severity, remedy, or impact. Side effect: records on the sink.
+    ///     Each note states the extraction fact that these pages could not be rasterized and the
+    ///     renderer's reason, without assigning a code, severity, remedy, or impact. Notes are ordered
+    ///     by the first page each names, so repeated runs report identically. Side effect: records on
+    ///     the sink.
     /// </remarks>
-    private void ReportPageFailure(IExtractionSink sink, int pageNumber)
+    private void ReportPageFailures(IExtractionSink sink, Dictionary<string, SortedSet<int>> failures)
     {
-        var page = pageNumber.ToString(CultureInfo.InvariantCulture);
-        sink.ReportNote(new ExtractionNote($"{Capitalize(_unitName)} {page} could not be rasterized."));
+        foreach (var (reason, pages) in failures.OrderBy(failure => failure.Value.Min))
+        {
+            sink.ReportNote(new ExtractionNote($"{DescribeUnits(pages)} could not be rasterized ({reason})."));
+        }
+    }
+
+    /// <summary>
+    ///     States a set of page numbers as a bounded, plain-language list that starts a sentence.
+    /// </summary>
+    /// <param name="numbers">The 1-based page numbers in ascending order; must not be empty.</param>
+    /// <returns>
+    ///     A phrase such as <c>Slide 3</c>, <c>Pages 1 and 2</c>, <c>Pages 1, 2, and 4</c>, or, past
+    ///     twenty pages, <c>Pages 1, 2, …, 20, and 7 more pages</c>.
+    /// </returns>
+    /// <remarks>
+    ///     Follows the same wording rule as the PDF backend's page lists, so every note DocDown writes
+    ///     about pages reads the same way; that rule is internal to another assembly, so it is
+    ///     restated here with this backend's unit name. Pure.
+    /// </remarks>
+    private string DescribeUnits(SortedSet<int> numbers)
+    {
+        var unit = Capitalize(_unitName);
+        var named = numbers.Take(MaxNamedUnits).Select(number => number.ToString(CultureInfo.InvariantCulture)).ToList();
+        var remaining = numbers.Count - named.Count;
+        if (remaining > 0)
+        {
+            var more = remaining == 1
+                ? $"1 more {_unitName}"
+                : string.Format(CultureInfo.InvariantCulture, "{0} more {1}s", remaining, _unitName);
+            return $"{unit}s {string.Join(", ", named)}, and {more}";
+        }
+
+        return named.Count switch
+        {
+            1 => $"{unit} {named[0]}",
+            2 => $"{unit}s {named[0]} and {named[1]}",
+            _ => $"{unit}s {string.Join(", ", named.Take(named.Count - 1))}, and {named[^1]}"
+        };
     }
 
     /// <summary>

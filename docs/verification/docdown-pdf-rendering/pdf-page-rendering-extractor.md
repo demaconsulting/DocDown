@@ -31,7 +31,9 @@ Per IEC 62304 §5.5.2, a `PdfPageRenderingExtractor` unit test run passes when t
 identity stays stable; when it unconditionally reports rendered-page support without throwing; when a
 render delegates the managed aspects and writes a valid page PNG; when rasterization is skipped
 entirely when page rendering was not requested; when a per-page render fault or a page-count fault
-each become a plain note without an exception reaching the caller; when page rendering is requested
+each become a plain note without an exception reaching the caller; when page failures are grouped into
+one note per reason that names the pages (at most 20, then a count) and a reason with no quoted document
+text; when page rendering is requested
 but no page is selected to render, yielding the single note explaining that outcome itself; when a
 null render function is rejected at construction; and when it contributes a distinctly named render
 round-trip case that always passes.
@@ -72,12 +74,40 @@ request writes no `pages/` content and records no note, so selection handing thi
 non-rendering request never costs a rasterization pass. Evidence for
 `DocDownPdfRendering-PdfPageRenderingExtractor-SkipsRasterizationWhenNotRequested`.
 
-#### A per-page fault becomes a note without throwing
+#### A per-page fault becomes a note naming the page and the reason
 
-**Test**: `PdfPageRenderingExtractor_ExtractAsync_PageRenderFaults_ReportsNoteWithoutThrowing`
+**Test**: `PdfPageRenderingExtractor_ExtractAsync_PageRenderFault_NoteNamesPageAndReason`
 
-Proves an injected rasterization fault records the plain note `Page 1 could not be rasterized.`,
-produces no page, still returns `Produced`, and does not throw. Evidence for
+Proves an injected rasterization fault records the plain note
+`Page 1 could not be rasterized (InvalidOperationException: simulated render fault).`, produces no page,
+still returns `Produced`, and does not throw. Evidence for
+`DocDownPdfRendering-PdfPageRenderingExtractor-ReportsPageFailuresAsNotes`.
+
+#### One cause failing many pages yields one bounded note
+
+**Test**: `PdfPageRenderingExtractor_ExtractAsync_SameFaultOnManyPages_ReportsOneNoteNamingTwentyPages`
+
+Proves that when every page of a 25-page document faults for the same reason, exactly one rasterization
+note is recorded, naming pages 1 to 20 and then "and 5 more pages". Evidence for
+`DocDownPdfRendering-PdfPageRenderingExtractor-ReportsPageFailuresAsNotes`.
+
+#### Different causes yield one note each, in page order
+
+**Test**: `PdfPageRenderingExtractor_ExtractAsync_DifferentFaults_ReportsOneNotePerReason`
+
+Proves that pages 1 and 3 failing for one reason and page 2 for another give two notes, the first naming
+pages 1 and 3 and the second page 2, while page 4, which renders, is still written. The trailing period
+of each message is dropped, because the note supplies its own. Evidence for
+`DocDownPdfRendering-PdfPageRenderingExtractor-ReportsPageFailuresAsNotes`.
+
+#### A message quoting document text is sanitized
+
+**Test**: `PdfPageRenderingExtractor_ExtractAsync_FaultMessageQuotingDocumentText_LeavesQuotedTextOut`
+
+Proves a two-line fault message that quotes a planted instruction becomes
+`Page 1 could not be rasterized (InvalidDataException: Preset geometry … is not supported).`: only the first
+line is kept, the quoted span is replaced by an ellipsis, and neither the planted text nor the second line
+appears in any note or in `summary.txt`. Evidence for
 `DocDownPdfRendering-PdfPageRenderingExtractor-ReportsPageFailuresAsNotes`.
 
 #### A page-count fault is reported without losing delegated content

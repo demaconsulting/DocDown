@@ -60,15 +60,20 @@ sections:
 
           - id: DocDownPowerPointRendering-PowerPointPageRenderingExtractor-ReportsSlideFailuresAsNotes
             title: >-
-              PowerPointPageRenderingExtractor shall report a per-slide rasterization failure as the plain
-              note `Slide N could not be rasterized.`, continue with the remaining slides, and not
-              throw to the caller.
+              PowerPointPageRenderingExtractor shall report per-slide rasterization failures as plain
+              notes of the form `Slide N could not be rasterized (reason).`, one note per reason naming
+              at most 20 slides and then the number of further slides, with the renderer's stable token
+              as the reason when it has one and otherwise the fault's type and its message with every
+              quoted span removed, continue with the remaining slides, and not throw to the caller.
             justification: |
               One unrenderable slide must not abort a whole extraction or reach the caller as an
               exception. Catching each slide's fault, naming the slide in a short factual note, and
               continuing is what keeps the run honest and alive without adding any extra judgment.
+              The reason tells a reader why the slide is missing; grouping by reason keeps one cause
+              that fails many slides to one note; and removing quoted spans keeps document-derived
+              values, which the rasterizer quotes in its messages, out of a note a model will read.
             tests:
-              - PowerPointPageRenderingExtractor_ExtractAsync_SlideRenderFaults_ReportsNoteWithoutThrowing
+              - PowerPointPageRenderingExtractor_ExtractAsync_TwoSlidesFailForOneReason_ReportsOneNote
 
           - id: DocDownPowerPointRendering-PowerPointPageRenderingExtractor-ReportsSlideCountFailureAsNote
             title: >-

@@ -32,6 +32,14 @@ all of them before returning.
   comes from PdfKit rather than from CanvasNet.Pdf because CanvasNet.Pdf refuses a document with no usable page (its
   stable `pdf-no-pages` code), whereas a valid zero-page document is an ordinary input whose page count is zero. Rejects
   a null document up front.
+- **`DescribeFailure(Exception exception)`** — describes a fault `Render` threw by the stable token CanvasNet
+  attaches to it: `UnsupportedImageFeatureException.Feature` (an image feature the codecs do not decode) or
+  `ImageSourceRefusedException.Code` (a refused image link), anywhere in the exception chain, outermost first.
+  Returns `{ExceptionTypeName}: {token}`, or `null` when no exception carries a token that is a short
+  lower-case identifier; the shared pipeline then uses its sanitized-message fallback. CanvasNet.Pdf's own
+  render-limit exception type is not public and its image-size exception carries no token, so both take the
+  fallback. The chain walk and token check are the shared pipeline's `DescribeStableToken`, so the three
+  renderers apply one rule; this unit supplies only the knowledge of which CanvasNet types carry a token.
 
 The renderer still opens the document once per call rather than sharing the document the delegated
 `DemaConsulting.DocDown.Pdf` extraction opened: the shared page-rendering pipeline (the
@@ -53,13 +61,17 @@ password, an exhausted resource limit, or a document with no usable page.
 - **CanvasNet.Pdf** (OTS) — `PdfDocument.Open(PdfKit.PdfDocument)` and `Render`, which rasterize the
   page into a `Surface` (`Render` reads the page's size internally; this unit does not call
   `GetPageInfo` itself). See *CanvasNet.Pdf* under the OTS integration design.
-- **CanvasNet** (OTS) — `PngCodec.Save`, which encodes the rendered `Surface` to PNG bytes. See
+- **CanvasNet** (OTS) — `PngCodec.Save`, which encodes the rendered `Surface` to PNG bytes, and the
+  `UnsupportedImageFeatureException.Feature` and `ImageSourceRefusedException.Code` tokens. See
   *CanvasNet* under the OTS integration design.
+- **PageRenderingPipeline** (linked source, `src/Shared/PageRendering/PageRenderingPipeline.cs`) —
+  `DescribeStableToken`, the shared exception-chain walk and token check `DescribeFailure` delegates to. See
+  *PdfPageRenderingExtractor Design*, which describes the pipeline.
 - **System.Numerics.Tensors** (OTS, transitive) — used internally by CanvasNet's pixel processing and
   shipped through CanvasNet; this unit names no type from it. See *System.Numerics.Tensors* under the
   OTS integration design.
 
 ### Callers
 
-`PdfPageRenderingExtractor`, per page during an extraction, during its page-count lookup, and once
-during its self-test. Nothing outside this package calls it.
+`PdfPageRenderingExtractor`, per page during an extraction, during its page-count lookup, once during its self-test, and
+(through the pipeline) once per render fault to describe it. Nothing outside this package calls it.

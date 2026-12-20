@@ -38,7 +38,7 @@ reports rendered-page support.
 A real CanvasNet.Vsdx fault cannot be produced reliably on cue, so both fault-isolation paths are
 exercised by injecting delegates that throw, through the extractor's internal injectable-delegate
 constructors. One scenario proves a per-page rasterization fault still completes as `Produced`,
-records the one-sentence note `Page N could not be rasterized.` for each faulting page, produces no
+records the note `Page 1 could not be rasterized (reason).` with the fault's reason, produces no
 image for that page, and does not throw to the caller. A second scenario proves a page-count fault
 is reported once, with the delegated managed content (text, images, metadata) left intact.
 
@@ -71,8 +71,8 @@ Per IEC 62304 §5.7.2, a system-level test run passes when:
   unexpected exception, wrong exception type, or wrong return value.
 - Every rendered page is a valid PNG of plausible dimensions, not merely a file that exists.
 - Every extraction scenario ends with `ContractAssert.LayoutPresent`.
-- No successful render scenario emits notes; a forced per-page fault emits the plain note
-  `Page N could not be rasterized.` and still returns `Produced`; a forced page-count fault emits a
+- No successful render scenario emits notes; a forced per-page fault emits one plain note per reason,
+  `Page N could not be rasterized (reason).`, and still returns `Produced`; a forced page-count fault emits a
   single note and keeps the delegated managed content; a page range that selects no page emits a
   single note explaining the empty outcome.
 - A page-renderer (this backend) is selected whenever page rendering is requested, and it is not
@@ -153,12 +153,13 @@ and metadata are written — and adds valid page PNGs, so both the delegation an
 happen in one run. Evidence for `DocDownVisioRendering-ManagedInputsDelegated` and
 `DocDownVisioRendering-RendersPagesToPng`.
 
-### A per-page render fault becomes a note without throwing
+### A per-page render fault becomes a note naming the page and the reason
 
-**Test**: `VisioPageRenderingExtractor_ExtractAsync_PageRenderFaults_ReportsNoteWithoutThrowing`
+**Test**: `VisioPageRenderingExtractor_ExtractAsync_PageRenderFault_NoteNamesPageAndReason`
 
-Proves a faulting rasterization function records the plain note `Page N could not be rasterized.`
-for each affected page, produces no image for that page, still returns `Produced`, and does not
+Proves a faulting rasterization function records the plain note
+`Page 1 could not be rasterized (InvalidOperationException: simulated render fault).`, produces no image
+for that page, still returns `Produced`, and does not
 throw to the caller. Evidence for `DocDownVisioRendering-PerPageFailureReportedAsNote`.
 
 ### A page-count fault becomes a single note and preserves delegated content

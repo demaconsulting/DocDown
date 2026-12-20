@@ -68,5 +68,11 @@ A value outside that range is an error (example: [[#dpi-out-of-range]]).
 also limits the text; for PowerPoint and Visio the text still covers every
 page. Pages beyond the end are ignored.
 
-A page that cannot be rendered is listed as a note in summary.txt, and the
-other pages are still written.
+A page that cannot be rendered is listed as a note in summary.txt, with
+the renderer's reason in parentheses, and the other pages are still
+written. Pages that fail for one reason share one note, for example:
+
+```text
+Slides 4 and 7 could not be rasterized (PptxUnsupportedFeatureException:
+pptx-preset-geometry).
+```
