@@ -1,0 +1,317 @@
+using System.Globalization;
+using DemaConsulting.DocDown.Core;
+using DemaConsulting.DocDown.Fuzz.Targets;
+using DemaConsulting.DocDown.Pdf;
+
+namespace DemaConsulting.DocDown.Tool.Tests.Fuzz;
+
+/// <summary>
+///     Replays the committed seed corpora of the fuzz harness through its targets on every test run.
+/// </summary>
+/// <remarks>
+///     <para>
+///         The fuzz harness (<c>fuzz/DemaConsulting.DocDown.Fuzz</c>) drives eight targets, each a real DocDown code
+///         path, with inputs that SharpFuzz instruments and libFuzzer mutates. This class compiles the same target
+///         source files into the test assembly and runs every committed input once, so a defect that the fuzzer once
+///         found (kept as a <c>regression-*.seed</c> file) cannot return unnoticed, and the targets themselves cannot
+///         silently rot. Nothing here depends on SharpFuzz, libFuzzer, the network, or the clock.
+///     </para>
+///     <para>
+///         The seeds are read from <c>fuzz/corpus</c> under the repository root, located by walking up from the test
+///         output to <c>DocDown.slnx</c>, so <c>build.ps1</c> maps <c>fuzz/corpus/</c> to this test project in its
+///         <c>$RuntimeReads</c>. These tests are also the evidence of the SharpFuzz and libFuzzer requirements: a seed
+///         is exactly the kind of file that libFuzzer saves for a crashing, hanging, or memory-hungry input, and
+///         replaying it exercises the code that the instrumentation makes visible to the fuzzer. An empty or missing
+///         corpus fails, so a target without inputs is never a silent pass.
+///     </para>
+/// </remarks>
+public class FuzzCorpusReplayTests
+{
+    /// <summary>
+    ///     How long one seed may take in a target before the replay reports a hang. A seed is a few kilobytes and a
+    ///     target handles it in well under a second, so the deadline is generous (the fuzzer itself calls a hang after
+    ///     30 seconds) and only a real hang, never a slow machine, reaches it.
+    /// </summary>
+    private static readonly TimeSpan SeedDeadline = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    ///     Verifies that every input of the command-line corpus is handled by the command-line target.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Replay_Cli_EveryInputIsHandled() => ReplayCorpus("cli");
+
+    /// <summary>
+    ///     Verifies that every input of the Word corpus is handled by the Word target.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Replay_Docx_EveryInputIsHandled() => ReplayCorpus("docx");
+
+    /// <summary>
+    ///     Verifies that every input of the raster header corpus is handled by the image dimensions target.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Replay_ImageDimensions_EveryInputIsHandled() => ReplayCorpus("image-dimensions");
+
+    /// <summary>
+    ///     Verifies that every input of the PDF corpus is handled by the PDF target.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Replay_Pdf_EveryInputIsHandled() => ReplayCorpus("pdf");
+
+    /// <summary>
+    ///     Verifies that every input of the PowerPoint corpus is handled by the PowerPoint target.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Replay_Pptx_EveryInputIsHandled() => ReplayCorpus("pptx");
+
+    /// <summary>
+    ///     Verifies that every input of the format detection corpus is handled by the sniff target.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Replay_Sniff_EveryInputIsHandled() => ReplayCorpus("sniff");
+
+    /// <summary>
+    ///     Verifies that every input of the Visio corpus is handled by the Visio target.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Replay_Vsdx_EveryInputIsHandled() => ReplayCorpus("vsdx");
+
+    /// <summary>
+    ///     Verifies that every input of the Excel corpus is handled by the Excel target.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Replay_Xlsx_EveryInputIsHandled() => ReplayCorpus("xlsx");
+
+    /// <summary>
+    ///     Verifies that every target has at least one seed, so that no target is replayed over nothing.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Seeds_EveryTarget_HasAtLeastOneSeed()
+    {
+        // Arrange: the targets without a seed
+        var withoutSeed = FuzzTargets.Names.Where(name => Seeds(name).Count == 0).ToList();
+
+        // Assert: every target has a seed
+        Assert.True(withoutSeed.Count == 0, $"Targets without a seed: {string.Join(", ", withoutSeed)}");
+    }
+
+    /// <summary>
+    ///     Verifies that every corpus folder belongs to a registered target and every target has a corpus folder, so
+    ///     a renamed target cannot silently leave its seeds out of the replay.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Registry_EveryTarget_IsRegistered()
+    {
+        // Arrange: the corpus folders of the repository
+        var corpusRoot = CorpusRoot();
+        var folders = Directory.Exists(corpusRoot)
+            ? Directory.GetDirectories(corpusRoot).Select(folder => Path.GetFileName(folder)).Order(StringComparer.Ordinal).ToList()
+            : [];
+
+        // Assert: the registry and the corpus folders name the same targets, and the registry is not empty
+        Assert.NotEmpty(FuzzTargets.Names);
+        Assert.Equal(FuzzTargets.Names, folders);
+    }
+
+    /// <summary>
+    ///     Verifies that the replay deadline reports a target that never returns as a failure that names the seed,
+    ///     and that a target that returns in time, or throws, is reported as before.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Deadline_HangingTarget_IsReportedAsFailure()
+    {
+        // Arrange: a seed file, a target that blocks until released, a quick target, and a throwing target
+        using var release = new ManualResetEventSlim(false);
+        var seed = Seeds("cli")[0];
+        FuzzTargetAction hanging = _ => release.Wait();
+        FuzzTargetAction quick = _ => { };
+        FuzzTargetAction throwing = _ => throw new InvalidOperationException("boom");
+
+        try
+        {
+            // Act: replay the seed through each target
+            var hangResult = Replay(hanging, seed, TimeSpan.FromMilliseconds(200));
+            var quickResult = Replay(quick, seed, SeedDeadline);
+            var throwResult = Replay(throwing, seed, SeedDeadline);
+
+            // Assert: the hang names the seed and the deadline; the other two behave as without a deadline
+            Assert.NotNull(hangResult);
+            Assert.StartsWith(Path.GetFileName(seed), hangResult, StringComparison.Ordinal);
+            Assert.Contains("did not finish within 0.2 seconds (a hang)", hangResult, StringComparison.Ordinal);
+            Assert.Null(quickResult);
+            Assert.Equal($"{Path.GetFileName(seed)}: InvalidOperationException: boom", throwResult);
+        }
+        finally
+        {
+            // Let the blocked thread finish; it is a background thread, so it could not hold the process either way
+            release.Set();
+        }
+    }
+
+    /// <summary>
+    ///     Verifies that the containment check of the document targets reports a file written outside the scratch
+    ///     folder of a real extraction as a crash.
+    /// </summary>
+    [Fact]
+    public async Task FuzzCorpus_Sandbox_FileOutsideScratch_IsReportedAsCrash()
+    {
+        // Arrange: a real extraction of a PDF seed into a sandbox, then a stray file beside the scratch folder
+        var engine = new DocDownBuilder().AddPdf().Build();
+        var ct = TestContext.Current.CancellationToken;
+        using var sandbox = FuzzSandbox.Create("pdf", await File.ReadAllBytesAsync(Seeds("pdf")[0], ct));
+        var result = await engine.ExtractAsync(sandbox.InputPath, sandbox.ScratchPath, null, ct);
+        sandbox.AssertContained(result);
+        await File.WriteAllTextAsync(Path.Join(sandbox.Box, "escaped.txt"), "outside", ct);
+
+        // Act: check the containment again
+        var crash = Assert.Throws<FuzzCrashException>(() => sandbox.AssertContained(result));
+
+        // Assert: the stray file is named
+        Assert.Contains("escaped.txt", crash.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Verifies that the resource guard reports an out-of-memory exception that the code under test caught, and
+    ///     reports nothing for an ordinary contained exception.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_ResourceGuard_ContainedOutOfMemory_IsReportedAsCrash()
+    {
+        // Arrange: an action that contains a real allocation failure, and one that contains an ordinary failure
+        static void ContainedOutOfMemory()
+        {
+            try
+            {
+                // An array longer than the largest array .NET allows fails at once with OutOfMemoryException
+                _ = new byte[int.MaxValue];
+            }
+            catch (OutOfMemoryException)
+            {
+                // Contained, as the engine contains a backend exception
+            }
+        }
+
+        static void ContainedOrdinaryFailure()
+        {
+            try
+            {
+                throw new InvalidDataException("damaged");
+            }
+            catch (InvalidDataException)
+            {
+                // Contained, as the engine contains a backend exception
+            }
+        }
+
+        // Act: observe both actions
+        var exhaustion = ResourceGuard.Observe(ContainedOutOfMemory);
+        var ordinary = ResourceGuard.Observe(ContainedOrdinaryFailure);
+
+        // Assert: only the allocation failure is reported
+        Assert.NotNull(exhaustion);
+        Assert.StartsWith(nameof(OutOfMemoryException), exhaustion, StringComparison.Ordinal);
+        Assert.Null(ordinary);
+    }
+
+    /// <summary>
+    ///     Verifies that the command-line target never opens the log file a fuzzed command line names, so the fuzzer
+    ///     cannot create files.
+    /// </summary>
+    [Fact]
+    public void FuzzCorpus_Cli_LogOption_WritesNoFile()
+    {
+        // Arrange: a command line that names a log file in a folder that does not exist
+        var folder = Path.Join(Path.GetTempPath(), $"docdown-fuzz-cli-{Guid.NewGuid():N}");
+        var log = Path.Join(folder, "run.log");
+        var input = System.Text.Encoding.UTF8.GetBytes($"--silent\n--log\n{log}");
+
+        // Act: run the target
+        FuzzTargets.Get("cli")(input);
+
+        // Assert: neither the folder nor the file was created, and the option was replaced by one that only records
+        Assert.False(Directory.Exists(folder), "the cli target created the log folder");
+        Assert.Equal(["--silent", "--results", log], CliTarget.Arguments(input));
+    }
+
+    /// <summary>
+    ///     Replays every seed of a target and fails with the name of each seed that exposed a defect.
+    /// </summary>
+    /// <param name="target">The name of the target.</param>
+    private static void ReplayCorpus(string target)
+    {
+        // Arrange: an empty corpus would replay nothing and pass vacuously
+        var seeds = Seeds(target);
+        Assert.NotEmpty(seeds);
+        var action = FuzzTargets.Get(target);
+
+        // Act: every seed is replayed so that all defects are reported at once
+        var failures = seeds.Select(seed => Replay(action, seed, SeedDeadline)).Where(failure => failure != null).ToList();
+
+        // Assert: no seed exposed a defect
+        Assert.True(failures.Count == 0, $"Seeds of target '{target}' that exposed a defect:{Environment.NewLine}{string.Join(Environment.NewLine, failures)}");
+    }
+
+    /// <summary>
+    ///     Gets the seed files of a target, in ordinal order.
+    /// </summary>
+    /// <param name="target">The name of the target.</param>
+    /// <returns>The paths of the seed files; empty when the corpus folder does not exist.</returns>
+    private static List<string> Seeds(string target)
+    {
+        var folder = Path.Join(CorpusRoot(), target);
+        return Directory.Exists(folder)
+            ? [.. Directory.EnumerateFiles(folder, "*.seed").Order(StringComparer.Ordinal)]
+            : [];
+    }
+
+    /// <summary>
+    ///     Gets the folder of the committed seed corpora, <c>fuzz/corpus</c> under the repository root.
+    /// </summary>
+    /// <returns>The absolute path of the corpus folder.</returns>
+    /// <exception cref="InvalidOperationException">Thrown when the repository root cannot be found.</exception>
+    private static string CorpusRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Join(directory.FullName, "DocDown.slnx")))
+        {
+            directory = directory.Parent;
+        }
+
+        var root = directory?.FullName
+            ?? throw new InvalidOperationException("Could not locate the repository root from the test output folder.");
+        return Path.Join(root, "fuzz", "corpus");
+    }
+
+    /// <summary>
+    ///     Runs one seed through a target on a background task and gives up on it after a deadline, so that a target
+    ///     that hangs fails the test instead of hanging the whole test run.
+    /// </summary>
+    /// <remarks>
+    ///     The task runs on a thread-pool thread, which is a background thread: a target that never returns keeps its
+    ///     thread, but cannot keep the test process alive. Only a time deadline is enforced here; memory exhaustion is
+    ///     found by the scheduled libFuzzer runs, which cap the memory of the process.
+    /// </remarks>
+    /// <param name="action">The target.</param>
+    /// <param name="seed">The path of the seed file.</param>
+    /// <param name="deadline">How long the target may take.</param>
+    /// <returns>A description of the defect the seed exposed, or null when the target handled it.</returns>
+    private static string? Replay(FuzzTargetAction action, string seed, TimeSpan deadline)
+    {
+        var name = Path.GetFileName(seed);
+        var data = File.ReadAllBytes(seed);
+        var task = Task.Run(() => action(data));
+        try
+        {
+            return task.Wait(deadline, TestContext.Current.CancellationToken)
+                ? null
+                : $"{name}: did not finish within {deadline.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)} seconds (a hang)";
+        }
+        // Any exception that escapes a target is the defect this test reports. The task wraps it in an
+        // AggregateException, whose base exception is the one the target threw.
+        catch (AggregateException ex)
+        {
+            var inner = ex.GetBaseException();
+            return $"{name}: {inner.GetType().Name}: {inner.Message}";
+        }
+    }
+}

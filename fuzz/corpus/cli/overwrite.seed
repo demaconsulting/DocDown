@@ -1,0 +1,8 @@
+--input
+budget.xlsx
+--scratch
+out
+--overwrite
+clean
+--accept-changes
+--no-pages

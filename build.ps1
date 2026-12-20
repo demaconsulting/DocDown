@@ -73,9 +73,11 @@ Import-Module (Join-Path $PSScriptRoot 'scripts/ProjectScripts.psm1') -Force
 
 # [PROJECT-SPECIFIC] Repository files that tests read at run time (through the repository root, not through a
 # project item), mapped to the test project that reads them. Keep in step with the tests.
-# ApiExampleCoverageTests scans every library source file for API usage examples.
+# ApiExampleCoverageTests scans every library source file for API usage examples. FuzzCorpusReplayTests replays every
+# committed seed under fuzz/corpus (the fuzz target sources it compiles are linked items, selected without an entry).
 $RuntimeReads = [ordered]@{
     '^src/.*\.cs$' = 'DemaConsulting.DocDown.Core.Tests'
+    '^fuzz/corpus/' = 'DemaConsulting.DocDown.Tool.Tests'
 }
 
 # [PROJECT-SPECIFIC] Projects under test/ that hold shared test code but no tests (IsTestProject is false): they are
