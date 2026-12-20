@@ -77,17 +77,19 @@ verified Unicode, so bullets, tick boxes, and similar glyphs stay visible in `co
 and the revision scanner both use it, so snippets agree with the rendered text. Anything it cannot
 confirm becomes U+FFFD and is counted for an extraction note.
 
-**The image reader.** `WordOpenXmlImageReader` resolves a drawing's `r:embed` relationship within
-its containing part, returning a `WordImageRef` that carries the complete part bytes, content
-type, selected name or description text, and source URI. A relationship that does not resolve to an
-image part yields `null`. It builds no image hint: the passthrough `ImageHint` is built by
-`WordContentEmitter.HintFor()` when the emitter adds the image through the sink.
+**The image reader.** `WordOpenXmlImageReader` resolves a drawing's `r:embed` relationship within its containing part,
+returning a `WordImageRef` that carries the complete part bytes, content type, selected name or description text, and
+source URI. A relationship id that its part does not declare, or that does not resolve to an image part, yields `null`.
+It builds no image hint: the passthrough `ImageHint` is built by `WordContentEmitter.HintFor()` when the emitter adds
+the image through the sink.
 
 **Adverse cases.** The subsystem deliberately translates only the conditions it can name more
 clearly than the SDK. The OLE compound-file signature that fronts a password-protected `.docx`
 becomes a plain `WordExtractionException`, as does a package with no main document part. Other faults
 such as malformed packages, truncated
-parts, or missing relationships propagate to Core, which renders them as unreadable output.
+parts, or relationships to parts missing from the package propagate to Core, which renders them as
+unreadable output. A relationship id that a part does not declare at all (a dangling image or header
+reference) is skipped locally, because it costs only the item it names.
 Translating everything locally would duplicate Core's failure machinery and discard the SDK's own
 explanation.
 

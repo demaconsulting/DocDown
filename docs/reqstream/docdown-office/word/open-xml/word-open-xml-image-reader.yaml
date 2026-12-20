@@ -65,6 +65,7 @@ sections:
                   image, so it resolves to nothing and the rest of the document stays readable.
                 tests:
                   - WordOpenXmlImageReader_Resolve_MissingOrNonImageRelationship_ReturnsNull
+                  - WordOpenXmlImageReader_Resolve_UndeclaredRelationshipId_ReturnsNull
 
               - id: DocDownWord-OpenXml-WordOpenXmlImageReader-RanksNamingCandidates
                 title: >-

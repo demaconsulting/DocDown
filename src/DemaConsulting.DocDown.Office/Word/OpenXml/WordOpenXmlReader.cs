@@ -1554,16 +1554,21 @@ internal sealed class WordOpenXmlReader
     /// </summary>
     /// <param name="mainPart">The main document part.</param>
     /// <param name="id">The relationship id, or <see langword="null"/>.</param>
-    /// <returns>The resolved part, or <see langword="null"/> when it is neither a header nor a footer part.</returns>
-    /// <remarks>Read-only.</remarks>
+    /// <returns>
+    ///     The resolved part, or <see langword="null"/> when the main part declares no relationship with
+    ///     the id or the part is neither a header nor a footer part.
+    /// </returns>
+    /// <remarks>
+    ///     Read-only. A section that names a relationship the main part does not declare is malformed;
+    ///     that header or footer is skipped rather than failing the whole document.
+    /// </remarks>
     private static OpenXmlPart? TryResolvePart(MainDocumentPart mainPart, string? id)
     {
-        if (string.IsNullOrEmpty(id))
+        if (string.IsNullOrEmpty(id) || !mainPart.TryGetPartById(id, out var part))
         {
             return null;
         }
 
-        var part = mainPart.GetPartById(id);
         return part is HeaderPart or FooterPart ? part : null;
     }
 

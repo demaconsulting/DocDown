@@ -139,7 +139,9 @@ used per document. The important state is:
 
 A null stream is rejected with `ArgumentNullException`. A password-protected `.docx` surfaces as
 `WordExtractionException` with a clear message. A missing `MainDocumentPart` surfaces as
-`WordExtractionException` for the same reason. Other faults propagate to Core, which renders them
+`WordExtractionException` for the same reason. A section that references a header or footer through a
+relationship id the main part does not declare is malformed; that reference is skipped and the rest of the
+document is read. Other faults propagate to Core, which renders them
 as unreadable output. The reader translates only what it can recognize better than the SDK; it
 never swallows adverse conditions and never rewrites the document's content to hide them.
 

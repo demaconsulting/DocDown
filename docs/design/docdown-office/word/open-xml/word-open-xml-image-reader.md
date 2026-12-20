@@ -23,8 +23,9 @@ read-only I/O over an already-open package.
 
 - **`static WordImageRef? Resolve(OpenXmlPartContainer container, string? embedId, ...candidates)`**
   — resolves a blip's `r:embed` relationship id within its enclosing part container, taking the
-  reader's ordered image-text candidates. Returns `null` when the id is null or empty, or when it
-  does not resolve to an `ImagePart`, which is a valid outcome for drawings that point to something
+  reader's ordered image-text candidates. Returns `null` when the id is null or empty, when the
+  container declares no relationship with the id, or when it does not resolve to an `ImagePart`, which
+  is a valid outcome for drawings that point to something
   else such as a chart. On success it returns a `WordImageRef` carrying the complete part bytes,
   `imagePart.ContentType` as the media type, the selected preferred name, optional description,
   description source, and `imagePart.Uri.ToString()` as the source-reference URI. It appends the
@@ -41,7 +42,8 @@ read-only I/O over an already-open package.
 ### Error Handling
 
 A null `container` or `candidates` argument is rejected with `ArgumentNullException` at the call site. A
-relationship id that does not resolve to an image part is a valid case and yields `null` from
+relationship id that the container does not declare, or that does not resolve to an image part, is a valid
+case and yields `null` from
 `Resolve()` rather than throwing; the reader simply does not add an image reference for that
 drawing. Other faults such as a corrupt or truncated part propagate to Core, which renders them as
 unreadable output.
