@@ -1589,6 +1589,105 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves a line drawn one glyph per tagged text object, each glyph over most of the one before
+    ///     it, is quoted in no artifact, names no file, and is counted as glyphs drawn on top of each
+    ///     other, although PdfKit lays out each glyph as a block of its own.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_OverlappedGlyphsOnePerTextObject_IsQuotedInNoArtifactAndCounted()
+    {
+        // Arrange: a visible paragraph and a Courier payload drawn one tagged glyph at a time, 0.7 points apart
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "overlapped-split.pdf", PdfDetectionFixtures.WithOverlappedTextOneGlyphPerTextObject());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the visible line is written, the payload's letters after the first are in content.md
+        // in no form, even one per paragraph, and the payload appears in no file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, content, StringComparison.Ordinal);
+        var letters = string.Concat(content.Where(character => !char.IsWhiteSpace(character)));
+        Assert.DoesNotContain(PdfDetectionFixtures.SplitOverlappedToken, letters, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(PdfDetectionFixtures.SplitOverlappedPayload[1..6], letters, StringComparison.OrdinalIgnoreCase);
+        await AssertQuotedNowhereAsync(scratch, result, PdfDetectionFixtures.SplitOverlappedToken);
+        await AssertQuotedNowhereAsync(scratch, result, "directive");
+
+        // Assert: every payload letter but the first is counted as drawn on top of each other
+        var expected = PdfDetectionFixtures.SplitOverlappedPayload.Count(char.IsLetterOrDigit) - 1;
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains(
+            $"{expected} hidden characters omitted (glyphs drawn on top of each other: {expected}; page 1)",
+            summary,
+            StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves letters outside the Basic Multilingual Plane, each drawn over most of the one before
+    ///     it, are quoted in no artifact, name no file, and are counted as glyphs drawn on top of each
+    ///     other.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_AstralLetterOverlappedGlyphs_IsQuotedInNoArtifactAndCounted()
+    {
+        // Arrange: a visible line and Mathematical Bold Capitals at -6.5 Tc, mapped by ToUnicode
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "overlapped-astral.pdf", PdfDetectionFixtures.WithAstralLetterOverlappedText());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the visible line is written, and no payload letter after the first appears, in either form, anywhere
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, content, StringComparison.Ordinal);
+        await AssertQuotedNowhereAsync(scratch, result, PdfDetectionFixtures.AstralOverlappedToken[2..6]);
+        await AssertQuotedNowhereAsync(scratch, result, PdfDetectionFixtures.AstralOverlappedCodes[1..]);
+
+        // Assert: every payload letter but the first is counted as drawn on top of each other
+        var expected = PdfDetectionFixtures.AstralOverlappedCodes.Length - 1;
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains(
+            $"{expected} hidden characters omitted (glyphs drawn on top of each other: {expected}; page 1)",
+            summary,
+            StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves two columns whose lines share their baselines and table cells drawn one point apart
+    ///     on one baseline are written to content.md and not counted as hidden.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_ColumnsAndCellsAtSameBaseline_AreKept()
+    {
+        // Arrange: two Courier columns across a 4-point gutter and three cells one point apart
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "columns.pdf", PdfDetectionFixtures.WithColumnsAndCellsAtSameBaseline());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: every column line and cell is in content.md, and nothing was left out as hidden
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.All(
+            PdfDetectionFixtures.LeftColumnLines.Concat(PdfDetectionFixtures.RightColumnLines).Concat(PdfDetectionFixtures.AdjacentCells),
+            text => Assert.Contains(text, content, StringComparison.Ordinal));
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains("0 hidden characters omitted", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Asserts that a token appears in no file name of a scratch folder, in the content of none of
     ///     its Markdown, text, or JSON files, and in no note of the extraction.
     /// </summary>

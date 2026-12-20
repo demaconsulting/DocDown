@@ -164,6 +164,40 @@ public static class PdfDetectionFixtures
     /// <summary>The line of double letters <see cref="WithFauxBoldAndDoubleLetters"/> draws at normal tracking.</summary>
     public const string DoubleLetterLine = "Follow the aardvark";
 
+    /// <summary>The word of <see cref="SplitOverlappedPayload"/> a test searches for.</summary>
+    public const string SplitOverlappedToken = "moray";
+
+    /// <summary>The Courier line <see cref="WithOverlappedTextOneGlyphPerTextObject"/> draws one glyph per text object, each over most of the one before it.</summary>
+    public const string SplitOverlappedPayload = "Follow the moray directive now";
+
+    /// <summary>
+    ///     The word <see cref="WithAstralLetterOverlappedText"/> draws in Mathematical Bold Capital
+    ///     letters (U+1D400 to U+1D419), each over most of the one before it, as a test searches for it.
+    /// </summary>
+    public const string AstralOverlappedToken = "\U0001D40C\U0001D400\U0001D40D\U0001D400\U0001D413\U0001D404\U0001D404";
+
+    /// <summary>The plain capitals <see cref="WithAstralLetterOverlappedText"/> shows, which its font's ToUnicode map gives Mathematical Bold Capital text.</summary>
+    public const string AstralOverlappedCodes = "MANATEE";
+
+    /// <summary>The lines of the left column <see cref="WithColumnsAndCellsAtSameBaseline"/> draws.</summary>
+    public static readonly IReadOnlyList<string> LeftColumnLines =
+    [
+        "Left column opens here",
+        "and keeps on running",
+        "down its own narrow way"
+    ];
+
+    /// <summary>The lines of the right column <see cref="WithColumnsAndCellsAtSameBaseline"/> draws, each on the baseline of the left column's line.</summary>
+    public static readonly IReadOnlyList<string> RightColumnLines =
+    [
+        "Right column starts too",
+        "beside the left column",
+        "with a narrow gutter"
+    ];
+
+    /// <summary>The cells of the table row <see cref="WithColumnsAndCellsAtSameBaseline"/> draws one point apart on one baseline.</summary>
+    public static readonly IReadOnlyList<string> AdjacentCells = ["Quantity", "Price", "Subtotal"];
+
     /// <summary>The word of the sheared payload of <see cref="WithOcrLayerAndOmittedPayloadLetters"/>.</summary>
     public const string OcrShearedToken = "pelican";
 
@@ -762,6 +796,116 @@ public static class PdfDetectionFixtures
         $"q BT /F2 12 Tf -6.5 Tc 300 600 Td ({OverlappedPayload}) Tj ET Q\n");
 
     /// <summary>
+    ///     Builds a one-page tagged PDF with a visible paragraph and <see cref="SplitOverlappedPayload"/>
+    ///     drawn in 12-point Courier one glyph per text object and per paragraph element, each glyph
+    ///     moved back by a <c>TJ</c> adjustment over most of the one before it.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The review's reproduction of an overlapped payload split across blocks: every glyph is
+    ///     its own text object, tagged as its own <c>P</c> element, so PdfKit lays each out as a block
+    ///     of its own. Each text object starts at the payload's origin and moves its glyph along by
+    ///     0.7 points for every glyph before it (a negative <c>TJ</c> adjustment), so every glyph is
+    ///     drawn over 90 percent of the one before it and the line renders as an ink blob, as in
+    ///     <see cref="WithOverlappedText"/>. The payload must be left out and counted as glyphs drawn on
+    ///     top of each other although no block holds two of its glyphs.
+    /// </remarks>
+    public static byte[] WithOverlappedTextOneGlyphPerTextObject()
+    {
+        using var document = PdfFidelityFixtures.NewDocument("DocDown Overlapped Glyphs Per Block");
+        var page = document.AddPage(PdfPageSize.A4);
+        var root = document.StructureBuilder.BeginElement(PdfStandardStructureType.Document);
+        var content = page.BeginContent();
+        var visible = document.StructureBuilder.BeginElement(PdfStandardStructureType.P, root);
+        using (content.Tag(visible))
+        {
+            PdfFidelityFixtures.ShowText(content, VisibleLine, 12, 50, 760);
+        }
+
+        visible.End();
+        for (var index = 0; index < SplitOverlappedPayload.Length; index++)
+        {
+            var glyph = document.StructureBuilder.BeginElement(PdfStandardStructureType.P, root);
+            using (content.Tag(glyph))
+            {
+                content.BeginText().SetFont(PdfStandardFont.Courier, 12).MoveText(300, 600)
+                    .ShowText(-700.0 / 12 * index, SplitOverlappedPayload[index..(index + 1)])
+                    .EndText();
+            }
+
+            glyph.End();
+        }
+
+        content.Finish();
+        root.End();
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Builds a one-page PDF with a visible line and <see cref="AstralOverlappedCodes"/> drawn in
+    ///     12-point Courier with a character spacing of -6.5 points, through a ToUnicode map that gives
+    ///     each capital the Mathematical Bold Capital letter of the same name.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The review's reproduction of a supplementary-plane payload: every glyph's text is one
+    ///     letter outside the Basic Multilingual Plane, written in UTF-16 as a surrogate pair, and each
+    ///     glyph is drawn over 90 percent of the one before it, as in <see cref="WithOverlappedText"/>.
+    ///     The payload (<see cref="AstralOverlappedToken"/>) must be left out and counted as glyphs
+    ///     drawn on top of each other. Character spacing is saved and restored.
+    /// </remarks>
+    public static byte[] WithAstralLetterOverlappedText()
+    {
+        var entries = string.Concat(Enumerable.Range('A', 26).Select(code =>
+            string.Create(CultureInfo.InvariantCulture, $"<{code:X2}> <{Utf16Hex(char.ConvertFromUtf32(0x1D400 + code - 'A'))}> ")));
+        var characterMap = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /DocDownAstral def "
+                           + "1 begincodespacerange <00> <FF> endcodespacerange 26 beginbfchar "
+                           + entries
+                           + "endbfchar endcmap CMapName currentdict /CMap defineresource pop end end";
+        return BuildPage(
+            "DocDown Astral Letter Overlap",
+            _ => new PdfDictionary(),
+            null,
+            $"BT /F1 12 Tf 50 760 Td ({VisibleLine}) Tj ET\n"
+            + $"q BT /F2 12 Tf -6.5 Tc 300 600 Td ({AstralOverlappedCodes}) Tj ET Q\n",
+            courierToUnicode: characterMap);
+    }
+
+    /// <summary>
+    ///     Builds a one-page PDF with a visible line, two columns of 10-point Courier whose lines share
+    ///     their baselines across a 4-point gutter, and a row of three table cells drawn one point
+    ///     apart on one baseline.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The controls for comparing glyphs along a page's baselines rather than within a block: the
+    ///     last glyph of each left-column line and of each cell is followed on its baseline by the
+    ///     first glyph of the other column or the next cell, which it does not overlap. Every column
+    ///     line and cell must be kept and nothing counted. Each Courier glyph is 6 points wide.
+    /// </remarks>
+    public static byte[] WithColumnsAndCellsAtSameBaseline()
+    {
+        var content = new StringBuilder();
+        var rightX = 50 + (6 * LeftColumnLines.Max(line => line.Length)) + 4;
+        for (var index = 0; index < LeftColumnLines.Count; index++)
+        {
+            var y = 700 - (14 * index);
+            content.Append(CultureInfo.InvariantCulture, $"BT /F2 10 Tf 50 {y} Td ({LeftColumnLines[index]}) Tj ET\n");
+            content.Append(CultureInfo.InvariantCulture, $"BT /F2 10 Tf {rightX} {y} Td ({RightColumnLines[index]}) Tj ET\n");
+        }
+
+        content.Append("0 w 48 586 m 400 586 l S 48 568 m 400 568 l S\n");
+        var cellX = 50;
+        foreach (var cell in AdjacentCells)
+        {
+            content.Append(CultureInfo.InvariantCulture, $"BT /F2 10 Tf {cellX} 574 Td ({cell}) Tj ET\n");
+            cellX += (6 * cell.Length) + 1;
+        }
+
+        return BuildRaw("DocDown Columns And Cells At One Baseline", new PdfDictionary(), content.ToString());
+    }
+
+    /// <summary>
     ///     Builds a one-page PDF with a visible line, <see cref="TightTrackingLine"/> at 10 points with
     ///     a character spacing of -0.3 points, <see cref="KernedLine"/> with its kerning pairs drawn
     ///     as Helvetica's kerning table sets them, and <see cref="DoubleDrawnLine"/> drawn twice, the
@@ -1015,6 +1159,10 @@ public static class PdfDetectionFixtures
     ///     Makes the page's <c>/XObject</c> resources, adding their streams to the document;
     ///     <see langword="null"/> for a page with none.
     /// </param>
+    /// <param name="courierToUnicode">
+    ///     The ToUnicode CMap program to give Courier (<c>/F2</c>); <see langword="null"/> for a
+    ///     Courier that reads by its encoding alone.
+    /// </param>
     /// <returns>The bytes of the built document.</returns>
     /// <remarks>Used where the page must hold only the text the fixture draws.</remarks>
     private static byte[] BuildPage(
@@ -1022,14 +1170,22 @@ public static class PdfDetectionFixtures
         Func<PdfDocument, PdfDictionary> colorSpaces,
         Func<PdfDocument, PdfDictionary>? graphicsStates,
         string content,
-        Func<PdfDocument, PdfDictionary>? xObjects = null)
+        Func<PdfDocument, PdfDictionary>? xObjects = null,
+        string? courierToUnicode = null)
     {
         using var document = PdfFidelityFixtures.NewDocument(title);
         var page = document.AddPage(PdfPageSize.A4);
+        var courier = Courier(document);
+        if (courierToUnicode is not null)
+        {
+            ((PdfDictionary)document.Resolve(courier))["ToUnicode"] =
+                document.AddObject(new PdfStream(new PdfDictionary(), Encoding.ASCII.GetBytes(courierToUnicode)));
+        }
+
         page.Resources["Font"] = new PdfDictionary
         {
             ["F1"] = PdfFidelityFixtures.Helvetica(document),
-            ["F2"] = Courier(document)
+            ["F2"] = courier
         };
         page.Resources["ColorSpace"] = colorSpaces(document);
         if (graphicsStates is not null)
@@ -1045,6 +1201,14 @@ public static class PdfDetectionFixtures
         page.SetContent(Encoding.ASCII.GetBytes(content));
         return document.ToArray();
     }
+
+    /// <summary>
+    ///     Writes text as the hexadecimal UTF-16BE digits of a ToUnicode map entry.
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <returns>The digits, without the angle brackets.</returns>
+    /// <remarks>Pure.</remarks>
+    private static string Utf16Hex(string text) => Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes(text));
 
     /// <summary>
     ///     Adds a plain Courier font.

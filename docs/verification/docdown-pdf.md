@@ -530,6 +530,35 @@ is written without doubled letters although it is rebuilt from its kept glyphs, 
 `summary.txt` counts only the `x` and its redraw as glyphs drawn on top of each other. Evidence for
 `DocDownPdf-OverlappedGlyphsOmittedAndCounted`.
 
+### Glyphs drawn one per block on top of each other are quoted nowhere and counted
+
+**Test**: `DocDownPdf_Extract_OverlappedGlyphsOnePerTextObject_IsQuotedInNoArtifactAndCounted`
+
+Draws a tagged page with a visible paragraph and a 12-point Courier payload drawn one glyph per text object and per
+`P` element, each glyph covering 90 percent of the one before it, which PdfKit lays out one block per glyph. With page
+images requested, proves the visible paragraph is in `content.md`, neither `moray` nor the letters of `Follow` after
+its first are there even with whitespace removed, neither `moray` nor `directive` appears in any file, file name, or
+note, and `summary.txt` counts every payload letter but the first (25) as glyphs drawn on top of each other. Evidence
+for `DocDownPdf-OverlappedGlyphsOmittedAndCounted`.
+
+### Supplementary-plane letters drawn on top of each other are quoted nowhere and counted
+
+**Test**: `DocDownPdf_Extract_AstralLetterOverlappedGlyphs_IsQuotedInNoArtifactAndCounted`
+
+Draws a visible line and `MANATEE` in 12-point Courier at `-6.5 Tc` through a ToUnicode map that gives each capital
+its Mathematical Bold Capital letter, a surrogate pair in UTF-16. With page images requested, proves the visible line
+is in `content.md`, no run of the payload's letters after the first appears in any file, file name, or note, either as
+Mathematical Bold Capitals or as plain capitals, and `summary.txt` counts six letters as glyphs drawn on top of each
+other. Evidence for `DocDownPdf-OverlappedGlyphsOmittedAndCounted`.
+
+### Columns and table cells sharing a baseline are kept
+
+**Test**: `DocDownPdf_Extract_ColumnsAndCellsAtSameBaseline_AreKept`
+
+Draws two 10-point Courier columns whose lines share their baselines across a 4-point gutter and three table cells
+one point apart on one baseline, and proves every column line and cell is in `content.md` and `summary.txt` carries
+`0 hidden characters omitted`. Evidence for `DocDownPdf-OverlappedGlyphsOmittedAndCounted`.
+
 ### An OCR layer is kept and counted
 
 **Test**: `DocDownPdf_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt`

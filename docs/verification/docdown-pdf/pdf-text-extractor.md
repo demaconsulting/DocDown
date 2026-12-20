@@ -494,6 +494,28 @@ every payload line is written as one letter at most, neither `PWNED` nor `IGNORE
 visible line is written, the letters left out are counted only as `glyphs drawn on top of each other`, and no note is
 recorded. Evidence for `DocDownPdf-PdfTextExtractor-OmitsOverlappedGlyphs`.
 
+#### Overlapped glyphs are compared across blocks and by Unicode scalar value
+
+**Tests**: `PdfTextExtractor_Extract_OverlappedGlyphsOnePerTextObject_OmitsThemAndCountsThem`,
+`PdfTextExtractor_Extract_AstralLetterOverlappedGlyphs_OmitsThemAndCountsThem`,
+`PdfTextExtractor_Extract_ColumnsAndCellsAtSameBaseline_KeepsThem`
+
+The regression tests for comparing glyphs along the page's baselines rather than within a block, and for classifying
+a glyph by its first Unicode scalar value. The first draws a tagged page whose payload `Follow the moray directive now`
+is drawn in 12-point Courier one glyph per text object and per `P` element, each moved 0.7 points along by a negative
+`TJ` adjustment, so every glyph covers 90 percent of the one before it; it first confirms PdfKit lays out every visible
+payload glyph as a block of its own, then proves, with whitespace removed from the markdown, that neither `moray`,
+`directive`, nor the letters of `Follow` after its first are written, the visible paragraph is, every payload letter
+but the first is counted (`glyphs drawn on top of each other: 25; page 1`), and no note is recorded. The second draws
+`MANATEE` in 12-point Courier at `-6.5 Tc` through a ToUnicode map that gives each capital its Mathematical Bold
+Capital letter (U+1D400 to U+1D419, a surrogate pair in UTF-16); it first confirms PdfKit gives all seven glyphs their
+surrogate-pair letters and leaves them visible, then proves no payload letter after the first is written, in either
+form, the visible line is, six letters are counted (`glyphs drawn on top of each other: 6; page 1`), and no note is
+recorded. The third draws the controls: two 10-point Courier columns whose lines share their baselines across a
+4-point gutter and three table cells one point apart on one baseline; it proves every column line and cell is written,
+nothing is counted as hidden, and no note is recorded. Evidence for `DocDownPdf-PdfTextExtractor-OmitsOverlappedGlyphs`
+and (the first two) `DocDownPdf-PdfTextExtractor-CountsHiddenTextByReason`.
+
 #### Text hidden in ways PdfKit once missed is left out and counted by reason
 
 **Tests**: `PdfTextExtractor_Extract_NewlyDetectedHiddenText_OmitsItAndCountsItByReason`,

@@ -1641,6 +1641,121 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
+    ///     Proves a line drawn one glyph per text object, each glyph over most of the one before it, is
+    ///     left out and counted as glyphs drawn on top of each other, however PdfKit groups the glyphs
+    ///     into blocks.
+    /// </summary>
+    /// <remarks>
+    ///     The review's reproduction of an overlapped payload split across blocks: every glyph is its
+    ///     own text object and tagged paragraph. The arrange step first confirms PdfKit lays out each
+    ///     visible payload glyph as a block of its own, so no block holds two of them. Glyphs are
+    ///     compared along the page's baselines, so every payload glyph but the first is compared with
+    ///     the glyph before it on its baseline. The payload is searched for with whitespace removed,
+    ///     because a glyph written as a paragraph of its own is separated from the next.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_OverlappedGlyphsOnePerTextObject_OmitsThemAndCountsThem()
+    {
+        // Arrange: one Courier glyph per tagged text object, 0.7 points apart, confirmed to be laid out
+        // one visible glyph per block by PdfKit
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithOverlappedTextOneGlyphPerTextObject());
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        var payloadLetters = PdfDetectionFixtures.SplitOverlappedPayload.Count(char.IsLetterOrDigit);
+        var singleGlyphBlocks = layout.Pages[0].Blocks.Count(block =>
+            block.Letters.Count(letter => !string.IsNullOrWhiteSpace(letter.Text) && !letter.IsHidden) == 1);
+        Assert.True(singleGlyphBlocks >= payloadLetters, $"PdfKit laid the payload out in {singleGlyphBlocks} single-glyph blocks");
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: no payload letter after the first is written, even one per paragraph, and the visible line is kept
+        var letters = string.Concat(result.Markdown.Where(character => !char.IsWhiteSpace(character)));
+        Assert.DoesNotContain(PdfDetectionFixtures.SplitOverlappedToken, letters, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("directive", letters, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(PdfDetectionFixtures.SplitOverlappedPayload[1..6], letters, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+
+        // Assert: every payload letter but the first is counted as drawn on top of each other, and no note is recorded
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.NotNull(hidden);
+        var expected = payloadLetters - 1;
+        Assert.Equal(expected, hidden.Count);
+        Assert.Equal($"glyphs drawn on top of each other: {expected}; page 1", hidden.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves letters outside the Basic Multilingual Plane, each drawn over most of the one before
+    ///     it, are left out and counted as glyphs drawn on top of each other.
+    /// </summary>
+    /// <remarks>
+    ///     The review's reproduction: a ToUnicode map gives each glyph one Mathematical Bold Capital
+    ///     letter, a surrogate pair in UTF-16, so the glyph is compared by its first Unicode scalar
+    ///     value, not its first UTF-16 code unit. The arrange step first confirms PdfKit gives each of
+    ///     the payload's glyphs its surrogate-pair letter and leaves it visible. The first glyph
+    ///     overlaps nothing and may be written.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_AstralLetterOverlappedGlyphs_OmitsThemAndCountsThem()
+    {
+        // Arrange: Mathematical Bold Capitals at -6.5 Tc, confirmed to be visible surrogate-pair letters to PdfKit
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithAstralLetterOverlappedText());
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        var astralLetters = layout.Pages[0].Blocks
+            .SelectMany(block => block.Letters)
+            .Count(letter => !letter.IsHidden && letter.Text is { Length: 2 } text && char.IsSurrogatePair(text, 0));
+        Assert.Equal(PdfDetectionFixtures.AstralOverlappedCodes.Length, astralLetters);
+        var rest = PdfDetectionFixtures.AstralOverlappedToken[2..];
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: no payload letter after the first is written, in either form, and the visible line is kept
+        Assert.DoesNotContain(rest[..2], result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain(PdfDetectionFixtures.AstralOverlappedCodes[1..], result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(PdfDetectionFixtures.VisibleLine, result.Markdown, StringComparison.Ordinal);
+
+        // Assert: every payload letter but the first is counted as drawn on top of each other, and no note is recorded
+        var hidden = Feature(result, "hidden characters omitted");
+        Assert.NotNull(hidden);
+        var expected = PdfDetectionFixtures.AstralOverlappedCodes.Length - 1;
+        Assert.Equal(expected, hidden.Count);
+        Assert.Equal($"glyphs drawn on top of each other: {expected}; page 1", hidden.Detail);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
+    ///     Proves two columns whose lines share their baselines and table cells drawn one point apart
+    ///     on one baseline are kept, with nothing counted as drawn on top of each other.
+    /// </summary>
+    /// <remarks>
+    ///     The control for comparing glyphs along a page's baselines: the first glyph of the right
+    ///     column and of each later cell follows on its baseline a glyph of another column or cell,
+    ///     which it does not overlap, so nothing is left out.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_ColumnsAndCellsAtSameBaseline_KeepsThem()
+    {
+        // Arrange: two Courier columns across a 4-point gutter and three cells one point apart
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithColumnsAndCellsAtSameBaseline());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: every column line and cell is written, nothing is counted as hidden, and no note is recorded
+        Assert.All(
+            PdfDetectionFixtures.LeftColumnLines.Concat(PdfDetectionFixtures.RightColumnLines).Concat(PdfDetectionFixtures.AdjacentCells),
+            text => Assert.Contains(text, result.Markdown, StringComparison.Ordinal));
+        Assert.Equal(0, Feature(result, "hidden characters omitted")?.Count);
+        Assert.Empty(sink.Notes);
+    }
+
+    /// <summary>
     ///     Proves text whose visibility PdfKit leaves undetermined, for a reason DocDown treats as
     ///     hiding it, is left out and counted under the plain reason that names it.
     /// </summary>

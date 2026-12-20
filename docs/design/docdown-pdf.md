@@ -180,15 +180,17 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
 - **Glyphs drawn on top of each other.** Negative character spacing (`Tc`) can draw each glyph of a line over most of
   the one before it, so the line renders as an ink blob while every glyph keeps its full size and color (12-point
   Courier at `-6.5 Tc` covers 90 percent of each glyph). A letter or digit whose glyph box the box of the letter or
-  digit before it on the same line covers by more than half of its width (`MaxGlyphOverlapShare`) is left out and
-  counted as one of the glyphs drawn on top of each other. Ordinary typography stays well below half (tight tracking at
-  `-0.3 Tc` about 14 percent of a narrow letter, the deepest letter kerning pairs about a third), punctuation and
-  accents, which legitimately overlap more and carry no words, are not compared, and a glyph that repeats the text of an
-  earlier glyph with its origin within 5 percent of the point size of that glyph's, along the baseline and across it
-  (`MaxRedrawOffset`), is a redraw for a bold effect, which is written once and left out only with that glyph. The text
-  alone does not make a redraw: a letter repeated under `-6.5 Tc` (`AAAA`) is drawn too far along and is left out by the
-  overlap rule, and a run repeated closer than the redraw distance (`-6.9 Tc` to `-7.2 Tc`) is a glyph with its
-  redraws, written once, so it carries no more than one character.
+  digit before it on the same baseline covers by more than half of its width (`MaxGlyphOverlapShare`) is left out and
+  counted as one of the glyphs drawn on top of each other. Glyphs are compared along each baseline of the page,
+  whichever block PdfKit put them in, so a payload drawn one glyph per text object or tagged element is caught too;
+  glyphs of two columns or table cells on one baseline are never counted, because their boxes do not overlap. Ordinary
+  typography stays well below half (tight tracking at `-0.3 Tc` about 14 percent of a narrow letter, the deepest letter
+  kerning pairs about a third), punctuation and accents, which legitimately overlap more and carry no words, are not
+  compared, and a glyph that repeats the text of an earlier glyph with its origin within 5 percent of the point size of
+  that glyph's, along the baseline and across it (`MaxRedrawOffset`), is a redraw for a bold effect, which is written
+  once and left out only with that glyph. The text alone does not make a redraw: a letter repeated under `-6.5 Tc`
+  (`AAAA`) is drawn too far along and is left out by the overlap rule, and a run repeated closer than the redraw
+  distance (`-6.9 Tc` to `-7.2 Tc`) is a glyph with its redraws, written once, so it carries no more than one character.
 - **Readable contrast only.** Text whose WCAG contrast ratio with its background is below 1.12
   (`MinimumLegibleContrast`) is left out and counted as too faint against the background. On white that is gray
   lighter than about 0.949, which a reader sees at most as a faint tint; 0.94 gray, light watermarks, and 0.60 to 0.70
