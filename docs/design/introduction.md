@@ -232,7 +232,7 @@ The following OTS tools, which build, test, and document the repository but neve
 - **ReviewMark** — file review enforcement tool
 - **SarifMark** — SARIF report conversion tool
 - **SbomMark** — build-time SBOM generator whose CycloneDX and SPDX SBOMs are embedded in every NuGet package
-- **SharpFuzz** — .NET assembly instrumentation for fuzzing tool
+- **SharpFuzz** — instruments .NET assemblies for coverage-guided fuzzing
 - **SonarMark** — SonarCloud quality report tool
 - **SonarScanner** — SonarCloud static-analysis submission tool
 - **SysML2Tools** — architecture model lint and diagram rendering tool

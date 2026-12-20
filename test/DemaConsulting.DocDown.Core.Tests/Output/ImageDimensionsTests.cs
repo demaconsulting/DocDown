@@ -95,8 +95,13 @@ public class ImageDimensionsTests
     [Fact]
     public void ImageDimensions_TryRead_BmpZeroWidth_ReturnsFalseWithZeroSize()
     {
-        var ok = ImageDimensions.TryRead(Bmp(0, -2), out var width, out var height);
+        // Arrange: a BMP header with a zero width and a top-down height of two rows
+        var bmp = Bmp(0, -2);
 
+        // Act: read the dimensions
+        var ok = ImageDimensions.TryRead(bmp, out var width, out var height);
+
+        // Assert: the read fails and reports zero for both dimensions, not the height it read
         Assert.False(ok);
         Assert.Equal(0, width);
         Assert.Equal(0, height);

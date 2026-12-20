@@ -241,8 +241,8 @@ The following OTS tools, which build, test, and document the repository but neve
 - **SarifMark** — SARIF report conversion tool
 - **SbomMark** — SBOM generation and checking tool, verified by its self-validation suite and a FileAssert check of
   every package
-- **SharpFuzz** — .NET assembly instrumentation for fuzzing tool, verified by the corpus replay tests, which run the
-  fuzz targets it instruments
+- **SharpFuzz** — instruments .NET assemblies for coverage-guided fuzzing, verified by the corpus replay tests, which
+  run the fuzz targets it instruments
 - **SonarMark** — SonarCloud quality report tool
 - **SonarScanner** — SonarCloud analysis submission tool, verified by a FileAssert check of its report-task file
 - **SysML2Tools** — architecture model lint and diagram rendering tool
