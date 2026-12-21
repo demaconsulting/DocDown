@@ -44,7 +44,7 @@ internal sealed class Context : IDisposable
     /// <summary>Gets the validation results file path, or <see langword="null"/> when not requested.</summary>
     public string? ResultsFile { get; private init; }
 
-    /// <summary>Gets the heading depth for markdown output (default is 1).</summary>
+    /// <summary>Gets the first heading level of the --validate report, 1-6 (default is 1).</summary>
     public int HeadingDepth { get; private init; } = 1;
 
     /// <summary>Gets a value indicating whether the list-backends command was requested.</summary>
@@ -305,7 +305,7 @@ internal sealed class Context : IDisposable
         /// <summary>Gets the validation results file path.</summary>
         public string? ResultsFile { get; private set; }
 
-        /// <summary>Gets the heading depth for markdown output.</summary>
+        /// <summary>Gets the first heading level of the --validate report (1-6).</summary>
         public int HeadingDepth { get; private set; } = 1;
 
         /// <summary>Gets a value indicating whether the list-backends command was requested.</summary>

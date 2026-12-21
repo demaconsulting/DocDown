@@ -78,13 +78,21 @@ sections:
                   - SummaryWriter_WriteAsync_UnusedAvailableCandidates_CollapsesThemIntoOneCountedLine
 
               - id: DocDownCore-Output-SummaryWriter-MetadataInlining
-                title: SummaryWriter shall inline authored metadata using the documented author fallback rules.
+                title: >-
+                  SummaryWriter shall inline as the author only a value the document records as its
+                  author (a PDF author entry or the OPC creator property), never a producing
+                  application.
                 justification: |
                   A reader needs a compact orientation view of the document's authored metadata
-                  without opening metadata.json first.
+                  without opening metadata.json first. A PDF's creator entry names the application
+                  that produced the file, so showing it as the author would name a word processor
+                  as the person who wrote the document; the OPC creator core property is the
+                  author field of an Office document, so it is shown.
                 tests:
                   - SummaryWriter_WriteAsync_PdfShapedMetadata_InlinesHumanAuthorNotApplication
                   - SummaryWriter_WriteAsync_OpcShapedMetadata_FallsBackToCreatorAsAuthor
+                  - SummaryWriter_WriteAsync_PdfMetadataWithOnlyCreator_InlinesNoAuthor
+                  - SummaryWriter_WriteAsync_PdfMetadataWithOnlyCreatorAndNoDate_StatesNoAuthorOrDate
 
               - id: DocDownCore-Output-SummaryWriter-GistAndInventory
                 title: >-

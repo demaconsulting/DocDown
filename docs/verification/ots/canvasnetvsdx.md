@@ -45,3 +45,34 @@ to end through the engine, producing a valid PNG of plausible dimensions for the
 Together they are direct evidence that CanvasNet.Vsdx rasterizes a page at a requested integer DPI
 through its managed API, without DocDown naming any CanvasNet.Vsdx type outside `PageRenderer.cs`.
 Evidence for `DocDown-OTS-CanvasNetVsdx`.
+
+#### An unsupported drawing construct is refused with a distinct exception type
+
+**Test**: `PageRenderer_DescribeFailure_UnsupportedFeature_UsesFixedPhrase`
+
+Constructs CanvasNet.Vsdx's `VsdxUnsupportedFeatureException` through its feature-carrying constructor, with a
+message that quotes a shape name, and proves `PageRenderer.DescribeFailure` recognizes it by its type alone,
+describing it as `the renderer does not support an element on the page (VsdxUnsupportedFeatureException)` with neither
+the feature token nor the message. CanvasNet.Vsdx throws this exception only when a caller opts in to
+strict rendering, which DocDown does not, so the evidence is the exception's own contract rather than a refused
+drawing. Evidence for `DocDown-OTS-CanvasNetVsdx-UnsupportedFeatureToken`.
+
+#### A page's declared size is reported and rendered at exactly the size a DPI implies
+
+**Test**: `PageRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit`
+
+Proves `VsdxDocument.GetPageSize` reports a 20-by-1-inch page so that the fitted DPI is 409, and that `Render`
+at 409 DPI produces exactly 8,180 by 409 pixels, the size `EMUs × dpi / 914,400` implies. Evidence for
+`DocDown-OTS-CanvasNetVsdx-PageSize`.
+
+#### A page with deeply nested group shapes is refused, not a crash
+
+**Tests**: `PageRenderer_Render_DeeplyNestedGroupShapes_ThrowsForThatPage`,
+`DocDownVisioRendering_Extract_DeeplyNestedGroups_IsProducedWithRasterNote`
+
+The first proves `VsdxDocument.Render` refuses a page whose group shapes nest 100 levels deep (past the group nesting
+limit) and 10,000 levels deep (refused while the page's XML is read) with an `InvalidDataException`, and that the
+ordinary probe page still renders; the second proves, through the full engine, that the 10,000-level page is reported
+as could not be rasterized while its text is still extracted and the extraction is produced. A rasterizer without
+these bounds would end the test process with a stack overflow. Evidence for
+`DocDown-OTS-CanvasNetVsdx-NestedGroupsRefused`.

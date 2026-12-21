@@ -1,4 +1,5 @@
 #pragma warning disable S3220 // Open XML element constructors take child lists; params-style construction is intentional
+using DemaConsulting.DocDown.Office.Tests.TestData;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using A = DocumentFormat.OpenXml.Drawing;
@@ -1289,6 +1290,218 @@ public static partial class DocxFixtures
         document.PackageProperties.Keywords = "alpha, beta";
         document.PackageProperties.LastModifiedBy = "Editor Person";
     });
+
+    /// <summary>The WordprocessingML namespace, for parts the containment fixtures write as raw XML.</summary>
+    private const string WordprocessingNamespace = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+
+    /// <summary>
+    ///     Builds a document whose body nests the given number of tables, each inside the single cell of
+    ///     the one before it.
+    /// </summary>
+    /// <param name="tables">The number of nested tables; at least one.</param>
+    /// <returns>The document bytes.</returns>
+    /// <remarks>
+    ///     Each table adds three levels of element nesting (table, row, cell), so the main part nests
+    ///     <c>3 x tables + 5</c> levels deep. One hundred tables pass the guard's limit; a thousand
+    ///     reproduce the stack overflow the guard prevents. The main part is written as raw XML, because
+    ///     the SDK serializes a DOM by recursion. Invented text only.
+    /// </remarks>
+    public static byte[] DocumentWithNestedTables(int tables) => BuildDocx((document, mainPart) =>
+    {
+        using (var xml = OfficePackageEditor.AsStream(
+            $"<w:document xmlns:w=\"{WordprocessingNamespace}\"><w:body>"
+            + NestedTablesXml(tables, "Innermost cell")
+            + "</w:body></w:document>"))
+        {
+            mainPart.FeedData(xml);
+        }
+
+        SetProperties(document, "Nested Tables", "DocDown Test Suite");
+    });
+
+    /// <summary>The content type of a Word document's main part.</summary>
+    private const string DocumentContentType =
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
+
+    /// <summary>
+    ///     Builds an ordinary document whose main part declares an image relationship to a part the
+    ///     package does not contain.
+    /// </summary>
+    /// <returns>The document bytes.</returns>
+    /// <remarks>
+    ///     A relationship to a missing part makes the Open XML SDK fail the whole relationship map of the
+    ///     main part, so not even the headers could be found without the guard. Invented content only.
+    /// </remarks>
+    public static byte[] DocumentWithRelationshipToMissingPart() => OfficePackageEditor.AddRelationship(
+        CleanDocument(),
+        DocumentContentType,
+        "media/missing.png",
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image",
+        System.IO.Packaging.TargetMode.Internal);
+
+    /// <summary>
+    ///     Builds a document whose main part opens with a document type declaration (DTD).
+    /// </summary>
+    /// <returns>The document bytes.</returns>
+    /// <remarks>
+    ///     The declaration defines one harmless internal entity and nothing references it: the presence
+    ///     of a DTD alone is what DocDown refuses. Invented text only.
+    /// </remarks>
+    public static byte[] DocumentWithDtd() => OfficePackageEditor.ReplaceFirstPart(
+        CleanDocument(),
+        DocumentContentType,
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+        + "<!DOCTYPE w:document [<!ENTITY greeting \"hello\">]>"
+        + $"<w:document xmlns:w=\"{WordprocessingNamespace}\"><w:body><w:p><w:r><w:t>Body text</w:t></w:r></w:p>"
+        + "</w:body></w:document>");
+
+    /// <summary>
+    ///     Builds an ordinary document with a web settings part that declares a DTD whose entity the part uses.
+    /// </summary>
+    /// <returns>The document bytes.</returns>
+    /// <remarks>
+    ///     No reader ever loads the web settings part, so only a guard that inspects every XML entry of
+    ///     the package can see this DTD. Its entity expands to
+    ///     <see cref="OfficePackageEditor.EntityExpansionText"/>, which must appear in no output.
+    ///     Invented content only.
+    /// </remarks>
+    public static byte[] DocumentWithDtdInWebSettings() => OfficePackageEditor.AddPart(
+        CleanDocument(),
+        DocumentContentType,
+        "/word/webSettings.xml",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.webSettings+xml",
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/webSettings",
+        OfficePackageEditor.WithDtd(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+            + $"<w:webSettings xmlns:w=\"{WordprocessingNamespace}\"><w:encoding w:val=\"{OfficePackageEditor.EntityReference}\"/>"
+            + "</w:webSettings>"));
+
+    /// <summary>
+    ///     Builds a document whose header both nests past the guard's limit and declares a DTD whose entity it uses.
+    /// </summary>
+    /// <returns>The document bytes.</returns>
+    /// <remarks>
+    ///     A too-deep header alone is set aside with a note; with a DTD, the document must be refused
+    ///     instead, because DocDown refuses every DTD wherever it is. Invented content only.
+    /// </remarks>
+    public static byte[] DocumentWithDtdInDeeplyNestedHeader() => OfficePackageEditor.ReplaceFirstPart(
+        DocumentWithHeaderDepth(2),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml",
+        OfficePackageEditor.WithDtd(
+            $"<w:hdr xmlns:w=\"{WordprocessingNamespace}\"><w:p><w:r><w:t>{OfficePackageEditor.EntityReference}</w:t></w:r></w:p>"
+            + OfficePackageEditor.Nested(300)
+            + "</w:hdr>"));
+
+    /// <summary>
+    ///     Builds an ordinary document whose main part declares an external hyperlink relationship.
+    /// </summary>
+    /// <returns>The document bytes.</returns>
+    /// <remarks>
+    ///     An external target is never a part of the package, so its absence from the package is normal
+    ///     and the relationship must be left alone.
+    /// </remarks>
+    public static byte[] DocumentWithExternalRelationship() => OfficePackageEditor.AddRelationship(
+        CleanDocument(),
+        DocumentContentType,
+        "https://example.com/elsewhere",
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink",
+        System.IO.Packaging.TargetMode.External);
+
+    /// <summary>
+    ///     Builds a document whose main part nests to exactly the given depth.
+    /// </summary>
+    /// <param name="depth">The depth of the main part, counting the root as level 1; at least three.</param>
+    /// <returns>The document bytes.</returns>
+    /// <remarks>
+    ///     The body holds synthetic nesting, so the depth is exact and the boundary of the guard's limit
+    ///     can be tested on both sides.
+    /// </remarks>
+    public static byte[] DocumentWithBodyDepth(int depth) => BuildDocx((_, mainPart) =>
+    {
+        using var xml = OfficePackageEditor.AsStream(
+            $"<w:document xmlns:w=\"{WordprocessingNamespace}\"><w:body>"
+            + OfficePackageEditor.Nested(depth - 2)
+            + "</w:body></w:document>");
+        mainPart.FeedData(xml);
+    });
+
+    /// <summary>
+    ///     Builds a document with an ordinary body and one header part that nests to exactly the given depth.
+    /// </summary>
+    /// <param name="depth">The depth of the header part, counting the root as level 1; at least two.</param>
+    /// <returns>The document bytes.</returns>
+    /// <remarks>Used for the boundary of the guard's limit on a secondary part.</remarks>
+    public static byte[] DocumentWithHeaderDepth(int depth) => BuildDocx((document, mainPart) =>
+    {
+        var headerId = AddRawHeader(
+            mainPart, $"<w:hdr xmlns:w=\"{WordprocessingNamespace}\">{OfficePackageEditor.Nested(depth - 1)}</w:hdr>");
+        var body = new W.Body();
+        body.AppendChild(TextParagraph("Body text survives the header"));
+        body.AppendChild(SectionProperties(headerId, null));
+        SetBody(mainPart, body);
+        SetProperties(document, "Deep Header", "DocDown Test Suite");
+    });
+
+    /// <summary>
+    ///     Builds a document with an ordinary body whose one header nests a hundred tables deep.
+    /// </summary>
+    /// <returns>The document bytes.</returns>
+    /// <remarks>
+    ///     The header nests 304 levels, past the guard's limit, so the header is set aside and the body
+    ///     is still read. Invented text only.
+    /// </remarks>
+    public static byte[] DocumentWithDeeplyNestedHeader() => BuildDocx((document, mainPart) =>
+    {
+        var headerId = AddRawHeader(
+            mainPart, $"<w:hdr xmlns:w=\"{WordprocessingNamespace}\">{NestedTablesXml(100, "Header cell")}</w:hdr>");
+        var body = new W.Body();
+        body.AppendChild(TextParagraph("Body text survives the header"));
+        body.AppendChild(SectionProperties(headerId, null));
+        SetBody(mainPart, body);
+        SetProperties(document, "Deep Header", "DocDown Test Suite");
+    });
+
+    /// <summary>
+    ///     Builds the XML of nested tables, each the only content of the single cell of the one before.
+    /// </summary>
+    /// <param name="tables">The number of tables; at least one.</param>
+    /// <param name="text">The text of the paragraph in the innermost cell.</param>
+    /// <returns>The table XML, using the <c>w</c> prefix declared by the caller.</returns>
+    /// <remarks>Built as text with no recursion, so any depth can be produced. Pure.</remarks>
+    private static string NestedTablesXml(int tables, string text)
+    {
+        var builder = new System.Text.StringBuilder(tables * 48);
+        for (var index = 0; index < tables; index++)
+        {
+            builder.Append("<w:tbl><w:tr><w:tc>");
+        }
+
+        builder.Append("<w:p><w:r><w:t>").Append(text).Append("</w:t></w:r></w:p>");
+        for (var index = 0; index < tables; index++)
+        {
+            builder.Append("</w:tc></w:tr></w:tbl>");
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    ///     Adds a header part whose content is the given raw XML and returns its relationship id.
+    /// </summary>
+    /// <param name="mainPart">The main document part.</param>
+    /// <param name="xml">The header part content.</param>
+    /// <returns>The relationship id of the added header part.</returns>
+    /// <remarks>Side effect: adds a part to <paramref name="mainPart"/>; the SDK never holds its DOM.</remarks>
+    private static string AddRawHeader(MainDocumentPart mainPart, string xml)
+    {
+        var headerPart = mainPart.AddNewPart<HeaderPart>();
+        using (var stream = OfficePackageEditor.AsStream(xml))
+        {
+            headerPart.FeedData(stream);
+        }
+
+        return mainPart.GetIdOfPart(headerPart);
+    }
 
     /// <summary>
     ///     Adds a header part holding fixed text and one image, and returns its relationship id.

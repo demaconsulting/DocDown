@@ -29,8 +29,11 @@ opens its own document with no shared mutable state in this unit.
 Per IEC 62304 §5.5.2, a `PageRenderer` unit test run passes when a single page rasterizes to a
 valid PNG of positive dimensions; when a higher DPI produces a strictly larger image; when the
 reported page count of the probe drawing matches its real page count; when several parallel
-renders all produce valid PNGs; and when a null document is rejected at the call, for both
-rendering and page counting.
+renders all produce valid PNGs; when a null document is rejected at the call, for both
+rendering and page counting; when a fault of the rasterizer's own exception type is described by its fixed phrase and
+type name with none of its message or feature token, and a fault of any other type is not described; and when a page
+beyond the surface limit at the requested DPI is rendered at
+the largest whole DPI that fits.
 
 ### Test Scenarios
 
@@ -72,3 +75,33 @@ callers succeed without corrupting one another's output. Evidence for
 Prove a null document is rejected up front, for both rendering and page counting, rather than
 carried into the rasterization call. Evidence for
 `DocDownVisioRendering-PageRenderer-RejectsNullDocument`.
+
+#### A render fault is described by a fixed phrase for its type, or not at all
+
+**Tests**: `PageRenderer_DescribeFailure_UnsupportedFeature_UsesFixedPhrase`,
+`PageRenderer_DescribeFailure_ExceptionOfOtherType_ReturnsNull`
+
+Prove a `VsdxUnsupportedFeatureException` whose message quotes a shape name is described as
+`the renderer does not support an element on the page (VsdxUnsupportedFeatureException)`, with neither its message
+nor its feature token; and that an `InvalidDataException` gets no description, so the pipeline's shared and generic
+reasons apply. CanvasNet.Vsdx throws its
+unsupported-feature exception only when a caller opts in to strict rendering, which this unit does not, so
+the exception is constructed directly. Evidence for `DocDownVisioRendering-PageRenderer-DescribesFailures`
+and the CanvasNet.Vsdx OTS requirement `DocDown-OTS-CanvasNetVsdx-UnsupportedFeatureToken`.
+
+#### A page beyond the surface limit is rendered at the largest DPI that fits
+
+**Test**: `PageRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit`
+
+Proves the probe drawing with a 20-by-1-inch page, requested at 1200 DPI, is rendered at 409 DPI, 8,180 by 409
+pixels, and reports 409 as its DPI. Evidence for `DocDownVisioRendering-PageRenderer-FitsSurfaceLimit` and the
+OTS requirements `DocDown-OTS-CanvasNet-SurfaceLimit` and `DocDown-OTS-CanvasNetVsdx-PageSize`.
+
+#### A page with deeply nested group shapes fails as an exception for that page
+
+**Test**: `PageRenderer_Render_DeeplyNestedGroupShapes_ThrowsForThatPage`
+
+Proves the probe drawing with group shapes nested 100 and 10,000 levels deep on its page raises an
+`InvalidDataException` when the page is rendered, rather than exhausting the stack, and that the ordinary probe page
+still renders to a valid PNG. Evidence for `DocDownVisioRendering-PageRenderer-ContainsNestedGroups` and the
+CanvasNet.Vsdx OTS requirement `DocDown-OTS-CanvasNetVsdx-NestedGroupsRefused`.

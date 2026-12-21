@@ -136,3 +136,21 @@ sections:
                   downstream.
                 tests:
                   - VisioPackageReader_Read_DuplicateShapeId_KeepsFirstDeclaration
+
+              - id: DocDownVisio-OpenXml-VisioPackageReader-RefusesDtd
+                title: >-
+                  VisioPackageReader shall have every XML entry of the drawing checked for a DTD before the
+                  package reader or LINQ to XML parses any of it, refusing a drawing that carries one with
+                  an error whose message says the drawing contains a DTD, which DocDown refuses for safety,
+                  and shall parse every part with DTDs prohibited and no resolver.
+                justification: |
+                  The package reader parses the content types, relationship, and core properties entries
+                  itself and explains a DTD there as a setting to change, and LINQ to XML would expand an
+                  entity a page's DTD defines into shape text. Deciding up front, through
+                  OfficePackageGuard, refuses every DTD with DocDown's own explanation; prohibiting DTDs in
+                  the reader's own parsing keeps it safe on its own as well. No depth guard is needed,
+                  because LINQ to XML reads iteratively.
+                children:
+                  - DocDownOffice-OfficePackageGuard-RefusesDtd
+                tests:
+                  - VisioPackageReader_Read_DtdInAnyEntry_ThrowsDtdRefusal

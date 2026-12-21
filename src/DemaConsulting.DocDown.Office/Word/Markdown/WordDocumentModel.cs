@@ -81,6 +81,11 @@ namespace DemaConsulting.DocDown.Word.Markdown;
 ///     The number of distinct symbol characters (<c>w:sym</c>) that could not be mapped to Unicode
 ///     and appear as U+FFFD in <c>content.md</c>; reported as an extraction note when above zero.
 /// </param>
+/// <param name="PackageNotes">
+///     The notes describing package parts that were set aside before reading because they could not
+///     be read safely (for example a header nested too deeply); <see langword="null"/> or empty when
+///     nothing was set aside. The emitter reports each one as an extraction note.
+/// </param>
 /// <remarks>
 ///     The counts live on the model rather than being recomputed because only the reader, walking
 ///     the document once, can observe them; the emitter turns them into inventory counts and notes.
@@ -106,11 +111,16 @@ internal sealed record WordDocumentModel(
     bool RevisionsAccepted = false,
     int TocRegionsSkipped = 0,
     int TocParagraphsSkipped = 0,
-    int UnmappedSymbolCount = 0)
+    int UnmappedSymbolCount = 0,
+    IReadOnlyList<string>? PackageNotes = null)
 {
     /// <summary>Gets the tracked changes, never <see langword="null"/>.</summary>
     /// <remarks>Pure.</remarks>
     public IReadOnlyList<WordRevision> RevisionList => Revisions ?? [];
+
+    /// <summary>Gets the notes about package parts set aside before reading, never <see langword="null"/>.</summary>
+    /// <remarks>Pure.</remarks>
+    public IReadOnlyList<string> PackageNoteList => PackageNotes ?? [];
 }
 
 /// <summary>

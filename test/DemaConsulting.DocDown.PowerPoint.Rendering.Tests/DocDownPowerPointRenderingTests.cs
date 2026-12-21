@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.Office;
 using DemaConsulting.DocDown.PowerPoint.Rendering;
@@ -303,6 +304,179 @@ public class DocDownPowerPointRenderingTests
             await File.ReadAllBytesAsync(Path.Join(highScratch, "pages", "page0001.png"), Ct));
         Assert.True(highWidth > lowWidth, "a higher DPI should widen the raster");
         Assert.True(highHeight > lowHeight, "a higher DPI should heighten the raster");
+    }
+
+    /// <summary>
+    ///     Proves a deck with a slide nested too deeply for the managed reader is still produced with
+    ///     pages: the reader sets the slide's content aside with a note and the rasterizer still renders
+    ///     every slide.
+    /// </summary>
+    /// <remarks>
+    ///     A regression test with no requirement of its own: the rendering backend delegates the content
+    ///     to the managed Open XML backend, so this proves the depth guard holds on that path too. The
+    ///     nesting sits in an extension the rasterizer ignores, so every slide still renders; nesting the
+    ///     rasterizer does walk is covered by
+    ///     <see cref="DocDownPowerPointRendering_Extract_DeeplyNestedGroupSlide_IsProducedWithRasterNote"/>.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPowerPointRendering_Extract_DeeplyNestedSlideWithPages_IsProduced()
+    {
+        // Arrange: the probe with a third slide nested 303 levels deep
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "deep.pptx", PptxRenderingFixtures.ProbeWithDeeplyNestedSlide());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract with page rendering requested
+        var result = await engine.ExtractAsync(input, scratch, RenderingOptions(), Ct);
+
+        // Assert: produced by the rendering backend, every slide rendered, and the set-aside slide noted
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Equal("powerpoint-rendering", result.SelectedExtractor?.Id);
+        Assert.Equal(3, Directory.GetFiles(Path.Join(scratch, "pages"), "*.png").Length);
+        Assert.Contains(
+            result.Notes,
+            note => note.Message.StartsWith("1 slide part was not read", StringComparison.Ordinal));
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a deck with a slide whose group shapes nest thousands of levels deep is still produced:
+    ///     the managed reader sets the slide's content aside with a note, the rasterizer refuses that
+    ///     slide with a reasoned could-not-be-rasterized note instead of crashing, and the other slides
+    ///     still render.
+    /// </summary>
+    /// <remarks>
+    ///     The nesting sits directly in the shape tree, where the rasterizer walks it, so this proves end
+    ///     to end that CanvasNet.Pptx's own bound on group nesting holds on the rendering path, which
+    ///     hands the rasterizer the original bytes rather than the managed reader's prepared copy.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPowerPointRendering_Extract_DeeplyNestedGroupSlide_IsProducedWithRasterNote()
+    {
+        // Arrange: the probe with a third slide whose group shapes nest 5,000 levels deep
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "deep-groups.pptx", PptxRenderingFixtures.ProbeWithDeeplyNestedGroupSlide(5_000));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract with page rendering requested
+        var result = await engine.ExtractAsync(input, scratch, RenderingOptions(), Ct);
+
+        // Assert: produced, slides 1 and 2 rendered, slide 3 noted with the rasterizer's reason
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Equal(2, result.PagePaths.Count);
+        Assert.Contains(
+            result.Notes,
+            note => string.Equals(
+                "Slide 3 could not be rasterized: the renderer could not read the slide's data (InvalidDataException).",
+                note.Message,
+                StringComparison.Ordinal));
+
+        // Assert: the managed reader set the too-deep slide aside, as its depth guard requires
+        Assert.Contains(
+            result.Notes,
+            note => note.Message.StartsWith("1 slide part was not read", StringComparison.Ordinal));
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a slide the rasterizer refuses for an unsupported feature is noted with the fixed
+    ///     reason for that exception type, never the preset name its message quotes, while its text
+    ///     and the other slides are still produced.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteStatesFixedReason()
+    {
+        // Arrange: the probe with a third slide carrying a preset geometry the rasterizer does not draw
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "unsupported.pptx", PptxRenderingFixtures.ProbeWithUnsupportedPresetGeometry());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract with page rendering requested
+        var result = await engine.ExtractAsync(input, scratch, RenderingOptions(), Ct);
+
+        // Assert: slides 1 and 2 rendered, slide 3 noted with its reason, and its text still extracted
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Equal(2, result.PagePaths.Count);
+        Assert.Contains(
+            result.Notes,
+            note => string.Equals(
+                "Slide 3 could not be rasterized: the renderer does not support an element on the slide (PptxUnsupportedFeatureException).",
+                note.Message,
+                StringComparison.Ordinal));
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(PptxRenderingFixtures.UnsupportedShapeCaption, content, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves slides too wide for the image size limit at the maximum DPI are still rendered,
+    ///     within the limit, and counted as slides rendered at reduced resolution rather than noted.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPowerPointRendering_Extract_AtMaximumDpi_CountsSlidesAtReducedResolution()
+    {
+        // Arrange: the probe with a 20-by-1-inch slide size, rendered at 1200 DPI
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "banner.pptx", PptxRenderingFixtures.ProbeWithSlideSize(20 * 914400, 914400));
+        var scratch = Path.Join(temp.Path, "out");
+        var options = RenderingOptions();
+        options.PageRenderDpi = 1200;
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, options, Ct);
+
+        // Assert: both slides written within the limit, no note, and both counted in the summary
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Empty(result.Notes);
+        Assert.Equal(2, result.PagePaths.Count);
+        var (width, _) = Png.ReadDimensions(await ReadPageAsync(scratch, 0));
+        Assert.True(width <= 8192, $"slide width {width} exceeds the 8,192-pixel limit");
+        var summary = Regex.Replace(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct), @"\s+", " ");
+        Assert.Contains(
+            "2 slides rendered at reduced resolution (slides 1 and 2; lowered from 1200 dpi to fit the 8,192-pixel "
+            + "image limit, down to 409 dpi)",
+            summary,
+            StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a deck whose slide size has zero width keeps its extracted text and reports the lost
+    ///     slide images in one plain note.
+    /// </summary>
+    /// <remarks>
+    ///     A regression test with no requirement of its own: CanvasNet.Pptx refuses to open a deck
+    ///     whose slide size is not positive, so the slides cannot even be counted, and the count-failure
+    ///     note is the one that explains the missing images. DocDown's own zero-size check therefore
+    ///     never sees such a deck.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPowerPointRendering_Extract_ZeroWidthSlideSize_ReportsCountNoteAndKeepsText()
+    {
+        // Arrange: the probe with a zero slide width
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "zero.pptx", PptxRenderingFixtures.ProbeWithSlideSize(0, 914400));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, RenderingOptions(), Ct);
+
+        // Assert: produced with the count note, no page images, and the text still extracted
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Contains(
+            result.Notes,
+            note => string.Equals(
+                "Slides could not be counted, so no slide images were rendered.",
+                note.Message,
+                StringComparison.Ordinal));
+        Assert.Empty(result.PagePaths);
+        Assert.True(new FileInfo(Path.Join(scratch, "content.md")).Length > 0);
+        ContractAssert.LayoutPresent(scratch);
     }
 
     /// <summary>

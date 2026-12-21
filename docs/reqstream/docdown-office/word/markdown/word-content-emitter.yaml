@@ -132,3 +132,14 @@ sections:
                   stated plainly.
                 tests:
                   - WordOpenXmlExtractor_Extract_MergedCells_ReportsFlatteningNote
+
+              - id: DocDownWord-Markdown-WordContentEmitter-ReportsPackageNotes
+                title: >-
+                  WordContentEmitter shall report each note the reader carried about a package part
+                  it left unread as an extraction note, unchanged.
+                justification: |
+                  A part left unread is an attempted step that could not complete, so the reader's
+                  note must reach the output where a consumer looks for such shortfalls rather than
+                  vanish between the reader and the sink.
+                tests:
+                  - WordContentEmitter_EmitAsync_PackageNotes_ReportsEachNote

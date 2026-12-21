@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using DemaConsulting.DocDown.Core;
+using DemaConsulting.DocDown.Office.Tests.TestData;
 using DemaConsulting.DocDown.Office.Tests.Word.TestData;
 using DemaConsulting.DocDown.TestSupport;
 using DemaConsulting.DocDown.Word;
@@ -493,6 +494,113 @@ public partial class DocDownWordTests
         var images = Directory.GetFiles(Path.Join(scratch, "images"));
         Assert.True(images.Length >= 3, $"expected at least three preview images, found {images.Length}");
         Assert.Contains(images, path => path.EndsWith(".emf", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    ///     Proves a document whose body nests tables too deeply to load safely is reported as unreadable
+    ///     with a plain explanation, rather than ending the process with a stack overflow.
+    /// </summary>
+    [Fact]
+    public async Task DocDownWord_Extract_DeeplyNestedTables_IsUnreadableWithExplanation()
+    {
+        // Arrange / Act: extract a document whose body nests a hundred tables deep
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(temp, "nested.docx", DocxFixtures.DocumentWithNestedTables(100));
+
+        // Assert: unreadable, with the nesting named in the explanation and the layout still written
+        Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
+        Assert.NotNull(result.Failure);
+        Assert.Contains(
+            "The document's main part nests its XML more than 256 levels deep",
+            result.Failure.Explanation,
+            StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a header nested too deeply to load safely is set aside with a note while the body is
+    ///     still extracted.
+    /// </summary>
+    [Fact]
+    public async Task DocDownWord_Extract_DeeplyNestedHeader_SkipsHeaderWithNote()
+    {
+        // Arrange / Act: extract a document whose one header nests a hundred tables deep
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(temp, "deep-header.docx", DocxFixtures.DocumentWithDeeplyNestedHeader());
+
+        // Assert: produced, the header is reported by role, and the body text is present
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var note = Assert.Single(result.Notes);
+        Assert.Equal(
+            "1 header part was not read because its XML nests more than 256 levels deep, beyond what DocDown reads safely.",
+            note.Message);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains("Body text survives the header", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("Header cell", content, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a document whose main part declares a relationship to a missing part is still
+    ///     extracted, with a note, instead of failing as a whole.
+    /// </summary>
+    [Fact]
+    public async Task DocDownWord_Extract_RelationshipToMissingPart_ReadsDocumentWithNote()
+    {
+        // Arrange / Act: extract an ordinary document with one dangling image relationship
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(
+            temp, "missing-part.docx", DocxFixtures.DocumentWithRelationshipToMissingPart());
+
+        // Assert: produced, with one plain note, and the body and document control still extracted
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var note = Assert.Single(result.Notes);
+        Assert.Equal(
+            "1 relationship in the package points to a part that is missing, so that item was skipped.",
+            note.Message);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains("quick brown fox", content, StringComparison.Ordinal);
+        Assert.Contains("## Document Control", content, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a document carrying a DTD is reported as unreadable with an explanation that says it
+    ///     contains a DTD, which DocDown refuses for safety.
+    /// </summary>
+    [Fact]
+    public async Task DocDownWord_Extract_DocumentWithDtd_IsUnreadableWithDtdExplanation()
+    {
+        // Arrange / Act: extract a document whose main part opens with a DTD
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(temp, "dtd.docx", DocxFixtures.DocumentWithDtd());
+
+        // Assert: unreadable, explained as a DTD refusal, and the layout still written
+        Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
+        Assert.NotNull(result.Failure);
+        Assert.Contains("The document contains a DTD", result.Failure.Explanation, StringComparison.Ordinal);
+        Assert.Contains("DocDown refuses DTDs for safety", result.Failure.Explanation, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a document whose web settings part, which the reader never loads, carries a DTD is
+    ///     reported as unreadable with the DTD explanation, and the entity it defines reaches no output.
+    /// </summary>
+    [Fact]
+    public async Task DocDownWord_Extract_WebSettingsWithDtd_IsUnreadableWithDtdExplanation()
+    {
+        // Arrange / Act: extract a document whose web settings part declares a DTD
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(temp, "web-settings-dtd.docx", DocxFixtures.DocumentWithDtdInWebSettings());
+
+        // Assert: unreadable, explained as a DTD refusal, the entity never expanded, and the layout written
+        Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
+        Assert.NotNull(result.Failure);
+        Assert.Contains("The document contains a DTD", result.Failure.Explanation, StringComparison.Ordinal);
+        var allText = string.Concat(Directory.GetFiles(scratch, "*", SearchOption.AllDirectories).Select(File.ReadAllText));
+        Assert.DoesNotContain(OfficePackageEditor.EntityExpansionText, allText, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
     }
 
     /// <summary>

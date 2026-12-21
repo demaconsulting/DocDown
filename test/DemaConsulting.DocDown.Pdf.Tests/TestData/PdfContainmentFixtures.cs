@@ -92,7 +92,7 @@ public static class PdfContainmentFixtures
         "DocDown Small Image Layer",
         content =>
         {
-            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.PngBytes()), 40, 200, 400, 620);
+            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.ScanPngBytes()), 40, 200, 400, 620);
             Invisible(content, SmallImageLine, 60, 700);
         });
 
@@ -109,7 +109,7 @@ public static class PdfContainmentFixtures
         "DocDown Layer Beside Text",
         content =>
         {
-            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.PngBytes()), 20, 20, 555, 800);
+            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.ScanPngBytes()), 20, 20, 555, 800);
             PdfFidelityFixtures.ShowText(content, VisibleParagraph, 12, 40, 760);
             Invisible(content, BesideVisibleLine, 40, 700);
             Invisible(content, BesideVisibleLine, 40, 680);
@@ -129,7 +129,7 @@ public static class PdfContainmentFixtures
         "DocDown Ocr Layer With Clipped Line",
         content =>
         {
-            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.PngBytes()), 20, 20, 555, 800);
+            content.DrawImage(PdfImage.FromPng(PdfFidelityFixtures.ScanPngBytes()), 20, 20, 555, 800);
             Invisible(content, PdfFidelityFixtures.OcrLayerLine, 60, 700);
             Invisible(content, "Total amount due 120 euros", 60, 680);
             content.SaveState().Rectangle(0, 0, 10, 10).Clip().EndPath();
@@ -454,7 +454,7 @@ public static class PdfContainmentFixtures
     public static byte[] WithScannedPages(int pageCount)
     {
         using var document = PdfFidelityFixtures.NewDocument("DocDown Scanned Pages");
-        var image = PdfImage.FromPng(PdfFidelityFixtures.PngBytes());
+        var image = PdfImage.FromPng(PdfFidelityFixtures.ScanPngBytes());
         for (var index = 0; index < pageCount; index++)
         {
             var content = document.AddPage(PdfPageSize.A4).BeginContent();

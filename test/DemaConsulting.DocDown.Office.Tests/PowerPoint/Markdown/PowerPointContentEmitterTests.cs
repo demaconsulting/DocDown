@@ -70,6 +70,32 @@ public class PowerPointContentEmitterTests
     }
 
     /// <summary>
+    ///     Proves each package note the reader carried is reported as an extraction note, as given, both
+    ///     for an ordinary deck and for a deck with no slides.
+    /// </summary>
+    [Fact]
+    public async Task PowerPointContentEmitter_EmitAsync_PackageNotes_ReportsEachNote()
+    {
+        // Arrange: an ordinary deck and an empty deck, each carrying two package notes
+        IReadOnlyList<string> notes = ["First package note.", "Second package note."];
+        var ordinary = new PowerPointDeckModel(
+            [new PowerPointSlideModel(1, "Overview", ["First bullet"], null)], [], PackageNotes: notes);
+        var empty = new PowerPointDeckModel([], [], PackageNotes: notes);
+        var ordinarySink = new RecordingSink();
+        var emptySink = new RecordingSink();
+
+        // Act: emit both
+        await PowerPointContentEmitter.EmitAsync(
+            ordinarySink, new ExtractionOptions { IncludeEmbeddedImages = false }, ordinary, Ct);
+        await PowerPointContentEmitter.EmitAsync(
+            emptySink, new ExtractionOptions { IncludeEmbeddedImages = false }, empty, Ct);
+
+        // Assert: both notes are reported verbatim, in order, on each path
+        Assert.Equal(notes, ordinarySink.Notes.Select(note => note.Message).ToList());
+        Assert.Equal(notes, emptySink.Notes.Select(note => note.Message).ToList());
+    }
+
+    /// <summary>
     ///     Proves a deck with no modern comments raises no note about them, so the note means
     ///     something when it does appear.
     /// </summary>

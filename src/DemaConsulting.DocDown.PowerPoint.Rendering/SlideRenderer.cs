@@ -1,5 +1,8 @@
+using DemaConsulting.CanvasNet.Canvas;
+using DemaConsulting.CanvasNet.Charts.OpenXml;
 using DemaConsulting.CanvasNet.Codecs;
 using DemaConsulting.CanvasNet.Pptx;
+using DemaConsulting.DocDown.Rendering.Shared;
 
 namespace DemaConsulting.DocDown.PowerPoint.Rendering;
 
@@ -33,34 +36,81 @@ namespace DemaConsulting.DocDown.PowerPoint.Rendering;
 /// </remarks>
 internal static class SlideRenderer
 {
+    /// <summary>The number of English Metric Units in one inch.</summary>
+    /// <remarks>CanvasNet.Pptx reports the slide size in EMUs, and a DPI is per inch.</remarks>
+    private const double EmuPerInch = 914400.0;
+
     /// <summary>
     ///     Rasterizes one slide of a PowerPoint presentation to PNG bytes at a given DPI.
     /// </summary>
     /// <param name="pptx">The full bytes of the source PowerPoint presentation.</param>
     /// <param name="slideIndexZeroBased">The zero-based index of the slide to render.</param>
     /// <param name="dpi">The dots-per-inch to render at; higher values trade file size for fidelity.</param>
-    /// <returns>The PNG-encoded bytes of the rendered slide.</returns>
+    /// <returns>
+    ///     The PNG-encoded bytes of the rendered slide and the DPI it was rendered at: <paramref name="dpi"/>,
+    ///     or lower when the slide would otherwise be wider or taller than CanvasNet's image size limit.
+    /// </returns>
+    /// <exception cref="UnrenderablePageException">
+    ///     Thrown when the slide size has zero width or height, or is too large to fit the image size limit at any DPI.
+    /// </exception>
     /// <remarks>
-    ///     Opens a fresh <see cref="PptxDocument"/> over the supplied bytes, renders the requested
+    ///     Opens a fresh <see cref="PptxDocument"/> over the supplied bytes, reads the presentation's
+    ///     slide size and lowers the DPI for this slide when needed so neither side exceeds
+    ///     <c>Surface.MaxDimension</c> (see <see cref="PageRenderingPipeline.FitDpi"/>), then renders the requested
     ///     slide through <c>PptxDocument.Render(int, float, PptxRenderOptions?)</c> (which reads the
     ///     slide's size in EMUs, scales by <paramref name="dpi"/> / 96, and rounds to the nearest
     ///     pixel, preserving the slide's aspect ratio), and encodes the resulting <c>Surface</c> to
     ///     PNG through <c>PngCodec.Save</c>. Any parsing or rasterization fault surfaces here as a
-    ///     thrown exception; the caller isolates it per slide and converts it into a plain note, so
+    ///     thrown exception; the caller isolates it per slide and converts it into a plain note
+    ///     naming the slide and the reason (see <see cref="DescribeFailure"/>), so
     ///     a single unrenderable slide never aborts a whole extraction and never reaches the
     ///     library's caller as an exception.
     /// </remarks>
-    public static byte[] Render(byte[] pptx, int slideIndexZeroBased, int dpi)
+    public static RenderedPage Render(byte[] pptx, int slideIndexZeroBased, int dpi)
     {
         ArgumentNullException.ThrowIfNull(pptx);
 
         using var source = new MemoryStream(pptx, writable: false);
         using var document = PptxDocument.Open(source);
-        using var surface = document.Render(slideIndexZeroBased, (float)dpi);
+
+        // Lower the DPI for this slide if its image would exceed the surface limit
+        var size = document.SlideSize;
+        var fitted = PageRenderingPipeline.FitDpi(
+            size.WidthEmu / EmuPerInch, size.HeightEmu / EmuPerInch, dpi, Surface.MaxDimension);
+
+        using var surface = document.Render(slideIndexZeroBased, (float)fitted);
         using var buffer = new MemoryStream();
         PngCodec.Save(surface, buffer);
-        return buffer.ToArray();
+        return new RenderedPage(buffer.ToArray(), fitted);
     }
+
+    /// <summary>
+    ///     Describes a rasterization fault by a fixed reason for the slide renderer's own exception types.
+    /// </summary>
+    /// <param name="exception">The fault <see cref="Render"/> threw. Must not be null.</param>
+    /// <returns>
+    ///     <c>{phrase} ({ExceptionTypeName})</c> for an unsupported slide feature
+    ///     (<c>PptxUnsupportedFeatureException</c>), such as <c>the renderer does not support an element
+    ///     on the slide (PptxUnsupportedFeatureException)</c>, or an unsupported chart
+    ///     (<c>ChartUnsupportedFeatureException</c>) anywhere in the exception chain; otherwise
+    ///     <see langword="null"/>, which selects the pipeline's shared reasons and then its generic one.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="exception"/> is null.</exception>
+    /// <remarks>
+    ///     Lives here because this unit is the package's only CanvasNet.Pptx seam, so it alone knows its
+    ///     exception types. Each phrase is fixed DocDown wording chosen by the exception's type (see
+    ///     <see cref="PageRenderingPipeline.DescribeByType"/>); neither the message nor the feature token
+    ///     is used, because CanvasNet.Pptx's messages quote document values such as a preset name, and a
+    ///     token may embed one too. CanvasNet's shared image exceptions are described by the pipeline.
+    ///     Pure and thread-safe.
+    /// </remarks>
+    public static string? DescribeFailure(Exception exception) =>
+        PageRenderingPipeline.DescribeByType(exception, static candidate => candidate switch
+        {
+            PptxUnsupportedFeatureException => "the renderer does not support an element on the slide",
+            ChartUnsupportedFeatureException => "the renderer does not support a chart on the slide",
+            _ => null
+        });
 
     /// <summary>
     ///     Reads the number of slides in a PowerPoint presentation.

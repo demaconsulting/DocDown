@@ -48,4 +48,5 @@ content.md has one section per page, named as in the drawing:
 
 Comments in a drawing are not read, so review-comments.md is never written
 for it. Stencils (.vssx, .vssm) are not supported. Legacy .vsd files must
-be converted to .vsdx first.
+be converted to .vsdx first. A drawing that carries a DTD (a document type
+declaration) anywhere in its package is not read, for safety.

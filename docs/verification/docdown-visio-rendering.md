@@ -38,7 +38,8 @@ reports rendered-page support.
 A real CanvasNet.Vsdx fault cannot be produced reliably on cue, so both fault-isolation paths are
 exercised by injecting delegates that throw, through the extractor's internal injectable-delegate
 constructors. One scenario proves a per-page rasterization fault still completes as `Produced`,
-records the one-sentence note `Page N could not be rasterized.` for each faulting page, produces no
+records the note `Page 1 could not be rasterized: reason.` with a fixed reason chosen by the fault's exception type,
+produces no
 image for that page, and does not throw to the caller. A second scenario proves a page-count fault
 is reported once, with the delegated managed content (text, images, metadata) left intact.
 
@@ -71,8 +72,14 @@ Per IEC 62304 §5.7.2, a system-level test run passes when:
   unexpected exception, wrong exception type, or wrong return value.
 - Every rendered page is a valid PNG of plausible dimensions, not merely a file that exists.
 - Every extraction scenario ends with `ContractAssert.LayoutPresent`.
-- No successful render scenario emits notes; a forced per-page fault emits the plain note
-  `Page N could not be rasterized.` and still returns `Produced`; a forced page-count fault emits a
+- A page that would exceed the 8,192-pixel image limit at the requested DPI is rendered within it, at
+  the largest whole DPI that fits, with no note and with a `pages rendered at reduced resolution`
+  inventory count.
+- No successful render scenario emits notes; a forced per-page fault emits one plain note per reason,
+  `Page N could not be rasterized: reason.`, for at most five reasons and one closing note for the pages of any
+  further reasons, with a fixed reason chosen by the fault's exception type and no word of any fault message, feature
+  token, or code, and still returns `Produced`;
+  a forced page-count fault emits a
   single note and keeps the delegated managed content; a page range that selects no page emits a
   single note explaining the empty outcome.
 - A page-renderer (this backend) is selected whenever page rendering is requested, and it is not
@@ -153,13 +160,20 @@ and metadata are written — and adds valid page PNGs, so both the delegation an
 happen in one run. Evidence for `DocDownVisioRendering-ManagedInputsDelegated` and
 `DocDownVisioRendering-RendersPagesToPng`.
 
-### A per-page render fault becomes a note without throwing
+### A per-page render fault becomes a note naming the page and the reason
 
-**Test**: `VisioPageRenderingExtractor_ExtractAsync_PageRenderFaults_ReportsNoteWithoutThrowing`
+**Tests**: `VisioPageRenderingExtractor_ExtractAsync_PageRenderFault_NoteNamesPageAndReason`,
+`VisioPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut`,
+`VisioPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes`
 
-Proves a faulting rasterization function records the plain note `Page N could not be rasterized.`
-for each affected page, produces no image for that page, still returns `Produced`, and does not
-throw to the caller. Evidence for `DocDownVisioRendering-PerPageFailureReportedAsNote`.
+Prove a faulting rasterization function records the plain note
+`Page 1 could not be rasterized: the renderer failed (InvalidOperationException).`, produces no image
+for that page, still returns `Produced`, and does not
+throw to the caller; that a message naming a relationship id, a font, and a part path the document chose yields only
+the fixed reason `the renderer could not read the page's data (InvalidDataException)`, with no word of the message;
+and that seven pages each failing with an exception type of its own give five notes and the closing note
+`Pages 6 and 7 could not be rasterized for 2 more reasons.` Evidence for
+`DocDownVisioRendering-PerPageFailureReportedAsNote`.
 
 ### A page-count fault becomes a single note and preserves delegated content
 
@@ -214,3 +228,29 @@ surface. Evidence for `DocDownVisioRendering-Registration`.
 Proves the backend contributes a distinctly named render round-trip case that rasterizes the embedded
 probe drawing and passes in every environment, since CanvasNet.Vsdx carries no
 environment-dependent failure mode. Evidence for `DocDownVisioRendering-SelfValidation`.
+
+### A page beyond the image size limit is rendered at reduced resolution
+
+**Test**: `DocDownVisioRendering_Extract_AtMaximumDpi_CountsPagesAtReducedResolution`
+
+Renders the probe drawing with its page size set to 20 by 1 inches at the maximum DPI of 1200, which would be
+24,000 pixels wide, and proves the page is written 8,180 pixels wide, no note is recorded, and the summary
+counts `1 page rendered at reduced resolution (page 1; lowered from 1200 dpi to fit the 8,192-pixel image
+limit, down to 409 dpi)`. Evidence for `DocDownVisioRendering-OversizedPagesReducedResolution`.
+
+### A drawing with a zero page width keeps its text
+
+**Test**: `DocDownVisioRendering_Extract_ZeroWidthPage_ReportsCountNoteAndKeepsText`
+
+A regression test with no linked requirement. CanvasNet.Vsdx refuses to open a drawing whose page size is not
+positive, so the pages cannot be counted; the test proves the run is `Produced`, records
+`Pages could not be counted, so no page images were rendered.`, writes no page image, and still writes the
+drawing's text to `content.md`.
+
+### A page with deeply nested group shapes is noted and its text kept
+
+**Test**: `DocDownVisioRendering_Extract_DeeplyNestedGroups_IsProducedWithRasterNote`
+
+Extracts, with rendering requested, the probe drawing with group shapes nested 10,000 levels deep on its page, and
+proves the result is produced with no page image, a note starting "Page 1 could not be rasterized: the renderer ",
+and the page's shape text still in the content. Evidence for `DocDownVisioRendering-NestedGroupsContained`.

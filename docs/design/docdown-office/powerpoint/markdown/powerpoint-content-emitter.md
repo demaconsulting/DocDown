@@ -21,11 +21,13 @@ suppressed.
 
 - **`ValueTask EmitAsync(IExtractionSink sink, ExtractionOptions options, PowerPointDeckModel model,
   CancellationToken)`** — the whole emission. For an empty deck it writes empty content, reports page
-  count zero (with no title), reports the deck's captured metadata when present, reports zero-count
+  count zero (with no title), reports the deck's captured metadata when present, reports the model's package
+  notes, reports zero-count
   inventory for the looked-for document structure, and returns early: it reports no image notes, no
   review comments, and no modern-comments note, because an empty deck carries none of them.
   Otherwise it writes embedded images first, writes the per-slide content, reports document info and
-  captured metadata, reports plain notes for attempted image steps that could not be completed,
+  captured metadata, reports the model's package notes, reports plain notes for attempted image steps that could
+  not be completed,
   reports every slide comment as a review comment, and
   reports the content inventory. Preconditions: all arguments non-null.
 - **`WriteContentAsync`** (private) — writes the deck as one content flow, each slide carrying its
@@ -50,6 +52,9 @@ suppressed.
   is stated even at zero. The comment counts matter particularly: reviewer commentary leaves
   `content.md` entirely for `review-comments.md`, so the inventory is the only place the summary says
   a deck carries any at all.
+- **`ReportPackageNotes`** (private) — reports each of the model's `PackageNotes` as given: the reader's note
+  about a slide or other part it left unread because it nested too deeply to load safely. It runs on the
+  empty-deck path too, because a deck whose only slides were set aside can reach the emitter with none.
 - **`ReportModernCommentsNote`** (private) — records a one-sentence note, when the deck carries any,
   naming how many modern persona-based comments sit on how many slides and stating that this
   extractor does not read them. Without it a deck whose comments are all modern reads exactly like a

@@ -81,15 +81,66 @@ sections:
 
           - id: DocDownPdfRendering-PdfPageRenderingExtractor-ReportsPageFailuresAsNotes
             title: >-
-              PdfPageRenderingExtractor shall report a per-page rasterization failure as the plain note
-              `Page N could not be rasterized.`, continue with the remaining pages, and not throw to
-              the caller.
+              PdfPageRenderingExtractor shall report per-page rasterization failures as plain notes of
+              the form `Page N could not be rasterized: reason.`, one note per reason for at most five
+              reasons, each naming at most 20 pages and then the number of further pages, and one
+              closing note naming the pages that failed for any further reason and counting those
+              reasons, with each reason a fixed DocDown-authored phrase chosen by the kind of failure,
+              followed by the failure's type name when the renderer itself failed, never including any
+              message, token, or code the failure carries, continue with the remaining pages, and not
+              throw to the caller.
             justification: |
               One unrenderable page must not abort a whole extraction or reach the caller as an
               exception. Catching each page's fault, naming the page in a short factual note, and
               continuing is what keeps the run honest and alive without adding any extra judgment.
+              The reason tells a reader why the page is missing; grouping by reason keeps one cause
+              that fails many pages to one note; and capping the reasons keeps a document that fails
+              every page for a reason of its own to a short list. Notes reach a consuming model through
+              summary.txt, and the rasterizer's messages, tokens, and codes can all repeat values the
+              document chose, while plain words a document planted look exactly like the rasterizer's
+              own wording, so no filter over that text can be trusted; only fixed phrases and type names,
+              which no document can change, are used.
+            children:
+              - DocDown-OTS-CanvasNet-UnsupportedImageFeatureToken
             tests:
-              - PdfPageRenderingExtractor_ExtractAsync_PageRenderFaults_ReportsNoteWithoutThrowing
+              - PdfPageRenderingExtractor_ExtractAsync_PageRenderFault_NoteNamesPageAndReason
+              - PdfPageRenderingExtractor_ExtractAsync_SameFaultOnManyPages_ReportsOneNoteNamingTwentyPages
+              - PdfPageRenderingExtractor_ExtractAsync_DifferentFaults_ReportsOneNotePerReason
+              - PdfPageRenderingExtractor_ExtractAsync_FaultMessageQuotingDocumentText_LeavesQuotedTextOut
+              - PdfPageRenderingExtractor_ExtractAsync_PlantedPlainWordMessage_NoteCarriesNoMessageText
+              - PdfPageRenderingExtractor_ExtractAsync_UnsupportedImageFeatureFault_NotesFixedReason
+              - PdfPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut
+              - PdfPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes
+
+          - id: DocDownPdfRendering-PdfPageRenderingExtractor-ChoosesFittingDpi
+            title: >-
+              PdfPageRenderingExtractor shall choose, for a page that would exceed a given pixel limit
+              at the requested DPI, the largest whole DPI at which its longer side fits, keep the
+              requested DPI for a page that fits, and refuse with a fixed reason a page with zero,
+              negative, or non-finite width or height, or one too large to fit even at 1 DPI.
+            justification: |
+              The rasterizer cannot create an image beyond its surface limit, so the DPI must be lowered
+              before rendering rather than after a failure. Choosing the largest whole DPI that fits
+              keeps as much detail as the limit allows, and refusing a page with no area, or one no DPI
+              can fit, with DocDown's own wording gives the note a reason a reader understands.
+            tests:
+              - PdfPageRenderingExtractor_FitDpi_PageWithinLimit_KeepsRequestedDpi
+              - PdfPageRenderingExtractor_FitDpi_PageBeyondLimit_LowersDpiToFit
+              - PdfPageRenderingExtractor_FitDpi_ZeroOrNonFiniteSize_ThrowsUnrenderablePage
+              - PdfPageRenderingExtractor_FitDpi_PageTooLargeForOneDpi_ThrowsUnrenderablePage
+
+          - id: DocDownPdfRendering-PdfPageRenderingExtractor-CountsReducedResolutionPages
+            title: >-
+              PdfPageRenderingExtractor shall report the pages rendered below the requested DPI as the
+              inventory count `pages rendered at reduced resolution`, with a detail naming the pages and
+              stating the requested and lowest DPI, and shall not report them as notes.
+            justification: |
+              A reader of the inventory needs to know which page images carry less detail than was
+              asked for, and by how much. A reduced resolution is a deliberate choice, not a failure,
+              so it belongs in the inventory rather than among the notes of things that could not be
+              done.
+            tests:
+              - PdfPageRenderingExtractor_ExtractAsync_ReducedResolutionPage_CountsItInInventory
 
           - id: DocDownPdfRendering-PdfPageRenderingExtractor-ReportsPageCountFailureAsNote
             title: >-

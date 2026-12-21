@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using DemaConsulting.DocDown.Core;
+using DemaConsulting.DocDown.Office;
 using DemaConsulting.DocDown.Word.Markdown;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
@@ -144,13 +145,48 @@ internal sealed class WordOpenXmlReader
     /// <returns>The document model.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="docx"/> is <see langword="null"/>.</exception>
     /// <exception cref="WordExtractionException">Thrown when the stream is a password-protected (OLE compound file) document.</exception>
-    /// <remarks>Read-only. Adverse documents other than the detected encrypted case are left to the SDK, which Core wraps.</remarks>
+    /// <exception cref="InvalidDataException">
+    ///     Thrown, before the Open XML SDK parses anything, when <see cref="OfficePackageGuard"/> refuses
+    ///     the package: any XML entry declares a DTD, which DocDown refuses for safety (the message
+    ///     then says so); the main document part nests its XML beyond
+    ///     <see cref="OfficePackageGuard.MaxElementDepth"/>, which the SDK cannot load without exhausting
+    ///     the stack; or the package's XML exceeds the guard's decompressed-size caps.
+    /// </exception>
+    /// <remarks>
+    ///     Read-only. Before the SDK sees the package, <see cref="OfficePackageGuard"/> inspects it: a
+    ///     too-deep or oversized secondary part (a header, footer, footnotes, endnotes, comments, styles,
+    ///     numbering, or any other part) is read as empty and a relationship to a missing part is
+    ///     removed, each reported through <see cref="WordDocumentModel.PackageNotes"/>. Adverse
+    ///     documents other than the detected encrypted, DTD, too-deep, and oversized cases are left to
+    ///     the SDK, which Core wraps.
+    /// </remarks>
     public WordDocumentModel Read(Stream docx)
     {
         ArgumentNullException.ThrowIfNull(docx);
         ThrowIfPasswordProtected(docx);
 
-        using var document = WordprocessingDocument.Open(docx, false);
+        return ReadPackage(OfficePackageGuard.ReadAllBytes(docx));
+    }
+
+    /// <summary>
+    ///     Reads the buffered document bytes into the model.
+    /// </summary>
+    /// <param name="bytes">The whole document package.</param>
+    /// <returns>The document model.</returns>
+    /// <exception cref="WordExtractionException">Thrown when the package has no main document part.</exception>
+    /// <exception cref="InvalidDataException">Thrown when <see cref="OfficePackageGuard"/> refuses the package.</exception>
+    /// <remarks>
+    ///     The body of <see cref="Read"/> once the package is buffered. Resets and then fills the
+    ///     per-read state of this instance.
+    /// </remarks>
+    private WordDocumentModel ReadPackage(byte[] bytes)
+    {
+        // Inspect the package before the SDK parses any of it: a DTD anywhere refuses it, and a part
+        // nested too deeply would overflow the stack inside the SDK's recursive loader, which no catch
+        // can contain
+        var prepared = OfficePackageGuard.Prepare(bytes, "document");
+        using var packageStream = prepared.OpenRead();
+        using var document = WordprocessingDocument.Open(packageStream, false);
         var mainPart = document.MainDocumentPart
             ?? throw new WordExtractionException("The document has no main document part and cannot be read.");
 
@@ -228,7 +264,8 @@ internal sealed class WordOpenXmlReader
             RevisionsAccepted: revisions.Count > 0 && _acceptTrackedChanges,
             TocRegionsSkipped: _toc.Regions,
             TocParagraphsSkipped: _toc.Paragraphs.Count,
-            UnmappedSymbolCount: _unmappedSymbols.Count);
+            UnmappedSymbolCount: _unmappedSymbols.Count,
+            PackageNotes: prepared.Notes);
     }
 
     /// <summary>
@@ -659,9 +696,23 @@ internal sealed class WordOpenXmlReader
         }
 
         // The content of a branch is not always materialized as typed elements by the SDK, so the
-        // branch is read as plain XML and the relationship attributes are resolved from it
+        // branch is read as plain XML and the relationship attributes are resolved from it; DTDs are
+        // prohibited and no resolver is set, as on every other XML path, though the SDK's own
+        // serialization never writes one
         const string relationships = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-        var root = System.Xml.Linq.XElement.Parse(branch.OuterXml);
+        System.Xml.Linq.XElement root;
+        using (var branchReader = System.Xml.XmlReader.Create(
+            new StringReader(branch.OuterXml),
+            new System.Xml.XmlReaderSettings
+            {
+                DtdProcessing = System.Xml.DtdProcessing.Prohibit,
+                XmlResolver = null,
+                IgnoreWhitespace = true
+            }))
+        {
+            root = System.Xml.Linq.XElement.Load(branchReader);
+        }
+
         foreach (var element in root.Descendants())
         {
             var attribute = element.Name.LocalName switch

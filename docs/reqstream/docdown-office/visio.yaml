@@ -254,6 +254,23 @@ sections:
         tests:
           - DocDownVisio_Extract_CorruptVsdx_ReturnsUnreadableWithExplanation
 
+      - id: DocDownVisio-DtdRefusalExplained
+        title: >-
+          The subsystem shall report a drawing that carries a DTD in any of its XML entries (a page, the
+          document properties, the content types entry, or a relationship entry) as unreadable, with an
+          explanation that says it contains a DTD, which DocDown refuses for safety, and without
+          expanding any entity the DTD defines.
+        tags: [system, security]
+        justification: |
+          A DTD can define entities that read other files or expand without limit, so a drawing is
+          refused on the same terms as every other Office document. The package reader's own error
+          advises enabling DTD processing, and LINQ to XML would otherwise expand an entity into shape
+          text, so the refusal is decided before anything parses the drawing and names the real reason.
+        children:
+          - DocDownVisio-OpenXml-VisioPackageReader-RefusesDtd
+        tests:
+          - DocDownVisio_Extract_DtdInAnyEntry_IsUnreadableWithDtdExplanation
+
       - id: DocDownVisio-CancellationHonored
         title: >-
           The subsystem shall honor cancellation by surfacing `OperationCanceledException` to the

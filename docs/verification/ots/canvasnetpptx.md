@@ -55,9 +55,39 @@ by default for a picture that carries an SVG. The second runs the full engine ov
 Office-shaped SVG picture, an SVG-only picture, and a native chart appended, and finds each slide's graphic on its page
 image. Evidence for `DocDown-OTS-CanvasNetPptx`.
 
+#### An unsupported slide construct is refused with a distinct exception type
+
+**Tests**: `SlideRenderer_DescribeFailure_UnsupportedFeature_UsesFixedPhrase`,
+`DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteStatesFixedReason`
+
+Both render a real slide carrying a `smileyFace` preset geometry, which CanvasNet.Pptx does not draw. The first
+proves the exception it throws is a `PptxUnsupportedFeatureException`, recognized by its type and described as
+`the renderer does not support an element on the slide (PptxUnsupportedFeatureException)`; the second proves that
+fixed reason, and neither the quoted preset name nor the feature token, becomes the reason in the slide's note through
+the full engine. Evidence for `DocDown-OTS-CanvasNetPptx-UnsupportedFeatureToken`.
+
+#### The slide size is reported and rendered at exactly the size a DPI implies
+
+**Test**: `SlideRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit`
+
+Proves `PptxDocument.SlideSize` reports a 20-by-1-inch slide so that the fitted DPI is 409, and that `Render`
+at 409 DPI produces exactly 8,180 by 409 pixels, the size `EMUs × dpi / 914,400` implies. Evidence for
+`DocDown-OTS-CanvasNetPptx-SlideSize`.
+
 #### The shipped package carries no native asset
 
 **Test**: `DocDownTool_Package_CarriesNoNativeAssets` (FileAssert, `packages` tag)
 
 Checks the packed tool package, which carries CanvasNet.Pptx and its dependencies, has nothing under `runtimes/`.
 Evidence for `DocDown-OTS-CanvasNetPptx`.
+
+#### A slide with deeply nested group shapes is refused, not a crash
+
+**Tests**: `SlideRenderer_Render_DeeplyNestedGroupShapes_ThrowsForThatSlideOnly`,
+`DocDownPowerPointRendering_Extract_DeeplyNestedGroupSlide_IsProducedWithRasterNote`
+
+The first proves `PptxDocument.Render` refuses a slide whose `p:grpSp` group shapes nest 5,000 levels deep directly in
+the shape tree with an `InvalidDataException` naming the nesting, and that an ordinary slide of the same deck still
+renders; the second proves, through the full engine, that the slide is reported as could not be rasterized while the
+other slides render and the extraction is produced. A rasterizer without the bound would end the test process with a
+stack overflow. Evidence for `DocDown-OTS-CanvasNetPptx-NestedGroupsRefused`.

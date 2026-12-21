@@ -34,8 +34,11 @@ rejected; when a legacy-only comment is read with its author, a threaded-only co
 a cell carrying both grammars keeps only the threaded comment, a multi-reply thread keeps every reply in order, a
 threaded-only cell is appended after the legacy-ordered cells, comments stay with their owning sheet, and a workbook
 with no comment parts yields no comments, and a comment whose legacy author index or threaded person identifier names
-nobody is reported with no author and its text intact. Any truncated value, reformatted number, dropped formula, lost
-sheet name, lost image association, or lost, duplicated, or misattributed comment is a failure.
+nobody is reported with no author and its text intact; and when the shared-string table and the cell text stay within
+the text limits, with the first cell that does not fit and every later cell skipped whole and counted, cells past a
+table cut short by a limit counted, and rich-text, phonetic, and padded shared strings resolved to the text the SDK
+reports. Any truncated value, reformatted number, dropped formula, lost sheet name, lost image association, uncounted
+skipped cell, or lost, duplicated, or misattributed comment is a failure.
 
 ### Test Scenarios
 
@@ -224,3 +227,62 @@ Proves a null stream raises `ArgumentNullException`. Evidence for
 Proves a valid package with no workbook part raises `ExcelExtractionException` whose message says the
 workbook contains no workbook part. Evidence for
 `DocDownExcel-OpenXml-ExcelOpenXmlReader-RejectsMissingWorkbookPart`.
+
+#### A worksheet nested too deeply reads as empty; a workbook part nested too deeply is refused
+
+**Tests**: `ExcelOpenXmlReader_Read_DeeplyNestedWorksheet_ReadsSheetEmptyAndCarriesPackageNote`,
+`ExcelOpenXmlReader_Read_DeeplyNestedWorkbookPart_ThrowsInvalidDataException`
+
+Prove a workbook whose second worksheet nests 301 levels deep is read with both sheet names in tab order, the
+readable sheet's cell, no cells on the deep sheet, and exactly one package note naming one worksheet part; and
+that a workbook part nested 301 levels deep raises `InvalidDataException` naming the workbook's main part. The
+reader reaches the system's `OfficePackageGuard` through `Read`, a dependency documented in the unit design.
+Evidence for `DocDownExcel-OpenXml-ExcelOpenXmlReader-ContainsDeepNesting`.
+
+#### A DTD refusal is explained
+
+**Test**: `ExcelOpenXmlReader_Read_WorkbookWithDtd_ThrowsDtdRefusal`
+
+Proves reading a workbook whose main part opens with a DTD raises `InvalidDataException` whose message says the
+workbook contains a DTD, which DocDown refuses for safety, with no inner exception: the package guard decided before
+any parser ran. Evidence for `DocDownExcel-OpenXml-ExcelOpenXmlReader-ExplainsDtdRefusal`.
+
+#### A DTD in a chart part is refused before any parser runs
+
+**Test**: `ExcelOpenXmlReader_Read_ChartWithDtd_ThrowsDtdRefusal`
+
+Proves reading a workbook whose chart part, which this reader's chart reader rather than the Open XML SDK would
+parse, declares a DTD raises `InvalidDataException` with exactly the DTD explanation for a workbook. Evidence for
+`DocDownExcel-OpenXml-ExcelOpenXmlReader-ExplainsDtdRefusal`.
+
+#### An oversized worksheet is refused before the SDK loads it
+
+**Test**: `ExcelOpenXmlReader_Read_OversizedWorksheet_ThrowsInvalidDataException`
+
+Proves reading a workbook of about 1.6 MB whose first worksheet decompresses to more than 256 MiB of cells raises
+`InvalidDataException` whose message starts "A worksheet of the workbook decompresses to more than 256 MiB of XML",
+with the production cap. Evidence for `DocDownExcel-OpenXml-ExcelOpenXmlReader-RefusesOversizedWorksheet`.
+
+#### Workbook text stays within the limits, and what is left out is counted
+
+**Tests**: `ExcelOpenXmlReader_Read_CellTextBeyondCharacterBudget_SkipsRemainingCellsAndCountsThem`,
+`ExcelOpenXmlReader_Read_SharedStringsBeyondItemLimit_CountsUnresolvedCells`,
+`ExcelOpenXmlReader_Read_SharedStringTableBeyondCharacterBudget_CountsUnresolvedCells`
+
+Read small workbooks through the internal overload with small limits, which exercises the same code as the
+production limits. Five references to a 5-character string on one sheet and one 2-character string on a second
+sheet, under a 12-character budget, yield the first two cells, whole, and a count of 4: the second sheet's cell is
+skipped although it would fit, because the budget is shared and spent for good. Five shared strings each referenced
+once, under a three-item limit, yield the first three values and a count of 2. Items of 4, 4, and 2 characters under a
+6-character budget load only the first item, whole, and count the two cells referring past it. Evidence for
+`DocDownExcel-OpenXml-ExcelOpenXmlReader-BoundsWorkbookText`.
+
+#### The streamed shared strings resolve as the SDK reports them
+
+**Test**: `ExcelOpenXmlReader_Read_RichTextAndPhoneticSharedString_ResolvesAsBefore`
+
+Proves a two-run rich-text item, an item with a phonetic run and phonetic properties, and an item with preserved
+leading and trailing spaces resolve to "Rich text", "Base reading", and "  padded  ", equal to the inner text the
+Open XML SDK reports for each item, with nothing counted as not extracted. Evidence for
+`DocDownExcel-OpenXml-ExcelOpenXmlReader-PreservesVerbatimValues` and
+`DocDownExcel-OpenXml-ExcelOpenXmlReader-BoundsWorkbookText`.

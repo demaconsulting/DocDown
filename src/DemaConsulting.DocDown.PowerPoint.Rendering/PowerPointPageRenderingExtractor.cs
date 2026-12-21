@@ -28,9 +28,10 @@ namespace DemaConsulting.DocDown.PowerPoint.Rendering;
 ///         which is likewise unconditional for the same reason.
 ///     </para>
 ///     <para>
-///         Rendering can still fail for an individual slide after extraction has started. Each
-///         slide that cannot be rasterized is reported as a plain <see cref="ExtractionNote"/>
-///         naming the slide, the remaining slides continue rendering, and normal completion still
+///         Rendering can still fail for an individual slide after extraction has started. The
+///         slides that cannot be rasterized are reported as plain <see cref="ExtractionNote"/>s, one
+///         per reason, each naming the slides and the renderer's reason; the remaining slides
+///         continue rendering, and normal completion still
 ///         returns <see cref="ExtractionOutcome.Produced"/>. Instances hold no per-extraction state
 ///         and are safe to register once and reuse.
 ///     </para>
@@ -65,15 +66,15 @@ public sealed class PowerPointPageRenderingExtractor : IDocumentExtractor, ISelf
     ///     with a supplied rasterization function.
     /// </summary>
     /// <param name="render">
-    ///     The function that renders one slide (source bytes, zero-based slide index, DPI) to PNG
-    ///     bytes. Must not be null.
+    ///     The function that renders one slide (source bytes, zero-based slide index, requested DPI) to its
+    ///     PNG bytes and the DPI it was rendered at. Must not be null.
     /// </param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="render"/> is <see langword="null"/>.</exception>
     /// <remarks>
     ///     Internal so tests can inject a faulting renderer to prove per-slide failures become
     ///     recorded notes; production always flows through the parameterless constructor.
     /// </remarks>
-    internal PowerPointPageRenderingExtractor(Func<byte[], int, int, byte[]> render)
+    internal PowerPointPageRenderingExtractor(Func<byte[], int, int, RenderedPage> render)
         : this(render, SlideRenderer.GetSlideCount)
     {
     }
@@ -83,8 +84,8 @@ public sealed class PowerPointPageRenderingExtractor : IDocumentExtractor, ISelf
     ///     with a supplied rasterization function and slide-count function.
     /// </summary>
     /// <param name="render">
-    ///     The function that renders one slide (source bytes, zero-based slide index, DPI) to PNG
-    ///     bytes. Must not be null.
+    ///     The function that renders one slide (source bytes, zero-based slide index, requested DPI) to its
+    ///     PNG bytes and the DPI it was rendered at. Must not be null.
     /// </param>
     /// <param name="pageCount">
     ///     The function that reports how many slides the source presentation has. Must not be null.
@@ -94,11 +95,13 @@ public sealed class PowerPointPageRenderingExtractor : IDocumentExtractor, ISelf
     /// </exception>
     /// <remarks>
     ///     Internal so tests can inject a faulting counter to prove a count failure becomes a
-    ///     recorded note rather than an unreadable extraction.
+    ///     recorded note rather than an unreadable extraction. Render faults are always described
+    ///     through the production <see cref="SlideRenderer.DescribeFailure"/>, so an injected fault
+    ///     is reported exactly as a real one would be.
     /// </remarks>
-    internal PowerPointPageRenderingExtractor(Func<byte[], int, int, byte[]> render, Func<byte[], int> pageCount)
+    internal PowerPointPageRenderingExtractor(Func<byte[], int, int, RenderedPage> render, Func<byte[], int> pageCount)
     {
-        _pipeline = new PageRenderingPipeline(render, pageCount, "slide");
+        _pipeline = new PageRenderingPipeline(render, pageCount, "slide", SlideRenderer.DescribeFailure);
     }
 
     /// <inheritdoc />

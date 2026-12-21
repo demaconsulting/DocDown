@@ -1,6 +1,8 @@
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.Excel.OpenXml;
 using DemaConsulting.DocDown.Office.Tests.Excel.TestData;
+using DocumentFormat.OpenXml.Packaging;
+using S = DocumentFormat.OpenXml.Spreadsheet;
 
 namespace DemaConsulting.DocDown.Office.Tests.Excel.OpenXml;
 
@@ -10,6 +12,102 @@ namespace DemaConsulting.DocDown.Office.Tests.Excel.OpenXml;
 /// </summary>
 public class ExcelOpenXmlReaderTests
 {
+    /// <summary>
+    ///     Proves a worksheet nested beyond the guard's limit is read as an empty sheet, keeping its tab,
+    ///     while the other sheet is read, and the model carries the note that reports it.
+    /// </summary>
+    [Fact]
+    public void ExcelOpenXmlReader_Read_DeeplyNestedWorksheet_ReadsSheetEmptyAndCarriesPackageNote()
+    {
+        // Arrange: a workbook whose second worksheet nests 301 levels deep
+        using var stream = new MemoryStream(XlsxFixtures.DeeplyNestedSheetWorkbook());
+
+        // Act: read it
+        var model = ExcelOpenXmlReader.Read(stream);
+
+        // Assert: both sheets are listed, only the readable one has cells, and one note is carried
+        Assert.Equal(["Readable", "Deep"], model.Sheets.Select(sheet => sheet.Name).ToList());
+        Assert.Single(model.Sheets[0].Cells);
+        Assert.Empty(model.Sheets[1].Cells);
+        var note = Assert.Single(model.PackageNoteList);
+        Assert.StartsWith("1 worksheet part was not read", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a workbook carrying a DTD is refused with an <see cref="InvalidDataException"/> that says
+    ///     so, decided by the package guard before any parser runs.
+    /// </summary>
+    [Fact]
+    public void ExcelOpenXmlReader_Read_WorkbookWithDtd_ThrowsDtdRefusal()
+    {
+        // Arrange: a workbook whose workbook part opens with a DTD
+        using var stream = new MemoryStream(XlsxFixtures.WorkbookWithDtd());
+
+        // Act: read it
+        var exception = Assert.Throws<InvalidDataException>(() => ExcelOpenXmlReader.Read(stream));
+
+        // Assert: the explanation names the DTD and the safety reason, and no parser error lies behind it
+        Assert.StartsWith(
+            "The workbook contains a DTD (a document type declaration). DocDown refuses DTDs for safety",
+            exception.Message,
+            StringComparison.Ordinal);
+        Assert.Null(exception.InnerException);
+    }
+
+    /// <summary>
+    ///     Proves a workbook whose chart part, which the reader parses itself rather than through the
+    ///     Open XML SDK, carries a DTD is refused before any parser runs.
+    /// </summary>
+    [Fact]
+    public void ExcelOpenXmlReader_Read_ChartWithDtd_ThrowsDtdRefusal()
+    {
+        // Arrange: a workbook whose chart part declares a DTD
+        using var stream = new MemoryStream(XlsxFixtures.ChartWorkbookWithDtd());
+
+        // Act: read it
+        var exception = Assert.Throws<InvalidDataException>(() => ExcelOpenXmlReader.Read(stream));
+
+        // Assert: the explanation is the DTD refusal for a workbook
+        Assert.Equal(OfficePackageGuard.DtdRefusalMessage("workbook"), exception.Message);
+    }
+
+    /// <summary>
+    ///     Proves a workbook whose worksheet decompresses to more than the guard's 256 MiB per-part cap is
+    ///     refused with an <see cref="InvalidDataException"/> before the SDK materializes the sheet.
+    /// </summary>
+    [Fact]
+    public void ExcelOpenXmlReader_Read_OversizedWorksheet_ThrowsInvalidDataException()
+    {
+        // Arrange: a small workbook whose first worksheet holds more than 256 MiB of cells
+        using var stream = new MemoryStream(XlsxFixtures.OversizedSheetWorkbook());
+
+        // Act: read it
+        var exception = Assert.Throws<InvalidDataException>(() => ExcelOpenXmlReader.Read(stream));
+
+        // Assert: the explanation names the worksheet and the cap
+        Assert.StartsWith(
+            "A worksheet of the workbook decompresses to more than 256 MiB of XML",
+            exception.Message,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a workbook part nested beyond the guard's limit is refused with an
+    ///     <see cref="InvalidDataException"/> before the SDK loads it.
+    /// </summary>
+    [Fact]
+    public void ExcelOpenXmlReader_Read_DeeplyNestedWorkbookPart_ThrowsInvalidDataException()
+    {
+        // Arrange: a workbook whose workbook part nests 301 levels deep
+        using var stream = new MemoryStream(XlsxFixtures.DeeplyNestedWorkbookPart());
+
+        // Act: read it
+        var exception = Assert.Throws<InvalidDataException>(() => ExcelOpenXmlReader.Read(stream));
+
+        // Assert: the explanation names the workbook's main part
+        Assert.StartsWith("The workbook's main part nests its XML", exception.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>
     ///     Proves the reader resolves an embedded worksheet picture to an image part carrying its
     ///     bytes, media type, and the authored description as its naming source.
@@ -275,6 +373,105 @@ public class ExcelOpenXmlReaderTests
         Assert.Equal(
             ["Shared header", "TRUE", "FALSE", "3.14159"], sheet.Cells.Select(cell => cell.Value));
         Assert.Equal(["A3:B3", "D4:E5"], sheet.MergedRanges);
+    }
+
+    /// <summary>
+    ///     Proves the cell-text budget is shared by every worksheet and charged per reference: once a cell
+    ///     does not fit, it and every later cell in the workbook is skipped whole and counted, even a
+    ///     later cell short enough to fit.
+    /// </summary>
+    [Fact]
+    public void ExcelOpenXmlReader_Read_CellTextBeyondCharacterBudget_SkipsRemainingCellsAndCountsThem()
+    {
+        // Arrange: five references to a 5-character string on one sheet and a 2-character string on a
+        // second sheet, read with a 12-character budget
+        using var stream = new MemoryStream(XlsxFixtures.SharedStringWorkbook(
+            ["abcde", "xy"], [[0, 0, 0, 0, 0], [1]]));
+
+        // Act: read it with small limits
+        var model = ExcelOpenXmlReader.Read(stream, maxSharedStringItems: 100, maxWorkbookTextCharacters: 12);
+
+        // Assert: two whole values fit, the rest of the workbook is skipped and counted, nothing is cut short
+        Assert.Equal(["A1", "A2"], model.Sheets[0].Cells.Select(cell => cell.Reference).ToList());
+        Assert.All(model.Sheets[0].Cells, cell => Assert.Equal("abcde", cell.Value));
+        Assert.Empty(model.Sheets[1].Cells);
+        Assert.Equal(4, model.CellValuesNotExtracted);
+    }
+
+    /// <summary>
+    ///     Proves the shared-string table stops loading at the item limit and every cell referring past
+    ///     the loaded items is counted as not extracted, while earlier cells resolve.
+    /// </summary>
+    [Fact]
+    public void ExcelOpenXmlReader_Read_SharedStringsBeyondItemLimit_CountsUnresolvedCells()
+    {
+        // Arrange: five shared strings, each referenced once, read with a three-item limit
+        using var stream = new MemoryStream(XlsxFixtures.SharedStringWorkbook(
+            ["Item 0", "Item 1", "Item 2", "Item 3", "Item 4"], [[0, 1, 2, 3, 4]]));
+
+        // Act: read it with small limits
+        var model = ExcelOpenXmlReader.Read(stream, maxSharedStringItems: 3, maxWorkbookTextCharacters: 1_000);
+
+        // Assert: the first three cells resolve and the two beyond the loaded items are counted
+        var sheet = Assert.Single(model.Sheets);
+        Assert.Equal(["Item 0", "Item 1", "Item 2"], sheet.Cells.Select(cell => cell.Value).ToList());
+        Assert.Equal(2, model.CellValuesNotExtracted);
+    }
+
+    /// <summary>
+    ///     Proves the shared-string table stops loading before the item that would exceed the character
+    ///     budget, so no item is cut short, and cells referring past the loaded items are counted.
+    /// </summary>
+    [Fact]
+    public void ExcelOpenXmlReader_Read_SharedStringTableBeyondCharacterBudget_CountsUnresolvedCells()
+    {
+        // Arrange: items of 4, 4, and 2 characters, each referenced once, read with a 6-character budget
+        using var stream = new MemoryStream(XlsxFixtures.SharedStringWorkbook(
+            ["unit", "test", "ok"], [[0, 1, 2]]));
+
+        // Act: read it with small limits
+        var model = ExcelOpenXmlReader.Read(stream, maxSharedStringItems: 100, maxWorkbookTextCharacters: 6);
+
+        // Assert: only the first item loaded, whole, and the two cells past it are counted
+        var cell = Assert.Single(Assert.Single(model.Sheets).Cells);
+        Assert.Equal("unit", cell.Value);
+        Assert.Equal(2, model.CellValuesNotExtracted);
+    }
+
+    /// <summary>
+    ///     Proves the streaming shared-string reader resolves rich-text runs, phonetic runs, and preserved
+    ///     spaces to the same text the Open XML SDK reports as the item's inner text.
+    /// </summary>
+    [Fact]
+    public void ExcelOpenXmlReader_Read_RichTextAndPhoneticSharedString_ResolvesAsBefore()
+    {
+        // Arrange: a workbook with a two-run item, a phonetic item, and a padded item
+        var bytes = XlsxFixtures.RichTextAndPhoneticSharedStringWorkbook();
+        using var stream = new MemoryStream(bytes);
+
+        // Act: read it
+        var model = ExcelOpenXmlReader.Read(stream);
+
+        // Assert: each value is the concatenated text, matching the SDK's inner text, and nothing is counted
+        var values = Assert.Single(model.Sheets).Cells.Select(cell => cell.Value ?? string.Empty).ToList();
+        Assert.Equal(["Rich text", "Base reading", "  padded  "], values);
+        Assert.Equal(SdkSharedStringTexts(bytes), values);
+        Assert.Equal(0, model.CellValuesNotExtracted);
+    }
+
+    /// <summary>
+    ///     Reads the inner text of every shared-string item through the Open XML SDK's object model, the
+    ///     reference the streaming reader must match.
+    /// </summary>
+    /// <param name="bytes">The workbook bytes.</param>
+    /// <returns>The inner text of each item, in index order.</returns>
+    private static List<string> SdkSharedStringTexts(byte[] bytes)
+    {
+        using var stream = new MemoryStream(bytes);
+        using var document = SpreadsheetDocument.Open(stream, isEditable: false);
+        return [.. document.WorkbookPart!.SharedStringTablePart!.SharedStringTable!
+            .Elements<S.SharedStringItem>()
+            .Select(item => item.InnerText)];
     }
 
     /// <summary>

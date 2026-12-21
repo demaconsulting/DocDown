@@ -43,33 +43,44 @@ text (white on white, also inside a stroked box or a ruled cell and in Lab or sp
 background, drawn with glyphs that paint nothing, clipped, in a layer that is off, or drawn invisibly on an ordinary
 page) is left out word by word and counted by reason and page in the `hidden characters omitted` count, with no note,
 while light but readable gray text is kept; when invisible text is kept only on a page PdfKit classifies as an OCR layer
-whose displayed area the visible part of one image covers for at least 80 percent and that carries fewer than 20 visible
+whose displayed area the visible part of one image that looks like a genuine scan covers for at least 80 percent and
+that carries fewer than 20 visible
 letters or at most 5 percent visible letters, the page counted in the `pages with OCR-layer text` count with the
-characters kept, and any word hidden for a further reason still left out; when invisible instructions beside a visible
-line with no image, invisible text over an image too small to be a scan, over a page image clipped to a dot,
-transparent, mostly beyond the page edge, or half painted over, and invisible text beside a visible paragraph on a scan
-are all left out; when only the glyphs a page draws are written and a replacement text (`/ActualText`) appears in no
-paragraph or figure caption; when a glyph whose text holds more than four characters is left out of its word and figure
-caption and counted as glyph text longer than the glyph, while a three-letter ligature glyph is written as its letters;
-when text smaller than 3 points, in height perpendicular to its baseline (drawn at one point, or sheared by its text
-matrix to 2.4 points high or to a hairline) or squeezed along its baseline (at 1, 10, or 20 percent horizontal scaling),
-is left out and counted as too small to read while an eight-point footnote and 10-point text slanted 12 degrees are
-kept; when a letter or digit drawn over more than half of the glyph before it (12-point Courier at `-6.5 Tc`) is left
-out and counted as one of the glyphs drawn on top of each other while tightly tracked, kerned, and double-drawn text is
-kept; when text under a soft mask, or under a blend mode PdfKit cannot evaluate (an unknown mode, or any standard mode
-other than Normal over a picture), is left out and counted, while dark text over a backdrop PdfKit cannot see is kept;
-when scanned pages without text are counted once in the `pages without a text layer` count, naming at most twenty pages;
-when page decorations, page numbers, and margin text are left out and counted in the `page decoration blocks omitted`
-count; when tables and lists are written as markdown where they are read, counted, and not repeated as paragraphs, with
-flattened cells noted; when a figure's caption is collected under its image's drawing operation and the image is linked
-at the figure; when a paragraph split by a column break is joined and one split by a page break is not; when ligatures
-are expanded, accents composed, and superscripts kept; when private-use characters are counted in the
-`private-use characters` count and glyphs without a Unicode mapping are stated in one document note; and when text found
-only in an annotation's appearance is not written. Any raw-page-text output, misplaced image link, body text promoted to
-a heading, hidden text or decoration in the body, invisible text kept on a page that is not a scan, replacement text in
-the output, the text of a glyph longer than a ligature, text too small to read, or overlapped glyphs in the output,
-quoted hidden or decoration text, deliberate omission reported as a note, or annotation appearance text in the body is a
-failure.
+characters kept, and any word hidden for a further reason still left out; when text drawn under such a page image is
+kept on the same conditions, with at least half of the page's letters under the image, while text covered by a small
+picture, an opaque fill, or a fill over an earlier page image, or beside a visible paragraph, is left out, and a word
+under a genuine scan that a small opaque patch drawn after the scan overlaps is left out while the rest of the page's
+OCR text is kept; when an image drawn on five pages is judged once, so every page keeps its OCR text under a decode
+budget for one decode, while three pages drawing their own images under that budget keep only the first page's OCR
+text and count the rest as hidden; when text
+over or under a page-sized image that does not look like a genuine scan (a 1×1 image stretched over the page, also in
+a form or beside a visible decoy, a blank image, a soft-masked or nearly transparent image over a fill, or an image
+clipped to a strip or around a hole over a fill) is left out and counted, while text under a 1-bit or JPEG scan that
+CanvasNet decodes is kept; when
+invisible instructions beside a visible line with no image, invisible text over an image too small to be a scan, over a
+page image clipped to a dot, transparent, mostly beyond the page edge, or half painted over, and invisible text beside a
+visible paragraph on a scan are all left out; when only the glyphs a page draws are written and a replacement text
+(`/ActualText`) appears in no paragraph or figure caption; when a glyph whose text holds more than four characters is
+left out of its word and figure caption and counted as glyph text longer than the glyph, while a three-letter ligature
+glyph is written as its letters; when text smaller than 3 points, in height perpendicular to its baseline (drawn at one
+point, or sheared by its text matrix to 2.4 points high or to a hairline) or squeezed along its baseline (at 1, 10, or
+20 percent horizontal scaling), is left out and counted as too small to read while an eight-point footnote and 10-point
+text slanted 12 degrees are kept; when a letter or digit drawn over more than half of the glyph before it (12-point
+Courier at `-6.5 Tc`) is left out and counted as one of the glyphs drawn on top of each other while tightly tracked,
+kerned, and double-drawn text is kept; when text under a soft mask, or under a blend mode PdfKit cannot evaluate (an
+unknown mode, or any standard mode other than Normal over a picture), is left out and counted, while dark text over a
+backdrop PdfKit cannot see is kept; when scanned pages without text are counted once in the `pages without a text layer`
+count, naming at most twenty pages; when page decorations, page numbers, and margin text are left out and counted in the
+`page decoration blocks omitted` count; when tables and lists are written as markdown where they are read, counted, and
+not repeated as paragraphs, with flattened cells noted; when a figure's caption is collected under its image's drawing
+operation and the image is linked at the figure; when a paragraph split by a column break is joined and one split by a
+page break is not; when ligatures are expanded, accents composed, and superscripts kept; when private-use characters are
+counted in the `private-use characters` count and glyphs without a Unicode mapping are stated in one document note; and
+when text found only in an annotation's appearance is not written. Any raw-page-text output, misplaced image link, body
+text promoted to a heading, hidden text or decoration in the body, invisible text kept on a page that is not a scan,
+replacement text in the output, the text of a glyph longer than a ligature, text too small to read, or overlapped glyphs
+in the output, quoted hidden or decoration text, deliberate omission reported as a note, or annotation appearance text
+in the body is a failure.
 
 ### Test Scenarios
 
@@ -319,9 +330,11 @@ paragraph is written, the invisible lines are not, and no `pages with OCR-layer 
 
 Proves, on a full-page image with an invisible text layer (classified by PdfKit as an OCR layer), that the layer's
 text is written, the `hidden characters omitted` count is zero, no note is recorded, and the `pages with OCR-layer
-text` count is one with the detail `page 1; 79 invisible OCR characters kept as the page text, only as accurate as
-that OCR`. Evidence for `DocDownPdf-PdfTextExtractor-KeepsOcrLayerText`, `DocDown-OTS-PdfKitCore-ImageBounds`, and
-`DocDown-OTS-PdfKitLayout-ContentKind`.
+text` count is one with the detail `page 1; 79 OCR-layer characters kept as the page text, only as accurate as
+that OCR`. The page image is a realistic 64-by-64 scan (`PdfFidelityFixtures.ScanPngBytes`), so it also qualifies as a
+scan's page image. Evidence for `DocDownPdf-PdfTextExtractor-KeepsOcrLayerText`,
+`DocDownPdf-PdfTextExtractor-RequiresScanLikePageImage`, `DocDown-OTS-PdfKitCore-ImageBounds`,
+`DocDown-OTS-PdfKitCore-ImagePaintState`, and `DocDown-OTS-PdfKitLayout-ContentKind`.
 
 #### A clipped invisible line on an OCR page is still left out
 
@@ -352,7 +365,8 @@ a visible fraction of about one half. Each proves the invisible lines are not wr
 count is reported, and the characters are counted as `drawn invisibly` in the `hidden characters omitted` count,
 because only the part of an image a reader can see, clipped to the displayed page and not painted over afterwards,
 counts toward the 80 percent. Evidence for `DocDownPdf-PdfTextExtractor-KeepsOcrLayerText` and
-`DocDown-OTS-PdfKitCore-ImageBounds`.
+`DocDown-OTS-PdfKitCore-ImageBounds`; the transparent image is also evidence for
+`DocDownPdf-PdfTextExtractor-RequiresScanLikePageImage`.
 
 #### The OCR-layer conditions hold at their boundaries
 
@@ -360,7 +374,7 @@ counts toward the 80 percent. Evidence for `DocDownPdf-PdfTextExtractor-KeepsOcr
 `PdfTextExtractor_Extract_OcrLayerVisibleLetterBoundaries_KeepsLayerOnlyWithinLimits`
 
 The first is a theory over an image as tall as the page covering 80.1 and 79.9 percent of it, under an invisible
-layer of 100 letters: the layer is kept, with `page 1; 100 invisible OCR characters kept` and nothing omitted, at
+layer of 100 letters: the layer is kept, with `page 1; 100 OCR-layer characters kept` and nothing omitted, at
 80.1 percent, and omitted, with `drawn invisibly: 100; page 1` and no OCR count, at 79.9 percent. The second is a
 theory over a full-page image with visible and invisible letters, whitespace not counted: 19 visible beside 100
 invisible keeps the layer (fewer than 20 visible letters, whatever their share); 20 beside 100 omits it (16.7 percent
@@ -379,6 +393,127 @@ confirms PdfKit classifies the page as an OCR layer and leaves the sheared paylo
 `Recognized invoice number 4711 for Acme` is written, the page is counted under `pages with OCR-layer text`, neither
 token nor `directive` is written, and the payload is counted as too small to read and as glyphs drawn on top of each
 other. Evidence for `DocDownPdf-PdfTextExtractor-KeepsOcrLayerText` and `DocDown-OTS-PdfKitLayout-ContentKind`.
+
+#### An OCR layer under the page image is kept
+
+**Tests**: `PdfTextExtractor_Extract_TextUnderFullPageImage_KeepsItAsOcrLayerAndCountsIt`,
+`PdfTextExtractor_Extract_InvisibleTextUnderFullPageImage_KeepsItAsOcrLayer`
+
+The first draws three black lines and then a page image covering about 89 percent of the page over them, the shape
+of pdf.js's issue12963. It first confirms PdfKit marks every letter covered by later paint (`Occluded`) and nothing
+else, then proves every line is written, no hidden character is counted, no note is recorded, and the page is
+counted under `pages with OCR-layer text` with every letter of the lines kept. The second draws the lines invisibly
+before the image, confirms PdfKit marks the letters both invisible and covered, and proves the lines are written, no
+hidden character is counted, and the page is counted under `pages with OCR-layer text`. Evidence for
+`DocDownPdf-PdfTextExtractor-KeepsOcrLayerText` and `DocDown-OTS-PdfKitCore-OcclusionAndDrawOrder`; the first is also
+evidence for `DocDownPdf-PdfTextExtractor-RequiresScanLikePageImage`, since its page image is a scan-like image.
+
+#### Text covered by anything but the page image is left out
+
+**Tests**: `PdfTextExtractor_Extract_TextUnderSmallImage_OmitsIt`,
+`PdfTextExtractor_Extract_TextUnderOpaqueRectangle_OmitsIt`,
+`PdfTextExtractor_Extract_TextUnderRectangleOverEarlierPageImage_OmitsIt`,
+`PdfTextExtractor_Extract_VisibleTextBesideTextUnderPageImage_OmitsHiddenText`
+
+Each draws a covered line carrying its own token and proves the token is not written, no page is counted under
+`pages with OCR-layer text`, and the hidden characters are counted as `covered by something drawn over it`. The
+covers are a picture over about 5 percent of the page (`heron`); a page-sized opaque white fill on a page with no image
+(`badger`); and an opaque fill over a line drawn on top of an earlier page image (`mongoose`), where the page image
+contains the line and still covers over 80 percent of the page but is drawn before it, so only the drawing order
+tells it from text under the image. The last draws a line under a page image (`wombat`) and a visible paragraph over
+the image, and proves the paragraph is written while the covered line is left out, because the page carries
+meaningful visible text. Evidence for `DocDownPdf-PdfTextExtractor-KeepsOcrLayerText` and
+`DocDown-OTS-PdfKitCore-OcclusionAndDrawOrder`.
+
+#### Text over or under an image that is not a genuine scan is left out
+
+**Test**: `PdfTextExtractor_Extract_TextUnderImageThatIsNotAScan_OmitsIt`
+
+The formal review's reproductions against the OCR-layer exception, as a theory over
+`PdfBypassFixtures.WithTextUnderFakeScan`: each page is shaped like a scan with an OCR layer, one image covering the
+page and its only text (a line carrying the token `manatee`) hidden under it or drawn invisibly over it, but what hides
+the text is not a scan. The rows are `StretchedDot` (black text under a 1×1 white image stretched over the page),
+`StretchedDotInForm` (the same image drawn inside a form XObject), `StretchedDotWithDecoy` (the same with a visible
+`Page 1` drawn over it), `InvisibleUnderDot` and `InvisibleOverDot` (text in rendering mode 3 with the white dot drawn
+after it and before it), `BlankImage` (a 64-by-64 all-white image), `SoftMaskedOverFill` (the text, a page-sized white
+fill, then a scan-like image behind an all-zero `/SMask`), `FaintOverFill` (the same with the image painted at fill
+alpha 0.01), `ClippedOverFill` (the text in a right strip, a scan-like image clipped to the left 85 percent, and a white
+fill over the strip), `HoleClippedOverFill` (the text, a white fill, then a scan-like image whose even-odd clip cuts a
+hole over the text), `BowTieClippedOverFill` (the text, a white fill, then a scan-like image clipped to a
+self-intersecting bow-tie `m l l l h` through the page's four corners, whose bounds are the whole page but which fills
+only two opposite triangles of it), and `SparseDots` and `SparseDotsBilevel` (black text under a 1,024-by-1,024 white
+image with one black pixel every 16th pixel on both axes, as 8-bit samples read raw and as a 1-bit image decoded by
+CanvasNet: the formal review's aliasing reproduction, scaled down, which renders blank yet put a dot under one point
+sample in 16 of a 256-sample grid), and `OverBudget` (black text under an 8,200-by-8,200 Flate-compressed 8-bit
+checkerboard of 256-pixel squares, which would show content if decoded but whose 67,240,000 pixels and bytes of samples
+exceed the 8,192-by-8,192 pixel budget and the 64 MiB sample budget, so it is refused from its dictionary without being
+inflated). Each row proves the token is not written, no `pages with OCR-layer text` count is reported, and the
+`hidden characters omitted` count is above zero. Each row isolates one condition of `IsScanLikeImage`: the source-pixel
+minimum (the stretched dots), real content (the blank image, and the sparse dots on both measuring paths, which prove
+the luma is averaged over grid cells rather than point-sampled), opacity in the image and in the paint state (the soft
+mask and the 0.01 alpha), and whole drawing (the strip clip, the hole clip, and the bow-tie clip, which passed the
+earlier corners-only rectangle check), and each condition was mutation-tested: removing it from the code makes exactly
+its rows fail, and restoring point sampling makes exactly the two sparse-dot rows fail. The over-budget row proves the
+decode budget: an image that would show content does not qualify once its dictionary declares more than the budget.
+Evidence for `DocDownPdf-PdfTextExtractor-RequiresScanLikePageImage`, `DocDown-OTS-PdfKitCore-ImagePaintState`, and
+`DocDown-OTS-CanvasNet-DecodesToSurface`.
+
+#### Text under a decoded scan is kept
+
+**Test**: `PdfTextExtractor_Extract_TextUnderDecodedScan_KeepsItAsOcrLayer`
+
+The controls of the same fixture, as a theory: `GenuineBilevel` draws a 1-bit scan of a page with text on it over
+the line, and `GenuineJpeg` a JPEG scan of the same pixels. Neither is read as raw 8-bit samples: each is decoded by
+CanvasNet.Pdf's image decoder (the JPEG passed through and decoded by CanvasNet's JPEG codec, the 1-bit image decoded
+to a PNG and read back by CanvasNet's PNG codec). `GenuineUnderRectangleClip`, `GenuineUnderReversedRectangleClip`,
+`GenuineUnderPathClip`, and `GenuineUnderReversedPathClip` draw the 8-bit scan under a page-sized rectangle clip written
+with `re` (positive and negative width) or as an explicit `m l l l h` outline (counter-clockwise and clockwise), the
+controls proving the strict rectangle check still accepts a genuine rectangle in either winding. Each row proves the
+line is written,
+nothing is counted as hidden, and the page is counted once under `pages with OCR-layer text`. Evidence for
+`DocDownPdf-PdfTextExtractor-RequiresScanLikePageImage`, `DocDown-OTS-PdfKitCore-ImagePaintState`,
+`DocDown-OTS-CanvasNetPdf-ImageDecoding`, and `DocDown-OTS-CanvasNet-DecodesToSurface`.
+
+The scanned-page fixtures of the earlier OCR-layer tests draw a realistic 64-by-64 scan image as well
+(`PdfFidelityFixtures.ScanPngBytes` and `ScanGraySamples`, also `PictureXObjects` in `PdfDetectionFixtures`: off-white
+paper crossed by rows of dark words, opaque, with no mask) instead of the earlier 8-by-8 and 2-by-2 images. The
+genuine scanned-page tests (`PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt` and
+`PdfTextExtractor_Extract_TextUnderFullPageImage_KeepsItAsOcrLayerAndCountsIt` among them) therefore still recover
+their text under the scan-like rule, and each earlier attacker test (a small, clipped, transparent, off-page, or
+painted-over image, or a fill over an earlier page image) now tests its own condition against an image that would
+otherwise qualify; none of those tests changed.
+
+#### Text under a scan with later paint over it is left out
+
+**Test**: `PdfTextExtractor_Extract_TextUnderScanWithLaterPatch_OmitsPatchedWords`
+
+The pull-request review's reproduction, the `PatchOverTextAfterScan` row of the same fixture: the three payload lines,
+then the genuine 8-bit scan, then three 3-by-4-point opaque white patches, one inside each line's token word. The
+patches hide about 0.007 percent of the page, inside the cover check's 0.01 percent visibility tolerance, so the scan
+still qualifies; the test proves the token and the whole payload line appear nowhere in the markdown, that the
+line's other words ("Covert", "directive") are still written, that hidden characters are counted, and that the page
+is counted once under `pages with OCR-layer text`. The kept words prove the page still qualifies, so the token's
+absence is the later-paint check's doing. Evidence for `DocDownPdf-PdfTextExtractor-KeepsOcrLayerText`.
+
+#### An image drawn on many pages is decoded once
+
+**Test**: `PdfTextExtractor_Extract_PagesSharingOneScanImage_DecodesItOnce`
+
+Renders five pages, each drawing the payload lines under the same scan image object, through the unit's internal
+overload with a cover-check decode budget of exactly the image's 4,096 pixels, enough for one decode. The test proves
+every page writes its three lines, every page is counted under `pages with OCR-layer text`, and nothing is counted as
+hidden: a second decode could not have been paid for, so the later pages reused the first page's verdict. Evidence for
+`DocDownPdf-PdfTextExtractor-BoundsCoverDecoding`.
+
+#### A spent decode budget fails closed for later pages
+
+**Test**: `PdfTextExtractor_Extract_CoverDecodeBudgetSpent_LaterPagesKeepNoOcrText`
+
+Renders three pages, each drawing the payload lines under its own copy of the scan image, first with a decode budget
+for one decode and then with the production budget (`CoverMaxDocumentDecodePixels`). Under the limited budget only the
+first page writes its lines and is counted as an OCR page, and the rest of the text is counted as hidden; under the
+production budget all three pages keep their OCR text and nothing is counted as hidden. This is the error path of the
+document's decode budget, with its control. Evidence for `DocDownPdf-PdfTextExtractor-BoundsCoverDecoding`.
 
 #### Replacement text is never written, only the glyphs a page draws
 

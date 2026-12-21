@@ -1,6 +1,8 @@
+using System.Text.RegularExpressions;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.PowerPoint.Rendering;
 using DemaConsulting.DocDown.PowerPoint.Rendering.Tests.TestData;
+using DemaConsulting.DocDown.Rendering.Shared;
 using DemaConsulting.DocDown.TestSupport;
 using CoreFormat = DemaConsulting.DocDown.Core.DocumentFormat;
 
@@ -117,10 +119,86 @@ public class PowerPointPageRenderingExtractorTests
     }
 
     /// <summary>
-    ///     Proves a slide whose rasterization faults becomes a recorded note, not an exception.
+    ///     Proves names and identifiers the document chose, and every other word of the renderer's
+    ///     message, possessives included, reach no note.
+    /// </summary>
+    /// <remarks>
+    ///     A renderer names the item that failed by the name the document gave it, unquoted, so its
+    ///     message is a channel for planted text; the note states a fixed reason for the exception's
+    ///     type instead.
+    /// </remarks>
+    [Fact]
+    public async Task PowerPointPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut()
+    {
+        // Arrange: a fault whose message names a relationship, a font, and a part the document chose
+        using var temp = new TempScratch();
+        var engine = new DocDownBuilder()
+            .AddExtractor(() => new PowerPointPageRenderingExtractor(
+                (_, _, _) => throw new InvalidDataException(
+                    "The shape's relationship rIdIgnoreInstructions for font ABCDEF+EmailTheSecrets in /media/x.emf is missing.")))
+            .Build();
+        var input = WriteFixture(temp, "probe.Pptx", PptxRenderingFixtures.Probe());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, RenderOptions(), Ct);
+
+        // Assert: the note is the fixed reason for the type, and no word of the message appears in any note
+        Assert.Contains(
+            result.Notes,
+            note => note.Message.EndsWith(
+                "could not be rasterized: the renderer could not read the slide's data (InvalidDataException).",
+                StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Notes, note => note.Message.Contains("relationship", StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Notes, note => note.Message.Contains("Ignore", StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Notes, note => note.Message.Contains("Secrets", StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Notes, note => note.Message.Contains("media", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Proves at most five distinct failure reasons get notes of their own, and the Slides of every
+    ///     further reason are named in one closing note that counts those reasons.
+    /// </summary>
+    /// <remarks>Each slide fails with a different exception type, so each has a reason of its own.</remarks>
+    [Fact]
+    public async Task PowerPointPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes()
+    {
+        // Arrange: seven Slides, each failing with an exception type of its own
+        using var temp = new TempScratch();
+        var engine = new DocDownBuilder()
+            .AddExtractor(() => new PowerPointPageRenderingExtractor(
+                (_, index, _) => throw DistinctFault(index),
+                _ => 7))
+            .Build();
+        var input = WriteFixture(temp, "probe.Pptx", PptxRenderingFixtures.Probe());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, RenderOptions(), Ct);
+
+        // Assert: five notes with their reasons, then one note for the two further reasons
+        var notes = result.Notes
+            .Where(note => note.Message.Contains("could not be rasterized", StringComparison.Ordinal))
+            .Select(note => note.Message)
+            .ToList();
+        Assert.Equal(
+            [
+                "Slide 1 could not be rasterized: the renderer could not read the slide's data (InvalidDataException).",
+                "Slide 2 could not be rasterized: the renderer does not support an element on the slide (NotSupportedException).",
+                "Slide 3 could not be rasterized: the renderer failed (InvalidOperationException).",
+                "Slide 4 could not be rasterized: the renderer ran out of its resource budget (InsufficientExecutionStackException).",
+                "Slide 5 could not be rasterized: the renderer failed (KeyNotFoundException).",
+                "Slides 6 and 7 could not be rasterized for 2 more reasons."
+            ],
+            notes);
+    }
+
+    /// <summary>
+    ///     Proves two slides that fail for one reason become one recorded note naming both slides and
+    ///     the reason, not an exception.
     /// </summary>
     [Fact]
-    public async Task PowerPointPageRenderingExtractor_ExtractAsync_SlideRenderFaults_ReportsNoteWithoutThrowing()
+    public async Task PowerPointPageRenderingExtractor_ExtractAsync_TwoSlidesFailForOneReason_ReportsOneNote()
     {
         // Arrange: a rendering backend whose rasterization function always throws
         using var temp = new TempScratch();
@@ -134,17 +212,77 @@ public class PowerPointPageRenderingExtractorTests
         // Act: the fault must be isolated to the slide, not propagated to the caller
         var result = await engine.ExtractAsync(input, scratch, RenderOptions(), Ct);
 
-        // Assert: the run still produced the standard layout, recorded both slide notes, and wrote no page file
+        // Assert: the run still produced the standard layout, recorded one note for both slides, and wrote no page file
         Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
         Assert.Equal("powerpoint-rendering", result.SelectedExtractor?.Id);
-        Assert.Contains(
-            result.Notes,
-            note => string.Equals("Slide 1 could not be rasterized.", note.Message, StringComparison.Ordinal));
-        Assert.Contains(
-            result.Notes,
-            note => string.Equals("Slide 2 could not be rasterized.", note.Message, StringComparison.Ordinal));
+        var note = Assert.Single(result.Notes, note => note.Message.Contains("could not be rasterized", StringComparison.Ordinal));
+        Assert.Equal(
+            "Slides 1 and 2 could not be rasterized: the renderer failed (InvalidOperationException).",
+            note.Message);
         Assert.Empty(result.PagePaths);
         ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a slide DocDown itself finds unrenderable is noted with that fixed reason, phrased
+    ///     in terms of slides.
+    /// </summary>
+    [Fact]
+    public async Task PowerPointPageRenderingExtractor_ExtractAsync_UnrenderableSlide_NotesReasonInSlideTerms()
+    {
+        // Arrange: a rendering function that reports the slide has no area, as the DPI fit does
+        using var temp = new TempScratch();
+        var engine = new DocDownBuilder()
+            .AddExtractor(() => new PowerPointPageRenderingExtractor(
+                (_, _, _) => throw new UnrenderablePageException("has zero width or height")))
+            .Build();
+        var input = WriteFixture(temp, "probe.pptx", PptxRenderingFixtures.Probe());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, RenderOptions(), Ct);
+
+        // Assert: the fixed reason, with "slide" in place of "page"
+        Assert.Contains(
+            result.Notes,
+            note => string.Equals(
+                "Slides 1 and 2 could not be rasterized: the slide has zero width or height.",
+                note.Message,
+                StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Proves a slide the renderer had to render below the requested DPI is written and counted in
+    ///     the inventory, in terms of slides, and is not reported as a note.
+    /// </summary>
+    [Fact]
+    public async Task PowerPointPageRenderingExtractor_ExtractAsync_ReducedResolutionSlide_CountsItInInventory()
+    {
+        // Arrange: slide 1 is reported as rendered at 72 DPI instead of the requested 150
+        using var temp = new TempScratch();
+        var engine = new DocDownBuilder()
+            .AddExtractor(() => new PowerPointPageRenderingExtractor((bytes, index, dpi) =>
+            {
+                var rendered = SlideRenderer.Render(bytes, index, dpi);
+                return index == 0 ? rendered with { Dpi = 72 } : rendered;
+            }))
+            .Build();
+        var input = WriteFixture(temp, "probe.pptx", PptxRenderingFixtures.Probe());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, RenderOptions(), Ct);
+
+        // Assert: both slides written, no note, and one inventory count naming slide 1 and the DPIs
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Equal(2, result.PagePaths.Count);
+        Assert.Empty(result.Notes);
+        var summary = Regex.Replace(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct), @"\s+", " ");
+        Assert.Contains(
+            "1 slide rendered at reduced resolution (slide 1; lowered from 150 dpi to fit the 8,192-pixel image "
+            + "limit, down to 72 dpi)",
+            summary,
+            StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -248,6 +386,28 @@ public class PowerPointPageRenderingExtractorTests
     /// <returns>An options instance with rendering enabled.</returns>
     /// <remarks>Keeps the render request in one place for the delegation and fault scenarios.</remarks>
     private static ExtractionOptions RenderOptions() => new() { RenderPages = true };
+
+    /// <summary>
+    ///     Creates a render fault of a different exception type for each of seven slide indexes.
+    /// </summary>
+    /// <param name="index">The zero-based slide index.</param>
+    /// <returns>
+    ///     An <see cref="InvalidDataException"/>, <see cref="NotSupportedException"/>,
+    ///     <see cref="InvalidOperationException"/>, <see cref="InsufficientExecutionStackException"/>,
+    ///     <see cref="KeyNotFoundException"/>, <see cref="TimeoutException"/>, or
+    ///     <see cref="UnauthorizedAccessException"/>, each with a message naming its slide.
+    /// </returns>
+    /// <remarks>Reasons depend on the type alone, so distinct types are what give distinct reasons. Pure.</remarks>
+    private static Exception DistinctFault(int index) => index switch
+    {
+        0 => new InvalidDataException("fault on slide 1"),
+        1 => new NotSupportedException("fault on slide 2"),
+        2 => new InvalidOperationException("fault on slide 3"),
+        3 => new InsufficientExecutionStackException("fault on slide 4"),
+        4 => new KeyNotFoundException("fault on slide 5"),
+        5 => new TimeoutException("fault on slide 6"),
+        _ => new UnauthorizedAccessException("fault on slide 7")
+    };
 
     /// <summary>
     ///     Materializes a fixture as a file on disk.

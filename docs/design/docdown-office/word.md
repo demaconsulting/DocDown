@@ -97,6 +97,13 @@ application.
   with no main document part, and raises a plain `WordExtractionException`. Any other adverse document state propagates
   to Core, which converts it
   into an `Unreadable` result without leaving a partial layout behind.
+- **Nesting depth refused before loading.** `WordOpenXmlReader` has the system's `OfficePackageGuard` measure
+  the package before the SDK loads it. A body nested more than 256 levels deep makes the document unreadable
+  with a plain explanation; any other part nested that deep (a header, footer, footnotes, endnotes, comments,
+  styles, or numbering part, or any other part) is read as empty and stated in a note. A stack overflow in the
+  SDK's recursive loader cannot be caught, so this is the only defense. The same guard caps each XML part's
+  decompressed size at 256 MiB, and the package's at 1 GiB, on the same terms, and refuses a document any of whose
+  XML entries, including a part the reader never loads, declares a DTD. See the *OfficePackageGuard* design.
 
 ## Data Flow
 

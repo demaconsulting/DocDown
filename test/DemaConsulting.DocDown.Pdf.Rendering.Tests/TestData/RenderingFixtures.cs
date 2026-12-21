@@ -103,6 +103,72 @@ public static class RenderingFixtures
         content.Finish();
         return document.ToArray();
     }
+
+    /// <summary>The width, in points, of the <see cref="WidePage"/> page: 200 inches, the largest page PDF allows.</summary>
+    public const int WidePageWidth = 14400;
+
+    /// <summary>The height, in points, of the <see cref="WidePage"/> page.</summary>
+    public const int WidePageHeight = 600;
+
+    /// <summary>
+    ///     Builds a one-page PDF whose page is far wider than any page image can be at the default DPI.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     <see cref="WidePageWidth"/> by <see cref="WidePageHeight"/> points (200 by 8.3 inches): at 150
+    ///     DPI that would be 30,000 pixels wide, beyond the rasterizer's 8,192-pixel limit, while its
+    ///     height stays small so a reduced-resolution render costs little memory. The largest whole DPI
+    ///     that fits is 40, giving an 8,000-pixel-wide image.
+    /// </remarks>
+    public static byte[] WidePage()
+    {
+        using var document = NewDocument("DocDown Rendering Wide Page", "DocDown Test Suite");
+        var page = document.AddPage(PdfPageSize.A4);
+        page.MediaBox = new PdfRectangle(0, 0, WidePageWidth, WidePageHeight);
+        var content = page.BeginContent();
+        ShowText(content, "Wide page text", 12, 300);
+        content.Finish();
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Builds a one-page PDF whose page is a ten-inch by one-inch strip.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     An ordinary size at ordinary DPIs, but at the maximum <c>--dpi</c> of 1200 its 10-inch side
+    ///     would be 12,000 pixels; the largest whole DPI that fits is 819. Only an inch tall, so the
+    ///     reduced render stays small in memory.
+    /// </remarks>
+    public static byte[] StripPage()
+    {
+        using var document = NewDocument("DocDown Rendering Strip Page", "DocDown Test Suite");
+        var page = document.AddPage(PdfPageSize.A4);
+        page.MediaBox = new PdfRectangle(0, 0, 720, 72);
+        var content = page.BeginContent();
+        ShowText(content, "Strip page text", 12, 30);
+        content.Finish();
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Builds a one-page PDF whose page has zero width.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     The media box spans no width at all, so the page has no area that could be drawn at any
+    ///     resolution; the second page is an ordinary A4 page, so the document as a whole still reads.
+    /// </remarks>
+    public static byte[] ZeroWidthPage()
+    {
+        using var document = NewDocument("DocDown Rendering Zero Width", "DocDown Test Suite");
+        var page = document.AddPage(PdfPageSize.A4);
+        page.MediaBox = new PdfRectangle(0, 0, 0, 792);
+        var ordinary = document.AddPage(PdfPageSize.A4).BeginContent();
+        ShowText(ordinary, "Ordinary page text", 12, 700);
+        ordinary.Finish();
+        return document.ToArray();
+    }
     /// <summary>
     ///     Draws one line of Helvetica text at the left margin.
     /// </summary>

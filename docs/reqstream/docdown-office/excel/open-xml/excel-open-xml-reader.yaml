@@ -22,6 +22,7 @@ sections:
                   resolve to their complete text, with rich-text runs concatenated into the whole value.
                 tests:
                   - ExcelOpenXmlReader_Read_LongProseCell_PreservedVerbatimAtFullLength
+                  - ExcelOpenXmlReader_Read_RichTextAndPhoneticSharedString_ResolvesAsBefore
 
               - id: DocDownExcel-OpenXml-ExcelOpenXmlReader-ReadsNumericValuesVerbatim
                 title: >-
@@ -184,3 +185,78 @@ sections:
                   properties, for the output to report.
                 tests:
                   - ExcelOpenXmlReader_Read_CorePropertiesWorkbook_MapsMetadata
+
+              - id: DocDownExcel-OpenXml-ExcelOpenXmlReader-RefusesOversizedWorksheet
+                title: >-
+                  ExcelOpenXmlReader shall refuse, before the Open XML SDK loads it, a workbook whose
+                  workbook part or a worksheet decompresses to more than 256 MiB of XML, with an error that
+                  names the cap, and shall read a workbook whose other oversized part is set aside, carrying
+                  a note about the part it left unread.
+                justification: |
+                  The SDK builds a worksheet's whole object model, inline strings, formulas, and comments
+                  included, before the text budget can charge a cell, so a decompression-bomb worksheet must
+                  be stopped before it is loaded. The decision is OfficePackageGuard's; the reader hands
+                  every package to the guard first and carries its notes to the emitter.
+                children:
+                  - DocDownOffice-OfficePackageGuard-LimitsDecompressedSize
+                tests:
+                  - ExcelOpenXmlReader_Read_OversizedWorksheet_ThrowsInvalidDataException
+              - id: DocDownExcel-OpenXml-ExcelOpenXmlReader-ContainsDeepNesting
+                title: >-
+                  ExcelOpenXmlReader shall refuse a workbook whose workbook part nests its XML too
+                  deeply to read safely, and shall read a worksheet that does as an empty sheet,
+                  carrying a note about the part it left unread.
+                justification: |
+                  Element nesting deep enough to exhaust the stack ends the whole process, which no
+                  handler can contain, so the reader must decide before the workbook is loaded.
+                  Without the workbook part no sheet can be found, so the workbook is refused with a
+                  plain reason; one unreadable worksheet must not cost the others, so it keeps its
+                  tab, reads as empty, and the shortfall is carried to the emitter as a note.
+                children:
+                  - DocDownOffice-OfficePackageGuard-LimitsNestingDepth
+                tests:
+                  - ExcelOpenXmlReader_Read_DeeplyNestedWorksheet_ReadsSheetEmptyAndCarriesPackageNote
+                  - ExcelOpenXmlReader_Read_DeeplyNestedWorkbookPart_ThrowsInvalidDataException
+
+              - id: DocDownExcel-OpenXml-ExcelOpenXmlReader-ExplainsDtdRefusal
+                title: >-
+                  ExcelOpenXmlReader shall have every XML entry of the package checked for a DTD before the Open XML
+                  SDK parses any of it, including a chart part it parses itself, and shall refuse a package that carries one
+                  with an error whose message says the workbook contains a DTD, which DocDown refuses for
+                  safety, and shall give that message for no other failure.
+                justification: |
+                  The SDK parses parts lazily and prohibits a DTD only in a part it loads, explaining its
+                  refusal as a setting to change, so a DTD in a part never loaded would be accepted and one
+                  in a loaded part explained as a setting to change. Deciding up front, through OfficePackageGuard, refuses
+                  every DTD on one rule; because the decision is made before any parse, the DTD message is
+                  given exactly when a DTD was found, never for a depth refusal, an encrypted file, or a
+                  damaged container.
+                children:
+                  - DocDownOffice-OfficePackageGuard-RefusesDtd
+                tests:
+                  - ExcelOpenXmlReader_Read_WorkbookWithDtd_ThrowsDtdRefusal
+                  - ExcelOpenXmlReader_Read_ChartWithDtd_ThrowsDtdRefusal
+
+              - id: DocDownExcel-OpenXml-ExcelOpenXmlReader-BoundsWorkbookText
+                title: >-
+                  ExcelOpenXmlReader shall stream the shared-string table, loading at most 1,048,576 items
+                  and 16,000,000 characters, and shall take at most 16,000,000 characters of cell text from
+                  one workbook, charging every cell its full value and formula length, skipping whole the
+                  first cell that does not fit and every later cell, and counting each cell value it did not
+                  extract.
+                justification: |
+                  A cell refers to a shared string by index, so a small table can resolve to an unbounded
+                  amount of text: one 1 MiB string referenced by 12,000 cells is 12 GiB of text, which
+                  exhausted memory and then failed with a raw error. Streaming the table keeps its tree out
+                  of memory, the item and character limits bound what is decoded, and charging each
+                  reference in full bounds what is resolved. 16,000,000 characters is the same ceiling the
+                  PDF backend places on one document's text; 1,048,576 is Excel's own row limit per sheet.
+                  Cells are skipped whole rather than cut short, so every extracted value is still verbatim,
+                  and the count lets the emitter state the loss instead of hiding it. These limits bound the
+                  shared strings and the text, not the worksheet object model the SDK builds before a cell
+                  is charged; RefusesOversizedWorksheet bounds that.
+                tests:
+                  - ExcelOpenXmlReader_Read_CellTextBeyondCharacterBudget_SkipsRemainingCellsAndCountsThem
+                  - ExcelOpenXmlReader_Read_SharedStringsBeyondItemLimit_CountsUnresolvedCells
+                  - ExcelOpenXmlReader_Read_SharedStringTableBeyondCharacterBudget_CountsUnresolvedCells
+                  - ExcelOpenXmlReader_Read_RichTextAndPhoneticSharedString_ResolvesAsBefore

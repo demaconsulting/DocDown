@@ -47,6 +47,7 @@ input-files:
   - docs/verification/docdown-tool/utilities.md
   - docs/verification/docdown-tool/utilities/path-helpers.md
   - docs/verification/docdown-office.md
+  - docs/verification/docdown-office/office-package-guard.md
   - docs/verification/docdown-office/word.md
   - docs/verification/docdown-office/word/word-doc-down-builder-extensions.md
   - docs/verification/docdown-office/word/markdown.md

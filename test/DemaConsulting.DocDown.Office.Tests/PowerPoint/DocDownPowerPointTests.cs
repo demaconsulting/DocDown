@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.Office.Tests.PowerPoint.TestData;
+using DemaConsulting.DocDown.Office.Tests.TestData;
 using DemaConsulting.DocDown.PowerPoint;
 using DemaConsulting.DocDown.TestSupport;
 
@@ -220,6 +221,92 @@ public class DocDownPowerPointTests
         Assert.Equal("unreadable", manifest.RootElement.GetProperty("status").GetString());
         Assert.True(manifest.RootElement.TryGetProperty("failure", out _));
 
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a slide nested too deeply to load safely is set aside with a note while the other slide
+    ///     is still extracted.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPowerPoint_Extract_DeeplyNestedSlide_SkipsSlideContentWithNote()
+    {
+        // Arrange / Act: extract a deck whose second slide nests 303 levels deep
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(
+            temp, "deep-slide.pptx", PptxFixtures.DeckWithDeeplyNestedSlide(), new ExtractionOptions());
+
+        // Assert: produced, the slide is reported by role, and the readable slide's text is present
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var note = Assert.Single(result.Notes);
+        Assert.Equal(
+            "1 slide part was not read because its XML nests more than 256 levels deep, beyond what DocDown reads safely.",
+            note.Message);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), TestContext.Current.CancellationToken);
+        Assert.Contains("Body on the readable slide", content, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a deck whose presentation part declares a relationship to a missing part is still
+    ///     extracted, with a note, instead of failing as a whole.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPowerPoint_Extract_RelationshipToMissingPart_ReadsDeckWithNote()
+    {
+        // Arrange / Act: extract a two-slide deck with one dangling image relationship
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(
+            temp, "missing-part.pptx", PptxFixtures.DeckWithRelationshipToMissingPart(), new ExtractionOptions());
+
+        // Assert: produced, with one plain note, and both slides still extracted
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var note = Assert.Single(result.Notes);
+        Assert.Equal(
+            "1 relationship in the package points to a part that is missing, so that item was skipped.",
+            note.Message);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), TestContext.Current.CancellationToken);
+        Assert.Contains("First bullet", content, StringComparison.Ordinal);
+        Assert.Contains("Detail line", content, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a deck carrying a DTD is reported as unreadable with an explanation that says it
+    ///     contains a DTD, which DocDown refuses for safety.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPowerPoint_Extract_DeckWithDtd_IsUnreadableWithDtdExplanation()
+    {
+        // Arrange / Act: extract a deck whose presentation part opens with a DTD
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(temp, "dtd.pptx", PptxFixtures.DeckWithDtd(), new ExtractionOptions());
+
+        // Assert: unreadable, explained as a DTD refusal, and the layout still written
+        Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
+        Assert.NotNull(result.Failure);
+        Assert.Contains("The presentation contains a DTD", result.Failure.Explanation, StringComparison.Ordinal);
+        Assert.Contains("DocDown refuses DTDs for safety", result.Failure.Explanation, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a deck whose package relationships entry carries a DTD is reported as unreadable with
+    ///     the DTD explanation rather than the package reader's advice to enable DTD processing.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPowerPoint_Extract_RelationshipsWithDtd_IsUnreadableWithDtdExplanation()
+    {
+        // Arrange / Act: extract a deck whose package relationships entry declares a DTD
+        using var temp = new TempScratch();
+        var bytes = OfficePackageEditor.TransformEntry(PptxFixtures.DeckWithNotes(), "_rels/.rels", OfficePackageEditor.WithDtd);
+        var (scratch, result) = await ExtractAsync(temp, "rels-dtd.pptx", bytes, new ExtractionOptions());
+
+        // Assert: unreadable, explained as a DTD refusal, never as a setting to change
+        Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
+        Assert.NotNull(result.Failure);
+        Assert.Contains("The presentation contains a DTD", result.Failure.Explanation, StringComparison.Ordinal);
+        Assert.DoesNotContain("DtdProcessing", result.Failure.Explanation, StringComparison.Ordinal);
         ContractAssert.LayoutPresent(scratch);
     }
 

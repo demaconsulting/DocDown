@@ -305,3 +305,49 @@ sections:
           - DocDownPowerPoint-OpenXml-PowerPointOpenXmlExtractor-ExplainsRenderingSkip
         tests:
           - PowerPointOpenXmlExtractor_SelfTestCases_RoundTripPassesAndRenderingSkipped
+
+      - id: DocDownPowerPoint-DeepNestingContained
+        title: >-
+          The subsystem shall extract the rest of a deck whose slide nests its XML too deeply to read
+          safely, with a note saying how many parts were left unread, and shall report a deck whose
+          presentation part does as unreadable with a plain explanation.
+        tags: [system]
+        justification: |
+          Nesting deep enough to exhaust the stack ends the host process, and with it every other
+          extraction the host was running, so it must be refused before it is loaded rather than
+          caught afterwards. One unreadable slide costs only that slide, so the others are still
+          extracted and the loss is stated rather than silent.
+        children:
+          - DocDownPowerPoint-OpenXml-PowerPointOpenXmlReader-ContainsDeepNesting
+          - DocDownPowerPoint-Markdown-PowerPointContentEmitter-ReportsPackageNotes
+        tests:
+          - DocDownPowerPoint_Extract_DeeplyNestedSlide_SkipsSlideContentWithNote
+
+      - id: DocDownPowerPoint-MissingPartsSkipped
+        title: >-
+          The subsystem shall extract a deck whose package declares a relationship to a missing part,
+          skipping that item and recording a note.
+        tags: [system]
+        justification: |
+          A relationship to a part that was never written must not cost the whole deck: the item is
+          already lost, so every slide is extracted and the loss is stated.
+        children:
+          - DocDownOffice-OfficePackageGuard-RemovesDanglingRelationships
+          - DocDownPowerPoint-Markdown-PowerPointContentEmitter-ReportsPackageNotes
+        tests:
+          - DocDownPowerPoint_Extract_RelationshipToMissingPart_ReadsDeckWithNote
+
+      - id: DocDownPowerPoint-DtdRefusalExplained
+        title: >-
+          The subsystem shall report a deck that carries a DTD in any of its XML entries, including a
+          relationship entry, as unreadable, with an explanation that says it contains a DTD, which
+          DocDown refuses for safety.
+        tags: [system]
+        justification: |
+          Refusing DTDs is deliberate protection against entities that read other files or expand without
+          limit, so the explanation must give that reason rather than the parser's advice to enable them.
+        children:
+          - DocDownPowerPoint-OpenXml-PowerPointOpenXmlReader-ExplainsDtdRefusal
+        tests:
+          - DocDownPowerPoint_Extract_DeckWithDtd_IsUnreadableWithDtdExplanation
+          - DocDownPowerPoint_Extract_RelationshipsWithDtd_IsUnreadableWithDtdExplanation

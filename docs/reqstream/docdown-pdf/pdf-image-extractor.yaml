@@ -260,7 +260,7 @@ sections:
           - id: DocDownPdf-PdfImageExtractor-ReportsUndecodableJpeg
             title: >-
               PdfImageExtractor shall not write, and shall report as undecodable with the decoder's
-              reason, a JPEG image the decoder can neither pass through unchanged nor decode.
+              reason code, a JPEG image the decoder can neither pass through unchanged nor decode.
             justification: |
               The decoder passes a JPEG through only when its stored file faithfully shows what the
               page draws, and decodes every other JPEG it can. What remains is JPEG data no decoder
@@ -301,16 +301,24 @@ sections:
           - id: DocDownPdf-PdfImageExtractor-NotesUndecodableEncodings
             title: >-
               PdfImageExtractor shall report a plain note naming the encoding, the decoder's reason, and
-              the count of every image it could not decode.
+              the count of every image it could not decode, naming an encoding only when it is a standard
+              PDF filter (otherwise "an unrecognized filter"), stating the reason in DocDown's own words
+              for the decoder's stable reason code, and identifying each image by its page and ordinal,
+              so that no name or text the document chose reaches the note.
             justification: |
               An image this extractor cannot decode is the case where silence would be easiest and
               most damaging: the output would look complete while missing content. Naming the encoding
-              and count tells a reader both how much was lost and what kind of image caused it.
+              and count tells a reader both how much was lost and what kind of image caused it. The
+              note is read by a model, and a filter, color space, or resource name is a PDF name the
+              document chooses, which the decoder's own reason text can repeat; describing the image by
+              its kind and index instead keeps planted text out of the note.
             children:
               - DocDown-OTS-CanvasNetPdf-UndecodableReasons
             tests:
               - PdfImageExtractor_Extract_UndecodableEncoding_ReportsPlainNoteAndWritesNothingForIt
               - PdfImageExtractor_Extract_ImageBeyondDecoderPixelBudgetWithoutLimit_ReportsUndecodableWithReason
+              - PdfImageExtractor_Extract_InstructionAsFilterName_NamesNeitherInTheNote
+              - PdfImageExtractor_Extract_JpegUnsupportedForNonJpegReason_ReportsUndecodable
 
           - id: DocDownPdf-PdfImageExtractor-HonorsSuppression
             title: PdfImageExtractor shall attempt no image extraction when embedded images are disabled.

@@ -108,6 +108,25 @@ The subsystem's build output contains no `runtimes/` folder and no native `.dll`
   name better than the SDK — a package that cannot be opened and a missing workbook part. Other faults
   propagate to Core, which converts them into a structured `Unreadable` result with the output layout
   still written.
+- **Nesting depth refused before loading.** `ExcelOpenXmlReader` has the system's `OfficePackageGuard` measure
+  the package before the SDK loads it. A workbook part nested more than 256 levels deep makes the workbook
+  unreadable with a plain explanation; a worksheet nested that deep keeps its tab, reads as empty, and is stated
+  in a note. A stack overflow in the SDK's recursive loader cannot be caught, so this is the only defense. See
+  the *OfficePackageGuard* design.
+- **Workbook text bounded.** A cell refers to a shared string by index, so a workbook of about 100 KB can stand
+  for gigabytes of text. `ExcelOpenXmlReader` streams the shared-string table within 1,048,576 items and
+  16,000,000 characters, and takes at most 16,000,000 characters of cell text from the workbook, charging every
+  reference its full length. The cells that fit are extracted whole; the rest are counted, and the emitter states
+  the count in one note. 16,000,000 characters is the same ceiling the PDF backend applies to one document's text.
+  These limits bound the text, not the worksheet object model the SDK builds before a cell is charged. See the
+  *ExcelOpenXmlReader* design.
+- **Decompressed size capped before loading.** A worksheet of repeated inline strings, formulas, or comments
+  compresses about a thousandfold, and the SDK materializes it whole. The system's `OfficePackageGuard` counts each
+  XML part's decompressed size before the SDK loads the package: a workbook part or a worksheet over 256 MiB, or a
+  package whose XML exceeds 1 GiB, makes the workbook unreadable with a plain explanation; any other part over
+  256 MiB, a comments or chart part for example, is read as empty and stated in a note.
+- **Any DTD refuses the workbook.** The guard refuses a workbook any of whose XML entries declares a DTD, before
+  the SDK or the chart reader parses anything, and the chart reader itself parses with DTDs prohibited.
 
 ## Data Flow
 
@@ -169,7 +188,8 @@ extraction a faithful data container rather than a flattened dump:
 - **The subsystem is 100% managed, runtime-identifier agnostic, and ships no native asset.** This is what
   makes it deployable anywhere the .NET runtime is.
 - **The whole workbook is buffered into memory, and the SDK builds an in-memory object model.** A very
-  large workbook is therefore bounded by available memory. The chart data table is bounded at a fixed
+  large workbook is therefore bounded by available memory, and the XML handed to the SDK is capped at 256 MiB per
+  part and 1 GiB per package (see *Risk Control Measures*). The chart data table is bounded at a fixed
   number of plotted points so one logged sweep cannot crowd out the rest of the workbook, and the chart
   part states when the remainder was omitted.
 - **`DocumentFormat.OpenXml` is pinned to an exact restore version.** A floating reference would let a

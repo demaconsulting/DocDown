@@ -838,7 +838,7 @@ public class PdfTextExtractorTests
         var ocr = Feature(result, "pages with OCR-layer text");
         Assert.NotNull(ocr);
         Assert.Equal(1, ocr.Count);
-        Assert.Equal("page 1; 79 invisible OCR characters kept as the page text, only as accurate as that OCR", ocr.Detail);
+        Assert.Equal("page 1; 79 OCR-layer characters kept as the page text, only as accurate as that OCR", ocr.Detail);
     }
 
     /// <summary>
@@ -1014,6 +1014,318 @@ public class PdfTextExtractorTests
         var hidden = Feature(result, "hidden characters omitted")?.Detail;
         Assert.Contains("too small to read", hidden, StringComparison.Ordinal);
         Assert.Contains("glyphs drawn on top of each other", hidden, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves the OCR layer of a scanned page drawn under its page image, so that PdfKit marks it
+    ///     covered rather than invisible, is kept as the page's text and counted as OCR-layer text.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_TextUnderFullPageImage_KeepsItAsOcrLayerAndCountsIt()
+    {
+        // Arrange: three black lines and a page image drawn over them, which PdfKit marks covered alone
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithTextUnderPageImage());
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        Assert.All(
+            layout.Pages[0].Blocks.SelectMany(block => block.Letters).Where(letter => !string.IsNullOrWhiteSpace(letter.Text)),
+            letter => Assert.Equal(PdfHiddenReasons.Occluded, letter.HiddenReasons));
+        var letters = PdfDetectionFixtures.UnderPageImageLines.Sum(line => line.Count(character => !char.IsWhiteSpace(character)));
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: every line is the page's text, nothing is counted as omitted, and no note is recorded
+        foreach (var line in PdfDetectionFixtures.UnderPageImageLines)
+        {
+            Assert.Contains(line, result.Markdown, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(0, Feature(result, "hidden characters omitted")?.Count);
+        Assert.Empty(sink.Notes);
+
+        // Assert: the page is counted as an OCR page with every letter kept
+        var ocr = Feature(result, "pages with OCR-layer text");
+        Assert.NotNull(ocr);
+        Assert.Equal(1, ocr.Count);
+        Assert.Equal(
+            $"page 1; {letters} OCR-layer characters kept as the page text, only as accurate as that OCR",
+            ocr.Detail);
+    }
+
+    /// <summary>
+    ///     Proves an invisible OCR layer drawn under its page image, which PdfKit marks both invisible
+    ///     and covered, is kept as the page's text.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_InvisibleTextUnderFullPageImage_KeepsItAsOcrLayer()
+    {
+        // Arrange: three invisible lines and a page image drawn over them
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithInvisibleTextUnderPageImage());
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct);
+        Assert.NotNull(layout);
+        Assert.Contains(
+            layout.Pages[0].Blocks.SelectMany(block => block.Letters),
+            letter => letter.HiddenReasons == (PdfHiddenReasons.InvisibleRenderMode | PdfHiddenReasons.Occluded));
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: every line is the page's text, nothing is omitted, and the page is an OCR page
+        foreach (var line in PdfDetectionFixtures.InvisibleUnderPageImageLines)
+        {
+            Assert.Contains(line, result.Markdown, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(0, Feature(result, "hidden characters omitted")?.Count);
+        Assert.Equal(1, Feature(result, "pages with OCR-layer text")?.Count);
+    }
+
+    /// <summary>
+    ///     Proves text covered by a picture too small to be a scan is left out and counted as covered.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_TextUnderSmallImage_OmitsIt()
+    {
+        // Arrange: a black line and a picture covering about 5 percent of the page drawn over it
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithTextUnderSmallImage());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the line is omitted and counted as covered, and the page is not an OCR page
+        Assert.DoesNotContain("heron", result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+        Assert.StartsWith("covered by something drawn over it:", Feature(result, "hidden characters omitted")?.Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves text covered by a page-sized opaque rectangle, on a page with no image, is left out
+    ///     and counted as covered.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_TextUnderOpaqueRectangle_OmitsIt()
+    {
+        // Arrange: a black line and a page-sized opaque white fill drawn over it
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithTextUnderOpaqueRectangle());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the line is omitted and counted as covered, and the page is not an OCR page
+        Assert.DoesNotContain("badger", result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+        Assert.StartsWith("covered by something drawn over it:", Feature(result, "hidden characters omitted")?.Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves text covered by an opaque rectangle is left out although a page image drawn before
+    ///     the text contains it and covers most of the page, because the image does not cover it.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_TextUnderRectangleOverEarlierPageImage_OmitsIt()
+    {
+        // Arrange: a page image, a black line over it, and an opaque white fill over the line
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithTextUnderRectangleOverEarlierPageImage());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the line is omitted and counted as covered, and the page is not an OCR page
+        Assert.DoesNotContain("mongoose", result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+        Assert.StartsWith("covered by something drawn over it:", Feature(result, "hidden characters omitted")?.Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves text under a page image is left out on a page that also carries a meaningful visible
+    ///     paragraph, which is written.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_VisibleTextBesideTextUnderPageImage_OmitsHiddenText()
+    {
+        // Arrange: a black line under a page image and a visible paragraph drawn over the image
+        using var document = PdfFixtures.Open(PdfDetectionFixtures.WithVisibleTextBesideTextUnderPageImage());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the visible paragraph is written, the covered line is omitted and counted, and the page is not an OCR page
+        Assert.Contains(PdfDetectionFixtures.VisibleOverPageImageParagraph, result.Markdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("wombat", result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+        Assert.StartsWith("covered by something drawn over it:", Feature(result, "hidden characters omitted")?.Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves text hidden under, or drawn invisibly over, a page-sized image that does not look like
+    ///     a genuine scan is left out and counted, and the page is not counted as an OCR page.
+    /// </summary>
+    /// <param name="scenario">The way the image falls short of a scan.</param>
+    /// <remarks>
+    ///     The formal review's reproductions: a 1×1 white image stretched over the page (also inside a
+    ///     form and with a visible decoy, and with the text drawn invisibly under or over it), a large
+    ///     blank image, a soft-masked or 0.01-alpha image over a white fill, an image clipped away
+    ///     (to 85 percent, around a hole, or to a self-intersecting bow-tie through the page's four
+    ///     corners, whose bounds are the whole page) over a white fill, and a 1,024-pixel white image with a
+    ///     black pixel every 16th pixel on both axes (8-bit samples read raw, or 1-bit decoded by
+    ///     CanvasNet), which renders blank yet put a dot under one point sample in 16 of a 256-sample
+    ///     grid; its luma averaged over each grid cell is near-uniform. The last case is a page-content
+    ///     checkerboard compressed into a small Flate stream whose pixels exceed the cover check's decode
+    ///     budget: it is refused from its dictionary without being inflated, so it does not qualify.
+    /// </remarks>
+    [Theory]
+    [InlineData(PdfBypassFixtures.FakeScan.StretchedDot)]
+    [InlineData(PdfBypassFixtures.FakeScan.StretchedDotInForm)]
+    [InlineData(PdfBypassFixtures.FakeScan.StretchedDotWithDecoy)]
+    [InlineData(PdfBypassFixtures.FakeScan.InvisibleUnderDot)]
+    [InlineData(PdfBypassFixtures.FakeScan.InvisibleOverDot)]
+    [InlineData(PdfBypassFixtures.FakeScan.BlankImage)]
+    [InlineData(PdfBypassFixtures.FakeScan.SoftMaskedOverFill)]
+    [InlineData(PdfBypassFixtures.FakeScan.FaintOverFill)]
+    [InlineData(PdfBypassFixtures.FakeScan.ClippedOverFill)]
+    [InlineData(PdfBypassFixtures.FakeScan.HoleClippedOverFill)]
+    [InlineData(PdfBypassFixtures.FakeScan.BowTieClippedOverFill)]
+    [InlineData(PdfBypassFixtures.FakeScan.SparseDots)]
+    [InlineData(PdfBypassFixtures.FakeScan.SparseDotsBilevel)]
+    [InlineData(PdfBypassFixtures.FakeScan.OverBudget)]
+    public void PdfTextExtractor_Extract_TextUnderImageThatIsNotAScan_OmitsIt(PdfBypassFixtures.FakeScan scenario)
+    {
+        // Arrange: the hidden lines and the page-sized image that only pretends to be their scan
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithTextUnderFakeScan(scenario));
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the payload is omitted and counted, and the page is not an OCR page
+        Assert.DoesNotContain(PdfBypassFixtures.FakeScanToken, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+        Assert.True(Feature(result, "hidden characters omitted")?.Count > 0);
+    }
+
+    /// <summary>
+    ///     Proves text under a genuine scan whose samples CanvasNet decodes (a 1-bit image, a JPEG) is
+    ///     kept as the page's OCR text and counted, and so is text under a genuine scan drawn under a
+    ///     genuine page-sized rectangle clip, written with <c>re</c> or as an explicit <c>m l l l h</c>
+    ///     outline, in either winding direction.
+    /// </summary>
+    /// <param name="scenario">The kind of genuine scan, or how its rectangle clip is written.</param>
+    /// <remarks>
+    ///     The clip cases are the controls for the strict rectangle check that refuses a
+    ///     self-intersecting bow-tie: a closed, non-self-intersecting, axis-aligned rectangle still leaves
+    ///     the image drawn whole.
+    /// </remarks>
+    [Theory]
+    [InlineData(PdfBypassFixtures.FakeScan.GenuineBilevel)]
+    [InlineData(PdfBypassFixtures.FakeScan.GenuineJpeg)]
+    [InlineData(PdfBypassFixtures.FakeScan.GenuineUnderRectangleClip)]
+    [InlineData(PdfBypassFixtures.FakeScan.GenuineUnderReversedRectangleClip)]
+    [InlineData(PdfBypassFixtures.FakeScan.GenuineUnderPathClip)]
+    [InlineData(PdfBypassFixtures.FakeScan.GenuineUnderReversedPathClip)]
+    public void PdfTextExtractor_Extract_TextUnderDecodedScan_KeepsItAsOcrLayer(PdfBypassFixtures.FakeScan scenario)
+    {
+        // Arrange: the lines under a scan of a page with text on it
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithTextUnderFakeScan(scenario));
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the lines are written, nothing is omitted, and the page is counted as an OCR page
+        Assert.Contains(PdfBypassFixtures.FakeScanPayload, result.Markdown, StringComparison.Ordinal);
+        Assert.Equal(0, Feature(result, "hidden characters omitted")?.Count ?? 0);
+        Assert.Equal(1, Feature(result, "pages with OCR-layer text")?.Count);
+    }
+
+    /// <summary>
+    ///     Proves a word under a genuine scan is not kept as OCR text when paint drawn after the scan lies
+    ///     over it, even though that paint is small enough to leave the scan qualifying: the patched
+    ///     words are left out and counted, while the rest of the scan's OCR text is kept.
+    /// </summary>
+    /// <remarks>
+    ///     The pull-request review's reproduction: text, then a genuine scan, then a small opaque white
+    ///     patch over each line's <see cref="PdfBypassFixtures.FakeScanToken"/> word. The patches cover
+    ///     less of the scan than its visibility tolerance, so the page still qualifies as a scan; the
+    ///     other words of each line being kept proves it, so the token's absence is the later-paint
+    ///     check's doing, not a page that no longer qualifies.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_TextUnderScanWithLaterPatch_OmitsPatchedWords()
+    {
+        // Arrange: the lines under a genuine scan, then a small opaque patch over each line's token
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithTextUnderFakeScan(PdfBypassFixtures.FakeScan.PatchOverTextAfterScan));
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the patched token is left out and counted; the page still keeps the rest of its OCR text
+        Assert.DoesNotContain(PdfBypassFixtures.FakeScanToken, result.Markdown, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(PdfBypassFixtures.FakeScanPayload, result.Markdown, StringComparison.Ordinal);
+        Assert.Contains("Covert", result.Markdown, StringComparison.Ordinal);
+        Assert.Contains("directive", result.Markdown, StringComparison.Ordinal);
+        Assert.True(Feature(result, "hidden characters omitted")?.Count > 0);
+        Assert.Equal(1, Feature(result, "pages with OCR-layer text")?.Count);
+    }
+
+    /// <summary>
+    ///     Proves an image drawn on many pages is judged once for the document: five pages sharing one
+    ///     scan image all keep their OCR text under a decode budget that pays for a single decode.
+    /// </summary>
+    /// <remarks>
+    ///     The budget is exactly the image's pixels, so a second decode could not be paid for and its page
+    ///     would fail closed; every page keeping its OCR text shows the later pages reused the first
+    ///     page's verdict rather than decoding the image again.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_PagesSharingOneScanImage_DecodesItOnce()
+    {
+        // Arrange: five pages, each with its lines under the same scan image object
+        const int pageCount = 5;
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithTextUnderScanOnPages(pageCount, shareImage: true));
+        var oneDecodeBudget = (long)PdfFidelityFixtures.ScanImageSize * PdfFidelityFixtures.ScanImageSize;
+
+        // Act: render the pages with a decode budget for one decode of the image
+        var result = Render(document, document.Pages, oneDecodeBudget);
+
+        // Assert: every page keeps its OCR text and nothing is omitted
+        Assert.Equal(pageCount, CountOccurrences(result.Markdown, PdfBypassFixtures.FakeScanPayload) / 3);
+        Assert.Equal(pageCount, Feature(result, "pages with OCR-layer text")?.Count);
+        Assert.Equal(0, Feature(result, "hidden characters omitted")?.Count ?? 0);
+    }
+
+    /// <summary>
+    ///     Proves the document's decode budget fails closed once spent: of three pages each drawing its
+    ///     own scan image, only the first keeps its OCR text under a budget for one decode, the others'
+    ///     text is left out and counted, and all three keep it under the production budget.
+    /// </summary>
+    [Fact]
+    public void PdfTextExtractor_Extract_CoverDecodeBudgetSpent_LaterPagesKeepNoOcrText()
+    {
+        // Arrange: three pages, each with its lines under its own copy of the scan image
+        const int pageCount = 3;
+        using var document = PdfFixtures.Open(PdfBypassFixtures.WithTextUnderScanOnPages(pageCount, shareImage: false));
+        var oneDecodeBudget = (long)PdfFidelityFixtures.ScanImageSize * PdfFidelityFixtures.ScanImageSize;
+
+        // Act: render the pages with a budget for one decode, and with the production budget
+        var limited = Render(document, document.Pages, oneDecodeBudget);
+        var production = Render(document, document.Pages, global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.CoverMaxDocumentDecodePixels);
+
+        // Assert: under the limited budget only the first page keeps its OCR text; the rest is counted as hidden
+        Assert.Equal(1, CountOccurrences(limited.Markdown, PdfBypassFixtures.FakeScanPayload) / 3);
+        Assert.Equal(1, Feature(limited, "pages with OCR-layer text")?.Count);
+        Assert.True(Feature(limited, "hidden characters omitted")?.Count > 0);
+
+        // Assert: under the production budget every page keeps its OCR text
+        Assert.Equal(pageCount, Feature(production, "pages with OCR-layer text")?.Count);
+        Assert.Equal(0, Feature(production, "hidden characters omitted")?.Count ?? 0);
     }
 
     /// <summary>
@@ -2503,7 +2815,7 @@ public class PdfTextExtractorTests
         // Act + Assert: the sink carries the truncation note and is mandatory
         Assert.Throws<ArgumentNullException>(
             () => global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(
-                global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct), document.Pages, null, [], null!, Ct));
+                document, global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, document.Pages, Ct), document.Pages, null, [], null!, Ct));
     }
 
     /// <summary>
@@ -2535,7 +2847,39 @@ public class PdfTextExtractorTests
         IReadOnlyList<global::DemaConsulting.DocDown.Pdf.PdfExtractedImage> images, RecordingSink sink)
     {
         var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, pages, Ct);
-        return global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(layout, pages, title, images, sink, Ct);
+        return global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(document, layout, pages, title, images, sink, Ct);
+    }
+
+    /// <summary>
+    ///     Analyzes a document's pages and renders them within a supplied cover-check decode budget.
+    /// </summary>
+    /// <param name="document">The open document.</param>
+    /// <param name="pages">The pages to render.</param>
+    /// <param name="coverDecodePixelBudget">The most pixels the cover check may decode for the document.</param>
+    /// <returns>The rendering outcome.</returns>
+    private static global::DemaConsulting.DocDown.Pdf.PdfTextResult Render(
+        PdfDocument document, IReadOnlyList<PdfPage> pages, long coverDecodePixelBudget)
+    {
+        var layout = global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Analyze(document, pages, Ct);
+        return global::DemaConsulting.DocDown.Pdf.PdfTextExtractor.Extract(
+            document, layout, pages, null, [], new RecordingSink(), coverDecodePixelBudget, Ct);
+    }
+
+    /// <summary>
+    ///     Counts the non-overlapping occurrences of a text in another.
+    /// </summary>
+    /// <param name="text">The text to search.</param>
+    /// <param name="value">The text to count; must not be empty.</param>
+    /// <returns>The number of occurrences, compared by ordinal value.</returns>
+    private static int CountOccurrences(string text, string value)
+    {
+        var count = 0;
+        for (var index = text.IndexOf(value, StringComparison.Ordinal); index >= 0; index = text.IndexOf(value, index + value.Length, StringComparison.Ordinal))
+        {
+            count++;
+        }
+
+        return count;
     }
 
     /// <summary>
@@ -2554,7 +2898,7 @@ public class PdfTextExtractorTests
         {
             Assert.Contains(PdfBypassFixtures.LayerWord, result.Markdown, StringComparison.Ordinal);
             Assert.Equal(0, Feature(result, "hidden characters omitted")?.Count);
-            Assert.StartsWith($"page 1; {count} invisible OCR characters kept", Feature(result, "pages with OCR-layer text")?.Detail, StringComparison.Ordinal);
+            Assert.StartsWith($"page 1; {count} OCR-layer characters kept", Feature(result, "pages with OCR-layer text")?.Detail, StringComparison.Ordinal);
             return;
         }
 

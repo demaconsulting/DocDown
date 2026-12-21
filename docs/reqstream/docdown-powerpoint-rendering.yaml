@@ -124,19 +124,48 @@ sections:
 
       - id: DocDownPowerPointRendering-PerSlideFailureReportedAsNote
         title: >-
-          The system shall report any per-slide rasterization failure as a plain one-sentence note
-          naming the slide, continue with the remaining slides, and still complete normally.
+          The system shall report per-slide rasterization failures as plain notes, one note per
+          reason for at most five reasons and one closing note for the rest, each naming the failed
+          slides (at most 20, then the number of further slides) and a fixed reason chosen by the
+          kind of failure, never any message, token, or code the failure carries, continue with the
+          remaining slides, and still complete normally.
         tags: [system]
         justification: |
           Rendering can fail on one slide — an unsupported slide feature or an out-of-memory at a
-          high DPI — while the rest succeed. Recording only the factual note that the attempted slide
+          high DPI — while the rest succeed. Recording the factual note that the attempted slide
           could not be rasterized keeps the run alive and keeps the report aligned with DocDown's
           reduced output model: report what was attempted and what was produced, without adding an
-          acceptability judgment.
+          acceptability judgment. A note without a reason leaves a reader unable to tell an
+          unsupported shape from a damaged image, so the note states a reason. One note per reason,
+          with a bounded slide list, keeps a deck where one unsupported feature fails every slide
+          from flooding the summary. Notes are read by a model, and a renderer's message, token, or
+          code can repeat deck text, which would be a channel for planted instructions, so the reason
+          is a fixed phrase that no deck can change.
         children:
           - DocDownPowerPointRendering-PowerPointPageRenderingExtractor-ReportsSlideFailuresAsNotes
+          - DocDownPowerPointRendering-SlideRenderer-DescribesFailures
         tests:
-          - PowerPointPageRenderingExtractor_ExtractAsync_SlideRenderFaults_ReportsNoteWithoutThrowing
+          - PowerPointPageRenderingExtractor_ExtractAsync_TwoSlidesFailForOneReason_ReportsOneNote
+          - DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteStatesFixedReason
+          - PowerPointPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut
+          - PowerPointPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes
+
+      - id: DocDownPowerPointRendering-NestedGroupsContained
+        title: >-
+          The system shall report a slide whose group shapes nest too deeply for the rasterizer as a
+          slide that could not be rasterized, with the rasterizer's reason, and still render the other
+          slides and complete normally, whatever the depth of the nesting.
+        tags: [system, security]
+        justification: |
+          The rasterizer reads the original deck, not the managed reader's guarded copy, and walks
+          group shapes it finds in a slide's shape tree; nesting thousands of levels deep would end the
+          host process with a stack overflow if the walk were unbounded. The rasterizer bounds it and
+          refuses such a slide with an exception, which the per-slide isolation turns into a note, so
+          one crafted slide costs only its own image.
+        children:
+          - DocDownPowerPointRendering-SlideRenderer-ContainsNestedGroups
+        tests:
+          - DocDownPowerPointRendering_Extract_DeeplyNestedGroupSlide_IsProducedWithRasterNote
 
       - id: DocDownPowerPointRendering-SlideCountFailureReportedAsNote
         title: >-
@@ -176,6 +205,27 @@ sections:
           unpredictable.
         tests:
           - DocDownPowerPointRendering_Render_HigherDpi_ProducesLargerPage
+
+      - id: DocDownPowerPointRendering-OversizedSlidesReducedResolution
+        title: >-
+          The system shall render a slide whose image at the requested DPI would be wider or taller
+          than the 8,192-pixel image size limit at the largest whole DPI at which it fits, and report
+          the number of such slides, which slides they are, and the DPIs used as an inventory count
+          rather than a note.
+        tags: [system]
+        justification: |
+          A widescreen slide at the top of the documented DPI range (13.33 inches at 1200 DPI is 16,000
+          pixels) would otherwise fail to render at all, losing the image a multimodal reader needs.
+          Lowering the DPI for that slide keeps a readable image. The reduction is a deliberate choice,
+          not something that failed, so under the notes-versus-inventory contract it is counted in the
+          inventory, where a reader still learns that those slides carry less detail than requested.
+        children:
+          - DocDownPowerPointRendering-PowerPointPageRenderingExtractor-CountsReducedResolutionSlides
+          - DocDownPowerPointRendering-SlideRenderer-FitsSurfaceLimit
+          - DocDown-OTS-CanvasNet-SurfaceLimit
+          - DocDown-OTS-CanvasNetPptx-SlideSize
+        tests:
+          - DocDownPowerPointRendering_Extract_AtMaximumDpi_CountsSlidesAtReducedResolution
 
       - id: DocDownPowerPointRendering-HonorsPageRange
         title: The system shall rasterize only the slides within a requested page range.

@@ -1,5 +1,6 @@
 using System.Text;
 using DemaConsulting.DocDown.Core;
+using DemaConsulting.DocDown.Office;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using D = DocumentFormat.OpenXml.Drawing;
@@ -29,15 +30,47 @@ internal static class PowerPointOpenXmlReader
     /// <param name="stream">A readable, seekable stream over the <c>.pptx</c> bytes.</param>
     /// <returns>The deck model with its slides, titles, text, and notes in presentation order.</returns>
     /// <exception cref="PowerPointExtractionException">Thrown when the package cannot be opened or carries no presentation part.</exception>
-    /// <remarks>Read-only over the stream. Any Open XML fault is wrapped so Core sees a structured failure.</remarks>
+    /// <exception cref="InvalidDataException">
+    ///     Thrown, before the Open XML SDK parses anything, when <see cref="OfficePackageGuard"/> refuses
+    ///     the package: any XML entry declares a DTD, which DocDown refuses for safety (the message then
+    ///     says so); the presentation part nests its XML beyond <see cref="OfficePackageGuard.MaxElementDepth"/>,
+    ///     which the SDK cannot load without exhausting the stack; or the package's XML exceeds the
+    ///     guard's decompressed-size caps.
+    /// </exception>
+    /// <remarks>
+    ///     Read-only over the stream. Before the SDK sees the package, <see cref="OfficePackageGuard"/>
+    ///     inspects it: a too-deep or oversized secondary part (a slide, for example) is read as empty
+    ///     and a relationship to a missing part is removed, each reported through
+    ///     <see cref="PowerPointDeckModel.PackageNotes"/>. Any Open XML fault is wrapped so Core sees a
+    ///     structured failure.
+    /// </remarks>
     public static PowerPointDeckModel Read(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
 
+        return ReadPackage(OfficePackageGuard.ReadAllBytes(stream));
+    }
+
+    /// <summary>
+    ///     Reads the buffered deck bytes into the model.
+    /// </summary>
+    /// <param name="bytes">The whole presentation package.</param>
+    /// <returns>The deck model with its slides, titles, text, and notes in presentation order.</returns>
+    /// <exception cref="PowerPointExtractionException">Thrown when the package cannot be opened or carries no presentation part.</exception>
+    /// <exception cref="InvalidDataException">Thrown when <see cref="OfficePackageGuard"/> refuses the package.</exception>
+    /// <remarks>The body of <see cref="Read"/> once the package is buffered. Read-only.</remarks>
+    private static PowerPointDeckModel ReadPackage(byte[] bytes)
+    {
+        // Inspect the package before the SDK parses any of it: a DTD anywhere refuses it, and a part
+        // nested too deeply would overflow the stack inside the SDK's recursive loader, which no catch
+        // can contain
+        var prepared = OfficePackageGuard.Prepare(bytes, "presentation");
+        using var packageStream = prepared.OpenRead();
+
         PresentationDocument document;
         try
         {
-            document = PresentationDocument.Open(stream, isEditable: false);
+            document = PresentationDocument.Open(packageStream, isEditable: false);
         }
         catch (OpenXmlPackageException exception)
         {
@@ -114,7 +147,8 @@ internal static class PowerPointOpenXmlReader
                 document.PackageProperties.Language,
                 document.PackageProperties.Identifier)),
                 modernCommentCount,
-                modernCommentSlideCount);
+                modernCommentSlideCount,
+                prepared.Notes);
         }
     }
 
@@ -566,6 +600,11 @@ public sealed class PowerPointExtractionException : Exception
 ///     The number of slides carrying at least one such comment, so the note can say where they are
 ///     without naming every slide.
 /// </param>
+/// <param name="PackageNotes">
+///     The notes describing package parts that were set aside before reading because they could not
+///     be read safely (for example a slide nested too deeply); <see langword="null"/> or empty when
+///     nothing was set aside. The emitter reports each one as an extraction note.
+/// </param>
 /// <remarks>
 ///     The reader populates this model from the Open XML package and hands it to the emitter, so
 ///     every decision about what reaches the output is made once against a model that can be built
@@ -576,8 +615,13 @@ internal sealed record PowerPointDeckModel(
     IReadOnlyList<EmbeddedImage> Images,
     DocumentMetadata? Metadata = null,
     int ModernCommentCount = 0,
-    int ModernCommentSlideCount = 0)
+    int ModernCommentSlideCount = 0,
+    IReadOnlyList<string>? PackageNotes = null)
 {
+    /// <summary>Gets the notes about package parts set aside before reading, never <see langword="null"/>.</summary>
+    /// <remarks>Pure.</remarks>
+    public IReadOnlyList<string> PackageNoteList => PackageNotes ?? [];
+
     /// <summary>
     ///     Initializes a deck model that embeds no images, for a hand-built model with no deck behind it.
     /// </summary>

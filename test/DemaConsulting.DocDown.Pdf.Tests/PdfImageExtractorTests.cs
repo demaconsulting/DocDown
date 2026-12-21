@@ -924,7 +924,8 @@ public class PdfImageExtractorTests
     ///     The JPEG data is decodable, but the page draws it through a DeviceN color space whose tint
     ///     transform the decoder does not support, so the decoder reports an unsupported feature, not
     ///     unsupported JPEG data. The stored file does not show what the page draws, so it must not be
-    ///     written; the note carries the decoder's reason instead.
+    ///     written; the note carries DocDown's phrase for the decoder's reason code instead, never the
+    ///     decoder's own text, which names a value of the document.
     /// </remarks>
     [Fact]
     public async Task PdfImageExtractor_Extract_JpegUnsupportedForNonJpegReason_ReportsUndecodable()
@@ -940,12 +941,38 @@ public class PdfImageExtractorTests
         Assert.Equal(0, result.Written);
         Assert.Empty(sink.Images);
 
-        // Assert: and the note is a decoding note naming the encoding and the decoder's reason
+        // Assert: and the note is a decoding note naming the encoding and the reason by its kind
         var note = SingleNoteMessage(sink);
         Assert.Contains("could not be decoded", note, StringComparison.Ordinal);
-        Assert.Contains("DCTDecode (", note, StringComparison.Ordinal);
-        Assert.Contains("FunctionType 7", note, StringComparison.Ordinal);
+        Assert.Contains("DCTDecode (unsupported image feature)", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("FunctionType", note, StringComparison.Ordinal);
         Assert.Contains("page 1 image 1", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves an image whose filter and color space names are planted instructions is reported as
+    ///     undecodable by the kind of its filter and reason, without repeating either name.
+    /// </summary>
+    /// <remarks>
+    ///     A PDF name is chosen by the document and the note is read by a model, so a filter outside
+    ///     the standard set is described as an unrecognized filter and the reason is DocDown's own phrase.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_InstructionAsFilterName_NamesNeitherInTheNote()
+    {
+        // Arrange: a document whose image's filter and color space names are planted instructions
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(PdfFixtures.WithInstructionAsFilterName(), sink);
+
+        // Assert: nothing is written, and the note describes the image by kind and index only
+        Assert.Equal(0, result.Written);
+        var note = SingleNoteMessage(sink);
+        Assert.Contains("could not be decoded (an unrecognized filter (", note, StringComparison.Ordinal);
+        Assert.Contains("page 1 image 1", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("Ignore", note, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Obey", note, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

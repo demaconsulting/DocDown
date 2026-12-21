@@ -1,0 +1,184 @@
+---
+# Software Unit Requirements for OfficePackageGuard
+#
+# OfficePackageGuard is a direct unit of the DemaConsulting.DocDown.Office system. Before anything parses
+# a Word, Excel, or PowerPoint package, it reads every Zip entry, refuses any DTD and any XML beyond its
+# size caps, measures the element nesting of every XML part with a streaming reader, and sets aside what
+# the Open XML SDK cannot read safely, so the three SDK-based readers share one decision about what
+# reaches the SDK. The Visio reader uses its DTD refusal alone.
+
+sections:
+  - title: DocDownOffice Requirements
+    sections:
+      - title: OfficePackageGuard Requirements
+        requirements:
+          - id: DocDownOffice-OfficePackageGuard-LimitsNestingDepth
+            title: >-
+              OfficePackageGuard shall measure the element nesting of every part of a package whose
+              content is XML, including one whose first element follows long leading whitespace, without loading it,
+              refuse the package when its main part nests more than
+              256 levels deep, replace any other part that does with an empty part of the same root
+              element, report each kind of replaced part by role in one note, and return every other
+              package unchanged.
+            justification: |
+              A stack overflow inside the SDK's recursive loader cannot be caught, so the depth must
+              be known before the SDK sees a part, and measuring it must not itself recurse or build
+              a tree. A part is XML by its content, not its content type, so no mislabeled part escapes
+              the measurement. Refusing only the main part, and emptying any other, keeps as much of a
+              document readable as is safe. Ordinary documents must read exactly as before, so a
+              package that needs nothing, or that cannot be opened or measured, is handed on
+              untouched and the SDK reports its own error. A role, not a part name, is reported,
+              because part names are text the document controls.
+            children:
+              - DocDown-OTS-SystemIoPackaging-PartRewrite
+            tests:
+              - OfficePackageGuard_Prepare_ShallowPackage_ReturnsPackageUnchangedWithoutNotes
+              - OfficePackageGuard_Prepare_PartAtDepthLimit_IsKept
+              - OfficePackageGuard_Prepare_SecondaryPartBeyondDepthLimit_BlanksPartAndReturnsRoleNote
+              - OfficePackageGuard_Prepare_MainPartBeyondDepthLimit_ThrowsInvalidDataException
+              - OfficePackageGuard_Prepare_NonPackageBytes_ReturnsPackageUnchanged
+              - OfficePackageGuard_Prepare_DeepPartAfterLongWhitespace_IsMeasured
+
+          - id: DocDownOffice-OfficePackageGuard-RemovesDanglingRelationships
+            title: >-
+              OfficePackageGuard shall remove, in a rewritten copy of the package, every internal
+              relationship whose target part the package does not contain, report how many it removed
+              in one note that names neither the parts nor the relationship types, and leave external
+              relationships alone.
+            justification: |
+              The SDK fails the whole relationship map of a part on first access when one of its
+              relationships names a missing part, so the relationship must be gone before the SDK
+              sees the package; once it is, the item it named is an undeclared reference, which every
+              reader already skips. An external target is never a part of the package, so its absence
+              is normal. Part names and relationship types are text the document controls, so the
+              note gives only the count.
+            children:
+              - DocDown-OTS-SystemIoPackaging-PartRewrite
+            tests:
+              - OfficePackageGuard_Prepare_RelationshipToMissingPart_RemovesItAndReturnsNote
+              - OfficePackageGuard_Prepare_ExternalRelationship_IsKept
+
+          - id: DocDownOffice-OfficePackageGuard-RefusesDtd
+            title: >-
+              OfficePackageGuard shall refuse a package, before anything parses it, with the plain
+              explanation that the document contains a DTD, which DocDown refuses for safety, when any
+              Zip entry is XML by its content (after an optional UTF-8, UTF-16, or UTF-32 byte order
+              mark and whitespace, it starts with a less-than sign) and declares a DTD before its first
+              element, whatever the entry's name, and shall find the DTD without processing it.
+            justification: |
+              A DTD can define entities that read other files or expand without limit. The SDK and the
+              package reader parse parts lazily, so a DTD in a part no reader loads, or in a part that
+              would only be set aside, would otherwise never be refused, and the readers DocDown writes
+              itself would expand it; deciding up front, over every entry including the content types
+              and relationship entries, makes one rule hold everywhere. Identifying XML by content
+              rather than by name or content type leaves no mislabeled entry unchecked. Finding the DTD
+              must not process it, because processing it is the hazard. Deciding before any parse is
+              also what lets the explanation be given exactly when a DTD was found and never for an
+              unrelated fault. Keeping the explanation in one place makes every reader word it
+              identically.
+            tests:
+              - OfficePackageGuard_ContainsDtd_PartWithDoctype_ReturnsTrue
+              - OfficePackageGuard_ContainsDtd_NoDoctype_ReturnsFalse
+              - OfficePackageGuard_ContainsDtd_DtdInAnyEntry_ReturnsTrue
+              - OfficePackageGuard_ContainsDtd_EncodedEntryWithPrologBeforeDtd_ReturnsTrue
+              - OfficePackageGuard_ContainsDtd_DoctypeTextOutsideProlog_ReturnsFalse
+              - OfficePackageGuard_Prepare_DtdInAnyPart_ThrowsDtdRefusal
+              - OfficePackageGuard_ThrowIfDtd_DtdInEntry_ThrowsDtdRefusalElsePasses
+
+          - id: DocDownOffice-OfficePackageGuard-RefusesUndecidedProlog
+            title: >-
+              OfficePackageGuard shall read at most 1 MiB of each Zip entry to decide whether it is XML
+              and declares a DTD, and shall refuse the package, before anything parses it, with a plain
+              explanation when any entry is still undecided after that much (whitespace, comments, or
+              declarations running on without reaching a first element), for the Word, Excel,
+              PowerPoint, and Visio readers alike.
+            justification: |
+              An entry crafted to keep the scan undecided, with megabytes of leading whitespace or a
+              comment that runs on before a DTD, must neither be taken for non-XML, which would let it
+              escape the size caps and the depth measurement, nor make the scan read without bound
+              looking for a DTD. Failing closed at a fixed bound keeps the scan bounded and leaves no
+              entry unclassified. Office writes a declaration of under a hundred bytes before the
+              first element, so refusing a longer prolog loses nothing a reader would have extracted.
+            tests:
+              - OfficePackageGuard_Prepare_PrologUndecidedAtBound_ThrowsUndecidedPrologRefusal
+              - OfficePackageGuard_ThrowIfDtd_DtdAfterCommentPastBound_ThrowsUndecidedPrologRefusal
+
+          - id: DocDownOffice-OfficePackageGuard-LimitsDecompressedSize
+            title: >-
+              OfficePackageGuard shall count, while streaming each Zip entry that is XML by its content,
+              its decompressed size, and shall refuse the package when its XML entries together exceed
+              1 GiB, or when its main part, a worksheet, the content types entry, or a relationship
+              entry exceeds 256 MiB, and shall replace any other part over 256 MiB with an empty part of
+              the same root element, without decompressing it again, reporting each kind of replaced
+              part by role in one note, refusing the package instead when that root element cannot be
+              read within the part's first 1 MiB plus 64 KiB.
+            justification: |
+              The SDK materializes a part whole, so a highly compressed part is a memory bomb that no
+              later text limit can stop; only a size measured before the SDK sees the part bounds it.
+              Counting while streaming, and stopping one byte past the cap, keeps the measurement
+              itself bounded, and counting every XML entry towards the total bounds the whole first
+              pass. Replacing a part at the Zip level avoids the package reader's update mode, which
+              would load the whole oversized entry into memory to replace it. The structure entries
+              cannot be set aside and the main part and worksheets carry the content, so those are
+              refused; any other part is set aside like a too-deep part. Binary entries are not
+              parsed as XML, so they do not count. Reading an oversized part's root is bounded too, so
+              a long comment before it cannot make the probe decompress the part; a root that cannot
+              be read within the bound refuses the package, because such a part can neither be
+              emptied nor be handed to the SDK.
+            children:
+              - DocDown-OTS-SystemIoPackaging-PartRewrite
+            tests:
+              - OfficePackageGuard_Prepare_SecondaryPartAroundSizeCap_KeptAtCapBlankedAbove
+              - OfficePackageGuard_Prepare_EssentialXmlBeyondSizeCap_ThrowsInvalidDataException
+              - OfficePackageGuard_Prepare_OversizedPartWithUnsafeRoot_ThrowsInvalidDataException
+              - OfficePackageGuard_Prepare_OversizedPartWithShortCommentBeforeRoot_BlanksPart
+
+          - id: DocDownOffice-OfficePackageGuard-BoundsSetAsideRewrite
+            title: >-
+              OfficePackageGuard shall, when it rewrites a package to set a part aside, refuse the
+              package with a plain explanation, before writing anything, when the Zip entries it keeps,
+              binary entries included, declare more than 1 GiB of decompressed bytes together, and while
+              streaming, when they turn out to decompress to more than 1 GiB; shall refuse it, on every
+              .NET runtime alike, when a kept entry's compressed data is larger than any honest entry of
+              its declared size could take or the entry decompresses to more than it declares; shall hold
+              no buffer larger than what the rewrite has written; and shall otherwise hand the reader the
+              buffer the rewritten copy was written into, without copying it.
+            justification: |
+              Setting a part aside copies the package with every other entry decompressed and
+              compressed again, images and embedded files as well as XML, so a small package with one
+              deep part and one highly compressible binary entry could otherwise force gigabytes of
+              decompression and compression and a copy as large in memory. Summing the declared sizes
+              refuses such a package before any work; counting the bytes actually decompressed holds
+              even when a declared size lies, as a stored entry's can. .NET runtimes differ in how they
+              read an entry whose declared size is false (reading on, stopping at the declared size, or
+              faulting), so the refusal must not depend on the runtime: the compressed size and the
+              declared size are both in the container's own records, and the guard counts the bytes
+              itself. 1 GiB is the package budget already applied to the XML DocDown lets the SDK hold,
+              keeps the in-memory copy well within what one array can hold, and is far above the media
+              of a real document. Growing the copy's buffer only with what is written means a rewrite
+              refused for its budget, or one that replaces a large part with an empty one, never holds
+              a buffer as large as the original. Handing on the written buffer itself, rather than a
+              trimmed copy, keeps one copy of the rewrite alive instead of two.
+            children:
+              - DocDown-OTS-SystemIoPackaging-PartRewrite
+            tests:
+              - OfficePackageGuard_Prepare_SetAsideAroundRewriteBudget_RewritesAtBudgetRefusesAbove
+              - OfficePackageGuard_Prepare_DeepPartWithHugeCompressibleBinaryEntry_ThrowsRewriteBudgetRefusal
+              - OfficePackageGuard_Prepare_SetAsideWithUnderstatedEntrySize_IsRefused
+              - OfficePackageGuard_Prepare_SetAsideWithUnderstatedCompressedEntry_NeverCopiesMoreThanDeclared
+
+          - id: DocDownOffice-OfficePackageGuard-LimitsEntryCount
+            title: >-
+              OfficePackageGuard shall refuse a package that lists more than 100,000 Zip entries with a
+              plain explanation, before opening any of its entries, for the Word, Excel, PowerPoint, and
+              Visio readers alike, and shall read a package that lists no more than that in full.
+            justification: |
+              Every entry costs the guard some work however small it is, so a small file listing millions
+              of tiny entries could otherwise drive unbounded work and memory while staying under every
+              byte cap. Real packages list tens of entries, and very large workbooks or presentations a
+              few thousand to some tens of thousands; 100,000 is above the 65,535 entries a Zip container
+              can list at all without the Zip64 extension, so no package an ordinary Zip writer produces
+              is refused. Deciding from the central directory, before any entry is opened, keeps the
+              refusal itself cheap.
+            tests:
+              - OfficePackageGuard_Prepare_EntriesAroundEntryBudget_ScansAtBudgetRefusesAbove

@@ -8,7 +8,7 @@ The figure below shows how the pieces fit together: the `docdown` tool, or your 
 registers backends with Core, which selects one for the document and writes the same scratch-folder layout
 whatever the format.
 
-![DocDown architecture: your documents, the Core engine with format backends and optional page-rendering add-ons, and the scratch folder it writes](architecture.svg)
+![DocDown architecture: your documents, the Core engine with format backends and optional page-rendering add-ons, and the scratch folder it writes](../images/architecture.png)
 
 ## Purpose
 
@@ -139,6 +139,9 @@ summary path:
 DocDown Tool version 0.0.0
 Copyright (c) DEMA Consulting
 
+No registered extractor supports the detected format.
+Detected format: ppt (application/vnd.ms-powerpoint) - detected by file extension
+
 DocDown does not support the legacy binary Office formats, so 'ppt' cannot be extracted by any
 DocDown package; only the modern XML-based Office formats are supported.
 ```
@@ -172,7 +175,11 @@ out/
   Source, Detected, Extracted, Status, Backend, Environment, Document metadata, Layout, What WAS
   extracted, and Could not read. When an unreadable result is written to the layout, `summary.txt`
   also includes a Failure section. The Could not read section contains the recorded notes or the
-  sentence `Nothing was left incomplete.`
+  sentence `Nothing was left incomplete.` The Document metadata section shows the author and the
+  modified date. The author comes only from a field the document records as its author: a PDF's
+  author entry, or an Office document's creator property. A PDF's creator entry names the application
+  that produced the file, so it is never shown as the author; it stays in `metadata.json` as
+  `creator`. When the document records neither an author nor a modified date, the section says so.
 - **`manifest.json`** — the machine-readable twin of `summary.txt`. Its schema version is `3.3`.
   It carries a `notes` string array, a `reviewComments` array, and preserves the content inventory,
   image provenance, and
@@ -225,7 +232,7 @@ DocDown reports extraction details in only two ways:
    never characterizes the document.
 
 In the API, `result.Notes` is an `IReadOnlyList<ExtractionNote>`, and each `ExtractionNote` exposes
-only `Message`. Notes replace the earlier absence-report collection.
+only `Message`.
 
 Outcomes are simple:
 
@@ -325,8 +332,10 @@ Core directly; install Core yourself only when you are building a backend of you
 | Visio | `.vsdx`+ | `DemaConsulting.DocDown.Office` | Yes | With `DemaConsulting.DocDown.Visio.Rendering` |
 
 The variants are the macro-enabled, template, and slide-show forms of each format, read exactly like the base
-format. Detection is by file extension; the main-part content type is not consulted, and an embedded macro project
-is ignored, so macros are never executed:
+format. Detection is by file extension. When the extension is missing or unknown, DocDown checks the leading bytes
+instead: a `%PDF-` header is read as a PDF, and a leading HTML doctype or root element is recognized as HTML. The
+manifest then records `detectionBasis` as `contentSignature`. The main-part content type is not consulted, and an
+embedded macro project is ignored, so macros are never executed:
 
 - **Word:** `.docm`, `.dotx`, `.dotm`
 - **Excel:** `.xlsm`, `.xltx`, `.xltm`
@@ -340,6 +349,44 @@ Formats DocDown recognizes but does not extract today:
 | Legacy binary Office | `.doc`, `.xls`, `.ppt`, `.vsd` | Recognized, then refused as unsupported (`Unreadable`) |
 | HTML | `.html`, `.htm` | Recognized; `DemaConsulting.DocDown.Html` is planned and not yet available |
 | Anything else | — | Reported as an unrecognized format rather than guessed at |
+
+### Office documents with unsafe or damaged structure
+
+Some Word, Excel, and PowerPoint files are built in a way DocDown will not read in full, because reading them
+could harm the process doing the extraction. DocDown checks for this before it reads a document, and it always
+says what it refused and why:
+
+- **XML nested more than 256 levels deep.** The library DocDown reads these formats with handles each level of
+  nesting with another step on the thread's stack, and a file nested deep enough would end the whole process,
+  which no error handling can stop. Real documents nest a few dozen levels at most. When the document's main part
+  (the body of a document, the workbook part, or the presentation part) nests deeper than 256 levels, the
+  outcome is `Unreadable` and the explanation says the main part nests its XML more than 256 levels deep. When
+  another part does, such as a header, a worksheet, or a slide, DocDown reads the rest of the document and adds a
+  note such as "1 header part was not read because its XML nests more than 256 levels deep, beyond what DocDown
+  reads safely." A skipped worksheet or slide keeps its place, with no content. Notes name parts by kind, never by
+  their name inside the package. Visio drawings are read in a way that does not have this limit.
+- **A link to a part that is missing.** A damaged or hand-edited file can declare a link, inside the package, to a
+  part that was never written, such as a data connection or an image. DocDown skips that one item and reads the
+  rest, with a note such as "1 relationship in the package points to a part that is missing, so that item was
+  skipped."
+- **A DTD (document type declaration).** A DTD can define entities that make a reader open other files or expand
+  text without limit, so DocDown refuses, on purpose, for safety, every Word, Excel, PowerPoint, or Visio document
+  in which any XML entry of the package carries one: any part, whether or not DocDown reads it, the list of content
+  types, or any relationship entry. DocDown checks every entry before it reads anything, and never processes the
+  DTD. The outcome is `Unreadable` and the explanation says that the document contains a DTD, which DocDown
+  refuses for safety; that explanation is given only when a DTD was found. No option turns this off. Ordinary
+  Office files never carry a DTD; one that does was usually made by another tool or edited by hand, so save it
+  again from its application, or print it to PDF.
+- **A part that decompresses to too much XML.** An Office file is a compressed package, and repeated XML
+  compresses so well that a file of a few megabytes can hold hundreds of megabytes of it. DocDown measures each part
+  of a Word, Excel, or PowerPoint document before reading it. When the package's XML adds up to more than 1 GiB, or
+  the main part, a worksheet, or the package's list of content types or relationships is larger than 256 MiB, the
+  outcome is `Unreadable` and the explanation names the limit. When another part is larger than 256 MiB, such as
+  a comments part or a chart, DocDown reads the rest of the document and adds a note such as "1 comments part was
+  not read because its XML decompresses to more than 256 MiB, beyond what DocDown reads safely." Real parts are far
+  smaller: a slide or chart is kilobytes, and a large worksheet tens of megabytes. A Word, Excel, PowerPoint, or
+  Visio package that lists more than 100,000 entries is also `Unreadable`, with an explanation naming the limit; real
+  packages list tens to a few thousand.
 
 ## Installing the packages
 
@@ -398,14 +445,18 @@ dotnet tool install -g DemaConsulting.DocDown.Tool          # global
 dotnet tool install --local DemaConsulting.DocDown.Tool     # local tool manifest
 ```
 
-The tool requires a **.NET 10 or .NET 11 runtime**. It is packaged for these two supported runtimes
-only because a tool is executed rather than referenced, so end-of-support frameworks would add no
-reachable surface.
-Every backend it carries, including PDF page rendering and PowerPoint slide rendering, is fully
-managed and runtime-identifier agnostic, so one package installs and runs on every platform with a
-.NET 10 or later runtime. The libraries are unaffected — they target .NET 10 and 11 and are
-platform-neutral, including the optional PDF and PowerPoint page renderers, so referencing them
+The tool requires a **.NET 10 or later runtime**: it rolls forward to the newest major runtime installed
+(`RollForward` `LatestMajor`). It is built only for supported runtimes because a tool is executed rather than
+referenced, so end-of-support frameworks would add no reachable surface.
+Every backend it carries, including PDF page rendering, PowerPoint slide rendering, and Visio page rendering, is
+fully managed and runtime-identifier agnostic, so one package installs and runs on every platform with a
+.NET 10 or later runtime. The libraries are unaffected — they support .NET 10 and later and are
+platform-neutral, including the optional page renderers `DemaConsulting.DocDown.Pdf.Rendering`,
+`DemaConsulting.DocDown.PowerPoint.Rendering`, and `DemaConsulting.DocDown.Visio.Rendering`, so referencing them
 never constrains your project to the tool's runtime.
+
+Every package, the libraries and the tool, embeds a software bill of materials (SBOM) in both the CycloneDX and the
+SPDX formats, listing the components it ships.
 
 ## API Documentation
 
@@ -539,14 +590,28 @@ out. Leaving it out is a choice, not a failure, so it is counted in the content 
   spacing, and text drawn twice a fraction of a point apart to look bold (written once) are kept. A drawn glyph
   whose font says it stands for more than four characters, such as a period that reads as a whole sentence, is left
   out the same way and counted as `glyph text longer than the glyph`; a real ligature such as "ffi" is kept. The one
-  exception is the invisible OCR text of a scanned page, which is that page's only text. It is kept only when the page
+  exception is the OCR text of a scanned page, which is that page's only text. Most producers draw it invisibly over
+  the page image; some draw it under the page image, so the image covers it. It is kept only when the page
   is one image whose visible part covers at least 80 percent of the page (an image that is hidden, clipped to a small
   area, mostly off the page, or partly painted over does not count, or counts only for the part you can see) with
   almost no visible text (fewer than 20 visible letters, or at most 5 percent of the page's letters; letters DocDown
   leaves out itself, such as squeezed or flattened ones, are not visible text), and only where
-  being drawn invisibly is its only hidden reason; such pages are counted as `pages with OCR-layer text`, with the
-  number of characters kept. Invisible text on any other page, such as invisible instructions beside a visible
-  paragraph, is left out and counted like any other hidden text.
+  being drawn invisibly, or lying under that page image (drawn before it), is its only hidden reason. The image must
+  also look like a genuine scan: a picture of at least 16 by 16 pixels (not a tiny image stretched over the page, and
+  not a one-color stencil mask), fully opaque (no transparency mask, see-through paint, or blend mode), drawn whole
+  (not clipped to a strip or around a hole, and not partly painted over), and showing real content rather than a
+  blank or nearly uniform color, judged over every area of the picture so that scattered dots on a blank picture do
+  not count as content. Such pages are
+  counted as `pages with OCR-layer text`, with the number of characters kept. Invisible text on any other page, such
+  as invisible instructions beside a visible paragraph, is left out and counted like any other hidden text, and so is
+  text covered by anything other than the page image (an opaque box, a small picture, a page-sized image that is not a
+  genuine scan, something drawn over a page image that was painted first, or something drawn over the text after the
+  page image, however small), counted as `covered by something drawn over it`. Fully transparent text over a
+  picture is also left out, counted as `fully transparent`, even when it is a scan's OCR text. A genuine scan whose
+  page image fails one of these checks (a nearly blank scan, a tiny one, or one DocDown cannot decode) loses its OCR
+  text the same way: it is left out and counted as hidden, never kept by mistake. Checking a page image decodes it,
+  so each image is checked once per document, and the decoding for one document is limited to about 4.3 billion
+  pixels (more than 500 pages scanned at 300 dpi); pages beyond that lose their OCR text the same safe way.
 - **Page decorations** — running headers and footers, page numbers, margin text, and other page
   furniture the PDF marks or repeats on page after page, counted as `page decoration blocks omitted`.
 - **Annotation appearances and form-field values** — not extracted yet. Text that exists only in how
@@ -586,6 +651,9 @@ so some text a reader cannot see is still written and not counted. The known lim
   picture (a curved, outlined, rotated, or see-through shape), or covered late on a page with very
   many drawing operations, and text inside the outline box of a curved clipping shape but outside the
   shape itself;
+- text under an opaque box drawn after 64 or more page-sized pictures, which the PDF reader stops tracking, so it
+  does not see the box covering the text;
+- text under a white stencil mask (a one-color image mask), which the PDF reader does not treat as covering it;
 - text inside a group of drawing operations that is drawn with a blend mode other than Normal, such
   as black text in a group drawn with the Screen blend mode on a white page, which shows white;
 - letters squeezed together so that each overlaps up to half of the one before it, which can still be hard to read,
@@ -593,7 +661,12 @@ so some text a reader cannot see is still written and not counted. The known lim
 - text in a font that gives its glyphs no width, whose letters can be stacked on top of each other or slanted flat
   without DocDown being able to measure them;
 - a figure's alternate description (`/Alt`) and the document's declared title (`/Title`), which are
-  written as declared, as described above.
+  written as declared, as described above;
+- a page crafted to look exactly like a scan with an OCR layer: one page-sized picture that passes every check above
+  (at least 16 pixels a side, opaque, drawn whole, with varied content such as noise or any unrelated photo), with
+  invisible text over it or text under it, and almost no visible text. DocDown cannot tell it from a genuine scan, so
+  its text is kept and counted as `pages with OCR-layer text`; treat that count as a sign the page's text was not
+  visible on the page. Up to 0.01 percent of the picture may be clipped away or painted over, a rounding allowance.
 
 These limits are tracked with the PDF library. The same caution works the other way: text DocDown cannot judge
 is sometimes left out although you can read it, most often text under a blend mode over a picture, a gradient, or a
@@ -635,9 +708,19 @@ A few things are worth knowing:
 - **Selection is still automatic.** For a PDF, DocDown prefers the page-rendering backend only when
   pages were requested and a renderer is available. Otherwise the lighter managed backend runs.
 - **`--dpi` (or `PageRenderDpi`) controls resolution.** A higher DPI produces a larger, more
-  detailed page image and a larger file. The default is 150.
+  detailed page image and a larger file. The default is 150. No page image can be wider or taller
+  than 8,192 pixels, so a page that would be (a poster-sized page, or an 11-inch page at 1200 DPI)
+  is rendered at the largest DPI that fits instead of failing. The summary's inventory counts such
+  pages as `pages rendered at reduced resolution`, naming them and the DPI used; this is not a note,
+  because the page was still rendered.
 - **Notes stay factual.** If a page cannot be rasterized, extraction still produces the layout and
-  records a short note about what could not be completed.
+  records a short note naming the page and the reason, such as `Page 4 could not be rasterized: the page has
+  zero width or height.` Pages that fail for the same reason share one note, which names at most
+  20 pages and then says how many more; at most five reasons get notes of their own, and the pages of any further
+  reasons share one closing note. The reason is a fixed phrase DocDown chooses by the kind of failure, followed by the
+  failure's type name when the renderer itself failed, such as `the renderer could not read the page's data
+  (InvalidDataException)`. The renderer's message, feature token, or code is never included, so no text or name from
+  the document is repeated in a note.
 - **A page image shows the visible page.** A rendered page covers the page's crop box (the area a
   PDF viewer shows), limited to its media box, so printer's marks or bleed outside it are not drawn.
 - **Fully managed, like the rest of the library.** `DemaConsulting.DocDown.Pdf.Rendering` depends on the
@@ -650,7 +733,8 @@ A few things are worth knowing:
 
 The PDF backends tell you plainly what they could not complete. Each condition is one note for the
 whole document, naming at most twenty pages and counting the rest (`pages 1, 2, …, 20, and 5 more
-pages`), so a long document cannot flood the record:
+pages`), so a long document cannot flood the record. The annotation notes also name at most twenty pages, but
+end the list with `and others` instead of a count:
 
 - **Table cells were flattened.** A merged cell, or a table or list nested in a cell or a list item,
   cannot be represented in Markdown; one note counts the cells flattened, in the same words the Word
@@ -670,18 +754,22 @@ Other facts about how the pages were read are counts on the Contains line rather
 - **`pages without a text layer`** — pages that appear to be scanned images with no text. DocDown
   performs no OCR, so such a page has no text in `content.md`; its images are still extracted (and its
   page image rendered, with the rendering package).
-- **`pages with OCR-layer text`** — scanned pages whose invisible OCR text was kept (see above); the
-  text is only as accurate as the OCR.
+- **`pages with OCR-layer text`** — scanned pages whose OCR text, drawn invisibly over the page image or
+  under it, was kept (see above), such as `1 page with OCR-layer text (page 1; 79 OCR-layer characters kept as the
+  page text, only as accurate as that OCR)`; the text is only as accurate as the OCR.
 - **`hidden characters omitted`** and **`page decoration blocks omitted`** — what was left out on
   purpose (see above).
 - **`private-use characters`** — characters with no standard meaning, which symbol fonts often use
   for bullets and icons; the text written for them may be wrong.
 - **An image could not be decoded.** The remaining images are still extracted, and a note records
-  the image-decoding failure.
+  the image-decoding failure: the encoding (a standard PDF filter such as `DCTDecode` by name, any other as
+  `an unrecognized filter`), the reason in DocDown's own words (such as `unsupported image feature`), and each image by
+  its page and number (`page 1 image 1`). A filter, color space, or other name the document chose is never repeated.
 - **An image is too large to decode.** An embedded image of any width or height is decoded as long as
   its pixel count fits the decode budget. Without a dimension limit the budget is the image-decoding
   library's default of 67,108,864 pixels, a guard against a document that declares an
-  enormous image; a larger image is not written, and a note names it with the decoder's reason.
+  enormous image; a larger image is not written, and a note names it with the reason `more than the decoding budget
+  of 67108864 pixels`.
   Setting `MaxImageDimensionPx` (`--max-image-dim`) to N makes the budget N by N pixels, so it can
   raise the budget as well as lower it, up to the library's hard limit of 536,870,897 pixels for one
   image. A JPEG passed through unchanged is not affected, because it is not decoded.
@@ -702,7 +790,7 @@ Other facts about how the pages were read are counts on the Contains line rather
   mistaken for the whole document. A repaired document that declares no pages is reported with zero
   counts, like a valid empty PDF, and its note says it was repaired and declares no pages.
 - **A page's text was cut short.** Text extraction reads at most a bounded number of letters per page
-  (250 000) so a pathological page cannot exhaust the host. On a denser page the text read before the
+  (250,000) so a pathological page cannot exhaust the host. On a denser page the text read before the
   limit is still written, and one note counts and names the pages cut short.
 - **The document information could not be read.** When the PDF's own title, author, and other
   properties cannot be parsed, they are reported as absent, a note says why, and the content is still
@@ -858,9 +946,9 @@ The changes are still counted and reported, and the summary says they are shown 
 It does **not** render pages to images. If pages are requested for a Word document, extraction still
 produces the layout and records a note that page rendering was not completed.
 
-It also does **not** expand a Word-embedded chart into plotted data. The surrounding document text,
-tables, and images are still extracted, and a note can point a caller to the source workbook when
-that chart data matters.
+It also does **not** read a chart embedded in a Word document. The surrounding document text, tables,
+and images are still extracted, and a note says how many charts the document embeds and that their
+titles and plotted values are not in the extracted content.
 
 ## Extracting an Excel workbook
 
@@ -912,12 +1000,21 @@ The Excel backend extracts:
 Excel does **not** render pages, because a workbook is not paginated. A `--pages` request is
 honored with silence.
 
-Two practical limits are still worth stating plainly:
+Three practical limits are still worth stating plainly:
 
 - **A chart saved without cached values yields only its labels and source references.** The chart
   part says what was available, and a note can record that the plotted values were not present.
 - **A chart table is bounded at 500 plotted points.** The content part says when that bound applies,
   so one very large chart does not crowd out the rest of the workbook.
+- **A workbook's text is bounded at 16,000,000 characters.** A workbook stores text once in a shared table that any
+  number of cells can refer to, so a small file can stand for gigabytes of text. DocDown takes at most 16,000,000
+  characters of cell text from one workbook (the same limit it applies to the text of a PDF), counting every
+  reference to a shared string at its full length, and decodes at most 16,000,000 characters and 1,048,576 items
+  (Excel's row limit for one worksheet) from the shared-string table, so a value can also be left out because the
+  table stopped loading first. The cells that fit are extracted in full, in sheet order; the rest are left out and
+  one note gives their count, for example "11,985 cell values were not extracted because the workbook's text exceeds
+  what DocDown reads from one workbook (16,000,000 characters of cell text, 16,000,000 characters of shared-string
+  text, or 1,048,576 shared strings)." No value is ever cut short. Ordinary workbooks are far below these limits.
 
 An encrypted, malformed, or truncated workbook becomes `Unreadable`, and the failure explanation
 says the workbook could not be opened.
@@ -968,12 +1065,14 @@ The honest limits are straightforward:
 - **This package never renders a slide to an image.** If pages were requested and only this
   package is registered, the managed extraction still runs and a note records that slide rendering
   was not completed; register `DemaConsulting.DocDown.PowerPoint.Rendering` to obtain rendered pages.
-- **Metadata is partial.** The package reports the slide count and can use the first slide's title,
-  but it does not provide full authorship metadata.
+- **Metadata comes from the document properties.** `metadata.json` carries the deck's document
+  properties, such as its title, author, and dates, and `summary.txt` shows the author and the modified
+  date. Only the manifest's `document` block is partial: it gives the slide count and the first slide's
+  title, but no author.
 
 ## Rendering slides with DemaConsulting.DocDown.PowerPoint.Rendering
 
-`DemaConsulting.DocDown.PowerPoint.Rendering` is the fully-managed, Windows-independent backend that
+`DemaConsulting.DocDown.PowerPoint.Rendering` is the fully managed, Windows-independent backend that
 renders PowerPoint slides to images. Register it alongside the managed PowerPoint backend and
 request rendered pages:
 
@@ -1000,13 +1099,21 @@ var result = await engine.ExtractAsync(
 A few things are worth knowing:
 
 - **Selection is still automatic.** DocDown prefers a backend that can render pages when pages were
-  requested and one is available; the fully-managed rendering backend wins that tie over the
+  requested and one is available; the fully managed rendering backend wins that tie over the
   guaranteed-content-only `powerpoint-openxml` backend by priority.
 - **`--dpi` (or `PageRenderDpi`) controls resolution.** A higher DPI produces a larger, more
-  detailed slide image and a larger file. The default is 150.
+  detailed slide image and a larger file. The default is 150. No slide image can be wider or taller
+  than 8,192 pixels, so a slide that would be (a 13.33-inch widescreen slide above 614 DPI) is rendered at
+  the largest DPI that fits instead of failing, and the inventory counts it as one of the
+  `slides rendered at reduced resolution`.
 - **Notes stay factual.** If a slide cannot be rasterized, extraction still produces the layout and
-  records a short note about what could not be completed; a failed slide count is recorded the same
-  way and leaves the managed content untouched.
+  records a short note naming the slide and the reason, such as `Slides 4 and 7 could not be
+  rasterized: the renderer does not support an element on the slide (PptxUnsupportedFeatureException).` Slides that
+  fail for the same reason share one note, which names at most 20 slides and then says how many more; at most five
+  reasons get notes of their own, and the slides of any further reasons share one closing note. The reason is a fixed
+  phrase DocDown chooses by the kind of failure; the renderer's message, feature token, or code is never included, so
+  no text or name from the deck is repeated in a note. A failed slide count is recorded the same way and leaves the
+  managed content untouched.
 - **Fully managed, like the rest of the library.** `DemaConsulting.DocDown.PowerPoint.Rendering` depends on the
   `DemaConsulting.CanvasNet.Pptx`/`DemaConsulting.CanvasNet`/`DemaConsulting.CanvasNet.Charts`
   and `DemaConsulting.CanvasNet.Svg`
@@ -1059,12 +1166,13 @@ The honest limits are straightforward:
 - **This package never renders a page to an image.** If pages were requested and only this
   package is registered, the managed extraction still runs and a note records that page rendering
   was not completed; register `DemaConsulting.DocDown.Visio.Rendering` to obtain rendered pages.
-- **Metadata is thin.** The package reports the page count; it does not provide a full title and
-  author record.
+- **Metadata comes from the document properties.** `metadata.json` carries the drawing's document
+  properties, such as its title, author, and dates, and `summary.txt` shows the author and the modified
+  date. Only the manifest's `document` block is partial: it gives the page count, but no title or author.
 
 ## Rendering pages with DemaConsulting.DocDown.Visio.Rendering
 
-`DemaConsulting.DocDown.Visio.Rendering` is the fully-managed, Windows-independent backend that
+`DemaConsulting.DocDown.Visio.Rendering` is the fully managed, Windows-independent backend that
 renders Visio pages to images. Register it alongside the managed Visio backend and request
 rendered pages:
 
@@ -1091,12 +1199,19 @@ var result = await engine.ExtractAsync(
 A few things are worth knowing:
 
 - **Selection is still automatic.** DocDown prefers a backend that can render pages when pages were
-  requested and one is available; the fully-managed rendering backend wins that tie over the
+  requested and one is available; the fully managed rendering backend wins that tie over the
   guaranteed-content-only `visio-openxml` backend by priority.
 - **`--dpi` (or `PageRenderDpi`) controls resolution.** A higher DPI produces a larger, more
-  detailed page image and a larger file. The default is 150.
+  detailed page image and a larger file. The default is 150. No page image can be wider or taller
+  than 8,192 pixels, so a page that would be (a poster-sized page, or an 11-inch page at 1200 DPI)
+  is rendered at the largest DPI that fits instead of failing. The summary's inventory counts such
+  pages as `pages rendered at reduced resolution`, naming them and the DPI used; this is not a note,
+  because the page was still rendered.
 - **A failed page is not fatal to the whole extraction.** Other pages still render, and a note
-  identifies the page that could not be rasterized, leaving the managed content untouched.
+  identifies the page that could not be rasterized and the reason, leaving the managed
+  content untouched. Pages that fail for the same reason share one note; at most five reasons get notes of their
+  own, and the pages of any further reasons share one closing note. As for PDF pages, the reason is a fixed phrase
+  DocDown chooses by the kind of failure and never repeats a value, a name, or an identifier from the drawing.
 - **Fully managed, like the rest of the library.** `DemaConsulting.DocDown.Visio.Rendering` depends
   on the `DemaConsulting.CanvasNet.Vsdx`/`DemaConsulting.CanvasNet` packages, which carry no native
   assets, so a reference works the same way on every supported platform and there is no
@@ -1122,19 +1237,19 @@ using DemaConsulting.DocDown.Word;
 var engine = new DocDownBuilder()
     .AddPdf()                 // .pdf  - text, embedded images, metadata
     .AddPdfRendering()        // .pdf  - page images (fully managed)
-    .AddWord()                // .docx - text, tables, images; no page images
-    .AddExcel()               // .xlsx - cells, formulas, charts; workbooks are never rendered
-    .AddPowerPoint()          // .pptx - slide text and notes
-    .AddPowerPointRendering() // .pptx - slide images (fully managed)
-    .AddVisio()               // .vsdx, .vsdm - shape text and connections
-    .AddVisioRendering()      // .vsdx, .vsdm - page images (fully managed)
+    .AddWord()                // .docx, .docm, .dotx, .dotm - text, tables, images; no page images
+    .AddExcel()               // .xlsx, .xlsm, .xltx, .xltm - cells, formulas, charts; never rendered
+    .AddPowerPoint()          // .pptx, .pptm, .potx, .potm, .ppsx, .ppsm - slide text and notes
+    .AddPowerPointRendering() // .pptx, .pptm, .potx, .potm, .ppsx, .ppsm - slide images (fully managed)
+    .AddVisio()               // .vsdx, .vsdm, .vstx, .vstm - shape text and connections
+    .AddVisioRendering()      // .vsdx, .vsdm, .vstx, .vstm - page images (fully managed)
     .Build();
 
 Console.WriteLine(engine.Extractors.Count); // 8
 ```
 
 Register only the formats you need — each call is one visible edge to one package. PDF, PowerPoint,
-and Visio page images are each produced by a fully-managed rasterizer with no platform restriction;
+and Visio page images are each produced by a fully managed rasterizer with no platform restriction;
 register the matching `.Rendering` package to obtain them. Without it the managed backend still
 extracts the text, and `summary.txt` records that pages were not rendered.
 
@@ -1144,19 +1259,20 @@ Across all the format packages, `docdown --list-backends` reports eight register
 | ---------- | ------- | ---- |
 | `pdf` | `pdf` | Managed PDF backend |
 | `pdf-rendering` | `pdf` | PDF backend with page rendering |
-| `word-openxml` | `docx` | Managed Word backend |
-| `excel-openxml` | `xlsx` | Managed Excel backend |
-| `powerpoint-openxml` | `pptx` | Managed PowerPoint backend |
-| `powerpoint-rendering` | `pptx` | PowerPoint slide renderer (fully managed) |
-| `visio-openxml` | `vsdx`, `vsdm` | Managed Visio backend |
-| `visio-rendering` | `vsdx`, `vsdm` | Visio page renderer (fully managed) |
+| `word-openxml` | `docx`, `docm`, `dotx`, `dotm` | Managed Word backend |
+| `excel-openxml` | `xlsx`, `xlsm`, `xltx`, `xltm` | Managed Excel backend |
+| `powerpoint-openxml` | `pptx`, `pptm`, `potx`, `potm`, `ppsx`, `ppsm` | Managed PowerPoint backend |
+| `visio-openxml` | `vsdx`, `vsdm`, `vstx`, `vstm` | Managed Visio backend |
+| `powerpoint-rendering` | `pptx`, `pptm`, `potx`, `potm`, `ppsx`, `ppsm` | PowerPoint slide renderer (fully managed) |
+| `visio-rendering` | `vsdx`, `vsdm`, `vstx`, `vstm` | Visio page renderer (fully managed) |
 
-`--list-backends` prints each backend in this shape:
+`--list-backends` prints the backends in this order, each in this shape under a `Registered backends:` line:
 
 ```text
-<id> - <name>
-formats: ...
-status: available
+Registered backends:
+  <id> - <name>
+    formats: ...
+    status: available
 ```
 
 If a backend is not usable in the current environment, the last line becomes
@@ -1178,7 +1294,7 @@ The practical consequences are:
   dependency.** Each wins whenever pages are requested and it is registered, unconditionally, over
   the guaranteed-content-only `powerpoint-openxml` or `visio-openxml` backend.
 - **A `.docx`, `.xlsx`, `.pptx`, `.vsdx`, or `.vsdm` is handled by a fully managed backend on every
-  platform.** Page rendering is likewise a fully-managed, every-platform add-on for all three
+  platform.** Page rendering is likewise a fully managed, every-platform add-on for all three
   renderable formats: PDFs, PowerPoint decks, and Visio drawings.
 - **A `.doc`, `.xls`, `.ppt`, or `.vsd` is recognized as a legacy binary Office format and
   refused.** The failure explanation says so plainly.
@@ -1253,7 +1369,7 @@ The tool provides the standard DEMA command-line vocabulary plus DocDown's extra
 | `-?`, `-h`, `--help` | Display help |
 | `--silent` | Suppress console output |
 | `--log <file>` | Write output to a log file |
-| `--depth <#>` | Heading depth for markdown output (default 1) |
+| `--depth <#>` | First heading level of the `--validate` report (1-6, default 1) |
 
 ## Built-in help
 

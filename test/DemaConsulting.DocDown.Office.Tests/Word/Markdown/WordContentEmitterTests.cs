@@ -51,6 +51,28 @@ public class WordContentEmitterTests
             UnmappedSymbolCount: unmappedSymbolCount);
 
     /// <summary>
+    ///     Proves each package note the reader carried is reported as an extraction note, as given.
+    /// </summary>
+    [Fact]
+    public async Task WordContentEmitter_EmitAsync_PackageNotes_ReportsEachNote()
+    {
+        // Arrange: a model carrying two package notes
+        var model = Model(body: [new WordBlock(WordBlockKind.Paragraph, [new WordInline("Body.")])]) with
+        {
+            PackageNotes = ["First package note.", "Second package note."]
+        };
+        var sink = new RecordingSink();
+
+        // Act: emit it
+        await WordContentEmitter.EmitAsync(sink, new ExtractionOptions(), model, Ct);
+
+        // Assert: both notes are reported verbatim, in order
+        Assert.Equal(
+            ["First package note.", "Second package note."],
+            sink.Notes.Select(note => note.Message).ToList());
+    }
+
+    /// <summary>
     ///     Proves a body carrying a heading and author-attributed comments writes content and reports
     ///     the outline features — headings, comments, and distinct comment authors — that make the
     ///     reviewer commentary discoverable, and reports no incomplete-step notes.

@@ -33,11 +33,21 @@ the main package part.
 - **Excel** — a managed Open XML SDK backend for `.xlsx`, including cached chart data and drawing
   annotations. See the *DemaConsulting.DocDown.Office Excel Subsystem Design*.
 - **PowerPoint** — a managed Open XML SDK backend for `.pptx`. Page rendering is served by the
-  separate, fully-managed `DemaConsulting.DocDown.PowerPoint.Rendering` package rather than by a backend in this
+  separate, fully managed `DemaConsulting.DocDown.PowerPoint.Rendering` package rather than by a backend in this
   package. See the *DemaConsulting.DocDown.Office PowerPoint Subsystem Design*.
 - **Visio** — a managed Open Packaging backend for `.vsdx` and `.vsdm`. Page rendering is served by
-  the separate, fully-managed `DemaConsulting.DocDown.Visio.Rendering` package rather than by a backend in this
+  the separate, fully managed `DemaConsulting.DocDown.Visio.Rendering` package rather than by a backend in this
   package. See the *DemaConsulting.DocDown.Visio Subsystem Design*.
+
+The system also has two direct units. `OfficePackageGuard` is shared by the Word, Excel, and PowerPoint readers:
+before anything parses a package, it reads every Zip entry, refuses the document when any XML entry declares a DTD
+or when the package's XML is larger than its size caps, and keeps any part nested more than 256 levels deep, or
+larger than 256 MiB, away from the Open XML SDK, refusing the document when that part is its main part (or, for
+size, a worksheet) and emptying the part otherwise. In the same pass it removes every relationship that names a
+part the package does not contain, which the SDK would otherwise treat as a failure of the whole document. The
+Visio reader uses the guard's DTD refusal alone: it parses with LINQ to XML, which reads iteratively, and it checks
+that a part exists before it opens it. See the *OfficePackageGuard* design. `OfficeDocDownBuilderExtensions` is
+the registration seam described under *External Interfaces*.
 
 Legacy binary formats — `.doc`, `.xls`, `.ppt`, and `.vsd` — are not supported and are reported as
 unreadable rather than routed to a backend that cannot read them.
@@ -56,7 +66,9 @@ reference it without the SDK's types entering its compilation.
   are built on.
 - **System.IO.Packaging** (OTS) — the OPC package reader the Visio backend uses directly, because a
   Visio part is not WordprocessingML, SpreadsheetML, or PresentationML and the SDK models none of
-  them.
+  them. `OfficePackageGuard` also uses it directly, to measure each part of a Word, Excel, or PowerPoint
+  package and to remove a relationship to a missing part in a rewritten copy. The guard reads the raw Zip
+  container, and empties a set-aside part, with the runtime's own `System.IO.Compression`.
 
 No native asset ships in this package. Every backend is fully managed, so the package stays
 runtime-identifier agnostic end to end.
@@ -69,6 +81,31 @@ runtime-identifier agnostic end to end.
 - **Self-tests read what the applications write.** Each backend's self-test extracts a document
   authored in the application whose format it reads, embedded in the package. A backend that
   synthesized its own document could only ever prove a library agreed with itself.
+- **Nesting depth is refused before the SDK loads it.** The SDK and the Word reader's own walks load a part
+  by recursion, and a stack overflow cannot be caught: one crafted or damaged document would end the host
+  process. `OfficePackageGuard` measures every XML part with a streaming reader first, and no part nested more
+  than 256 levels deep reaches the SDK. The main part makes the document unreadable with a plain explanation;
+  any other part is emptied and reported in a note by role, never by part name, because part names are text the
+  document controls.
+- **A missing part costs only its own item.** A relationship that names a part the package does not contain is
+  removed by `OfficePackageGuard` before the SDK loads the package, because the SDK would otherwise fail every
+  relationship of the part that declares it. The item is skipped and a note gives the count, without naming the
+  part.
+- **Any DTD refuses the document, before anything parses it.** A DTD can define entities that read other files
+  or expand without limit. The Open XML SDK and the package reader prohibit DTDs only in the entries they parse,
+  and parse lazily, so a DTD in a part no reader loads would otherwise pass, and the chart and Visio readers parse
+  XML themselves. `OfficePackageGuard` therefore reads every Zip entry of a Word, Excel, PowerPoint, or Visio
+  package first, recognizes an XML entry by its content (after an optional byte order mark and whitespace it
+  starts with `<`) rather than its name, and refuses the document when any declares a DTD, finding it without
+  processing it. The explanation says the document contains a DTD, which DocDown refuses for safety, and is given
+  exactly when a DTD was found, never for another failure. Every XML loader DocDown writes itself also prohibits
+  DTDs and sets no resolver, so none would expand an entity even on its own.
+- **Decompressed size is capped before the SDK loads it.** A Zip container compresses repeated XML about a
+  thousandfold, and the SDK materializes a part whole, so a small file can exhaust memory before any text limit
+  applies. `OfficePackageGuard` counts each XML entry's decompressed size while streaming it: a Word, Excel, or
+  PowerPoint package whose XML exceeds 1 GiB in total, or whose main part, a worksheet, or a structure entry
+  exceeds 256 MiB, is unreadable with a plain explanation, and any other part over 256 MiB is emptied and
+  reported in a note by role.
 
 ## Data Flow
 
@@ -89,3 +126,10 @@ engine reports it as an outcome rather than throwing.
   score, or classify that content.
 - An absence the reader looked for is reported as a count, including zero. It is never reported as a
   verdict about the document.
+- No part nested more than 256 levels deep is loaded by the Open XML SDK. The limit is a named constant,
+  `OfficePackageGuard.MaxElementDepth`, chosen with a margin of several times below the depth that exhausts a
+  default thread stack and more than ten times above the depth of ordinary documents.
+- No XML entry larger than 256 MiB, and no package whose XML exceeds 1 GiB in total, is loaded by the Open XML
+  SDK. The caps are named constants, `OfficePackageGuard.MaxPartXmlBytes` and
+  `OfficePackageGuard.MaxPackageXmlBytes`, tied to the 16,000,000-character text budget (sixteen bytes of XML for
+  every character it allows) and to four parts at the per-part cap.

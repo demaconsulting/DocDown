@@ -678,6 +678,30 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves an undecodable image whose filter and color space names are planted instructions is
+    ///     noted by kind and index, and neither name appears in any artifact, file name, or note.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_InstructionAsFilterName_IsQuotedInNoArtifact()
+    {
+        // Arrange: a document whose one image names a planted filter and color space
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "names.pdf", PdfFixtures.WithInstructionAsFilterName());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the image is noted as undecodable by kind and index, and neither name appears anywhere
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Contains(result.Notes, note => note.Message.Contains("an unrecognized filter (", StringComparison.Ordinal));
+        await AssertQuotedNowhereAsync(scratch, result, PdfFixtures.InstructionFilterName);
+        await AssertQuotedNowhereAsync(scratch, result, PdfFixtures.InstructionColorSpaceName);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves a JBIG2 image is decoded to a PNG, labeled as decoded, with no note.
     /// </summary>
     /// <remarks>
@@ -1801,10 +1825,149 @@ public class DocDownPdfTests
         Assert.Empty(result.Notes);
         var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
         Assert.Contains(
-            "1 page with OCR-layer text (page 1; 79 invisible OCR characters kept as the page text, only as accurate as that OCR)",
+            "1 page with OCR-layer text (page 1; 79 OCR-layer characters kept as the page text, only as accurate as that OCR)",
             summary,
             StringComparison.Ordinal);
         Assert.Contains("0 hidden characters omitted", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves the OCR layer of a scanned page drawn under its page image is kept as its text, and
+    ///     the page is counted in the content inventory as a page with OCR-layer text, with no note.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_TextUnderFullPageImage_KeepsItAndCountsOcrPage()
+    {
+        // Arrange: black lines with a page image drawn over them
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "under-image.pdf", PdfDetectionFixtures.WithTextUnderPageImage());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: the lines are in content.md, and the inventory counts the page as OCR-layer text
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        foreach (var line in PdfDetectionFixtures.UnderPageImageLines)
+        {
+            Assert.Contains(line, content, StringComparison.Ordinal);
+        }
+
+        Assert.Empty(result.Notes);
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains("1 page with OCR-layer text (page 1; ", summary, StringComparison.Ordinal);
+        Assert.Contains("0 hidden characters omitted", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves text covered by a page-sized opaque rectangle is quoted in no artifact, names no file,
+    ///     and is counted as covered, with no page counted as OCR-layer text.
+    /// </summary>
+    [Fact]
+    public async Task DocDownPdf_Extract_TextUnderOpaqueRectangle_IsQuotedInNoArtifact()
+    {
+        // Arrange: a black line with a page-sized opaque white fill drawn over it
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "under-fill.pdf", PdfDetectionFixtures.WithTextUnderOpaqueRectangle());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the token appears in no file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        await AssertQuotedNowhereAsync(scratch, result, "badger");
+
+        // Assert: the line is counted as covered, and no page keeps OCR text
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Contains("covered by something drawn over it", summary, StringComparison.Ordinal);
+        Assert.DoesNotContain("OCR-layer text", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves text hidden under, or drawn invisibly over, a page-sized image that does not look like
+    ///     a genuine scan is quoted in no artifact, names no file, and is counted as hidden, with no page
+    ///     counted as OCR-layer text.
+    /// </summary>
+    /// <param name="scenario">The way the image falls short of a scan.</param>
+    /// <remarks>
+    ///     The formal review's reproductions, end to end with page images requested: a stretched 1×1
+    ///     white image (also in a form, with a visible decoy, and over or under invisible text), a blank
+    ///     image, a soft-masked or 0.01-alpha image over a white fill, an image clipped away over a
+    ///     white fill (to a strip, around a hole, or to a self-intersecting bow-tie through the page's
+    ///     corners), and a blank image with a black pixel every 16th pixel on both axes (8-bit raw or
+    ///     1-bit decoded), which a point-sampled check judged to be content.
+    /// </remarks>
+    [Theory]
+    [InlineData(PdfBypassFixtures.FakeScan.StretchedDot)]
+    [InlineData(PdfBypassFixtures.FakeScan.StretchedDotInForm)]
+    [InlineData(PdfBypassFixtures.FakeScan.StretchedDotWithDecoy)]
+    [InlineData(PdfBypassFixtures.FakeScan.InvisibleUnderDot)]
+    [InlineData(PdfBypassFixtures.FakeScan.InvisibleOverDot)]
+    [InlineData(PdfBypassFixtures.FakeScan.BlankImage)]
+    [InlineData(PdfBypassFixtures.FakeScan.SoftMaskedOverFill)]
+    [InlineData(PdfBypassFixtures.FakeScan.FaintOverFill)]
+    [InlineData(PdfBypassFixtures.FakeScan.ClippedOverFill)]
+    [InlineData(PdfBypassFixtures.FakeScan.HoleClippedOverFill)]
+    [InlineData(PdfBypassFixtures.FakeScan.BowTieClippedOverFill)]
+    [InlineData(PdfBypassFixtures.FakeScan.SparseDots)]
+    [InlineData(PdfBypassFixtures.FakeScan.SparseDotsBilevel)]
+    public async Task DocDownPdf_Extract_TextUnderImageThatIsNotAScan_IsQuotedInNoArtifact(PdfBypassFixtures.FakeScan scenario)
+    {
+        // Arrange: the hidden lines and the page-sized image that only pretends to be their scan
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "fake-scan.pdf", PdfBypassFixtures.WithTextUnderFakeScan(scenario));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the token appears in no file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        await AssertQuotedNowhereAsync(scratch, result, PdfBypassFixtures.FakeScanToken);
+
+        // Assert: the payload is counted as hidden characters omitted, and no page keeps OCR text
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Matches(@"[1-9]\d* hidden characters omitted \(", summary);
+        Assert.DoesNotContain("OCR-layer text", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a word under a genuine scan that a small opaque patch drawn after the scan lies over is
+    ///     quoted in no artifact and counted as hidden, while the page still keeps the rest of its OCR text.
+    /// </summary>
+    /// <remarks>
+    ///     The pull-request review's reproduction, end to end with page images requested: text, then a
+    ///     genuine scan, then a patch over each line's token, small enough that the scan still qualifies.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_TextUnderScanWithLaterPatch_IsQuotedInNoArtifact()
+    {
+        // Arrange: the lines under a genuine scan, then a small opaque patch over each line's token
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(
+            temp, "patched-scan.pdf", PdfBypassFixtures.WithTextUnderFakeScan(PdfBypassFixtures.FakeScan.PatchOverTextAfterScan));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the token appears in no file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        await AssertQuotedNowhereAsync(scratch, result, PdfBypassFixtures.FakeScanToken);
+
+        // Assert: the patched words are counted as hidden, and the page still keeps its other OCR text
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Matches(@"[1-9]\d* hidden characters omitted \(", summary);
+        Assert.Contains("OCR-layer text", summary, StringComparison.Ordinal);
         ContractAssert.LayoutPresent(scratch);
     }
 

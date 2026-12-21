@@ -258,3 +258,27 @@ sections:
                   from a short note rather than assuming every picture was extracted.
                 tests:
                   - ExcelContentEmitter_Emit_ImageOverSizeLimit_ReportsSizeSkipNote
+
+              - id: DocDownExcel-Markdown-ExcelContentEmitter-ReportsPackageNotes
+                title: >-
+                  ExcelContentEmitter shall report each note the reader carried about a package part
+                  it left unread as an extraction note, unchanged.
+                justification: |
+                  A part left unread is an attempted step that could not complete, so the reader's
+                  note must reach the output where a consumer looks for such shortfalls rather than
+                  vanish between the reader and the sink.
+                tests:
+                  - ExcelContentEmitter_EmitAsync_PackageNotes_ReportsEachNote
+
+              - id: DocDownExcel-Markdown-ExcelContentEmitter-ReportsTextBudgetNote
+                title: >-
+                  ExcelContentEmitter shall, when the reader counted cell values it did not extract because
+                  the workbook's text exceeds its limits, report one note stating that count and all three
+                  limits: the characters of cell text, the characters of shared-string text, and the number of
+                  shared strings.
+                justification: |
+                  Values left out at a limit are an attempted step that could not complete. One note for
+                  the workbook tells a consumer how much is missing and why, without repeating the fact
+                  for every skipped cell, so a partial workbook is never mistaken for a complete one.
+                tests:
+                  - ExcelContentEmitter_EmitAsync_CellValuesNotExtracted_ReportsOneNote

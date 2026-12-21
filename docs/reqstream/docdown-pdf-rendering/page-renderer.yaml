@@ -91,3 +91,39 @@ sections:
             tests:
               - PageRenderer_Render_NullPdf_Throws
               - PageRenderer_GetPageCount_NullPdf_Throws
+
+          - id: DocDownPdfRendering-PageRenderer-DescribesFailures
+            title: >-
+              PageRenderer shall describe a rasterization failure of one of the rasterizer's own failure
+              kinds by a fixed reason for that kind followed by the exception type name, never including
+              the failure's message or any token or code it carries, and otherwise give no description.
+            justification: |
+              A failure note needs a reason, and notes reach a consuming model through summary.txt. The
+              rasterizer's messages, feature tokens, and codes can all repeat values the document chose,
+              and plain words in a message look exactly like the rasterizer's own wording, so none of them
+              can be trusted; a fixed reason chosen by the failure's kind, and the type name fixed by the
+              rasterizer's code, cannot carry document text. This unit is the only place that knows the
+              rasterizer's own failure kinds, so it supplies their reasons; giving no description
+              otherwise lets the caller apply the reasons shared by every renderer.
+            tests:
+              - PageRenderer_DescribeFailure_ExceptionOfOtherType_ReturnsNull
+              - PageRenderer_DescribeFailure_PdfUnsupportedFeature_UsesFixedPhrase
+              - PageRenderer_DescribeFailure_PdfFormatFaultWithPlantedMessage_LeavesMessageOut
+
+          - id: DocDownPdfRendering-PageRenderer-FitsSurfaceLimit
+            title: >-
+              PageRenderer shall render a page whose image at the requested DPI would exceed the
+              rasterizer's surface limit at the largest whole DPI that fits, report the DPI it rendered
+              at, and refuse a page with zero width or height with a fixed reason instead of rendering it.
+            justification: |
+              Only this unit opens the page and knows its displayed size, so it is where the DPI is fitted
+              to the surface limit, within the same document open, so no page is parsed twice. Reporting
+              the DPI used lets the caller count reduced-resolution pages, and refusing a page with no
+              area gives the caller a reason a reader understands instead of a surface-size fault.
+            children:
+              - DocDown-OTS-CanvasNet-SurfaceLimit
+              - DocDown-OTS-CanvasNetPdf-PageSize
+            tests:
+              - PageRenderer_Render_PageWiderThanSurfaceLimit_RendersAtReducedDpi
+              - PageRenderer_Render_PageWithinSurfaceLimit_KeepsRequestedDpi
+              - PageRenderer_Render_ZeroWidthPage_ThrowsUnrenderablePage

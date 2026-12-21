@@ -49,6 +49,7 @@ internal static class PowerPointContentEmitter
                 sink.ReportDocumentMetadata(emptyMetadata);
             }
 
+            ReportPackageNotes(sink, model);
             ReportContentFeatures(sink, model, notesCount: 0, EmptyImagePaths);
             return;
         }
@@ -79,6 +80,8 @@ internal static class PowerPointContentEmitter
         // outline below rather than as a note.
         var notesCount = model.Slides.Count(slide => slide.Notes is not null);
 
+        ReportPackageNotes(sink, model);
+
         // Report the plain-language notes for the images written above
         ReportImages(sink, imageResult);
 
@@ -88,6 +91,24 @@ internal static class PowerPointContentEmitter
 
         ReportContentFeatures(sink, model, notesCount, imagePaths);
         ReportModernCommentsNote(sink, model);
+    }
+
+    /// <summary>
+    ///     Reports the notes about package parts the reader set aside before reading the deck.
+    /// </summary>
+    /// <param name="sink">The sink to report through.</param>
+    /// <param name="model">The deck model carrying the package notes.</param>
+    /// <remarks>
+    ///     A part set aside (for example a slide nested too deeply to load safely) is an attempted step
+    ///     that could not complete, so each note is reported as given, on the empty-deck path as well as
+    ///     the ordinary one. Side effect: records notes on the sink.
+    /// </remarks>
+    private static void ReportPackageNotes(IExtractionSink sink, PowerPointDeckModel model)
+    {
+        foreach (var packageNote in model.PackageNoteList)
+        {
+            sink.ReportNote(new ExtractionNote(packageNote));
+        }
     }
 
     /// <summary>

@@ -60,15 +60,43 @@ sections:
 
           - id: DocDownPowerPointRendering-PowerPointPageRenderingExtractor-ReportsSlideFailuresAsNotes
             title: >-
-              PowerPointPageRenderingExtractor shall report a per-slide rasterization failure as the plain
-              note `Slide N could not be rasterized.`, continue with the remaining slides, and not
-              throw to the caller.
+              PowerPointPageRenderingExtractor shall report per-slide rasterization failures as plain
+              notes of the form `Slide N could not be rasterized: reason.`, one note per reason for at
+              most five reasons, each naming at most 20 slides and then the number of further slides,
+              and one closing note naming the slides that failed for any further reason and counting
+              those reasons, with each reason a fixed DocDown-authored phrase chosen by the kind of
+              failure, followed by the failure's type name when the renderer itself failed, never
+              including any message, token, or code the failure carries, continue with the remaining
+              slides, and not throw to the caller.
             justification: |
               One unrenderable slide must not abort a whole extraction or reach the caller as an
               exception. Catching each slide's fault, naming the slide in a short factual note, and
               continuing is what keeps the run honest and alive without adding any extra judgment.
+              The reason tells a reader why the slide is missing; grouping by reason keeps one cause
+              that fails many slides to one note; and capping the reasons keeps a deck that fails
+              every slide for a reason of its own to a short list. Notes reach a consuming model
+              through summary.txt, and the rasterizer's messages, tokens, and codes can all repeat
+              values the deck chose, while plain words a deck planted look exactly like the
+              rasterizer's own wording, so no filter over that text can be trusted; only fixed phrases
+              and type names, which no deck can change, are used.
             tests:
-              - PowerPointPageRenderingExtractor_ExtractAsync_SlideRenderFaults_ReportsNoteWithoutThrowing
+              - PowerPointPageRenderingExtractor_ExtractAsync_TwoSlidesFailForOneReason_ReportsOneNote
+              - PowerPointPageRenderingExtractor_ExtractAsync_UnrenderableSlide_NotesReasonInSlideTerms
+              - PowerPointPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut
+              - PowerPointPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes
+
+          - id: DocDownPowerPointRendering-PowerPointPageRenderingExtractor-CountsReducedResolutionSlides
+            title: >-
+              PowerPointPageRenderingExtractor shall report the slides rendered below the requested DPI
+              as the inventory count `slides rendered at reduced resolution`, with a detail naming the
+              slides and stating the requested and lowest DPI, and shall not report them as notes.
+            justification: |
+              A reader of the inventory needs to know which slide images carry less detail than was
+              asked for, and by how much. A reduced resolution is a deliberate choice, not a failure,
+              so it belongs in the inventory rather than among the notes of things that could not be
+              done.
+            tests:
+              - PowerPointPageRenderingExtractor_ExtractAsync_ReducedResolutionSlide_CountsItInInventory
 
           - id: DocDownPowerPointRendering-PowerPointPageRenderingExtractor-ReportsSlideCountFailureAsNote
             title: >-

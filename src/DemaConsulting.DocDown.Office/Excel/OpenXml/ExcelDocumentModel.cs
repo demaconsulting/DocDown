@@ -16,6 +16,16 @@ namespace DemaConsulting.DocDown.Excel.OpenXml;
 ///     What the workbook asserts about itself, mapped from the OPC core properties, or
 ///     <see langword="null"/> when not captured (for example a hand-built test model).
 /// </param>
+/// <param name="PackageNotes">
+///     The notes describing package parts that were set aside before reading because they could not
+///     be read safely (for example a worksheet nested too deeply); <see langword="null"/> or empty
+///     when nothing was set aside. The emitter reports each one as an extraction note.
+/// </param>
+/// <param name="CellValuesNotExtracted">
+///     The number of cells whose value was not extracted because the workbook's text exceeds the
+///     limits the reader takes from one workbook; zero when every value was read. The emitter states a
+///     non-zero count in one note.
+/// </param>
 /// <remarks>
 ///     The reader populates this model from the Open XML package and hands it to the emitter, so
 ///     every decision about what reaches the output is made once against a model that can be built
@@ -24,8 +34,14 @@ namespace DemaConsulting.DocDown.Excel.OpenXml;
 internal sealed record ExcelWorkbookModel(
     IReadOnlyList<ExcelSheetModel> Sheets,
     IReadOnlyList<EmbeddedImage> Images,
-    DocumentMetadata? Metadata = null)
+    DocumentMetadata? Metadata = null,
+    IReadOnlyList<string>? PackageNotes = null,
+    int CellValuesNotExtracted = 0)
 {
+    /// <summary>Gets the notes about package parts set aside before reading, never <see langword="null"/>.</summary>
+    /// <remarks>Pure.</remarks>
+    public IReadOnlyList<string> PackageNoteList => PackageNotes ?? [];
+
     /// <summary>
     ///     Initializes a workbook model that embeds no images, for a hand-built model with no workbook behind it.
     /// </summary>

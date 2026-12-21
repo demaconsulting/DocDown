@@ -324,6 +324,13 @@ words:
   - libfuzzer
   - sharpfuzz
   - namespaceanddescendants
+  # OCR-layer scan check (PdfTextExtractor): luma, the brightness of a pixel (CanvasNet's Surface.Luma) whose
+  # spread tells a scanned page from a blank image; unclipped, as in the CoverUnclippedTolerance constant for an
+  # image drawn whole; and bilevel, the imaging term for a 1-bit black-and-white image, as in the GenuineBilevel
+  # fixture. Genuine imaging terms, not misspellings.
+  - luma
+  - unclipped
+  - bilevel
 # Ignore the raster and PDF payloads the PDF test fixtures build documents from. These are
 # generated binary data expressed as text so the repository stays free of committed binaries:
 # base64 image bytes, and PDF object syntax appended after a '\n' escape (which a spell checker

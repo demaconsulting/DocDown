@@ -1,4 +1,6 @@
+using DemaConsulting.CanvasNet.Canvas;
 using DemaConsulting.CanvasNet.Codecs;
+using DemaConsulting.DocDown.Rendering.Shared;
 using CanvasPdfDocument = DemaConsulting.CanvasNet.Pdf.PdfDocument;
 using KitPdfDocument = DemaConsulting.PdfKit.PdfDocument;
 
@@ -44,35 +46,87 @@ namespace DemaConsulting.DocDown.Pdf.Rendering;
 /// </remarks>
 internal static class PageRenderer
 {
+    /// <summary>The number of PDF points in one inch.</summary>
+    /// <remarks>CanvasNet.Pdf reports page sizes in points, and a DPI is per inch.</remarks>
+    private const double PointsPerInch = 72.0;
+
     /// <summary>
     ///     Rasterizes one page of a PDF to PNG bytes at a given DPI.
     /// </summary>
     /// <param name="pdf">The full bytes of the source PDF.</param>
     /// <param name="pageIndexZeroBased">The zero-based index of the page to render.</param>
     /// <param name="dpi">The dots-per-inch to render at; higher values trade file size for fidelity.</param>
-    /// <returns>The PNG-encoded bytes of the rendered page.</returns>
+    /// <returns>
+    ///     The PNG-encoded bytes of the rendered page and the DPI it was rendered at: <paramref name="dpi"/>,
+    ///     or lower when the page would otherwise be wider or taller than CanvasNet's image size limit.
+    /// </returns>
+    /// <exception cref="UnrenderablePageException">
+    ///     Thrown when the page has zero width or height, or is too large to fit the image size limit at any DPI.
+    /// </exception>
     /// <remarks>
-    ///     Opens the bytes with PdfKit, wraps that document for CanvasNet.Pdf, renders the requested
+    ///     Opens the bytes with PdfKit, wraps that document for CanvasNet.Pdf, reads the page's displayed
+    ///     size through <c>PdfDocument.GetPageInfo</c> and lowers the DPI for this page alone when needed
+    ///     so neither side exceeds <c>Surface.MaxDimension</c> (see <see cref="PageRenderingPipeline.FitDpi"/>),
+    ///     then renders the requested
     ///     page through <c>PdfDocument.Render(int, float)</c> (which reads the page's
     ///     rotation-adjusted crop-box size in points, scales by <paramref name="dpi"/> / 72, and
     ///     rounds to the nearest pixel — exactly the DPI semantics this method has always
     ///     documented), and encodes the resulting <c>Surface</c> to PNG through
     ///     <c>PngCodec.Save</c>. Any parsing or rasterization fault surfaces here as a thrown
-    ///     exception; the caller isolates it per page and converts it into a plain note, so a single
+    ///     exception; the caller isolates it per page and converts it into a plain note naming the
+    ///     page and the reason (see <see cref="DescribeFailure"/>), so a single
     ///     unrenderable page never aborts a whole extraction and never reaches the library's caller
     ///     as an exception.
     /// </remarks>
-    public static byte[] Render(byte[] pdf, int pageIndexZeroBased, int dpi)
+    public static RenderedPage Render(byte[] pdf, int pageIndexZeroBased, int dpi)
     {
         ArgumentNullException.ThrowIfNull(pdf);
 
         using var kit = KitPdfDocument.Open(pdf);
         using var document = CanvasPdfDocument.Open(kit);
-        using var surface = document.Render(pageIndexZeroBased, (float)dpi);
+
+        // Lower the DPI for this page alone if its image would exceed the surface limit
+        var info = document.GetPageInfo(pageIndexZeroBased);
+        var fitted = PageRenderingPipeline.FitDpi(
+            info.Width / PointsPerInch, info.Height / PointsPerInch, dpi, Surface.MaxDimension);
+
+        using var surface = document.Render(pageIndexZeroBased, (float)fitted);
         using var buffer = new MemoryStream();
         PngCodec.Save(surface, buffer);
-        return buffer.ToArray();
+        return new RenderedPage(buffer.ToArray(), fitted);
     }
+
+    /// <summary>
+    ///     Describes a rasterization fault by a fixed reason for the PDF renderer's own exception types.
+    /// </summary>
+    /// <param name="exception">The fault <see cref="Render"/> threw. Must not be null.</param>
+    /// <returns>
+    ///     <c>{phrase} ({ExceptionTypeName})</c> for a PdfKit unsupported-feature or format fault, or
+    ///     CanvasNet.Pdf's render-limit or image-size fault, anywhere in the exception chain; otherwise
+    ///     <see langword="null"/>, which selects the pipeline's shared reasons and then its generic one.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="exception"/> is null.</exception>
+    /// <remarks>
+    ///     Lives here because this unit is the package's only PdfKit and CanvasNet.Pdf seam, so it alone
+    ///     knows their exception types. Each phrase is fixed DocDown wording chosen by the exception's
+    ///     type (see <see cref="PageRenderingPipeline.DescribeByType"/>); no message is ever used, because
+    ///     PDF messages name resources, fonts, and filters the document chose. CanvasNet.Pdf's
+    ///     render-limit and image-size exception types are not public, so they are recognized by their
+    ///     type names, which are fixed by CanvasNet's code. CanvasNet's shared image exceptions are
+    ///     described by the pipeline. Pure and thread-safe.
+    /// </remarks>
+    public static string? DescribeFailure(Exception exception) =>
+        PageRenderingPipeline.DescribeByType(exception, static candidate => candidate switch
+        {
+            DemaConsulting.PdfKit.PdfUnsupportedFeatureException => "the renderer does not support an element on the page",
+            DemaConsulting.PdfKit.PdfFormatException => "the renderer could not read the page's data",
+            _ => candidate.GetType().Name switch
+            {
+                "PdfRenderLimitException" => "the page exceeds the renderer's resource budget",
+                "PdfImageTooLargeException" => "an image on the page exceeds the renderer's size limit",
+                _ => null
+            }
+        });
 
     /// <summary>
     ///     Reads the number of pages in a PDF.

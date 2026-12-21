@@ -1,4 +1,5 @@
 using System.Globalization;
+using DemaConsulting.DocDown.Office.Tests.TestData;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using D = DocumentFormat.OpenXml.Drawing;
@@ -295,7 +296,14 @@ public static class XlsxFixtures
     ///     cached <c>c:numCache</c> points the reader recovers. Every value is invented: a fictional
     ///     vessel's pressure over time, belonging to no real document.
     /// </remarks>
-    public static byte[] ChartWorkbook() => Build(workbookPart =>
+    public static byte[] ChartWorkbook() => ChartWorkbookWith(ChartPartXml);
+
+    /// <summary>
+    ///     Builds the chart workbook of <see cref="ChartWorkbook"/> with the given chart part XML.
+    /// </summary>
+    /// <param name="chartXml">The chart part's content, written as raw bytes without being parsed.</param>
+    /// <returns>The workbook bytes.</returns>
+    private static byte[] ChartWorkbookWith(string chartXml) => Build(workbookPart =>
     {
         var sheets = new S.Sheets();
 
@@ -312,7 +320,7 @@ public static class XlsxFixtures
         using (var stream = chartPart.GetStream(FileMode.Create, FileAccess.Write))
         using (var writer = new StreamWriter(stream))
         {
-            writer.Write(ChartPartXml);
+            writer.Write(chartXml);
         }
 
         drawingsPart.WorksheetDrawing = BuildChartDrawing(drawingsPart.GetIdOfPart(chartPart));
@@ -594,6 +602,141 @@ public static class XlsxFixtures
         return stream.ToArray();
     }
 
+    /// <summary>The SpreadsheetML namespace, for parts the containment fixtures write as raw XML.</summary>
+    private const string SpreadsheetNamespace = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+
+    /// <summary>The content type of a workbook's main part.</summary>
+    private const string WorkbookContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
+
+    /// <summary>
+    ///     Builds a workbook with one ordinary worksheet and one whose XML nests 301 levels deep.
+    /// </summary>
+    /// <returns>The workbook bytes.</returns>
+    /// <remarks>
+    ///     The deep worksheet is past the guard's limit, so it is set aside and read as empty while the
+    ///     ordinary sheet is still read. Its part is written as raw XML, because the SDK serializes a DOM
+    ///     by recursion. Invented text only.
+    /// </remarks>
+    public static byte[] DeeplyNestedSheetWorkbook() => Build(workbookPart =>
+    {
+        var sheets = new S.Sheets();
+        AddSheet(workbookPart, sheets, "Readable", 1U, [InlineStringCell("A1", "Cell on the readable sheet")]);
+
+        var deepPart = workbookPart.AddNewPart<WorksheetPart>();
+        using (var xml = OfficePackageEditor.AsStream(
+            $"<x:worksheet xmlns:x=\"{SpreadsheetNamespace}\"><x:sheetData/>{OfficePackageEditor.Nested(300)}</x:worksheet>"))
+        {
+            deepPart.FeedData(xml);
+        }
+
+        sheets.AppendChild(new S.Sheet { Id = workbookPart.GetIdOfPart(deepPart), SheetId = 2U, Name = "Deep" });
+        workbookPart.Workbook!.AppendChild(sheets);
+    });
+
+    /// <summary>
+    ///     Builds a two-sheet workbook whose workbook part declares a data-connections relationship to a
+    ///     part the package does not contain.
+    /// </summary>
+    /// <returns>The workbook bytes.</returns>
+    /// <remarks>
+    ///     The shape of a damaged real-world workbook: the relationship names <c>connections.xml</c>, but
+    ///     no such entry exists, which makes the Open XML SDK fail the whole relationship map of the
+    ///     workbook part. Invented content only.
+    /// </remarks>
+    public static byte[] RelationshipToMissingPartWorkbook() => OfficePackageEditor.AddRelationship(
+        TwoSheetWorkbook(),
+        WorkbookContentType,
+        "connections.xml",
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/connections",
+        System.IO.Packaging.TargetMode.Internal);
+
+    /// <summary>
+    ///     Builds a workbook whose workbook part opens with a document type declaration (DTD).
+    /// </summary>
+    /// <returns>The workbook bytes.</returns>
+    /// <remarks>
+    ///     The declaration defines one harmless internal entity and nothing references it: the presence
+    ///     of a DTD alone is what DocDown refuses.
+    /// </remarks>
+    public static byte[] WorkbookWithDtd() => OfficePackageEditor.ReplaceFirstPart(
+        TwoSheetWorkbook(),
+        WorkbookContentType,
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+        + "<!DOCTYPE x:workbook [<!ENTITY greeting \"hello\">]>"
+        + $"<x:workbook xmlns:x=\"{SpreadsheetNamespace}\"><x:sheets/></x:workbook>");
+
+    /// <summary>
+    ///     Builds a workbook whose workbook part nests 301 levels deep.
+    /// </summary>
+    /// <returns>The workbook bytes.</returns>
+    /// <remarks>The main part is past the guard's limit, so the workbook cannot be read at all.</remarks>
+    public static byte[] DeeplyNestedWorkbookPart() => OfficePackageEditor.ReplaceFirstPart(
+        TwoSheetWorkbook(),
+        WorkbookContentType,
+        $"<x:workbook xmlns:x=\"{SpreadsheetNamespace}\">{OfficePackageEditor.Nested(300)}</x:workbook>");
+
+    /// <summary>The content type of a worksheet part.</summary>
+    private const string WorksheetContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
+
+    /// <summary>The content type of a legacy comments part.</summary>
+    private const string CommentsContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml";
+
+    /// <summary>
+    ///     The decompressed size the oversized fixtures exceed: 256 MiB, the guard's per-part cap.
+    /// </summary>
+    /// <remarks>Written as a literal because the fixtures are also compiled into the fuzz harness, which cannot see the guard.</remarks>
+    private const long PartCapBytes = 256L * 1024 * 1024;
+
+    /// <summary>
+    ///     Builds the chart workbook with its chart part declaring a DTD whose entity names the chart.
+    /// </summary>
+    /// <returns>The workbook bytes.</returns>
+    /// <remarks>
+    ///     The chart reader parses chart XML itself rather than through the Open XML SDK, so this proves
+    ///     that path refuses a DTD too. The entity expands to
+    ///     <see cref="OfficePackageEditor.EntityExpansionText"/>, which must appear in no output.
+    /// </remarks>
+    public static byte[] ChartWorkbookWithDtd() => ChartWorkbookWith(
+        OfficePackageEditor.WithDtd(ChartPartXml.Replace(
+            "Tank Pressure Trend", OfficePackageEditor.EntityReference, StringComparison.Ordinal)));
+
+    /// <summary>
+    ///     Builds the two-sheet workbook with its first worksheet holding more than 256 MiB of inline-string cells.
+    /// </summary>
+    /// <returns>The workbook bytes, a few hundred kilobytes, because the repeated cells compress so well.</returns>
+    /// <remarks>
+    ///     The shape of a decompression bomb: a small file whose worksheet the Open XML SDK would
+    ///     materialize whole. Every cell repeats the same invented text and reference, which the guard
+    ///     never parses, because it refuses the sheet by size first.
+    /// </remarks>
+    public static byte[] OversizedSheetWorkbook() => OfficePackageEditor.StreamFirstPart(
+        TwoSheetWorkbook(),
+        WorksheetContentType,
+        stream => OfficePackageEditor.WriteRepeated(
+            stream,
+            $"<x:worksheet xmlns:x=\"{SpreadsheetNamespace}\"><x:sheetData><x:row r=\"1\">",
+            "<x:c r=\"A1\" t=\"inlineStr\"><x:is><x:t>Oversized sheet filler</x:t></x:is></x:c>",
+            "</x:row></x:sheetData></x:worksheet>",
+            PartCapBytes));
+
+    /// <summary>
+    ///     Builds the legacy-comment workbook with its comments part holding more than 256 MiB of comments.
+    /// </summary>
+    /// <returns>The workbook bytes, a few hundred kilobytes, because the repeated comments compress so well.</returns>
+    /// <remarks>
+    ///     A comments part is not the workbook's content, so it is set aside with a note while the
+    ///     worksheet's cells are still extracted. Invented text only.
+    /// </remarks>
+    public static byte[] OversizedCommentsWorkbook() => OfficePackageEditor.StreamFirstPart(
+        LegacyCommentWorkbook(),
+        CommentsContentType,
+        stream => OfficePackageEditor.WriteRepeated(
+            stream,
+            $"<x:comments xmlns:x=\"{SpreadsheetNamespace}\"><x:authors><x:author>Filler</x:author></x:authors><x:commentList>",
+            "<x:comment ref=\"B7\" authorId=\"0\"><x:text><x:t>Oversized comment filler</x:t></x:text></x:comment>",
+            "</x:commentList></x:comments>",
+            PartCapBytes));
+
     /// <summary>
     ///     Builds a workbook whose single worksheet carries inline-string cells, one of them with
     ///     rich-text runs.
@@ -661,6 +804,104 @@ public static class XlsxFixtures
 
         var sheets = new S.Sheets();
         AddSheet(workbookPart, sheets, "Sheet1", 1U, [InlineStringCell("A1", "Value")]);
+        workbookPart.Workbook!.AppendChild(sheets);
+    });
+
+    /// <summary>
+    ///     Builds a workbook whose shared-string table holds the supplied strings and whose worksheets
+    ///     each hold one shared-string cell per index listed for that sheet.
+    /// </summary>
+    /// <param name="sharedStrings">The shared-string items, in index order.</param>
+    /// <param name="sheets">
+    ///     For each worksheet, in order, the shared-string index of each cell; the cells are written to
+    ///     column A from row 1 down.
+    /// </param>
+    /// <returns>The workbook bytes.</returns>
+    /// <remarks>
+    ///     Exercises the text limits: a long item referenced many times shows reference amplification,
+    ///     and many short items show the item limit. Invented text only.
+    /// </remarks>
+    public static byte[] SharedStringWorkbook(
+        IReadOnlyList<string> sharedStrings, IReadOnlyList<IReadOnlyList<int>> sheets) => Build(workbookPart =>
+    {
+        var table = new S.SharedStringTable();
+        foreach (var text in sharedStrings)
+        {
+            table.AppendChild(With(new S.SharedStringItem(), new S.Text(text)));
+        }
+
+        var sharedStringPart = workbookPart.AddNewPart<SharedStringTablePart>();
+        sharedStringPart.SharedStringTable = table;
+        sharedStringPart.SharedStringTable.Save();
+
+        var sheetList = new S.Sheets();
+        for (var sheet = 0; sheet < sheets.Count; sheet++)
+        {
+            var cells = sheets[sheet]
+                .Select((index, row) => TypedCell(
+                    $"A{(row + 1).ToString(CultureInfo.InvariantCulture)}",
+                    index.ToString(CultureInfo.InvariantCulture),
+                    S.CellValues.SharedString))
+                .ToList();
+            var number = (sheet + 1).ToString(CultureInfo.InvariantCulture);
+            AddSheet(workbookPart, sheetList, $"Sheet{number}", (uint)(sheet + 1), cells);
+        }
+
+        workbookPart.Workbook!.AppendChild(sheetList);
+    });
+
+    /// <summary>
+    ///     Builds a workbook of one worksheet whose cells all refer to one long shared string: the shape
+    ///     of a shared-string memory bomb, scaled to the supplied size.
+    /// </summary>
+    /// <param name="length">The length of the one shared string, in characters.</param>
+    /// <param name="references">The number of cells referring to it.</param>
+    /// <returns>The workbook bytes.</returns>
+    /// <remarks>
+    ///     The table is small to decode, but every reference resolves to the whole string, so the text a
+    ///     naive reader would emit is <paramref name="length"/> times <paramref name="references"/>
+    ///     characters. The string repeats one letter, so the package stays small.
+    /// </remarks>
+    public static byte[] AmplifiedSharedStringWorkbook(int length, int references) =>
+        SharedStringWorkbook([new string('a', length)], [Enumerable.Repeat(0, references).ToList()]);
+
+    /// <summary>
+    ///     Builds a workbook whose shared strings carry rich-text runs, a phonetic run, and padded text.
+    /// </summary>
+    /// <returns>The workbook bytes.</returns>
+    /// <remarks>
+    ///     Item 0 is two formatted runs, "Rich " and "text"; item 1 is "Base " with the phonetic run
+    ///     "reading" and phonetic properties; item 2 is "  padded  " with its spaces preserved. Cells A1,
+    ///     A2, and A3 refer to them in order. Invented text only.
+    /// </remarks>
+    public static byte[] RichTextAndPhoneticSharedStringWorkbook() => Build(workbookPart =>
+    {
+        var richText = With(
+            new S.SharedStringItem(),
+            With(
+                new S.Run(),
+                With(new S.RunProperties(), new S.Bold()),
+                new S.Text("Rich ") { Space = SpaceProcessingModeValues.Preserve }),
+            With(new S.Run(), new S.Text("text")));
+        var phonetic = With(
+            new S.SharedStringItem(),
+            new S.Text("Base ") { Space = SpaceProcessingModeValues.Preserve },
+            With(new S.PhoneticRun { BaseTextStartIndex = 0U, EndingBaseIndex = 4U }, new S.Text("reading")),
+            new S.PhoneticProperties { FontId = 1U });
+        var padded = With(
+            new S.SharedStringItem(), new S.Text("  padded  ") { Space = SpaceProcessingModeValues.Preserve });
+
+        var sharedStringPart = workbookPart.AddNewPart<SharedStringTablePart>();
+        sharedStringPart.SharedStringTable = With(new S.SharedStringTable(), richText, phonetic, padded);
+        sharedStringPart.SharedStringTable.Save();
+
+        var sheets = new S.Sheets();
+        AddSheet(workbookPart, sheets, "Strings", 1U,
+        [
+            TypedCell("A1", "0", S.CellValues.SharedString),
+            TypedCell("A2", "1", S.CellValues.SharedString),
+            TypedCell("A3", "2", S.CellValues.SharedString)
+        ]);
         workbookPart.Workbook!.AppendChild(sheets);
     });
 

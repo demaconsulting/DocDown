@@ -323,3 +323,30 @@ Prove every pipe in a flattened nested cell is escaped, parentheses in a hyperli
 escaped, and two headers with identical text but different images are both kept. Evidence for
 `DocDownWord-NestedTableEscaping`, `DocDownWord-LinkDestinationEscaping`, and
 `DocDownWord-HeaderImageDistinction`.
+
+#### A body nested too deeply is refused; a header nested too deeply reads as empty
+
+**Tests**: `WordOpenXmlReader_Read_DeeplyNestedBody_ThrowsInvalidDataException`,
+`WordOpenXmlReader_Read_DeeplyNestedHeader_ReadsBodyAndCarriesPackageNote`
+
+Prove a body nesting a hundred tables raises `InvalidDataException` whose message names the document's main
+part and the 256-level limit, and that a document whose one header nests that deep is read with its body text,
+no Document Control section, and exactly one package note naming one header part. The reader reaches the
+system's `OfficePackageGuard` through `Read()`, a dependency documented in the unit design. Evidence for
+`DocDownWord-OpenXml-WordOpenXmlReader-ContainsDeepNesting`.
+
+#### A DTD refusal is explained
+
+**Test**: `WordOpenXmlReader_Read_DocumentWithDtd_ThrowsDtdRefusal`
+
+Proves reading a document whose main part opens with a DTD raises `InvalidDataException` whose message says the
+document contains a DTD, which DocDown refuses for safety, with no inner exception: the package guard decided before
+any parser ran. Evidence for `DocDownWord-OpenXml-WordOpenXmlReader-ExplainsDtdRefusal`.
+
+#### A DTD in a part the reader never loads is refused
+
+**Test**: `WordOpenXmlReader_Read_WebSettingsWithDtd_ThrowsDtdRefusal`
+
+Proves reading a document whose web settings part, which this reader never loads, declares a DTD raises
+`InvalidDataException` with exactly the DTD explanation for a document. Evidence for
+`DocDownWord-OpenXml-WordOpenXmlReader-ExplainsDtdRefusal`.

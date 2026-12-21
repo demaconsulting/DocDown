@@ -9,7 +9,10 @@ CanvasNet is the managed canvas and codec library on which DocDown's PNG output 
 hold decoded and rasterized pixels in a `Surface` and to encode that surface as PNG bytes: for the embedded images
 `DemaConsulting.DocDown.Pdf`'s decoder (`CanvasNet.Pdf`'s `PdfImageDecoder`) decodes, and for the pages and slides
 `DemaConsulting.DocDown.Pdf.Rendering`, `DemaConsulting.DocDown.PowerPoint.Rendering`, and
-`DemaConsulting.DocDown.Visio.Rendering` rasterize and encode through `PngCodec.Save`. It must carry no native asset.
+`DemaConsulting.DocDown.Visio.Rendering` rasterize and encode through `PngCodec.Save`. It must also decode a PNG file,
+and a baseline or progressive JPEG file, to a surface of its pixels, and give the luma of a pixel, which
+`DemaConsulting.DocDown.Pdf`'s text extractor uses to judge whether a page-sized image shows a page's content. It must
+carry no native asset.
 
 ### Verification Approach
 
@@ -47,6 +50,20 @@ tests decode the written PNG and check its size and, for the JPEG 2000 and inlin
 source; the system test checks the written file and its manifest entry end to end. Evidence for
 `DocDown-OTS-CanvasNet`.
 
+#### A candidate scanned-page image is decoded to a surface and its luma measured
+
+**Tests**: `PdfTextExtractor_Extract_TextUnderDecodedScan_KeepsItAsOcrLayer`,
+`PdfTextExtractor_Extract_TextUnderImageThatIsNotAScan_OmitsIt`
+
+The text extractor decodes the PNG or passed-through JPEG CanvasNet.Pdf's decoder returns for a page-sized image with
+CanvasNet's `PngCodec.Load` or `JpegCodec.Load` and measures the spread of the pixels' luma with `Surface.Luma`. The
+first test's rows, a 1-bit scan (decoded to a PNG) and a JPEG scan (passed through), are each read back to pixels
+whose luma spread shows a page's content, so the OCR text under them is kept. The second test proves the other side
+of the same luma rule: its blank 64-by-64 row has a luma spread of zero, so the text under it is left out. That
+image is 8-bit gray, so its samples are measured raw rather than decoded by CanvasNet; the test is cited for the
+luma rule the decoded pixels feed, and the first test is the evidence that CanvasNet decodes them. Evidence for
+`DocDown-OTS-CanvasNet-DecodesToSurface`.
+
 #### Managed PNG encoding of a rasterized PDF page
 
 **Tests**: `PageRenderer_Render_SinglePage_ReturnsValidPng`,
@@ -77,6 +94,27 @@ fourth proves it end to end through the engine. Evidence for `DocDown-OTS-Canvas
 The first proves the Visio page-rendering call path inside a real extraction writes a page PNG encoded by CanvasNet;
 the second proves it end to end through the engine, producing a valid PNG of plausible dimensions. Evidence for
 `DocDown-OTS-CanvasNet`.
+
+#### An unsupported image feature is refused with a distinct exception type
+
+**Test**: `PdfPageRenderingExtractor_ExtractAsync_UnsupportedImageFeatureFault_NotesFixedReason`
+
+Wraps CanvasNet's `UnsupportedImageFeatureException`, constructed with a feature token and a message that quotes a
+value, inside another exception thrown by the PDF page renderer, and proves the page's note reads
+`Page 1 could not be rasterized: the renderer does not support an image on the page
+(UnsupportedImageFeatureException).`: the refusal is recognized by CanvasNet's exception type alone, and neither the
+token nor the message reaches the note. Evidence for
+`DocDown-OTS-CanvasNet-UnsupportedImageFeatureToken`.
+
+#### A surface up to the published size limit can be created
+
+**Tests**: `PageRenderer_Render_PageWiderThanSurfaceLimit_RendersAtReducedDpi`,
+`SlideRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit`,
+`PageRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit`
+
+Each renders a page or slide whose image at the requested DPI would exceed `Surface.MaxDimension` (8,192
+pixels), so the renderer fits the DPI to that published limit, and proves the render succeeds with an image
+8,000 or 8,180 pixels wide — close to, and within, the limit. Evidence for `DocDown-OTS-CanvasNet-SurfaceLimit`.
 
 #### The shipped package carries no native asset
 

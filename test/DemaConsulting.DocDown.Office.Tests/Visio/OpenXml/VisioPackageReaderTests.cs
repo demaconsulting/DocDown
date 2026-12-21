@@ -11,6 +11,35 @@ namespace DemaConsulting.DocDown.Office.Tests.Visio.OpenXml;
 public class VisioPackageReaderTests
 {
     /// <summary>
+    ///     Proves a drawing whose page, core properties part, or package relationships entry declares a
+    ///     DTD is refused with DocDown's own explanation before any parser runs, so the entity it defines
+    ///     is never expanded into shape text or metadata.
+    /// </summary>
+    /// <param name="where">Which entry carries the DTD.</param>
+    [Theory]
+    [InlineData("page")]
+    [InlineData("core properties")]
+    [InlineData("relationships")]
+    public void VisioPackageReader_Read_DtdInAnyEntry_ThrowsDtdRefusal(string where)
+    {
+        // Arrange: a drawing with a DTD in the named entry
+        var bytes = where switch
+        {
+            "page" => VsdxFixtures.PageWithDtd(),
+            "core properties" => VsdxFixtures.CorePropertiesWithDtd(),
+            _ => VsdxFixtures.RelationshipsWithDtd()
+        };
+        using var stream = new MemoryStream(bytes);
+
+        // Act: read it
+        var exception = Assert.Throws<InvalidDataException>(() => VisioPackageReader.Read(stream));
+
+        // Assert: the explanation is the DTD refusal for a drawing, not the package reader's advice
+        Assert.Equal(OfficePackageGuard.DtdRefusalMessage("drawing"), exception.Message);
+        Assert.DoesNotContain("DtdProcessing", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Proves the reader surfaces the page name, because engineers navigate and cite drawings by
     ///     page name.
     /// </summary>

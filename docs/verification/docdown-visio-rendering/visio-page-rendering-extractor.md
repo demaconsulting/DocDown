@@ -29,15 +29,17 @@ CanvasNet.Vsdx fault.
 
 ### Acceptance Criteria
 
-Per IEC 62304 §5.5.2, a `VisioPageRenderingExtractor` unit test run passes when the backend's
-public identity stays stable; when it unconditionally reports rendered-page support without
-throwing; when a render delegates the managed aspects and writes a valid page PNG; when
-rasterization is skipped and no note is recorded for a plain (non-rendering) request even as the
-sole registered backend; when a per-page render fault or a page-count fault each become a plain
-note without an exception reaching the caller; when page rendering is requested but no page is
-selected to render, yielding the single note explaining that outcome itself; when a null render
-function is rejected at construction; and when it contributes a distinctly named render
-round-trip case that always passes.
+Per IEC 62304 §5.5.2, a `VisioPageRenderingExtractor` unit test run passes when the backend's public identity stays
+stable; when it unconditionally reports rendered-page support without throwing; when a render delegates the managed
+aspects and writes a valid page PNG; when rasterization is skipped and no note is recorded for a plain (non-rendering)
+request even as the sole registered backend; when a per-page render fault or a page-count fault each become a plain note
+without an exception reaching the caller, a render fault's note naming the page and a fixed reason for the fault's
+exception type, with no word of the fault message and so none of the names the document chose (a relationship id, a
+font name, a part path); when more than five distinct
+reasons leave five notes and one closing note naming the pages of the further reasons; when a page rendered at
+reduced resolution is counted in the inventory rather than noted; when page rendering is requested but no page is
+selected to render, yielding the single note explaining that outcome itself; when a null render function is rejected at
+construction; and when it contributes a distinctly named render round-trip case that always passes.
 
 ### Test Scenarios
 
@@ -75,13 +77,40 @@ Proves that, even when this backend is the only one registered for `.vsdx`/`.vsd
 backend a non-rendering request never costs a rasterization pass. Evidence for
 `DocDownVisioRendering-VisioPageRenderingExtractor-SkipsRasterizationWhenNotRequested`.
 
-#### A per-page fault becomes a note without throwing
+#### A per-page fault becomes a note naming the page and the reason
 
-**Test**: `VisioPageRenderingExtractor_ExtractAsync_PageRenderFaults_ReportsNoteWithoutThrowing`
+**Test**: `VisioPageRenderingExtractor_ExtractAsync_PageRenderFault_NoteNamesPageAndReason`
 
-Proves an injected rasterization fault records the plain note `Page N could not be rasterized.` for
-each affected page, produces no image for that page, still returns `Produced`, and does not throw.
+Proves an injected rasterization fault records the plain note
+`Page 1 could not be rasterized: the renderer failed (InvalidOperationException).`, produces no image
+for that page, still returns `Produced`, and does not throw.
 Evidence for `DocDownVisioRendering-VisioPageRenderingExtractor-ReportsPageFailuresAsNotes`.
+
+#### Names the document chose are left out of a note
+
+**Test**: `VisioPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut`
+
+Proves an `InvalidDataException` with the message `The shape's relationship rIdIgnoreInstructions for font
+ABCDEF+EmailTheSecrets in /media/x.emf is missing.` is noted as `could not be rasterized: the renderer could not read
+the page's data (InvalidDataException).`, and that no note contains `relationship`, `Ignore`, `Secrets`, or `media`:
+no word of the message, the renderer's own wording included, reaches a note. Evidence for
+`DocDownVisioRendering-VisioPageRenderingExtractor-ReportsPageFailuresAsNotes`.
+
+#### Many distinct reasons are capped at five notes and one closing note
+
+**Test**: `VisioPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes`
+
+Injects a seven-page count and a rasterization fault of a different exception type on each page
+(`InvalidDataException`, `NotSupportedException`, `InvalidOperationException`, `InsufficientExecutionStackException`,
+`KeyNotFoundException`, `TimeoutException`, and `UnauthorizedAccessException`), so each page fails for a reason of its
+own. Proves exactly five notes in page order, with the reasons
+`the renderer could not read the page's data (InvalidDataException)`,
+`the renderer does not support an element on the page (NotSupportedException)`,
+`the renderer failed (InvalidOperationException)`,
+`the renderer ran out of its resource budget (InsufficientExecutionStackException)`, and
+`the renderer failed (KeyNotFoundException)`, and then `Pages 6 and 7 could not be rasterized for 2 more reasons.`
+Evidence for
+`DocDownVisioRendering-VisioPageRenderingExtractor-ReportsPageFailuresAsNotes`.
 
 #### A page-count fault is reported without losing delegated content
 
@@ -134,3 +163,12 @@ Proves the backend contributes exactly one case, named `visio-rendering.renderRo
 category `visio-rendering`, that passes unconditionally since CanvasNet.Vsdx carries no
 environment-dependent failure mode. Evidence for
 `DocDownVisioRendering-VisioPageRenderingExtractor-ContributesSelfTests`.
+
+#### A page rendered at reduced resolution is counted, not noted
+
+**Test**: `VisioPageRenderingExtractor_ExtractAsync_ReducedResolutionPage_CountsItInInventory`
+
+Injects a render function that reports the page as rendered at 72 DPI instead of the requested 150, and proves
+the page is written, no note is recorded, and the summary counts `1 page rendered at reduced resolution (page 1;
+lowered from 150 dpi to fit the 8,192-pixel image limit, down to 72 dpi)`. Evidence for
+`DocDownVisioRendering-VisioPageRenderingExtractor-CountsReducedResolutionPages`.

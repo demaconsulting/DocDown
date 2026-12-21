@@ -32,8 +32,9 @@ extracts each shape's text, resolves each connector into a directed edge in the 
 (regardless of record order, one edge per parallel connector), preserves page order, scopes each page's
 edges to its own shapes, classifies a text-less shape by its master name (falling back to the universal name
 and carrying none where there is no master, a dangling reference, or no masters part), recovers a symbol-font
-glyph only within a run whose font declares it, and yields an empty page cleanly. Any dropped page name,
-corrupted text, cross-linked edge, or mis-scoped connector is a failure.
+glyph only within a run whose font declares it, yields an empty page cleanly, and refuses a drawing that carries a
+DTD in any entry with DocDown's own explanation. Any dropped page name, corrupted text, cross-linked edge,
+mis-scoped connector, or expanded entity is a failure.
 
 ### Test Scenarios
 
@@ -119,3 +120,12 @@ ordinary face or is not declared leaves the text exactly as authored. Evidence f
 
 Proves a page with no recoverable shape text and no connections is returned as an empty page rather than an
 error. Evidence for `DocDownVisio-OpenXml-VisioPackageReader-YieldsEmptyPageCleanly`.
+
+#### A DTD in any entry is refused with DocDown's explanation
+
+**Test**: `VisioPackageReader_Read_DtdInAnyEntry_ThrowsDtdRefusal`
+
+Proves reading a drawing whose page, core properties part, or package relationships entry declares a DTD raises
+`InvalidDataException` with exactly the DTD explanation for a drawing, never the package reader's `DtdProcessing`
+advice, so no entity is expanded into shape text or metadata. Evidence for
+`DocDownVisio-OpenXml-VisioPackageReader-RefusesDtd`.

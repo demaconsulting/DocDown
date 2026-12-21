@@ -143,6 +143,16 @@ defect a named unit test asserts the corrected behavior. No issue was filed unle
   `ExcelOpenXmlReader_Read_UndeclaredSheetRelationship_ReadsEmptySheet`,
   `PowerPointOpenXmlReader_Read_UndeclaredSlideRelationship_SkipsSlide`, and
   `PowerPointOpenXmlReader_Read_UndeclaredImageRelationship_SkipsImage`.
+- **DocDown, Word, Excel, and PowerPoint readers: deep XML nesting** (fixed). Found by a smoke run over real-world
+  documents, not by the fuzzer: a Word document whose body nests tables about 5,000 deep ended the process with a
+  stack overflow inside the recursive element loading of the Open XML SDK, which no handler can catch. Excel and
+  PowerPoint parts reach the same loader. The readers now have `OfficePackageGuard` measure every XML part with a
+  streaming reader before the SDK loads the package: a main part nested more than 256 levels deep is refused as
+  `Unreadable` with an explanation, and any other such part is emptied and reported in a note. Repro:
+  `docx/regression-deep-table-nesting.seed` (a synthetic document of 1,000 nested tables, about 3,000 levels, built
+  for this purpose; the original document is not committed). Tests:
+  `WordOpenXmlReader_Read_DeeplyNestedBody_ThrowsInvalidDataException` and
+  `DocDownWord_Extract_DeeplyNestedTables_IsUnreadableWithExplanation`.
 - **`System.IO.Packaging`, core properties** (third-party; not filed). A core-properties part with an element in the
   Dublin Core namespace that the parser does not know (`<dc:unknown>`) throws `ArgumentOutOfRangeException` from the
   internal `PackageXmlStringTable.CheckIdRange` instead of an `XmlException`. The engine contains it as an

@@ -194,3 +194,15 @@ sections:
                 tests:
                   - PowerPointContentEmitter_Emit_SlideComments_ReportsSlideQualifiedReviewComments
                   - PowerPointContentEmitter_Emit_DeckWithoutComments_ReportsNoReviewComments
+
+              - id: DocDownPowerPoint-Markdown-PowerPointContentEmitter-ReportsPackageNotes
+                title: >-
+                  PowerPointContentEmitter shall report each note the reader carried about a package
+                  part it left unread as an extraction note, unchanged, including for a deck with no
+                  slides.
+                justification: |
+                  A part left unread is an attempted step that could not complete, so the reader's
+                  note must reach the output where a consumer looks for such shortfalls rather than
+                  vanish between the reader and the sink, whichever path the emitter takes.
+                tests:
+                  - PowerPointContentEmitter_EmitAsync_PackageNotes_ReportsEachNote

@@ -9,7 +9,7 @@ separately distributed, opt-in NuGet package that a host registers explicitly al
 `DemaConsulting.DocDown.Core` and `DemaConsulting.DocDown.Pdf`.
 
 It opens each document with `DemaConsulting.PdfKit.Core` and rasterizes it through
-`DemaConsulting.CanvasNet.Pdf`/`DemaConsulting.CanvasNet`, a fully-managed PDF rendering stack with no
+`DemaConsulting.CanvasNet.Pdf`/`DemaConsulting.CanvasNet`, a fully managed PDF rendering stack with no
 native binaries. Page rendering is still a separate package from
 `DemaConsulting.DocDown.Pdf` because it is a distinct architectural concern — rasterization versus parsing — and an
 additional dependency a consumer who only needs text and metadata should not have to carry, not
@@ -25,7 +25,8 @@ rasterization — rather than several. Three units divide the work.
   PDF-rendering identity this package uses for selection and reporting; reports itself
   unconditionally available for rendered pages, since CanvasNet.Pdf has no load-time dependency that
   could be absent; delegates the managed aspects to the base PDF backend; drives the rasterization of
-  the requested pages; reports a plain note when a page it attempted could not be rasterized; and
+  the requested pages; reports one plain note per reason, naming the pages and the renderer's reason,
+  when pages it attempted could not be rasterized; and
   returns `Produced` unless the delegated managed extraction reports `Unreadable`.
 - **PageRenderer** is the single rasterization seam. On every call it opens the document with PdfKit,
   wraps that document for CanvasNet.Pdf (`PdfDocument.Open(PdfKit.PdfDocument)`), rasterizes one page
@@ -56,7 +57,7 @@ not contradicted, by this backend's own `pages.renderer` fact.
 
 Selection learns that this backend can satisfy a render request from
 `ProbeAvailability()`, which unconditionally returns
-`ExtractorAvailability.Available(providesRenderedPages: true)`: CanvasNet.Pdf is a fully-managed
+`ExtractorAvailability.Available(providesRenderedPages: true)`: CanvasNet.Pdf is a fully managed
 dependency resolved at restore time, with no runtime load step that could fail, so there is nothing
 to probe for. That is the only selection-time statement this package makes about rendered pages.
 
@@ -68,12 +69,19 @@ a PDF reader knows: which encoding an image used and whether the pages carried g
 supplies the third layer — the facts only a rasterizer knows.
 
 Rendering is always available, so this package never reports a selection-time unavailability. If
-rendering begins and a specific page cannot be rasterized, this package reports one short factual
-note — `Page N could not be rasterized.` — because it attempted that step and could not complete it.
+rendering begins and specific pages cannot be rasterized, this package reports one short factual note per
+reason — for example `Pages 3 and 5 could not be rasterized: the page has zero width or height.` —
+because it attempted that step and could not complete it, and a reader needs to know why the image is
+missing. The reason is a fixed phrase DocDown wrote, chosen by the kind of fault, followed by the fault's type name
+when the renderer itself failed (for example `the renderer failed (InvalidOperationException)`); no message, token,
+or code the fault carries is ever included, so no document text reaches a note. At most five reasons get notes of
+their own; the pages that failed for any further reason are named in one closing note that counts those reasons.
 If the pages cannot be counted it instead reports `Pages could not be counted, so no page images were
 rendered.` and keeps the delegated content, and if no page is selected it reports `Page rendering was
 requested and a renderer was available, but no pages were produced.` itself. The notes stay limited to
-those extraction facts themselves.
+those extraction facts themselves. A page rendered below the requested DPI, so that its image fits the
+8,192-pixel limit, is not a failure: it is a deliberate reduction, so it is counted in the inventory as
+`pages rendered at reduced resolution`, with a detail naming the pages and the DPIs, rather than noted.
 
 ## External Interfaces
 
@@ -106,12 +114,12 @@ machine-enforced by a reflection test over the package's exported types.
 - **DemaConsulting.DocDown.Core** — the extraction contract, the sink, the options, and the output layout.
 - **DemaConsulting.DocDown.Pdf** — the managed text/embedded-image/metadata extractor this package delegates to.
   This is a project reference; it adds no native asset.
-- **CanvasNet.Pdf** (OTS) — the fully-managed PDF rasterization API: `PdfDocument.Open(PdfKit.PdfDocument)`
+- **CanvasNet.Pdf** (OTS) — the fully managed PDF rasterization API: `PdfDocument.Open(PdfKit.PdfDocument)`
   wraps an already-open PdfKit document without owning it, and `Render` produces a `Surface`. It
   sizes a page by its crop box clipped to its media box, parses leniently, and fails closed for a document
   it cannot open, a wrong password, an exhausted limit, or a document with no usable page. Confined to
   `PageRenderer` and absent from the public API. See *CanvasNet.Pdf* under the OTS integration design.
-- **CanvasNet** (OTS) — the fully-managed 2D canvas/codec library CanvasNet.Pdf builds on; this
+- **CanvasNet** (OTS) — the fully managed 2D canvas/codec library CanvasNet.Pdf builds on; this
   package references it directly for `PngCodec.Save`, which encodes the rendered `Surface` to PNG
   bytes. See *CanvasNet* under the OTS integration design.
 - **PdfKit.Core** (OTS) — the managed PDF parser `PageRenderer` opens each document with before wrapping it
@@ -132,10 +140,31 @@ machine-enforced by a reflection test over the package's exported types.
   runtime-identifier-specific dependencies. That the PDF packages ship no native asset is asserted against their
   produced `.nupkg` files, not merely their build output.
 - **Per-page fault isolation.** Each page is rasterized independently. An unsupported page or an
-  out-of-memory at a high DPI is caught per page, recorded as the plain note
-  `Page N could not be rasterized.`, and the run continues with the remaining pages. No render
-  fault reaches the caller as an exception.
-- **Unconditional, honest availability.** CanvasNet.Pdf is a fully-managed dependency resolved at
+  out-of-memory at a high DPI is caught per page and grouped by its reason; after the loop one plain note
+  per reason, such as `Page 3 could not be rasterized: the renderer failed (InvalidOperationException).`, names the
+  pages (at most 20, then the number of further pages), for at most five reasons in order of their first page, and
+  one closing note such as `Pages 6 and 7 could not be rasterized for 2 more reasons.` names the pages of every further
+  reason, under the same 20-page bound, so a document that fails its pages in many different ways cannot flood the
+  notes. The run continues with the remaining pages. No render fault reaches the
+  caller as an exception.
+- **Image size limit.** CanvasNet cannot create a surface wider or taller than 8,192 pixels
+  (`Surface.MaxDimension`), so a poster-sized page, or an ordinary page at the top of the 36-1200 DPI
+  range (an 11-inch page at 1200 DPI is 13,200 pixels), would fail outright. `PageRenderer` reads the
+  page's displayed size and lowers the DPI for that page alone to the largest whole value that fits
+  (`PageRenderingPipeline.FitDpi`), inside the same document open, so no page is parsed twice. Because
+  `inches × floor(8192 / inches) ≤ 8192`, the rounded image size never exceeds the limit. Each such page
+  is counted in the inventory, not noted, and a page with zero width or height is refused with the
+  reason `the page has zero width or height` instead of reaching the rasterizer.
+- **No document text in a failure reason.** CanvasNet.Pdf quotes or names document-derived values in its
+  messages (a quoted value, or a resource, font, filter, or color space name), its feature tokens and codes can repeat
+  them too, and notes are read by a model through `summary.txt`. Plain lower-case words a document planted look
+  exactly like the rasterizer's own wording, so no filter over that text can be trusted. A reason is therefore built
+  only from what no document can change: a fixed DocDown-authored phrase chosen by the fault's exception type (for
+  example `the renderer could not read the page's data`) and the type's name, which the rasterizer's code fixes, as in
+  `the renderer could not read the page's data (PdfFormatException)`. A fault of a type with no phrase reads
+  `the renderer failed ({ExceptionTypeName})`. See *PdfPageRenderingExtractor Design* for the order the phrases are
+  chosen in and *PageRenderer Design* for the phrases specific to CanvasNet.Pdf.
+- **Unconditional, honest availability.** CanvasNet.Pdf is a fully managed dependency resolved at
   restore time, with nothing to probe for at run time, so `ProbeAvailability()` always reports page
   rendering as available; a plain extraction that does not request rendering still pays nothing,
   because the backend is only selected and only opens a document when rendering is requested.
@@ -163,9 +192,12 @@ machine-enforced by a reflection test over the package's exported types.
    requested range. A count fault becomes the note `Pages could not be counted, so no page images were
    rendered.` and rendering stops with the delegated content intact; an empty selection becomes the note
    `Page rendering was requested and a renderer was available, but no pages were produced.` Otherwise,
-   for each selected page it renders a PNG through `PageRenderer` and writes it through the sink, named
-   by its document page number. A per-page fault becomes the note `Page N could not be rasterized.`; the
-   run continues.
+   for each selected page it renders a PNG through `PageRenderer`, which lowers the DPI for a page that
+   would exceed the 8,192-pixel image limit, and writes it through the sink, named by its document page
+   number. A per-page fault is grouped by its reason and the run continues; after
+   the loop each reason becomes one note, `Pages N and M could not be rasterized: reason.`, for at most five
+   reasons, with one closing note for the pages of any further reasons, and the pages
+   rendered below the requested DPI become one inventory count, `pages rendered at reduced resolution`.
 5. It returns `Produced` after the attempted page loop completes.
 6. The engine finalizes the content and writes `summary.txt` and `manifest.json`.
 
@@ -189,6 +221,9 @@ machine-enforced by a reflection test over the package's exported types.
 - **The rendered extent is the visible page area.** CanvasNet.Pdf sizes a rendered page by its crop
   box limited to its media box, so a page that declares printer's marks or bleed outside its crop box
   renders as a reader sees it.
+- **No page image exceeds 8,192 pixels on a side.** That is CanvasNet's surface limit; a page that
+  would exceed it at the requested DPI is rendered at the largest whole DPI that fits and counted as a
+  page rendered at reduced resolution.
 - **Trim and AOT compatibility are unverified for this stack.** They are not claimed. `PublishTrimmed`
   and AOT are left off, and this constraint is recorded rather than worked around; explicit,
   reflection-free registration keeps single-file publish viable regardless.

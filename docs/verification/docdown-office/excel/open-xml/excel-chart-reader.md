@@ -31,7 +31,8 @@ title, axis titles, and cached values; when sparse indices are preserved; when e
 multi-series chart is read; when a chart caching no values keeps its source reference and yields no points;
 and when an automatic title is reported as generated; when a malformed chart part and an extended chart part
 are each kept with no data and a stated reason; and when charts are reported in frame order, once each, with
-an unreferenced chart part after them and an undeclared relationship ignored. A misread cache, an assumed-dense
+an unreferenced chart part after them and an undeclared relationship ignored; and when chart XML that declares a DTD
+is refused rather than parsed. A misread cache, an assumed-dense
 index, a dropped series, an authored-looking automatic title, a dropped or thrown unreadable chart, or an
 out-of-order chart is a failure.
 
@@ -121,3 +122,10 @@ relationship is ignored while the real part is still reported. Evidence for
 
 Proves a series whose values are literals rather than a cached range yields its points with no source
 reference. Evidence for `DocDownExcel-OpenXml-ExcelChartReader-ReadsLiteralValues`.
+
+#### Chart XML that declares a DTD is refused
+
+**Test**: `ExcelChartReader_ReadChartData_ChartWithDtd_ThrowsXmlException`
+
+Proves chart XML whose title is an entity its own DTD defines raises `XmlException` rather than being parsed, so the
+entity is never expanded. Evidence for `DocDownExcel-OpenXml-ExcelChartReader-ProhibitsDtd`.

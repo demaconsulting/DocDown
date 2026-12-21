@@ -101,7 +101,7 @@ the results file through `Context.WriteError`.
 - **DemaConsulting.DocDown.Pdf** — the managed PDF extraction backend, added through `AddPdf`. See the
   *DemaConsulting.DocDown.Pdf System Design*.
 - **DemaConsulting.DocDown.Pdf.Rendering** — the optional page-rendering backend, added through
-  `AddPdfRendering`. It depends on the fully-managed `DemaConsulting.CanvasNet.Pdf`/
+  `AddPdfRendering`. It depends on the fully managed `DemaConsulting.CanvasNet.Pdf`/
   `DemaConsulting.CanvasNet` packages and carries no native assets. See the
   *DemaConsulting.DocDown.Pdf.Rendering System Design*.
 - **DemaConsulting.DocDown.Office** — the Office extraction backends (Word, Excel, PowerPoint, and

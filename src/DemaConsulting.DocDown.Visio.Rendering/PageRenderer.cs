@@ -1,5 +1,7 @@
+using DemaConsulting.CanvasNet.Canvas;
 using DemaConsulting.CanvasNet.Codecs;
 using DemaConsulting.CanvasNet.Vsdx;
+using DemaConsulting.DocDown.Rendering.Shared;
 
 namespace DemaConsulting.DocDown.Visio.Rendering;
 
@@ -27,15 +29,28 @@ namespace DemaConsulting.DocDown.Visio.Rendering;
 /// </remarks>
 internal static class PageRenderer
 {
+    /// <summary>The number of English Metric Units in one inch.</summary>
+    /// <remarks>CanvasNet.Vsdx reports page sizes in EMUs, and a DPI is per inch.</remarks>
+    private const double EmuPerInch = 914400.0;
+
     /// <summary>
     ///     Rasterizes one page of a Visio drawing to PNG bytes at a given DPI.
     /// </summary>
     /// <param name="vsdx">The full bytes of the source Visio drawing.</param>
     /// <param name="pageIndexZeroBased">The zero-based index of the page to render.</param>
     /// <param name="dpi">The dots-per-inch to render at; higher values trade file size for fidelity.</param>
-    /// <returns>The PNG-encoded bytes of the rendered page.</returns>
+    /// <returns>
+    ///     The PNG-encoded bytes of the rendered page and the DPI it was rendered at: <paramref name="dpi"/>,
+    ///     or lower when the page would otherwise be wider or taller than CanvasNet's image size limit.
+    /// </returns>
+    /// <exception cref="UnrenderablePageException">
+    ///     Thrown when the page has zero width or height, or is too large to fit the image size limit at any DPI.
+    /// </exception>
     /// <remarks>
-    ///     Opens a fresh <see cref="VsdxDocument"/> over the supplied bytes, renders the requested
+    ///     Opens a fresh <see cref="VsdxDocument"/> over the supplied bytes, reads the page's declared
+    ///     size through <c>VsdxDocument.GetPageSize</c> and lowers the DPI for this page when needed so
+    ///     neither side exceeds <c>Surface.MaxDimension</c> (see <see cref="PageRenderingPipeline.FitDpi"/>),
+    ///     then renders the requested
     ///     page through <c>VsdxDocument.Render(int, int, VsdxRenderOptions?)</c> (which reads the
     ///     page's size in EMUs, scales by <paramref name="dpi"/> / 96, and rounds to the nearest
     ///     pixel, preserving the page's aspect ratio), and encodes the resulting <c>Surface</c> to
@@ -44,20 +59,51 @@ internal static class PageRenderer
     ///     <c>DemaConsulting.CanvasNet.Pptx.PptxDocument</c>'s own float-DPI overload — this is a
     ///     documented API deviation in CanvasNet.Vsdx, passed through unchanged here rather than cast.
     ///     Any parsing or rasterization fault surfaces here as a thrown exception; the caller
-    ///     isolates it per page and converts it into a plain note, so a single unrenderable page
+    ///     isolates it per page and converts it into a plain note naming the page and the reason
+    ///     (see <see cref="DescribeFailure"/>), so a single unrenderable page
     ///     never aborts a whole extraction and never reaches the library's caller as an exception.
     /// </remarks>
-    public static byte[] Render(byte[] vsdx, int pageIndexZeroBased, int dpi)
+    public static RenderedPage Render(byte[] vsdx, int pageIndexZeroBased, int dpi)
     {
         ArgumentNullException.ThrowIfNull(vsdx);
 
         using var source = new MemoryStream(vsdx, writable: false);
         using var document = VsdxDocument.Open(source);
-        using var surface = document.Render(pageIndexZeroBased, dpi);
+
+        // Lower the DPI for this page alone if its image would exceed the surface limit
+        var size = document.GetPageSize(pageIndexZeroBased);
+        var fitted = PageRenderingPipeline.FitDpi(
+            size.WidthEmu / EmuPerInch, size.HeightEmu / EmuPerInch, dpi, Surface.MaxDimension);
+
+        using var surface = document.Render(pageIndexZeroBased, fitted);
         using var buffer = new MemoryStream();
         PngCodec.Save(surface, buffer);
-        return buffer.ToArray();
+        return new RenderedPage(buffer.ToArray(), fitted);
     }
+
+    /// <summary>
+    ///     Describes a rasterization fault by a fixed reason for the drawing renderer's own exception types.
+    /// </summary>
+    /// <param name="exception">The fault <see cref="Render"/> threw. Must not be null.</param>
+    /// <returns>
+    ///     <c>the renderer does not support an element on the page (VsdxUnsupportedFeatureException)</c>
+    ///     for an unsupported drawing feature anywhere in the exception chain; otherwise
+    ///     <see langword="null"/>, which selects the pipeline's shared reasons and then its generic one.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="exception"/> is null.</exception>
+    /// <remarks>
+    ///     Lives here because this unit is the package's only CanvasNet.Vsdx seam, so it alone knows its
+    ///     exception types. The phrase is fixed DocDown wording chosen by the exception's type (see
+    ///     <see cref="PageRenderingPipeline.DescribeByType"/>); neither the message nor the feature token
+    ///     is used, because both can repeat document values (a shape name, an arrowhead number).
+    ///     CanvasNet's shared image exceptions are described by the pipeline. Pure and thread-safe.
+    /// </remarks>
+    public static string? DescribeFailure(Exception exception) =>
+        PageRenderingPipeline.DescribeByType(exception, static candidate => candidate switch
+        {
+            VsdxUnsupportedFeatureException => "the renderer does not support an element on the page",
+            _ => null
+        });
 
     /// <summary>
     ///     Reads the number of pages in a Visio drawing.

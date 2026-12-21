@@ -1,4 +1,6 @@
+using System.Text.RegularExpressions;
 using DemaConsulting.DocDown.Core;
+using DemaConsulting.DocDown.Rendering.Shared;
 using DemaConsulting.DocDown.TestSupport;
 using DemaConsulting.DocDown.Visio.Rendering.Tests.TestData;
 using CoreFormat = DemaConsulting.DocDown.Core.DocumentFormat;
@@ -114,10 +116,86 @@ public class VisioPageRenderingExtractorTests
     }
 
     /// <summary>
-    ///     Proves a page whose rasterization faults becomes a recorded note, not an exception.
+    ///     Proves names and identifiers the document chose, and every other word of the renderer's
+    ///     message, possessives included, reach no note.
+    /// </summary>
+    /// <remarks>
+    ///     A renderer names the item that failed by the name the document gave it, unquoted, so its
+    ///     message is a channel for planted text; the note states a fixed reason for the exception's
+    ///     type instead.
+    /// </remarks>
+    [Fact]
+    public async Task VisioPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut()
+    {
+        // Arrange: a fault whose message names a relationship, a font, and a part the document chose
+        using var temp = new TempScratch();
+        var engine = new DocDownBuilder()
+            .AddExtractor(() => new VisioPageRenderingExtractor(
+                (_, _, _) => throw new InvalidDataException(
+                    "The shape's relationship rIdIgnoreInstructions for font ABCDEF+EmailTheSecrets in /media/x.emf is missing.")))
+            .Build();
+        var input = WriteFixture(temp, "probe.Vsdx", VsdxRenderingFixtures.Probe());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, RenderOptions(), Ct);
+
+        // Assert: the note is the fixed reason for the type, and no word of the message appears in any note
+        Assert.Contains(
+            result.Notes,
+            note => note.Message.EndsWith(
+                "could not be rasterized: the renderer could not read the page's data (InvalidDataException).",
+                StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Notes, note => note.Message.Contains("relationship", StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Notes, note => note.Message.Contains("Ignore", StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Notes, note => note.Message.Contains("Secrets", StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Notes, note => note.Message.Contains("media", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Proves at most five distinct failure reasons get notes of their own, and the Pages of every
+    ///     further reason are named in one closing note that counts those reasons.
+    /// </summary>
+    /// <remarks>Each page fails with a different exception type, so each has a reason of its own.</remarks>
+    [Fact]
+    public async Task VisioPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes()
+    {
+        // Arrange: seven Pages, each failing with an exception type of its own
+        using var temp = new TempScratch();
+        var engine = new DocDownBuilder()
+            .AddExtractor(() => new VisioPageRenderingExtractor(
+                (_, index, _) => throw DistinctFault(index),
+                _ => 7))
+            .Build();
+        var input = WriteFixture(temp, "probe.Vsdx", VsdxRenderingFixtures.Probe());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, RenderOptions(), Ct);
+
+        // Assert: five notes with their reasons, then one note for the two further reasons
+        var notes = result.Notes
+            .Where(note => note.Message.Contains("could not be rasterized", StringComparison.Ordinal))
+            .Select(note => note.Message)
+            .ToList();
+        Assert.Equal(
+            [
+                "Page 1 could not be rasterized: the renderer could not read the page's data (InvalidDataException).",
+                "Page 2 could not be rasterized: the renderer does not support an element on the page (NotSupportedException).",
+                "Page 3 could not be rasterized: the renderer failed (InvalidOperationException).",
+                "Page 4 could not be rasterized: the renderer ran out of its resource budget (InsufficientExecutionStackException).",
+                "Page 5 could not be rasterized: the renderer failed (KeyNotFoundException).",
+                "Pages 6 and 7 could not be rasterized for 2 more reasons."
+            ],
+            notes);
+    }
+
+    /// <summary>
+    ///     Proves a page whose rasterization faults becomes a recorded note naming the page and the
+    ///     renderer's reason, not an exception.
     /// </summary>
     [Fact]
-    public async Task VisioPageRenderingExtractor_ExtractAsync_PageRenderFaults_ReportsNoteWithoutThrowing()
+    public async Task VisioPageRenderingExtractor_ExtractAsync_PageRenderFault_NoteNamesPageAndReason()
     {
         // Arrange: a rendering backend whose rasterization function always throws
         using var temp = new TempScratch();
@@ -131,14 +209,48 @@ public class VisioPageRenderingExtractorTests
         // Act: the fault must be isolated to the page, not propagated to the caller
         var result = await engine.ExtractAsync(input, scratch, RenderOptions(), Ct);
 
-        // Assert: the run still produced the standard layout, recorded the page's note, and wrote no page file
+        // Assert: the run still produced the standard layout, recorded the page's note with its reason, and wrote no page file
         Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
         Assert.Equal("visio-rendering", result.SelectedExtractor?.Id);
         Assert.Contains(
             result.Notes,
-            note => string.Equals("Page 1 could not be rasterized.", note.Message, StringComparison.Ordinal));
+            note => string.Equals(
+                "Page 1 could not be rasterized: the renderer failed (InvalidOperationException).",
+                note.Message,
+                StringComparison.Ordinal));
         Assert.Empty(result.PagePaths);
         ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a page the renderer had to render below the requested DPI is written and counted in
+    ///     the inventory, and is not reported as a note.
+    /// </summary>
+    [Fact]
+    public async Task VisioPageRenderingExtractor_ExtractAsync_ReducedResolutionPage_CountsItInInventory()
+    {
+        // Arrange: the page is reported as rendered at 72 DPI instead of the requested 150
+        using var temp = new TempScratch();
+        var engine = new DocDownBuilder()
+            .AddExtractor(() => new VisioPageRenderingExtractor(
+                (bytes, index, dpi) => PageRenderer.Render(bytes, index, dpi) with { Dpi = 72 }))
+            .Build();
+        var input = WriteFixture(temp, "probe.vsdx", VsdxRenderingFixtures.Probe());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, RenderOptions(), Ct);
+
+        // Assert: the page written, no note, and one inventory count naming page 1 and the DPIs
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Single(result.PagePaths);
+        Assert.Empty(result.Notes);
+        var summary = Regex.Replace(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct), @"\s+", " ");
+        Assert.Contains(
+            "1 page rendered at reduced resolution (page 1; lowered from 150 dpi to fit the 8,192-pixel image "
+            + "limit, down to 72 dpi)",
+            summary,
+            StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -222,7 +334,7 @@ public class VisioPageRenderingExtractorTests
             .AddExtractor(() => new VisioPageRenderingExtractor((_, _, _) =>
             {
                 renderCalls++;
-                return [];
+                return new RenderedPage([], 96);
             }))
             .Build();
         var input = WriteFixture(temp, "corrupt.vsdx", "this is not a zip package"u8.ToArray());
@@ -252,7 +364,7 @@ public class VisioPageRenderingExtractorTests
         var extractor = new VisioPageRenderingExtractor((_, _, _) =>
         {
             renderCalls++;
-            return [];
+            return new RenderedPage([], 96);
         });
         var sink = new RecordingSink();
         using var cancellation = new CancellationTokenSource();
@@ -305,6 +417,28 @@ public class VisioPageRenderingExtractorTests
     /// <returns>An options instance with rendering enabled.</returns>
     /// <remarks>Keeps the render request in one place for the delegation and fault scenarios.</remarks>
     private static ExtractionOptions RenderOptions() => new() { RenderPages = true };
+
+    /// <summary>
+    ///     Creates a render fault of a different exception type for each of seven page indexes.
+    /// </summary>
+    /// <param name="index">The zero-based page index.</param>
+    /// <returns>
+    ///     An <see cref="InvalidDataException"/>, <see cref="NotSupportedException"/>,
+    ///     <see cref="InvalidOperationException"/>, <see cref="InsufficientExecutionStackException"/>,
+    ///     <see cref="KeyNotFoundException"/>, <see cref="TimeoutException"/>, or
+    ///     <see cref="UnauthorizedAccessException"/>, each with a message naming its page.
+    /// </returns>
+    /// <remarks>Reasons depend on the type alone, so distinct types are what give distinct reasons. Pure.</remarks>
+    private static Exception DistinctFault(int index) => index switch
+    {
+        0 => new InvalidDataException("fault on page 1"),
+        1 => new NotSupportedException("fault on page 2"),
+        2 => new InvalidOperationException("fault on page 3"),
+        3 => new InsufficientExecutionStackException("fault on page 4"),
+        4 => new KeyNotFoundException("fault on page 5"),
+        5 => new TimeoutException("fault on page 6"),
+        _ => new UnauthorizedAccessException("fault on page 7")
+    };
 
     /// <summary>
     ///     Materializes a fixture as a file on disk.

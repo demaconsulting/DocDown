@@ -216,3 +216,35 @@ no installation instruction. Evidence for `DocDownPowerPoint-LegacyFormatRefusal
 Proves the managed backend contributes its cases, that the round-trip case genuinely passes in the
 environment under test, and that the page-rendering case reports a skip with a reason rather than a
 failure. Evidence for `DocDownPowerPoint-SelfValidation`.
+
+### A slide nested too deeply is skipped with a note
+
+**Test**: `DocDownPowerPoint_Extract_DeeplyNestedSlide_SkipsSlideContentWithNote`
+
+Extracts a deck whose second slide nests 303 levels deep and proves the result is produced with exactly one
+note naming one slide part and the 256-level limit, and the readable slide's text present in `content.md`.
+Evidence for `DocDownPowerPoint-DeepNestingContained`.
+
+### A relationship to a missing part is skipped with a note
+
+**Test**: `DocDownPowerPoint_Extract_RelationshipToMissingPart_ReadsDeckWithNote`
+
+Extracts a two-slide deck whose presentation part declares an image relationship to a missing part and proves
+the result is produced with exactly that one note and the text of both slides in `content.md`. Evidence for
+`DocDownPowerPoint-MissingPartsSkipped`.
+
+### A presentation with a DTD is unreadable with a DTD explanation
+
+**Test**: `DocDownPowerPoint_Extract_DeckWithDtd_IsUnreadableWithDtdExplanation`
+
+Extracts a presentation whose main part opens with a document type declaration and proves the result is unreadable,
+with an explanation that says the presentation contains a DTD, which DocDown refuses for safety, and the output layout
+still written. Evidence for `DocDownPowerPoint-DtdRefusalExplained`.
+
+### A DTD in a relationship entry refuses the presentation with DocDown's explanation
+
+**Test**: `DocDownPowerPoint_Extract_RelationshipsWithDtd_IsUnreadableWithDtdExplanation`
+
+Extracts a deck whose package relationships entry, which the package reader parses on opening, declares a DTD, and
+proves the result is unreadable with the DTD explanation rather than the parser's `DtdProcessing` advice, and the
+output layout still written. Evidence for `DocDownPowerPoint-DtdRefusalExplained`.

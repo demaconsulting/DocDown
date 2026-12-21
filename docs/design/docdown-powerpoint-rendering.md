@@ -8,7 +8,7 @@ backend produces, and adds the one thing that backend cannot: raster images of t
 themselves. It is a separately distributed, opt-in NuGet package that a host registers explicitly
 alongside `DemaConsulting.DocDown.Core` and `DemaConsulting.DocDown.Office`.
 
-It rasterizes through `DemaConsulting.CanvasNet.Pptx`/`DemaConsulting.CanvasNet`, a fully-managed
+It rasterizes through `DemaConsulting.CanvasNet.Pptx`/`DemaConsulting.CanvasNet`, a fully managed
 rendering stack with no native binaries. Slide rendering is still a separate package from
 `DemaConsulting.DocDown.Office` because it is a distinct architectural concern — rasterization versus parsing — and
 an additional dependency a consumer who only needs text and metadata should not have to carry, not
@@ -20,12 +20,12 @@ runtime-identifier agnostic.
 The system is flat: it has no subsystems, because there is one architectural boundary here —
 rasterization — rather than several. Three units divide the work.
 
-- **PowerPointPageRenderingExtractor** is the backend the engine selects and invokes. It exposes the
-  stable PowerPoint-rendering identity this package uses for selection and reporting; reports itself
-  unconditionally available for rendered pages, since CanvasNet.Pptx has no load-time dependency that
-  could be absent; delegates the managed aspects to the base PowerPoint backend; drives the
-  rasterization of the requested slides; reports a plain note when a slide it attempted could not be
-  rasterized; and returns `Produced` unless the delegated managed extraction reports `Unreadable`.
+- **PowerPointPageRenderingExtractor** is the backend the engine selects and invokes. It exposes the stable
+  PowerPoint-rendering identity this package uses for selection and reporting; reports itself unconditionally available
+  for rendered pages, since CanvasNet.Pptx has no load-time dependency that could be absent; delegates the managed
+  aspects to the base PowerPoint backend; drives the rasterization of the requested slides; reports one plain note per
+  reason, naming the slides and the renderer's reason, when slides it attempted could not be rasterized; and returns
+  `Produced` unless the delegated managed extraction reports `Unreadable`.
 - **SlideRenderer** is the single rasterization seam. It opens a `CanvasNet.Pptx.PptxDocument` per
   call, rasterizes one slide to a `Surface`, and encodes it to PNG bytes with `PngCodec`. It is the
   only place a CanvasNet.Pptx or CanvasNet type appears; no other DocDown type names either package.
@@ -53,7 +53,7 @@ backend and is complemented, not contradicted, by this backend's own `pages.rend
 
 Selection learns that this backend can satisfy a render request from
 `ProbeAvailability()`, which unconditionally returns
-`ExtractorAvailability.Available(providesRenderedPages: true)`: CanvasNet.Pptx is a fully-managed
+`ExtractorAvailability.Available(providesRenderedPages: true)`: CanvasNet.Pptx is a fully managed
 dependency resolved at restore time, with no runtime load step that could fail, so there is nothing
 to probe for. That is the only selection-time statement this package makes about rendered pages.
 
@@ -65,9 +65,14 @@ an Open XML reader knows: which slide layout, master, and theme a slide inherite
 slide carried text. This package supplies the third layer — the facts only a rasterizer knows.
 
 Rendering is always available, so this package never reports a selection-time unavailability. If
-rendering begins and a specific slide cannot be rasterized, this package reports one short factual
-note — `Slide N could not be rasterized.` — because it attempted that step and could not complete
-it. Two further cases are reported the same way: if the deck's slides cannot be counted, it reports
+rendering begins and specific slides cannot be rasterized, this package reports one short factual note
+per reason — for example `Slides 4 and 7 could not be rasterized: the renderer does not support an element on the
+slide (PptxUnsupportedFeatureException).` — because it attempted that step and could not complete it, and a reader
+needs to know why the image is missing. The reason is a fixed phrase DocDown wrote, chosen by the kind of fault,
+followed by the fault's type name; no message, token, or code the fault carries is ever included, so no document text
+reaches a note; at most five reasons get notes of their own, and
+the slides of any further reason share one closing note. Two further cases are reported the same way: if the deck's
+slides cannot be counted, it reports
 `Slides could not be counted, so no slide images were rendered.` and keeps the delegated content; and if
 no slide is selected to render (an empty deck, or a page range matching nothing), it reports
 `Page rendering was requested and a renderer was available, but no pages were produced.` itself, because
@@ -105,18 +110,18 @@ machine-enforced by a reflection test over the package's exported types.
 - **DemaConsulting.DocDown.Core** — the extraction contract, the sink, the options, and the output layout.
 - **DemaConsulting.DocDown.Office** — the managed text/embedded-image/metadata extractor this package delegates to
   (`PowerPointOpenXmlExtractor`). This is a project reference; it adds no native asset.
-- **CanvasNet.Pptx** (OTS) — the fully-managed PPTX rasterization API: `PptxDocument.Open`,
+- **CanvasNet.Pptx** (OTS) — the fully managed PPTX rasterization API: `PptxDocument.Open`,
   `SlideCount`, and `Render` produce a `Surface`. Confined to `SlideRenderer` and absent from the
   public API. See *CanvasNet.Pptx* under the OTS integration design.
-- **CanvasNet.Charts** (OTS) — the fully-managed chart-rendering library CanvasNet.Pptx uses
+- **CanvasNet.Charts** (OTS) — the fully managed chart-rendering library CanvasNet.Pptx uses
   internally to rasterize embedded charts on a slide. This package references it only so the
   dependency resolves at restore/publish time; no type from it appears anywhere in this package's
   code. See *CanvasNet.Charts* under the OTS integration design.
-- **CanvasNet.Svg** (OTS) — the fully-managed SVG rendering library CanvasNet.Pptx uses internally
+- **CanvasNet.Svg** (OTS) — the fully managed SVG rendering library CanvasNet.Pptx uses internally
   for SVG content on a slide. This package references it only so its version is pinned alongside
   CanvasNet.Pptx and the dependency resolves at restore/publish time; no type from it appears
   anywhere in this package's code. See *CanvasNet.Svg* under the OTS integration design.
-- **CanvasNet** (OTS) — the fully-managed 2D canvas/codec library CanvasNet.Pptx builds on; this
+- **CanvasNet** (OTS) — the fully managed 2D canvas/codec library CanvasNet.Pptx builds on; this
   package references it directly for `PngCodec.Save`, which encodes the rendered `Surface` to PNG
   bytes. See *CanvasNet* under the OTS integration design.
 - **System.Numerics.Tensors** (OTS, transitive) — the vector-math library CanvasNet uses for its
@@ -137,10 +142,37 @@ machine-enforced by a reflection test over the package's exported types.
   runtime-identifier-specific dependencies. That this package ships no native asset is asserted
   against its produced `.nupkg` file, not merely its build output.
 - **Per-slide fault isolation.** Each slide is rasterized independently. An unsupported slide feature
-  or an out-of-memory at a high DPI is caught per slide, recorded as the plain note
-  `Slide N could not be rasterized.`, and the run continues with the remaining slides. No render
+  or an out-of-memory at a high DPI is caught per slide and grouped by its reason; after the loop one
+  plain note per reason, such as `Slide 3 could not be rasterized: the renderer failed (InvalidOperationException).`,
+  names the slides (at most
+  20, then the number of further slides), for at most five reasons, and one closing note such as `Slides 6 and 7 could
+  not be rasterized for 2 more reasons.` names the slides of every further reason; the run continues with the
+  remaining slides. No render
   fault reaches the caller as an exception, except cancellation, which always propagates.
-- **Unconditional, honest availability.** CanvasNet.Pptx is a fully-managed dependency resolved at
+- **Image size limit.** CanvasNet cannot create a surface wider or taller than 8,192 pixels (`Surface.MaxDimension`), so
+  a large Slide, or an ordinary Slide at the top of the 36-1200 DPI range (a 13.33-inch slide at 1200 DPI is 16,000
+  pixels), would fail outright. `SlideRenderer` reads the slide size and lowers the DPI for that Slide to the largest
+  whole value that fits (the shared pipeline's `FitDpi`), inside the same document open. Because
+  `inches × floor(8192 / inches) ≤ 8192`, the rounded image size never exceeds the limit. Each such Slide is counted in
+  the inventory as `slides rendered at reduced resolution`, not noted, because it is a deliberate reduction rather than
+  a failure. CanvasNet already refuses to open a document whose slide size is zero, so such a document is reported
+  through the count-failure note.
+- **No document text in a failure reason.** CanvasNet.Pptx quotes or names document-derived values in its
+  messages (a preset name, a graphic-frame URI, an attribute value, a relationship id, a part path), its feature tokens
+  and codes can repeat them too, and notes are read by a model through `summary.txt`. Plain lower-case words a deck
+  planted look exactly like the rasterizer's own wording, so no filter over that text can be trusted. A reason is
+  therefore built only from a fixed DocDown-authored phrase chosen by the fault's exception type and the type's name,
+  as in `the renderer does not support a chart on the slide (ChartUnsupportedFeatureException)`; a fault of a type with
+  no phrase reads `the renderer failed ({ExceptionTypeName})` (see *PdfPageRenderingExtractor Design* for the shared
+  order and phrases, and *SlideRenderer Design* for the phrases specific to CanvasNet.Pptx).
+- **Nested group shapes cost one slide, never the process.** The rasterizer reads the original deck, not the
+  copy the Office package guard prepares for the managed reader, and walks the group shapes of each slide's shape
+  tree. CanvasNet.Pptx bounds that walk itself and refuses a slide nested too deeply with an exception, which the
+  per-slide isolation reports as a could-not-be-rasterized note, so a slide nested thousands of levels deep cannot
+  exhaust the stack. A slide nested past the guard's 256-level limit is also set aside, with its own note, by the
+  managed reader that runs first, so its text is not extracted either; a slide nested past the rasterizer's bound
+  but within the guard's limit keeps its text. See *CanvasNet.Pptx* under the OTS integration design.
+- **Unconditional, honest availability.** CanvasNet.Pptx is a fully managed dependency resolved at
   restore time, with nothing to probe for at run time, so `ProbeAvailability()` always reports page
   rendering as available; a plain extraction that does not request rendering still pays nothing,
   because the backend is only selected and only opens a document when rendering is requested.
@@ -165,13 +197,16 @@ machine-enforced by a reflection test over the package's exported types.
    delegated content intact; an empty selection becomes the note `Page rendering was requested and a
    renderer was available, but no pages were produced.` Otherwise, for each selected slide it renders a
    PNG through `SlideRenderer` and writes it through the sink, named by its slide number. A per-slide
-   fault becomes the note `Slide N could not be rasterized.`; the run continues.
+   fault is grouped by its reason and the run continues; after the loop each reason becomes one note,
+   `Slides N and M could not be rasterized: reason.`, for at most five reasons, with one closing note for the slides
+   of any further reasons, and the slides rendered below the requested DPI to fit
+   the 8,192-pixel image limit become one inventory count, `slides rendered at reduced resolution`.
 5. It returns `Produced` after the attempted slide loop completes.
 6. The engine finalizes the content and writes `summary.txt` and `manifest.json`.
 
 ## Design Constraints
 
-- **CanvasNet.Pptx is a fully-managed rasterizer with no native binaries.** Its transitive
+- **CanvasNet.Pptx is a fully managed rasterizer with no native binaries.** Its transitive
   dependencies (CanvasNet, CanvasNet.Charts, CanvasNet.Svg, and System.Numerics.Tensors) are
   confirmed to carry no native assets either.
   Adopting it means this backend never introduces a per-runtime-identifier native asset, a

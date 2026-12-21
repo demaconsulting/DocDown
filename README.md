@@ -36,6 +36,7 @@ DocDown provides:
 - 💡 **Built-in Help**: `docdown help` topics with runnable examples, for people and AI agents
 - 📖 **API Reference Included**: Each library package ships a Markdown API reference in its `api/` folder
 - ✅ **Self-Validation**: `docdown --validate` runs qualification tests; `--results` saves TRX or JUnit
+- 📋 **SBOMs**: Every package embeds CycloneDX and SPDX software bills of materials
 - 🖥️ **Cross-Platform**: Fully managed; runs on Windows, Linux, and macOS
 - 🛡️ **Continuous Compliance**: CI generates evidence using [Continuous Compliance][link-continuous-compliance]
 
@@ -70,8 +71,9 @@ docdown help
 docdown help pdf
 ```
 
-The tool exits `0` when the output layout was written, even if notes were recorded, and `1` when the
-document was unreadable or an argument was bad.
+The tool exits `0` when the output layout was written, even if notes were recorded; `1` when the document
+was unreadable, the scratch folder was refused, an argument was bad, a self-test failed, or a log or results
+file could not be written; and `2` when `help` was given a wrong argument or an unknown topic.
 
 ## Library Quick Start
 
@@ -128,7 +130,8 @@ The [User Guide][link-guide] covers everything else:
 
 Generated documentation, attached to each release on the [DocDown releases page][link-releases], includes:
 
-- **Build Notes**: Release information and changes
+- **Build Notes**: Release information and changes, and the dependency report: the tool package's SBOM, with its
+  components grouped by license
 - **User Guide**: Comprehensive usage documentation
 - **Code Quality Report**: CodeQL and SonarCloud analysis results
 - **Requirements**: Functional and non-functional requirements

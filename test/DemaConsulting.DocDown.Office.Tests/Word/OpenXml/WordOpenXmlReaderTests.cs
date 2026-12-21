@@ -632,6 +632,81 @@ public class WordOpenXmlReaderTests
     }
 
     /// <summary>
+    ///     Proves a body nested beyond the guard's limit is refused with an <see cref="InvalidDataException"/>
+    ///     before the SDK loads it, rather than overflowing the stack.
+    /// </summary>
+    [Fact]
+    public void WordOpenXmlReader_Read_DeeplyNestedBody_ThrowsInvalidDataException()
+    {
+        // Arrange: a document whose body nests a hundred tables deep
+        using var stream = new MemoryStream(DocxFixtures.DocumentWithNestedTables(100));
+
+        // Act: read it
+        var exception = Assert.Throws<InvalidDataException>(() => new WordOpenXmlReader().Read(stream));
+
+        // Assert: the explanation names the document's main part and the limit
+        Assert.StartsWith(
+            "The document's main part nests its XML more than 256 levels deep",
+            exception.Message,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a header nested beyond the guard's limit is read as empty while the body is read, and
+    ///     the model carries the note that reports it.
+    /// </summary>
+    [Fact]
+    public void WordOpenXmlReader_Read_DeeplyNestedHeader_ReadsBodyAndCarriesPackageNote()
+    {
+        // Arrange / Act: read a document whose one header nests a hundred tables deep
+        var model = Read(DocxFixtures.DocumentWithDeeplyNestedHeader());
+
+        // Assert: the body is read, the header contributes nothing, and one package note is carried
+        Assert.Contains("Body text survives the header", BlocksText(model.Body), StringComparison.Ordinal);
+        Assert.Empty(model.DocumentControl);
+        var note = Assert.Single(model.PackageNoteList);
+        Assert.StartsWith("1 header part was not read", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a document carrying a DTD is refused with an <see cref="InvalidDataException"/> that says
+    ///     so, decided by the package guard before any parser runs.
+    /// </summary>
+    [Fact]
+    public void WordOpenXmlReader_Read_DocumentWithDtd_ThrowsDtdRefusal()
+    {
+        // Arrange: a document whose main part opens with a DTD
+        using var stream = new MemoryStream(DocxFixtures.DocumentWithDtd());
+
+        // Act: read it
+        var exception = Assert.Throws<InvalidDataException>(() => new WordOpenXmlReader().Read(stream));
+
+        // Assert: the explanation names the DTD and the safety reason, and no parser error lies behind it
+        Assert.StartsWith(
+            "The document contains a DTD (a document type declaration). DocDown refuses DTDs for safety",
+            exception.Message,
+            StringComparison.Ordinal);
+        Assert.Null(exception.InnerException);
+    }
+
+    /// <summary>
+    ///     Proves a document whose web settings part, which the reader never loads, carries a DTD is
+    ///     refused before any parser runs.
+    /// </summary>
+    [Fact]
+    public void WordOpenXmlReader_Read_WebSettingsWithDtd_ThrowsDtdRefusal()
+    {
+        // Arrange: a document whose web settings part declares a DTD
+        using var stream = new MemoryStream(DocxFixtures.DocumentWithDtdInWebSettings());
+
+        // Act: read it
+        var exception = Assert.Throws<InvalidDataException>(() => new WordOpenXmlReader().Read(stream));
+
+        // Assert: the explanation is the DTD refusal for a document
+        Assert.Equal(OfficePackageGuard.DtdRefusalMessage("document"), exception.Message);
+    }
+
+    /// <summary>
     ///     Selects the single image reference from a model's body.
     /// </summary>
     /// <param name="model">The model to inspect.</param>

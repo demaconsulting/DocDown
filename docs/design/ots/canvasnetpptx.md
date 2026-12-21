@@ -13,9 +13,15 @@ introducing a native, runtime-identifier-specific dependency of its own.
 - `DemaConsulting.CanvasNet.Pptx.PptxDocument.Open(Stream)` — opens a PPTX presentation from an
   in-memory stream
 - `PptxDocument.SlideCount` — the slide count that drives page-range selection
+- `PptxDocument.SlideSize` — the slide width and height in EMUs, read before rendering so the DPI can be
+  lowered for a slide whose image would exceed the surface limit
 - `PptxDocument.Render(int slideIndex, float dpi)` — rasterizes one slide directly at a requested
   DPI, reading the slide's size in EMUs and scaling by `dpi / 96`, returning a
   `DemaConsulting.CanvasNet.Canvas.Surface`
+- `PptxUnsupportedFeatureException` — the exception type `SlideRenderer.DescribeFailure` recognizes by type alone
+  and maps to the fixed reason `the renderer does not support an element on the slide` when a slide could not be
+  rasterized. Neither its `Feature` token (for example `pptx-preset-geometry`) nor its message, which quotes document
+  values, is ever read, because either can repeat a value the deck chose
 
 Through `Render`, DocDown also relies on the slide's graphics being drawn: a picture that carries an SVG
 is drawn from that SVG through `CanvasNet.Svg`, even when its `a:blip` also names a raster fallback (as
@@ -38,6 +44,17 @@ a floating reference could pick up a breaking change between builds.
 opens an independent `PptxDocument` and renders to an independent `Surface` per call, with no field
 or static mutable state of its own, so there is nothing a lock would need to protect for concurrent
 callers using distinct instances.
+
+**Nested group shapes.** The rasterizer opens the original deck, not the copy the Office package guard prepares for
+the managed reader, so no DocDown guard limits the nesting it walks. DocDown relies on `CanvasNet.Pptx`'s own bound:
+it refuses a slide whose `p:grpSp` group shapes nest more than 100 levels deep with an `InvalidDataException`, whatever
+the depth, rather than recursing until the stack is exhausted; a nested slide whose XML is larger can be refused
+earlier, while that XML is still being read, with an `InvalidDataException` that calls the slide not well-formed.
+`SlideRenderer` lets either exception propagate, and the
+per-slide isolation in the page-rendering pipeline turns it into a could-not-be-rasterized note naming the reason,
+so one crafted slide costs only its own image. The bound is proven at 5,000 levels by the unit and system tests named
+in `DocDown-OTS-CanvasNetPptx-NestedGroupsRefused`; nesting inside an extension list, which the rasterizer ignores,
+is not walked at all.
 
 **Containment as a risk control.** `CanvasNet.Pptx` types appear in exactly one source file —
 `SlideRenderer.cs` — and in no public signature of the package. A reflection test over the package's

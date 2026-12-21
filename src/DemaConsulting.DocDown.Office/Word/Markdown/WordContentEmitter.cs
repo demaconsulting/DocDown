@@ -436,6 +436,13 @@ internal static class WordContentEmitter
     /// <remarks>Side effect: records reports on the sink.</remarks>
     private static void ReportExtractionNotes(IExtractionSink sink, WordDocumentModel model)
     {
+        // A part set aside before reading (for example a header nested too deeply to load safely) is
+        // an attempted step that could not complete, so each such note is reported first, as given
+        foreach (var packageNote in model.PackageNoteList)
+        {
+            sink.ReportNote(new ExtractionNote(packageNote));
+        }
+
         // A chart carries its plotted data in a part this backend does not read; say so rather than
         // letting the chart leave no trace at all in a document claiming a complete extraction
         if (model.ChartsFound > 0)

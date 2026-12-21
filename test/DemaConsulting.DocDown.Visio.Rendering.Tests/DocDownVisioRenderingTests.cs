@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.Office;
 using DemaConsulting.DocDown.TestSupport;
@@ -238,6 +239,107 @@ public class DocDownVisioRenderingTests
             await File.ReadAllBytesAsync(Path.Join(highScratch, "pages", "page0001.png"), Ct));
         Assert.True(highWidth > lowWidth, "a higher DPI should widen the raster");
         Assert.True(highHeight > lowHeight, "a higher DPI should heighten the raster");
+    }
+
+    /// <summary>
+    ///     Proves a page too wide for the image size limit at the maximum DPI is still rendered,
+    ///     within the limit, and counted as a page rendered at reduced resolution rather than noted.
+    /// </summary>
+    [Fact]
+    public async Task DocDownVisioRendering_Extract_AtMaximumDpi_CountsPagesAtReducedResolution()
+    {
+        // Arrange: the probe with a 20-by-1-inch page, rendered at 1200 DPI
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "banner.vsdx", VsdxRenderingFixtures.ProbeWithPageSize(20, 1));
+        var scratch = Path.Join(temp.Path, "out");
+        var options = RenderingOptions();
+        options.PageRenderDpi = 1200;
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, options, Ct);
+
+        // Assert: the page written within the limit, no note, and counted in the summary
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Empty(result.Notes);
+        var (width, _) = Png.ReadDimensions(
+            await File.ReadAllBytesAsync(Path.Join(scratch, "pages", "page0001.png"), Ct));
+        Assert.Equal(8180, width);
+        var summary = Regex.Replace(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct), @"\s+", " ");
+        Assert.Contains(
+            "1 page rendered at reduced resolution (page 1; lowered from 1200 dpi to fit the 8,192-pixel image "
+            + "limit, down to 409 dpi)",
+            summary,
+            StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a drawing whose page has zero width keeps its extracted text and reports the lost
+    ///     page image in one plain note.
+    /// </summary>
+    /// <remarks>
+    ///     A regression test with no requirement of its own: CanvasNet.Vsdx refuses to open a drawing
+    ///     whose page size is not positive, so the pages cannot even be counted, and the count-failure
+    ///     note is the one that explains the missing image. DocDown's own zero-size check therefore
+    ///     never sees such a drawing.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownVisioRendering_Extract_ZeroWidthPage_ReportsCountNoteAndKeepsText()
+    {
+        // Arrange: the probe with a zero page width
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "zero.vsdx", VsdxRenderingFixtures.ProbeWithPageSize(0, 11));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, RenderingOptions(), Ct);
+
+        // Assert: produced with the count note, no page image, and the text still extracted
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Contains(
+            result.Notes,
+            note => string.Equals(
+                "Pages could not be counted, so no page images were rendered.",
+                note.Message,
+                StringComparison.Ordinal));
+        Assert.Empty(result.PagePaths);
+        Assert.True(new FileInfo(Path.Join(scratch, "content.md")).Length > 0);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a drawing whose page nests group shapes 10,000 levels deep is still produced: the
+    ///     managed reader extracts the page's text, and the rasterizer refuses the page with a reasoned
+    ///     could-not-be-rasterized note instead of crashing.
+    /// </summary>
+    /// <remarks>
+    ///     The groups sit in the page's shape list, where the rasterizer walks them, so this proves end to
+    ///     end that CanvasNet.Vsdx's own bound on group nesting holds on the rendering path. The managed
+    ///     reader needs no depth guard, because it reads iteratively.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownVisioRendering_Extract_DeeplyNestedGroups_IsProducedWithRasterNote()
+    {
+        // Arrange: the probe with group shapes nested 10,000 levels deep
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "deep-groups.vsdx", VsdxRenderingFixtures.ProbeWithDeeplyNestedGroups(10_000));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract with page rendering requested
+        var result = await engine.ExtractAsync(input, scratch, RenderingOptions(), Ct);
+
+        // Assert: produced with no page image, page 1 noted with the rasterizer's reason, and the text kept
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Empty(result.PagePaths);
+        Assert.Contains(
+            result.Notes,
+            note => note.Message.StartsWith("Page 1 could not be rasterized: the renderer ", StringComparison.Ordinal));
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains("Inlet Tank", content, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
     }
 
     /// <summary>

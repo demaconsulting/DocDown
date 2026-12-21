@@ -62,11 +62,28 @@ page0002.png, and so on, numbered by the page of the document:
 for small print (example: [[#high-dpi]]); larger images cost more to read.
 A value outside that range is an error (example: [[#dpi-out-of-range]]).
 
+No image can be wider or taller than 8,192 pixels. A page that would be
+(a poster, or a letter page at 1200 DPI) is rendered at the largest DPI
+that fits, and summary.txt counts it under pages rendered at reduced
+resolution, with the pages and the DPI used.
+
 ## Page range
 
 --page-range A-B, with 1 <= A <= B, renders only those pages. For a PDF it
 also limits the text; for PowerPoint and Visio the text still covers every
 page. Pages beyond the end are ignored.
 
-A page that cannot be rendered is listed as a note in summary.txt, and the
-other pages are still written.
+A page that cannot be rendered is listed as a note in summary.txt, with
+the reason after a colon, and the other pages are still written. Pages
+that fail for one reason share one note, for example:
+
+```text
+Slides 4 and 7 could not be rasterized: the renderer does not support
+an element on the slide (PptxUnsupportedFeatureException).
+```
+
+The reason is a fixed phrase DocDown chooses by the kind of failure,
+followed by the failure's type name; it never repeats the renderer's
+message or any value, name, or identifier from the document. At most
+five reasons get a note of their own; the pages of any further reasons
+share one last note.

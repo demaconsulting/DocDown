@@ -8,7 +8,7 @@ backend produces, and adds the one thing that backend cannot: raster images of t
 themselves. It is a separately distributed, opt-in NuGet package that a host registers explicitly
 alongside `DemaConsulting.DocDown.Core` and `DemaConsulting.DocDown.Office`.
 
-It rasterizes through `DemaConsulting.CanvasNet.Vsdx`/`DemaConsulting.CanvasNet`, a fully-managed
+It rasterizes through `DemaConsulting.CanvasNet.Vsdx`/`DemaConsulting.CanvasNet`, a fully managed
 rendering stack with no native binaries. Page rendering is still a separate package from
 `DemaConsulting.DocDown.Office` because it is a distinct architectural concern — rasterization versus parsing — and
 an additional dependency a consumer who only needs text and metadata should not have to carry, not
@@ -20,12 +20,12 @@ runtime-identifier agnostic.
 The system is flat: it has no subsystems, because there is one architectural boundary here —
 rasterization — rather than several. Three units divide the work.
 
-- **VisioPageRenderingExtractor** is the backend the engine selects and invokes. It exposes the
-  stable Visio-rendering identity this package uses for selection and reporting; reports itself
-  unconditionally available for rendered pages, since CanvasNet.Vsdx has no load-time dependency that
-  could be absent; delegates the managed aspects to the base Visio backend; drives the
-  rasterization of the requested pages; reports a plain note when a page it attempted could not be
-  rasterized; and returns `Produced` unless the delegated managed extraction reports `Unreadable`.
+- **VisioPageRenderingExtractor** is the backend the engine selects and invokes. It exposes the stable Visio-rendering
+  identity this package uses for selection and reporting; reports itself unconditionally available for rendered pages,
+  since CanvasNet.Vsdx has no load-time dependency that could be absent; delegates the managed aspects to the base Visio
+  backend; drives the rasterization of the requested pages; reports one plain note per reason, naming the pages and the
+  renderer's reason, when pages it attempted could not be rasterized; and returns `Produced` unless the delegated
+  managed extraction reports `Unreadable`.
 - **PageRenderer** is the single rasterization seam. It opens a `CanvasNet.Vsdx.VsdxDocument` per
   call, rasterizes one page to a `Surface`, and encodes it to PNG bytes with `PngCodec`. It is the
   only place a CanvasNet.Vsdx or CanvasNet type appears; no other DocDown type names either package.
@@ -53,7 +53,7 @@ the managed inner backend and is complemented, not contradicted, by this backend
 
 Selection learns that this backend can satisfy a render request from
 `ProbeAvailability()`, which unconditionally returns
-`ExtractorAvailability.Available(providesRenderedPages: true)`: CanvasNet.Vsdx is a fully-managed
+`ExtractorAvailability.Available(providesRenderedPages: true)`: CanvasNet.Vsdx is a fully managed
 dependency resolved at restore time, with no runtime load step that could fail, so there is nothing
 to probe for. That is the only selection-time statement this package makes about rendered pages.
 
@@ -64,10 +64,15 @@ whether any available backend in this environment could render pages. The manage
 an Open Packaging reader knows: which page names, shape text, and directed connector topology a
 drawing carries. This package supplies the third layer — the facts only a rasterizer knows.
 
-Rendering is always available, so this package never reports a selection-time unavailability. If
-rendering begins and a specific page cannot be rasterized, this package reports one short factual
-note — `Page N could not be rasterized.` — because it attempted that step and could not complete
-it. The note stays limited to that extraction fact itself.
+Rendering is always available, so this package never reports a selection-time unavailability. If rendering begins and
+specific pages cannot be rasterized, this package reports one short factual note per reason — of the form
+`Pages 2 and 5 could not be rasterized: reason.` — because it attempted that step and could not complete it, and a
+reader needs to know why the image is missing. The reason is a fixed phrase DocDown wrote, chosen by the kind of fault,
+followed by the fault's type name, such as `the renderer failed (InvalidOperationException)`; no message, token, or
+code the fault carries is ever included, so no document text reaches a note; at most five reasons get notes of their
+own, and
+the pages of any further reason share one closing note. The note
+stays limited to that extraction fact itself.
 
 ## External Interfaces
 
@@ -100,10 +105,10 @@ machine-enforced by a reflection test over the package's exported types.
 - **DemaConsulting.DocDown.Core** — the extraction contract, the sink, the options, and the output layout.
 - **DemaConsulting.DocDown.Office** — the managed shape-text/topology/metadata extractor this package delegates to
   (`VisioOpenXmlExtractor`). This is a project reference; it adds no native asset.
-- **CanvasNet.Vsdx** (OTS) — the fully-managed VSDX/VSDM rasterization API: `VsdxDocument.Open`,
+- **CanvasNet.Vsdx** (OTS) — the fully managed VSDX/VSDM rasterization API: `VsdxDocument.Open`,
   `PageCount`, and `Render` produce a `Surface`. Confined to `PageRenderer` and absent from the
   public API. See *CanvasNet.Vsdx* under the OTS integration design.
-- **CanvasNet** (OTS) — the fully-managed 2D canvas/codec library CanvasNet.Vsdx builds on; this
+- **CanvasNet** (OTS) — the fully managed 2D canvas/codec library CanvasNet.Vsdx builds on; this
   package references it directly for `PngCodec.Save`, which encodes the rendered `Surface` to PNG
   bytes. See *CanvasNet* under the OTS integration design. Unlike
   `DemaConsulting.DocDown.PowerPoint.Rendering`'s dependency on `CanvasNet.Pptx`, CanvasNet.Vsdx
@@ -126,10 +131,36 @@ machine-enforced by a reflection test over the package's exported types.
   runtime-identifier-specific dependencies. That this package ships no native asset is asserted
   against its produced `.nupkg` file, not merely its build output.
 - **Per-page fault isolation.** Each page is rasterized independently. An unsupported page feature
-  or an out-of-memory at a high DPI is caught per page, recorded as the plain note
-  `Page N could not be rasterized.`, and the run continues with the remaining pages. No render
+  or an out-of-memory at a high DPI is caught per page and grouped by its reason; after the loop one
+  plain note per reason, such as `Page 3 could not be rasterized: the renderer failed (InvalidOperationException).`,
+  names the pages (at most
+  20, then the number of further pages), for at most five reasons, and one closing note such as `Pages 6 and 7 could
+  not be rasterized for 2 more reasons.` names the pages of every further reason; the run continues with the
+  remaining pages. No render
   fault reaches the caller as an exception, except cancellation, which always propagates.
-- **Unconditional, honest availability.** CanvasNet.Vsdx is a fully-managed dependency resolved at
+- **Image size limit.** CanvasNet cannot create a surface wider or taller than 8,192 pixels (`Surface.MaxDimension`), so
+  a large Page, or an ordinary Page at the top of the 36-1200 DPI range (an 11-inch page at 1200 DPI is 13,200 pixels),
+  would fail outright. `PageRenderer` reads the declared page size and lowers the DPI for that Page to the largest whole
+  value that fits (the shared pipeline's `FitDpi`), inside the same document open. Because
+  `inches × floor(8192 / inches) ≤ 8192`, the rounded image size never exceeds the limit. Each such Page is counted in
+  the inventory as `pages rendered at reduced resolution`, not noted, because it is a deliberate reduction rather than a
+  failure. CanvasNet already refuses to open a document whose declared page size is zero, so such a document is reported
+  through the count-failure note.
+- **No document text in a failure reason.** A rasterizer message may quote or name document-derived values (an
+  attribute value, a relationship id, a part path), its feature tokens and codes can repeat them too (an arrowhead
+  number such as `vsdx-arrowhead-13`, a resource name), and notes are read by a model through `summary.txt`. Plain
+  lower-case words a drawing planted look exactly like the rasterizer's own wording, so no filter over that text can be
+  trusted. A reason is therefore built only from a fixed DocDown-authored phrase chosen by the fault's exception type
+  and the type's name, as in `the renderer does not support an element on the page (VsdxUnsupportedFeatureException)`;
+  a fault of a type with no phrase reads `the renderer failed ({ExceptionTypeName})` (see
+  *PdfPageRenderingExtractor Design* for the shared order and phrases).
+- **Nested group shapes cost one page, never the process.** The rasterizer walks the group shapes of the
+  original drawing. CanvasNet.Vsdx bounds that walk itself and refuses a page nested too deeply with an exception,
+  which the per-page isolation reports as a could-not-be-rasterized note, so a page nested thousands of levels deep
+  cannot exhaust the stack, while the managed reader, which reads iteratively, still extracts the page's text. A
+  drawing that carries a DTD never reaches the rasterizer: the managed reader, which runs first, refuses it. See
+  *CanvasNet.Vsdx* under the OTS integration design.
+- **Unconditional, honest availability.** CanvasNet.Vsdx is a fully managed dependency resolved at
   restore time, with nothing to probe for at run time, so `ProbeAvailability()` always reports page
   rendering as available; a plain extraction that does not request rendering still pays nothing,
   because the backend is only selected and only opens a document when rendering is requested.
@@ -150,13 +181,16 @@ machine-enforced by a reflection test over the package's exported types.
 3. It records the authoritative `pages.renderer` environment fact.
 4. It selects the pages to render, honoring any requested range, and for each renders a PNG through
    `PageRenderer` and writes it through the sink, named by its page number. A per-page fault
-   becomes the note `Page N could not be rasterized.`; the run continues.
+   is grouped by its reason and the run continues; after the loop each reason becomes one note,
+   `Pages N and M could not be rasterized: reason.`, for at most five reasons, with one closing note for the pages
+   of any further reasons, and the pages rendered below the requested DPI to fit
+   the 8,192-pixel image limit become one inventory count, `pages rendered at reduced resolution`.
 5. It returns `Produced` after the attempted page loop completes.
 6. The engine finalizes the content and writes `summary.txt` and `manifest.json`.
 
 ## Design Constraints
 
-- **CanvasNet.Vsdx is a fully-managed rasterizer with no native binaries.** Its transitive
+- **CanvasNet.Vsdx is a fully managed rasterizer with no native binaries.** Its transitive
   dependencies, CanvasNet and System.Numerics.Tensors, are confirmed to carry no native assets
   either. Adopting it means this backend never introduces a per-runtime-identifier native asset, a
   publish-matrix concern, or a process-wide rasterization lock.

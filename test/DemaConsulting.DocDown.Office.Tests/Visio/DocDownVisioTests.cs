@@ -1,4 +1,5 @@
 using DemaConsulting.DocDown.Core;
+using DemaConsulting.DocDown.Office.Tests.TestData;
 using DemaConsulting.DocDown.Office.Tests.Visio.TestData;
 using DemaConsulting.DocDown.TestSupport;
 using DemaConsulting.DocDown.Visio;
@@ -103,6 +104,29 @@ public class DocDownVisioTests
     }
 
     /// <summary>
+    ///     Proves a page nested deeper than the Open XML SDK could load is still read without fault,
+    ///     because the Visio backend parses with LINQ to XML, which reads iteratively.
+    /// </summary>
+    /// <remarks>
+    ///     A regression test with no requirement of its own: it guards the reason the Visio backend
+    ///     needs no depth guard. The page nests 2,002 levels, beyond the depth at which the SDK
+    ///     exhausts a 1 MB stack.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownVisio_Extract_DeeplyNestedPage_IsProduced()
+    {
+        // Arrange / Act: extract a drawing whose first page nests 2,002 levels deep
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(temp, "deep.vsdx", VsdxFixtures.DeeplyNestedPage(), FixedOptions());
+
+        // Assert: produced, and the ordinary second page is still read
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains("Legend", content, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves that when page rendering is requested with only the managed backend registered,
     ///     DocDown still produces the layout and records the missing renderer as a plain note while
     ///     keeping the topology content.
@@ -187,6 +211,43 @@ public class DocDownVisioTests
         // Act & Assert: the caller sees the cancellation, not a failure result
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await engine.ExtractAsync(
             DocumentSource.FromFile(input), Path.Join(temp.Path, "out"), FixedOptions(), cancellation.Token));
+    }
+
+    /// <summary>
+    ///     Proves a drawing that carries a DTD in a page, its core properties, or a relationship entry is
+    ///     reported as unreadable with an explanation that says it contains a DTD, which DocDown refuses
+    ///     for safety, and the entity the DTD defines reaches no output.
+    /// </summary>
+    /// <param name="where">Which entry carries the DTD.</param>
+    [Theory]
+    [InlineData("page")]
+    [InlineData("core properties")]
+    [InlineData("relationships")]
+    public async Task DocDownVisio_Extract_DtdInAnyEntry_IsUnreadableWithDtdExplanation(string where)
+    {
+        // Arrange / Act: extract a drawing with a DTD in the named entry
+        using var temp = new TempScratch();
+        var bytes = where switch
+        {
+            "page" => VsdxFixtures.PageWithDtd(),
+            "core properties" => VsdxFixtures.CorePropertiesWithDtd(),
+            _ => VsdxFixtures.RelationshipsWithDtd()
+        };
+        var (scratch, result) = await ExtractAsync(temp, "dtd.vsdx", bytes, FixedOptions());
+
+        // Assert: unreadable, explained as a DTD refusal, never as a setting to change
+        Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
+        Assert.NotNull(result.Failure);
+        Assert.Contains(
+            "The drawing contains a DTD (a document type declaration). DocDown refuses DTDs for safety",
+            result.Failure.Explanation,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("DtdProcessing", result.Failure.Explanation, StringComparison.Ordinal);
+
+        // Assert: the entity was never expanded into any output file
+        var allText = string.Concat(Directory.GetFiles(scratch, "*", SearchOption.AllDirectories).Select(File.ReadAllText));
+        Assert.DoesNotContain(OfficePackageEditor.EntityExpansionText, allText, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
     }
 
     /// <summary>

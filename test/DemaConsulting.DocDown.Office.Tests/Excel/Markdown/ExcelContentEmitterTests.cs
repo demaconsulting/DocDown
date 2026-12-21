@@ -612,6 +612,53 @@ public class ExcelContentEmitterTests
     }
 
     /// <summary>
+    ///     Proves each package note the reader carried is reported as an extraction note, as given.
+    /// </summary>
+    [Fact]
+    public async Task ExcelContentEmitter_EmitAsync_PackageNotes_ReportsEachNote()
+    {
+        // Arrange: an ordinary workbook model carrying two package notes
+        var model = new ExcelWorkbookModel([new ExcelSheetModel("S", [new ExcelCellModel("A1", "x", null)], [])]) with
+        {
+            PackageNotes = ["First package note.", "Second package note."]
+        };
+        var sink = new RecordingSink();
+
+        // Act: emit it
+        await ExcelContentEmitter.EmitAsync(sink, new ExtractionOptions(), model, Ct);
+
+        // Assert: both notes are reported verbatim, in order
+        Assert.Equal(
+            ["First package note.", "Second package note."],
+            sink.Notes.Select(note => note.Message).ToList());
+    }
+
+    /// <summary>
+    ///     Proves a non-zero count of cell values not extracted is stated in exactly one note naming the
+    ///     count and both text limits.
+    /// </summary>
+    [Fact]
+    public async Task ExcelContentEmitter_EmitAsync_CellValuesNotExtracted_ReportsOneNote()
+    {
+        // Arrange: a workbook model whose reader left 11,985 cell values out
+        var model = new ExcelWorkbookModel([new ExcelSheetModel("S", [new ExcelCellModel("A1", "x", null)], [])]) with
+        {
+            CellValuesNotExtracted = 11_985
+        };
+        var sink = new RecordingSink();
+
+        // Act: emit it
+        await ExcelContentEmitter.EmitAsync(sink, new ExtractionOptions(), model, Ct);
+
+        // Assert: one note states the count and the limits
+        var note = Assert.Single(sink.Notes);
+        Assert.Equal(
+            "11,985 cell values were not extracted because the workbook's text exceeds what DocDown reads from one "
+            + "workbook (16,000,000 characters of cell text, 16,000,000 characters of shared-string text, or 1,048,576 shared strings).",
+            note.Message);
+    }
+
+    /// <summary>
     ///     Proves a workbook showing no chart records no chart-related note, so the chart ledger
     ///     never invents incomplete work for an ordinary chart-free workbook.
     /// </summary>

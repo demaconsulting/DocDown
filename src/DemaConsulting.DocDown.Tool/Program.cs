@@ -197,7 +197,7 @@ internal static class Program
         context.WriteLine("  --silent                   Suppress console output");
         context.WriteLine("  --validate                 Run self-validation");
         context.WriteLine("  --results <file>           Write validation results to file (.trx or .xml)");
-        context.WriteLine("  --depth <#>                Set heading depth for markdown output (default: 1)");
+        context.WriteLine("  --depth <#>                Self-test report heading level (1-6, default: 1)");
         context.WriteLine("  --log <file>               Write output to a log file");
         context.WriteLine("  --list-backends            List registered backends with availability and reason");
         context.WriteLine("");

@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Globalization;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.PdfKit;
@@ -67,6 +68,46 @@ internal static class PdfImageExtractor
     ///     so it is deliberately a word a reader can make sense of rather than an empty string.
     /// </remarks>
     private const string NoFilterName = "unknown";
+
+    /// <summary>The name used for an image whose filter is not one of the standard filters.</summary>
+    /// <remarks>A filter name is chosen by the document, so a nonstandard one is described by its kind rather than repeated.</remarks>
+    private const string UnrecognizedFilterName = "an unrecognized filter";
+
+    /// <summary>The reason stated when the decoder gave no usable reason code.</summary>
+    private const string NoReasonGiven = "no reason given";
+
+    /// <summary>The longest decoder reason code repeated in a note when DocDown has no phrase for it.</summary>
+    /// <remarks>The decoder's codes are short identifiers such as <c>unsupported-color-space</c>.</remarks>
+    private const int MaxReasonCodeLength = 40;
+
+    /// <summary>The standard image and transport filters of ISO 32000-2 §7.4, the only filter names a note repeats.</summary>
+    private static readonly FrozenSet<string> StandardFilterNames = new[]
+    {
+        "ASCIIHexDecode", "ASCII85Decode", "LZWDecode", "FlateDecode", "RunLengthDecode", "CCITTFaxDecode",
+        "JBIG2Decode", "DCTDecode", "JPXDecode", "Crypt", "BrotliDecode"
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>DocDown's plain phrase for each stable reason code of CanvasNet.Pdf's image decoder.</summary>
+    /// <remarks>
+    ///     Written here rather than taken from the decoder's reason text, which can name values the
+    ///     document chose; the codes are stable and never reused for another cause.
+    /// </remarks>
+    private static readonly FrozenDictionary<string, string> ReasonPhrases = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["unsupported-filter"] = "unsupported image filter",
+        ["unsupported-color-space"] = "unsupported color space",
+        ["unsupported-bit-depth"] = "unsupported bit depth",
+        ["unsupported-jpeg"] = "unsupported JPEG encoding",
+        ["unsupported-jpx"] = "unsupported JPEG 2000 feature",
+        ["unsupported-jbig2"] = "unsupported JBIG2 feature",
+        ["unsupported-feature"] = "unsupported image feature",
+        ["invalid-image-data"] = "malformed or truncated image data",
+        ["invalid-compressed-data"] = "corrupt or truncated compressed data",
+        ["invalid-pdf-data"] = "an object the image refers to could not be read",
+        ["document-disposed"] = "the document was closed",
+        ["limit-exceeded"] = "a decoding limit was reached",
+        ["out-of-memory"] = "not enough memory to decode"
+    }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary>The decoder's reason code for an image beyond the configured pixel limit.</summary>
     /// <remarks>
@@ -353,7 +394,7 @@ internal static class PdfImageExtractor
                 return null;
         }
 
-        accounting.RecordUndecodable(EncodingOf(image), ReasonOf(result), reference);
+        accounting.RecordUndecodable(EncodingOf(image), ReasonOf(result, decodeOptions), reference);
         return null;
     }
 
@@ -426,36 +467,72 @@ internal static class PdfImageExtractor
     }
 
     /// <summary>
-    ///     Reads the effective PDF filter name of an image.
+    ///     Names the effective filter of an image, as a note may name it.
     /// </summary>
     /// <param name="image">The image whose filter chain is inspected.</param>
-    /// <returns>The last filter in the chain, or <see cref="NoFilterName"/> when none is declared.</returns>
+    /// <returns>
+    ///     The last filter in the chain when it is one of the standard filters
+    ///     (<see cref="StandardFilterNames"/>); <see cref="UnrecognizedFilterName"/> for any other name;
+    ///     <see cref="NoFilterName"/> when none is declared.
+    /// </returns>
     /// <remarks>
     ///     The last entry of a filter chain is the image encoding; earlier entries are transport
-    ///     compressions. PdfKit normalizes the abbreviated names inline images use. Pure.
+    ///     compressions. PdfKit normalizes the abbreviated names inline images use. A filter name is a
+    ///     PDF name the document chooses, and a note is read by a model, so a name outside the
+    ///     standard set is never repeated: the item is described by its kind instead. Pure.
     /// </remarks>
-    private static string EncodingOf(PdfPageImage image) =>
-        image.Filters.Count > 0 ? image.Filters[^1].Value : NoFilterName;
-
-    /// <summary>
-    ///     Reads the plain-language reason the decoder gave for not delivering an image.
-    /// </summary>
-    /// <param name="result">The unsuccessful decode result.</param>
-    /// <returns>The decoder's reason, its reason code when it gave no text, or a generic phrase.</returns>
-    /// <remarks>
-    ///     Never empty, so the note always says why. The decoder's reason always ends with a full
-    ///     stop; that stop is dropped because the reason is quoted inside a sentence of the note,
-    ///     before a count, and keeping it would leave the note with a stray period mid-sentence. Pure.
-    /// </remarks>
-    private static string ReasonOf(PdfImageDecodeResult result)
+    private static string EncodingOf(PdfPageImage image)
     {
-        var reason = result.Reason?.Trim().TrimEnd('.').Trim();
-        if (!string.IsNullOrEmpty(reason))
+        if (image.Filters.Count == 0)
         {
-            return reason;
+            return NoFilterName;
         }
 
-        return string.IsNullOrWhiteSpace(result.ReasonCode) ? "no reason given" : result.ReasonCode;
+        var name = image.Filters[^1].Value;
+        return StandardFilterNames.Contains(name) ? name : UnrecognizedFilterName;
+    }
+
+    /// <summary>
+    ///     States, in DocDown's own words, why the decoder could not deliver an image.
+    /// </summary>
+    /// <param name="result">The unsuccessful decode result.</param>
+    /// <param name="decodeOptions">The decoder options the image was decoded with, whose pixel budget a too-large result names.</param>
+    /// <returns>
+    ///     The plain phrase for the decoder's stable reason code (<see cref="ReasonPhrases"/>); the code
+    ///     itself when DocDown has no phrase for it and it is a short lower-case identifier; otherwise
+    ///     <c>no reason given</c>.
+    /// </returns>
+    /// <remarks>
+    ///     The decoder's own reason text can name values the document chose (a filter, a color space, a
+    ///     function), and a note is read by a model, so only the stable code is used and the text is
+    ///     never quoted. Never empty, so the note always says why. Pure.
+    /// </remarks>
+    private static string ReasonOf(PdfImageDecodeResult result, PdfImageDecodeOptions decodeOptions)
+    {
+        var code = result.ReasonCode;
+        if (string.IsNullOrEmpty(code))
+        {
+            return NoReasonGiven;
+        }
+
+        // A size refusal names the budget DocDown set, a number of its own rather than of the document
+        if (string.Equals(code, ImageTooLargeReasonCode, StringComparison.Ordinal))
+        {
+            return string.Format(
+                CultureInfo.InvariantCulture, "more than the decoding budget of {0} pixels",
+                Math.Min(decodeOptions.MaxPixels ?? DecoderDefaultMaxPixels, DecoderMaxPixels));
+        }
+
+        if (ReasonPhrases.TryGetValue(code, out var phrase))
+        {
+            return phrase;
+        }
+
+        // An unknown code is repeated only when it has the shape of a stable code
+        var isStableCode = code.Length <= MaxReasonCodeLength
+                           && char.IsAsciiLetterLower(code[0])
+                           && code.All(character => char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character == '-');
+        return isStableCode ? code : NoReasonGiven;
     }
 
     /// <summary>

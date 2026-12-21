@@ -177,3 +177,21 @@ unreadable or produced result. Evidence for `DocDownVisio-CancellationHonored`.
 Proves the managed backend contributes its self-test cases, that the round-trip case genuinely
 passes in the environment under test, and that the page-rendering case reports a skip with a reason.
 Evidence for `DocDownVisio-SelfValidation`.
+
+### A page nested thousands of levels deep is still read (regression)
+
+**Test**: `DocDownVisio_Extract_DeeplyNestedPage_IsProduced`
+
+Extracts a drawing whose first page nests 2,002 levels deep, beyond the depth at which the Open XML SDK
+exhausts a 1 MB stack, and proves the result is produced and the ordinary second page is still read. A
+regression test with no requirement of its own: it guards the reason the Visio backend, which parses with
+LINQ to XML, needs no depth guard.
+
+### A drawing with a DTD in any entry is unreadable with a DTD explanation
+
+**Test**: `DocDownVisio_Extract_DtdInAnyEntry_IsUnreadableWithDtdExplanation`
+
+Extracts drawings whose page, core properties part, and package relationships entry each declare a DTD whose entity
+the entry uses, and proves each result is unreadable with an explanation that says the drawing contains a DTD, which
+DocDown refuses for safety, without the package reader's `DtdProcessing` advice, that the entity's expansion text
+appears in no output file, and that the output layout is still written. Evidence for `DocDownVisio-DtdRefusalExplained`.

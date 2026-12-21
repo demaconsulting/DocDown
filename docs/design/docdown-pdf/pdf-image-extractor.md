@@ -29,6 +29,20 @@ lives for the duration of one call.
 - **`DecoderDefaultMaxPixels`** (private constant, 67,108,864) - CanvasNet.Pdf's default pixel budget
   when no limit is set, which the lossless export path also applies before it exports an image; see
   *Lossless PNG export*.
+- **`StandardFilterNames`** (private static frozen set) - the standard image and transport filters of ISO 32000-2
+  §7.4, the only filter names a note repeats: `ASCIIHexDecode`, `ASCII85Decode`, `LZWDecode`, `FlateDecode`,
+  `RunLengthDecode`, `CCITTFaxDecode`, `JBIG2Decode`, `DCTDecode`, `JPXDecode`, `Crypt`, and `BrotliDecode`, compared
+  case-sensitively. Any other filter is named `an unrecognized filter` (`UnrecognizedFilterName`).
+- **`ReasonPhrases`** (private static frozen dictionary) - DocDown's plain phrase for each stable reason code of
+  CanvasNet.Pdf's decoder, written here rather than taken from the decoder's reason text: `unsupported-filter` →
+  `unsupported image filter`, `unsupported-color-space` → `unsupported color space`, `unsupported-bit-depth` →
+  `unsupported bit depth`, `unsupported-jpeg` → `unsupported JPEG encoding`, `unsupported-jpx` →
+  `unsupported JPEG 2000 feature`, `unsupported-jbig2` → `unsupported JBIG2 feature`, `unsupported-feature` →
+  `unsupported image feature`, `invalid-image-data` → `malformed or truncated image data`,
+  `invalid-compressed-data` → `corrupt or truncated compressed data`, `invalid-pdf-data` →
+  `an object the image refers to could not be read`, `document-disposed` → `the document was closed`,
+  `limit-exceeded` → `a decoding limit was reached`, and `out-of-memory` → `not enough memory to decode`. The codes
+  are stable and never reused for another cause; `image-too-large` is phrased with the budget (see `ReasonOf`).
 - **`PdfExtractedImage`** (`internal sealed record`) - one written image: its source page, relative
   path, link text (already escaped), and `DrawKey`, which the text extractor uses to place the link at
   the figure that drew it.
@@ -74,7 +88,10 @@ lives for the duration of one call.
   to it, and accepts the result only when
   PdfKit exported it, which it does only for data it confirmed intact, as an `image/png` file; returns
   a copy of the file bytes, or `null` to send the image to the decoder. See *Lossless PNG export*.
-- **`EncodingOf`** (private) - the last filter of the image's filter chain, or `unknown`.
+- **`EncodingOf`** (private, pure) - names the image's effective filter as a note may name it: the last filter of its
+  filter chain when that is one of the standard filters (`StandardFilterNames`), `an unrecognized filter` for any
+  other name, or `unknown` when none is declared. A filter name is a PDF name the document chooses and a note is read
+  by a model, so a name outside the standard set is never repeated: the image is described by its kind instead.
 - **`ReferenceOf`** (private) - builds a stable reference such as `page 2 image 3` from the page
   and the discovery ordinal across the extraction. PdfKit's `ResourceName` and `ObjectId` are not
   used: an inline image has neither, and an image XObject drawn twice has the same name both times,
@@ -89,9 +106,14 @@ lives for the duration of one call.
   hidden text already left out; the alternate description is the author's own description of the image, never painted
   on the page, and is used unfiltered, as Word uses a picture's description — an accepted risk the system design
   records.
-- **`ReasonOf`** (private) - the decoder's reason text without its trailing period (CanvasNet.Pdf
-  always ends a reason with one, and the note quotes the reason mid-sentence), else its reason code,
-  else a generic phrase, so the note always says why.
+- **`ReasonOf`** (private, pure) - states, in DocDown's own words, why the decoder could not deliver an image, from
+  the decoder's stable reason code alone: for `image-too-large`, `more than the decoding budget of N pixels`, naming
+  the budget DocDown set (the caller's limit squared, else `DecoderDefaultMaxPixels`, never above `DecoderMaxPixels`),
+  a number of DocDown's own rather than of the document; for a code in `ReasonPhrases`, its phrase; for any other code
+  that has the shape of a stable code (at most `MaxReasonCodeLength`, 40, characters of lower-case ASCII letters,
+  digits, and hyphens, starting with a letter), the code itself; otherwise `no reason given`. The decoder's own
+  reason text can name values the document chose (a filter, a color space, a function), so it is never quoted. The
+  result is never empty, so the note always says why.
 - **`ReportAccountingNotes`** and helpers (private) - emit one-sentence notes for undecodable images
   and for size-limit skips, each naming the "n of m" count and a bounded list of affected images.
 
@@ -168,8 +190,9 @@ copy while it is written.
 - **Too large under a caller limit.** A `TooLarge` result with reason code `image-too-large`, when the
   caller set a dimension limit and the image's declared pixel count (width times height) is within
   the decoder's hard cap, is that limit at work and is recorded as a size skip.
-- **Any other failure.** Any other `Unsupported`, `Invalid`, or `TooLarge` result is not written; its encoding and the
-  decoder's reason go in the undecodable note. That includes malformed JBIG2 data and a JBIG2 pattern or halftone region
+- **Any other failure.** Any other `Unsupported`, `Invalid`, or `TooLarge` result is not written; its encoding
+  (`EncodingOf`) and the decoder's reason, in DocDown's words (`ReasonOf`), go in the undecodable note. That includes
+  malformed JBIG2 data and a JBIG2 pattern or halftone region
   (JBIG2 the decoder reads is decoded to PNG like any other image), an image beyond the decoder's pixel budget when no
   caller limit is set or beyond its hard cap under any limit, and every `DCTDecode` image the decoder refuses: JPEG data
   it cannot read (`unsupported-jpeg`: an arithmetic-coded, 12-bit, lossless, or hierarchical coding, which typical
@@ -188,7 +211,7 @@ set a dimension limit, DocDown sets `PdfImageDecodeOptions.MaxPixels` to that li
 caller's own limit governs. When the caller set none, `MaxPixels` is left unset, which selects the
 decoder's default budget of 67,108,864 pixels: a memory safeguard against a document that declares
 an enormous image, not a limit DocDown imposes on shape. A larger image is counted and named in the
-undecodable note with the decoder's reason, which states the budget; the caller raises it by setting
+undecodable note with the reason `more than the decoding budget of 67108864 pixels`; the caller raises it by setting
 a dimension limit. No budget raises the decoder beyond its hard cap of 536,870,897 pixels per image
 (what one array of four-byte pixels can hold), so an image declaring more pixels than that is
 reported as undecodable even when the caller's dimension limit admitted it — never as a size skip,
@@ -200,12 +223,16 @@ budget, because no pixels are decoded.
 ### Notes
 
 - Undecodable: `{n of m} embedded images could not be decoded ({encoding} ({reason}): {count}; ...);
-  those images were not written; affected items: ...`
+  those images were not written; affected items: ...`, for example `DCTDecode (unsupported image feature): 1` or
+  `FlateDecode (more than the decoding budget of 67108864 pixels): 1`, each affected image named by its page and
+  ordinal (`page 1 image 1`)
 - Size skip: `{n of m} embedded images exceeded the caller's image size or dimension limit and were
   not written; affected items: ...`
 
 Groups are sorted and numbers are formatted with the invariant culture, so the note text is
-byte-deterministic.
+byte-deterministic. No part of either note is text or a name the document chose: the encoding is a standard filter
+name or a description of its kind, the reason is DocDown's phrase for the decoder's stable code, and the image is
+identified by its page and ordinal, never by its resource name.
 
 ### Error Handling
 

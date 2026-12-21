@@ -50,6 +50,12 @@ public static class PptxRenderingFixtures
     /// <summary>The caption text of the slide carrying the chart.</summary>
     public const string ChartCaption = "Quarterly revenue chart";
 
+    /// <summary>The zero-based index of the slide <see cref="ProbeWithUnsupportedPresetGeometry"/> appends.</summary>
+    public const int UnsupportedShapeSlideIndex = 2;
+
+    /// <summary>The caption text of the slide carrying a preset geometry the rasterizer does not draw.</summary>
+    public const string UnsupportedShapeCaption = "Slide with an unsupported shape";
+
     /// <summary>The cached values of the chart's one series, in category order.</summary>
     /// <remarks>Strictly increasing, so a rendered chart drawn from them has bars rising left to right.</remarks>
     public static IReadOnlyList<int> ChartValues { get; } = [4, 7, 9];
@@ -198,21 +204,181 @@ public static class PptxRenderingFixtures
     }
 
     /// <summary>
+    ///     Builds the probe presentation with one slide appended whose XML nests 303 levels deep.
+    /// </summary>
+    /// <returns>The bytes of the three-slide presentation.</returns>
+    /// <remarks>
+    ///     The appended slide carries a caption and, inside a slide extension that renderers ignore, 300
+    ///     nested synthetic elements: past the managed reader's depth limit, so that reader sets the slide
+    ///     aside with a note, while the rasterizer, which ignores the extension, still renders it. The
+    ///     nesting is written as raw XML, because the SDK serializes a DOM by recursion. Pure apart from
+    ///     the allocations.
+    /// </remarks>
+    public static byte[] ProbeWithDeeplyNestedSlide()
+    {
+        using var stream = new MemoryStream();
+        stream.Write(Probe());
+        using (var document = PresentationDocument.Open(stream, isEditable: true))
+        {
+            var presentationPart = document.PresentationPart!;
+            var layout = presentationPart.SlideParts.First().SlideLayoutPart!;
+            AddSlide(
+                presentationPart,
+                layout,
+                _ => Caption("Deeply nested slide"),
+                "<p:extLst><p:ext uri=\"{00000000-0000-0000-0000-000000000000}\">"
+                + NestedElements(300)
+                + "</p:ext></p:extLst>");
+            presentationPart.Presentation!.Save();
+        }
+
+        return stream.ToArray();
+    }
+
+    /// <summary>
+    ///     Builds the probe presentation with one slide appended whose shape tree nests group shapes
+    ///     <paramref name="levels"/> deep.
+    /// </summary>
+    /// <param name="levels">The number of nested <c>p:grpSp</c> group shapes; at least one.</param>
+    /// <returns>The bytes of the three-slide presentation.</returns>
+    /// <remarks>
+    ///     The appended slide (slide 3) carries a caption and a chain of group shapes, each the only
+    ///     child of the one before, directly in the shape tree, where the rasterizer walks them (unlike
+    ///     the nesting of <see cref="ProbeWithDeeplyNestedSlide"/>, which sits in an extension the
+    ///     rasterizer ignores). CanvasNet.Pptx refuses group shapes nested too deeply with an exception
+    ///     for that slide, so slides 1 and 2 still render. The managed reader's depth guard sets the
+    ///     slide's content aside. Built as text with no recursion. Pure apart from the allocations.
+    /// </remarks>
+    public static byte[] ProbeWithDeeplyNestedGroupSlide(int levels)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(levels, 1);
+        // The group transform is written through the SDK's typed model, so its markup is well formed; its
+        // namespace declarations are dropped, because the slide's root element already declares both prefixes
+        var groupProperties = new P.GroupShapeProperties
+        {
+            TransformGroup = new D.TransformGroup
+            {
+                Offset = new D.Offset { X = 914400, Y = 1828800 },
+                Extents = new D.Extents { Cx = 914400, Cy = 914400 },
+                ChildOffset = new D.ChildOffset { X = 914400, Y = 1828800 },
+                ChildExtents = new D.ChildExtents { Cx = 914400, Cy = 914400 }
+            }
+        }.OuterXml;
+        groupProperties = System.Text.RegularExpressions.Regex.Replace(
+            groupProperties, " xmlns:[a-z]+=\"[^\"]*\"", string.Empty, System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
+        var groups = new StringBuilder(levels * (groupProperties.Length + 120));
+        for (var level = 0; level < levels; level++)
+        {
+            var id = (level + 10).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            groups.Append("<p:grpSp><p:nvGrpSpPr><p:cNvPr id=\"").Append(id).Append("\" name=\"Group ").Append(id)
+                .Append("\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>").Append(groupProperties);
+        }
+
+        groups.Insert(groups.Length, "</p:grpSp>", levels);
+
+        using var stream = new MemoryStream();
+        stream.Write(Probe());
+        using (var document = PresentationDocument.Open(stream, isEditable: true))
+        {
+            var presentationPart = document.PresentationPart!;
+            var layout = presentationPart.SlideParts.First().SlideLayoutPart!;
+            AddSlide(presentationPart, layout, _ => Caption("Deeply nested groups") + groups);
+            presentationPart.Presentation!.Save();
+        }
+
+        return stream.ToArray();
+    }
+
+    /// <summary>
+    ///     Builds the probe presentation with one slide appended whose only shape uses a preset
+    ///     geometry the rasterizer does not draw.
+    /// </summary>
+    /// <returns>The bytes of the three-slide presentation.</returns>
+    /// <remarks>
+    ///     The appended slide (slide 3) carries a caption and a <c>smileyFace</c> preset shape, one of
+    ///     the preset geometries CanvasNet.Pptx refuses with its stable <c>pptx-preset-geometry</c>
+    ///     token, so slide 3 cannot be rasterized while slides 1 and 2 still can. Pure apart from the
+    ///     allocations.
+    /// </remarks>
+    public static byte[] ProbeWithUnsupportedPresetGeometry()
+    {
+        using var stream = new MemoryStream();
+        stream.Write(Probe());
+        using (var document = PresentationDocument.Open(stream, isEditable: true))
+        {
+            var presentationPart = document.PresentationPart!;
+            var layout = presentationPart.SlideParts.First().SlideLayoutPart!;
+            AddSlide(presentationPart, layout, _ =>
+                Caption(UnsupportedShapeCaption)
+                + "<p:sp><p:nvSpPr><p:cNvPr id=\"3\" name=\"Smiley\"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>"
+                + PresetShapeProperties(1828800, 1371600, 1828800, 1828800, D.ShapeTypeValues.SmileyFace)
+                + "</p:sp>");
+            presentationPart.Presentation!.Save();
+        }
+
+        return stream.ToArray();
+    }
+
+    /// <summary>
+    ///     Loads the probe presentation with its slide size rewritten.
+    /// </summary>
+    /// <param name="widthEmu">The slide width, in EMUs (914,400 per inch); zero for a slide with no width.</param>
+    /// <param name="heightEmu">The slide height, in EMUs.</param>
+    /// <returns>The bytes of the two-slide presentation with the new slide size.</returns>
+    /// <remarks>
+    ///     Only the presentation's <c>p:sldSz</c> changes, so the slides keep their real theme, master,
+    ///     and layout. A 20-by-1-inch banner is an ordinary size at ordinary DPIs but too wide for the
+    ///     image size limit at the maximum DPI of 1200, while staying small in memory when rendered.
+    ///     Pure apart from the allocations.
+    /// </remarks>
+    public static byte[] ProbeWithSlideSize(int widthEmu, int heightEmu)
+    {
+        using var stream = new MemoryStream();
+        stream.Write(Probe());
+        using (var document = PresentationDocument.Open(stream, isEditable: true))
+        {
+            var presentation = document.PresentationPart!.Presentation!;
+            presentation.SlideSize!.Cx = widthEmu;
+            presentation.SlideSize.Cy = heightEmu;
+            presentation.Save();
+        }
+
+        return stream.ToArray();
+    }
+
+    /// <summary>
+    ///     Builds a run of nested synthetic elements in a namespace no Office vocabulary knows.
+    /// </summary>
+    /// <param name="levels">The number of nested elements; at least one.</param>
+    /// <returns>The XML text, adding exactly <paramref name="levels"/> levels wherever it is placed.</returns>
+    /// <remarks>Built as text with no recursion, so any depth can be produced. Pure.</remarks>
+    private static string NestedElements(int levels)
+    {
+        var builder = new StringBuilder("<d:n xmlns:d=\"urn:docdown:test:nesting\">");
+        builder.Insert(builder.Length, "<d:n>", levels - 1);
+        builder.Insert(builder.Length, "</d:n>", levels);
+        return builder.ToString();
+    }
+
+    /// <summary>
     ///     Adds a slide on the given layout whose shape tree holds the shapes the callback writes.
     /// </summary>
     /// <param name="presentationPart">The presentation to add the slide to.</param>
     /// <param name="layout">The slide layout the new slide uses.</param>
     /// <param name="shapes">Adds the slide's related parts and returns the shape-tree XML that uses them.</param>
+    /// <param name="trailer">Raw XML placed after the slide's color mapping, or empty for none.</param>
     /// <remarks>Appends the slide to the end of the slide list, after every existing slide.</remarks>
     private static void AddSlide(
-        PresentationPart presentationPart, SlideLayoutPart layout, Func<SlidePart, string> shapes)
+        PresentationPart presentationPart, SlideLayoutPart layout, Func<SlidePart, string> shapes, string trailer = "")
     {
         var slidePart = presentationPart.AddNewPart<SlidePart>();
         slidePart.AddPart(layout);
         var xml = $"<p:sld {SlideNamespaces}><p:cSld><p:spTree>"
                   + "<p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>"
                   + shapes(slidePart)
-                  + "</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>";
+                  + "</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>"
+                  + trailer
+                  + "</p:sld>";
         using (var slideStream = slidePart.GetStream(FileMode.Create, FileAccess.Write))
         {
             slideStream.Write(Encoding.UTF8.GetBytes(xml));
@@ -277,9 +443,22 @@ public static class PptxRenderingFixtures
     /// <returns>The <c>p:spPr</c> XML.</returns>
     /// <remarks>Written through the Open XML SDK's typed model, so the transform and geometry markup is well formed.</remarks>
     private static string RectangleShapeProperties(long x, long y, long width, long height) =>
+        PresetShapeProperties(x, y, width, height, D.ShapeTypeValues.Rectangle);
+
+    /// <summary>
+    ///     Builds the shape properties of a preset-geometry shape at a position and size.
+    /// </summary>
+    /// <param name="x">The left edge, in EMUs.</param>
+    /// <param name="y">The top edge, in EMUs.</param>
+    /// <param name="width">The width, in EMUs.</param>
+    /// <param name="height">The height, in EMUs.</param>
+    /// <param name="preset">The preset geometry the shape is drawn with.</param>
+    /// <returns>The <c>p:spPr</c> XML.</returns>
+    /// <remarks>Written through the Open XML SDK's typed model, so the transform and geometry markup is well formed.</remarks>
+    private static string PresetShapeProperties(long x, long y, long width, long height, D.ShapeTypeValues preset) =>
         new P.ShapeProperties(
             new D.Transform2D(new D.Offset { X = x, Y = y }, new D.Extents { Cx = width, Cy = height }),
-            new D.PresetGeometry { Preset = D.ShapeTypeValues.Rectangle, AdjustValueList = new D.AdjustValueList() }).OuterXml;
+            new D.PresetGeometry { Preset = preset, AdjustValueList = new D.AdjustValueList() }).OuterXml;
 
     /// <summary>
     ///     Builds the graphic frame that places the chart part on the slide.

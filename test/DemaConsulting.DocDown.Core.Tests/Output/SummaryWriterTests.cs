@@ -305,6 +305,62 @@ public class SummaryWriterTests
     }
 
     /// <summary>
+    ///     Proves a PDF's <c>/Creator</c> (the producing application) is never inlined as the author.
+    /// </summary>
+    [Fact]
+    public async Task SummaryWriter_WriteAsync_PdfMetadataWithOnlyCreator_InlinesNoAuthor()
+    {
+        // Arrange: PDF-shaped metadata with a creator and a modified date but no author
+        using var temp = new TempScratch();
+        var metadata = new DocumentMetadata(
+            [
+                new DocumentMetadataField("creator", "Sample Word Processor", MetadataProvenance.PdfDocumentInformation),
+                new DocumentMetadataField("modified", "2026-05-04T00:00:00Z", MetadataProvenance.PdfDocumentInformation)
+            ],
+            []);
+
+        // Act: render the summary
+        var summary = await RenderSummaryAsync(
+            temp,
+            sink => WriteTextWithMetadata(sink, metadata),
+            ExtractionOutcome.Produced,
+            SuccessExtractor(),
+            null);
+
+        // Assert: no Author line is written, the producing application is not named, and the date is kept
+        Assert.DoesNotContain("Author          :", summary, StringComparison.Ordinal);
+        Assert.DoesNotContain("Sample Word Processor", summary, StringComparison.Ordinal);
+        Assert.Contains("Modified (UTC)  : 2026-05-04T00:00:00Z", summary, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a PDF with only a <c>/Creator</c> and no modified date is reported as supplying neither value.
+    /// </summary>
+    [Fact]
+    public async Task SummaryWriter_WriteAsync_PdfMetadataWithOnlyCreatorAndNoDate_StatesNoAuthorOrDate()
+    {
+        // Arrange: PDF-shaped metadata with only a creator field
+        using var temp = new TempScratch();
+        var metadata = new DocumentMetadata(
+            [
+                new DocumentMetadataField("creator", "Sample Word Processor", MetadataProvenance.PdfDocumentInformation)
+            ],
+            []);
+
+        // Act: render the summary
+        var summary = await RenderSummaryAsync(
+            temp,
+            sink => WriteTextWithMetadata(sink, metadata),
+            ExtractionOutcome.Produced,
+            SuccessExtractor(),
+            null);
+
+        // Assert: the absence of both values is stated and the producing application is not named
+        Assert.Contains("  The document supplied no author or modified date.", summary, StringComparison.Ordinal);
+        Assert.DoesNotContain("Sample Word Processor", summary, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Proves the summary opens with a gist and outlines the content's structural features.
     /// </summary>
     [Fact]

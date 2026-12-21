@@ -244,3 +244,62 @@ Evidence for `DocDownExcel-LegacyFormatUnreadableExplanation`.
 Proves the backend contributes its cases, that the round-trip case genuinely passes in the environment
 under test, and that the page-rendering case reports a skip with a reason. Evidence for
 `DocDownExcel-SelfValidation`.
+
+### A worksheet nested too deeply is skipped with a note
+
+**Test**: `DocDownExcel_Extract_DeeplyNestedWorksheet_SkipsSheetWithNote`
+
+Extracts a workbook whose second worksheet nests 301 levels deep and proves the result is produced with
+exactly one note naming one worksheet part and the 256-level limit, and the readable sheet's cell present in
+the sheet parts. Evidence for `DocDownExcel-DeepNestingContained`.
+
+### A relationship to a missing part is skipped with a note
+
+**Test**: `DocDownExcel_Extract_RelationshipToMissingPart_ReadsWorkbookWithNote`
+
+Extracts a two-sheet workbook whose workbook part declares a data-connections relationship to a missing
+`connections.xml` and proves the result is produced with exactly that one note and both sheet parts written.
+Evidence for `DocDownExcel-MissingPartsSkipped`.
+
+### A workbook with a DTD is unreadable with a DTD explanation
+
+**Test**: `DocDownExcel_Extract_WorkbookWithDtd_IsUnreadableWithDtdExplanation`
+
+Extracts a workbook whose main part opens with a document type declaration and proves the result is unreadable,
+with an explanation that says the workbook contains a DTD, which DocDown refuses for safety, and the output layout
+still written. Evidence for `DocDownExcel-DtdRefusalExplained`.
+
+### A workbook whose chart part carries a DTD is unreadable, and the entity is never expanded
+
+**Test**: `DocDownExcel_Extract_ChartWithDtd_IsUnreadableWithDtdExplanation`
+
+Extracts a workbook whose chart part, which the chart reader rather than the Open XML SDK parses, declares a DTD whose
+entity is the chart's title, and proves the result is unreadable with the DTD explanation, that the entity's expansion
+text appears in no output file, and that the output layout is still written. Evidence for
+`DocDownExcel-DtdRefusalExplained`.
+
+### An oversized worksheet refuses the workbook
+
+**Test**: `DocDownExcel_Extract_OversizedWorksheet_IsUnreadableWithExplanation`
+
+Extracts a workbook of about 1.6 MB whose first worksheet decompresses to more than 256 MiB of repeated inline-string
+cells and proves the result is unreadable with an explanation naming the worksheet and the 256 MiB cap, and the output
+layout still written. Evidence for `DocDownExcel-DecompressedSizeContained`.
+
+### An oversized comments part is set aside and the workbook still produced
+
+**Test**: `DocDownExcel_Extract_OversizedComments_ReadsWorkbookWithNote`
+
+Extracts a workbook whose comments part decompresses to more than 256 MiB and proves the result is produced, with one
+note naming the comments part by role and the cap, and the worksheet's cell value still in the content. Evidence for
+`DocDownExcel-DecompressedSizeContained`.
+
+### A shared-string memory bomb stops at the text limit with a note
+
+**Test**: `DocDownExcel_Extract_AmplifiedSharedString_StopsAtTextBudgetWithNote`
+
+Extracts a workbook of 100 cells that all refer to one 1,048,576-character shared string, about 105 million
+characters if every reference were resolved, and proves the result is produced with exactly one note counting 85 cell
+values not extracted and naming both limits, a sheet part listing 15 cells with cell `A15` present and cell `A16`
+absent, and the full layout written. The test asserts the outcome and the note only, never time or memory. Evidence
+for `DocDownExcel-TextBudget`.

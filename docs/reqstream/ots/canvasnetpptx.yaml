@@ -29,3 +29,46 @@ sections:
               - DocDownPowerPointRendering_Render_ProbePresentation_ProducesValidPngPages
               - DocDownPowerPointRendering_Render_SvgAndChartSlides_RendersGraphicsAndExtractsContent
               - DocDownTool_Package_CarriesNoNativeAssets
+
+          - id: DocDown-OTS-CanvasNetPptx-UnsupportedFeatureToken
+            title: >-
+              CanvasNet.Pptx shall refuse a slide construct it does not draw with a distinct
+              unsupported-feature exception type, so the refusal can be recognized by its type alone.
+            justification: |
+              DemaConsulting.DocDown.PowerPoint.Rendering states the reason a slide could not be
+              rasterized in its note. CanvasNet.Pptx's messages quote document values (a preset name,
+              a graphic-frame URI), and its feature tokens can repeat them too, so neither may reach a
+              note; DocDown recognizes `PptxUnsupportedFeatureException` (and CanvasNet.Charts'
+              `ChartUnsupportedFeatureException`) by type and maps it to a fixed reason. The reason is
+              only as accurate as CanvasNet.Pptx throwing that type for a construct it does not draw.
+            tags: [ots]
+            tests:
+              - SlideRenderer_DescribeFailure_UnsupportedFeature_UsesFixedPhrase
+              - DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteStatesFixedReason
+
+          - id: DocDown-OTS-CanvasNetPptx-SlideSize
+            title: >-
+              CanvasNet.Pptx shall report a presentation's slide size in EMUs and render a slide at a
+              DPI as that size scaled by the DPI over 914,400, rounded to whole pixels.
+            justification: |
+              DemaConsulting.DocDown.PowerPoint.Rendering fits each slide's DPI to the surface limit
+              before rendering, from `PptxDocument.SlideSize`. The fit is only safe if the rendered image
+              has exactly the size that DPI implies.
+            tags: [ots]
+            tests:
+              - SlideRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit
+
+          - id: DocDown-OTS-CanvasNetPptx-NestedGroupsRefused
+            title: >-
+              CanvasNet.Pptx shall refuse a slide whose group shapes nest beyond its supported depth with
+              an exception for that slide, whatever the depth, rather than exhausting the stack.
+            justification: |
+              DemaConsulting.DocDown.PowerPoint.Rendering hands CanvasNet.Pptx the original deck, which
+              the Office package guard never rewrites, so the rasterizer's own bound on group nesting is
+              the only thing between a crafted slide and a stack overflow that would end the host
+              process. The version in use refuses group shapes nested more than 100 levels deep with an
+              `InvalidDataException`, which the per-slide isolation reports as a note.
+            tags: [ots]
+            tests:
+              - SlideRenderer_Render_DeeplyNestedGroupShapes_ThrowsForThatSlideOnly
+              - DocDownPowerPointRendering_Extract_DeeplyNestedGroupSlide_IsProducedWithRasterNote

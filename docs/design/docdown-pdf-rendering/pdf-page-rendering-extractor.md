@@ -21,7 +21,9 @@ CanvasNet.Pdf is fully managed, so `ProbeAvailability()` is unconditional.
 configured with the rasterization function it drives, which defaults to `PageRenderer.Render`, and
 the page-count function, which defaults to `PageRenderer.GetPageCount`; internal constructors accept
 substitutes so a test can inject a faulting renderer or counter and exercise the per-page and
-count-fault note paths.
+count-fault note paths. The pipeline is also given `PageRenderer.DescribeFailure`, the failure describer,
+in every constructor, so an injected fault is described exactly as a real one would be. The render
+function's type is `Func<byte[], int, int, RenderedPage>`.
 
 `PageRenderingPipeline` and `DelegatedExtractionContext` live in
 `src/Shared/PageRendering/PageRenderingPipeline.cs`, a source file linked into each of the three
@@ -29,6 +31,37 @@ page-rendering assemblies (PDF, PowerPoint, and Visio) and compiled as `internal
 holds the delegate-then-rasterize steps described below once, so the three backends cannot drift
 apart, without Core publishing it as public API. `DelegatedExtractionContext` runs the managed
 backend against the same sink with a rendering-suppressed options clone.
+
+The same file holds three small types the render seam shares:
+
+- **`RenderedPage(byte[] Png, int Dpi)`** — an `internal readonly record struct` the render function
+  returns: the PNG bytes and the DPI the page was actually rendered at. The DPI travels with the image
+  because only the renderer knows the page's size and so whether it had to lower the DPI.
+- **`UnrenderablePageException`** — an `internal sealed` exception carrying a fixed DocDown reason as a
+  predicate (`has zero width or height`, `is too large to render within the 8,192-pixel limit`). The
+  pipeline phrases the note's reason as `the {unit} {predicate}`, so it reads naturally for pages and
+  slides. It is internal by design (with Sonar rule S3871 suppressed and justified at the declaration),
+  because it never escapes the per-page fault isolation and making it public would add API to three
+  packages.
+- **`FitDpi(double widthInches, double heightInches, int requestedDpi, int maxPixels)`** — a pure
+  `internal static` function each renderer calls inside its single document open. It throws
+  `UnrenderablePageException` when either size is zero, negative, or not finite; otherwise it computes
+  `fit = floor(maxPixels / max(width, height))`, throws when `fit < 1`, and returns `min(requestedDpi,
+  fit)`. The renderers size an image as `round(inches × dpi)`, and `inches × floor(maxPixels / inches)
+  ≤ maxPixels`, so the result never exceeds the limit. `maxPixels` is CanvasNet's `Surface.MaxDimension`,
+  passed in by the renderer.
+
+The pipeline's own limits are constants of the linked file:
+
+- **`ImageLimitPixels`** — `DemaConsulting.CanvasNet.Canvas.Surface.MaxDimension` (8,192), CanvasNet's public
+  surface limit, named rather than restated so the inventory detail cannot drift from the limit the renderers fit
+  to. Every assembly the linked file is compiled into references CanvasNet; besides this constant, the file names only
+  the CanvasNet exception types its shared failure reasons recognize (see *Error Handling*).
+- **`MaxNamedUnits`** (20) — the most pages or slides one note or count names before it counts the rest.
+- **`MaxDistinctReasons`** (5) — the most distinct failure reasons reported as notes of their own. Reasons are fixed
+  phrases, so a document fails its pages for only a handful of distinct reasons; five already tell a reader the
+  renderer could not handle the document. The pages that failed for any further reason are named in one closing note
+  that counts those reasons, under the same 20-page bound, so the notes stay a short, bounded list.
 
 ### Key Methods
 
@@ -42,7 +75,7 @@ backend against the same sink with a rendering-suppressed options clone.
   Precondition: `source` and `context` non-null. Postcondition: when rendering was requested, every
   selected page is either written or named in a plain note; when it was not, no page is rasterized.
 - **`ProbeAvailability()`** — unconditionally returns `ExtractorAvailability.Available(
-  providesRenderedPages: true)`, since CanvasNet.Pdf is a fully-managed dependency resolved at
+  providesRenderedPages: true)`, since CanvasNet.Pdf is a fully managed dependency resolved at
   restore time with nothing to probe for at run time. Never rasterizes.
 - **Descriptor members (`Id`, `DisplayName`, `SupportedFormats`, and `Priority`)** — expose the
   stable identity selection and reporting use when this backend participates in an extraction.
@@ -53,29 +86,73 @@ backend against the same sink with a rendering-suppressed options clone.
 
 ### Error Handling
 
-If the delegated managed extraction reports `Unreadable`, this unit returns `Unreadable` unchanged
-(passing the delegated outcome straight through) and does not attempt page rendering. If the pages
-cannot be counted (the injectable page-count function, `PageRenderer.GetPageCount` by default, throws),
-the managed content already written stands, no page is rendered, and this unit reports the single note
-"Pages could not be counted, so no page images were rendered." rather than turning an otherwise good
-extraction into an unreadable one; cancellation during the count still propagates. When page rendering
-was requested but no page was selected to
-render — an empty document, or a page range matching nothing — this unit reports that outcome
-itself, as the single note "Page rendering was requested and a renderer was available, but no pages
-were produced.", rather than relying on Core to infer it: Core cannot tell this unit's own
-explanation apart from an unrelated note the delegated managed backend may already have recorded
-during its earlier content phase, so this unit records the note from its own selected-page count
-instead. During rendering, cancellation propagates; every other per-page rasterization fault
-(including an `OutOfMemoryException`, which the general exception clause catches) is caught in place, reported as
-`Page N could not be rasterized.`, and the run continues. No render fault reaches the caller as an
-exception.
+If the delegated managed extraction reports `Unreadable`, this unit returns `Unreadable` unchanged (passing the
+delegated outcome straight through) and does not attempt page rendering. If the pages cannot be counted (the injectable
+page-count function, `PageRenderer.GetPageCount` by default, throws), the managed content already written stands, no
+page is rendered, and this unit reports the single note "Pages could not be counted, so no page images were rendered."
+rather than turning an otherwise good extraction into an unreadable one; cancellation during the count still propagates.
+When page rendering was requested but no page was selected to render — an empty document, or a page range matching
+nothing — this unit reports that outcome itself, as the single note "Page rendering was requested and a renderer was
+available, but no pages were produced.", rather than relying on Core to infer it: Core cannot tell this unit's own
+explanation apart from an unrelated note the delegated managed backend may already have recorded during its earlier
+content phase, so this unit records the note from its own selected-page count instead. During rendering, cancellation
+propagates; every other per-page rasterization fault (including an `OutOfMemoryException`, which the general exception
+clause catches) is caught in place and grouped by its reason, and the run continues. A page whose `RenderedPage.Dpi` is
+below the requested DPI is written as usual and recorded as reduced. After the loop the pipeline reports one note per
+reason, `{Pages} could not be rasterized: {reason}.`, ordered by the first page each names, for at most
+`MaxDistinctReasons` (five) reasons; the pages that failed for any further reason are named in one closing note,
+`{Pages} could not be rasterized for {n} more reasons.` (`1 more reason` for one), such as `Pages 6 and 7 could not be
+rasterized for 2 more reasons.` The page list follows the
+PDF backend's wording rule: `Page 3`, `Pages 1 and 2`, `Pages 1, 2, and 4`, and past 20 pages
+`Pages 1, 2, …, 20, and 7 more pages`. The reason (`DescribeReason`) is chosen in this order:
+
+1. An `UnrenderablePageException` gives its fixed predicate, as `the page {predicate}`, such as `the page has zero
+   width or height`.
+2. The renderer's own describer (`PageRenderer.DescribeFailure`) gives a fixed phrase for one of its rasterizer's own
+   exception types. See *PageRenderer Design*.
+3. The shared phrases for exception types every renderer meets (`SharedPhraseOf`), applied to the outermost exception
+   in the chain that has one: CanvasNet's `UnsupportedImageFeatureException` reads `the renderer does not support an
+   image on the page`; its `ImageSourceRefusedException` reads `the renderer refused an image source on the page`; its
+   `ImageSourceBudgetException`, `OutOfMemoryException`, and `InsufficientExecutionStackException` read `the renderer
+   ran out of its resource budget`; CanvasNet's `OpcFormatException` reads `the renderer could not read the
+   document's package`; `NotSupportedException` reads `the renderer does not support an element on the page`; and
+   `InvalidDataException`, `FormatException`, `EndOfStreamException`, and `XmlException` read `the renderer could not
+   read the page's data`.
+4. Otherwise the generic reason `the renderer failed ({ExceptionTypeName})`.
+
+Steps 2 and 3 go through the shared `DescribeByType(exception, phraseOf)`, which walks the `InnerException` chain from
+the outside in, because the outermost exception is the one the renderer chose to throw, and returns
+`{phrase} ({ExceptionTypeName})` for the first exception whose type has a phrase, such as
+`the renderer could not read the page's data (InvalidDataException)`. Holding the walk once keeps the three renderers
+and the shared phrases from disagreeing on what is described.
+
+No exception message, feature token, or code is ever part of a reason. Notes reach a consuming model through
+`summary.txt`, and each of those can repeat a value the document chose: CanvasNet quotes or names document-derived
+values in its messages (a quoted value, or a resource, font, filter, or color space name), and its tokens and codes can
+carry them too (a preset name, an arrowhead number such as `vsdx-arrowhead-13`, a resource name). Plain lower-case
+words a document planted in a message look exactly like the renderer's own wording, so no sanitizer over that text
+can be trusted. The reason is therefore built only from a phrase DocDown wrote for the exception's type and the type's
+name, which the renderer's code fixes; nothing a document chose can change either. No render fault reaches the caller
+as an exception.
+
+The reduced pages are reported once, after the loop, as the inventory feature
+`new ContentFeature("pages rendered at reduced resolution", n, "page rendered at reduced resolution")` with the
+detail `{pages}; lowered from {requested} dpi to fit the 8,192-pixel image limit, down to {lowest} dpi`, using
+the same page-list rule. It is an inventory count, not a note, because the notes-versus-inventory contract
+keeps notes for what could not be done, and a reduced resolution is a deliberate choice that still produced
+the page; `LookedFor` is false, so nothing is reported when no page was reduced.
 
 ### Dependencies
 
 - **DemaConsulting.DocDown.Core** — the extractor contract, the sink, the options, and the self-test types.
 - **DemaConsulting.DocDown.Pdf** — `PdfDocumentExtractor`, delegated to for the managed aspects.
 - **PageRenderer** — the rasterization seam, which also counts pages (`GetPageCount`) to honor a page
-  range. See *PageRenderer Design*.
+  range and describes a render fault of one of its rasterizer's own exception types by a fixed phrase
+  (`DescribeFailure`). See *PageRenderer Design*.
+- **CanvasNet** (OTS) — the constant `Surface.MaxDimension`, named by the linked pipeline file for the
+  reduced-resolution detail, and the exception types `UnsupportedImageFeatureException`,
+  `ImageSourceRefusedException`, `ImageSourceBudgetException`, and `OpcFormatException`, which the pipeline's shared
+  failure reasons recognize by type. See *CanvasNet* in the OTS integration design.
 
 ### Callers
 

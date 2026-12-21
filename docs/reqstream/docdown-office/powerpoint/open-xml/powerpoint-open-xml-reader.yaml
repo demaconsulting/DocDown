@@ -206,3 +206,39 @@ sections:
                   an unrelated fault from inside the package reader.
                 tests:
                   - PowerPointOpenXmlReader_Read_NullStream_Throws
+
+              - id: DocDownPowerPoint-OpenXml-PowerPointOpenXmlReader-ContainsDeepNesting
+                title: >-
+                  PowerPointOpenXmlReader shall refuse a deck whose presentation part nests its XML
+                  too deeply to read safely, and shall read a slide that does as an empty slide,
+                  carrying a note about the part it left unread.
+                justification: |
+                  Element nesting deep enough to exhaust the stack ends the whole process, which no
+                  handler can contain, so the reader must decide before the deck is loaded. Without
+                  the presentation part no slide can be found, so the deck is refused with a plain
+                  reason; one unreadable slide must not cost the others, so it keeps its place,
+                  reads as empty, and the shortfall is carried to the emitter as a note.
+                children:
+                  - DocDownOffice-OfficePackageGuard-LimitsNestingDepth
+                tests:
+                  - PowerPointOpenXmlReader_Read_DeeplyNestedSlide_CarriesPackageNote
+                  - PowerPointOpenXmlReader_Read_DeeplyNestedPresentationPart_ThrowsInvalidDataException
+
+              - id: DocDownPowerPoint-OpenXml-PowerPointOpenXmlReader-ExplainsDtdRefusal
+                title: >-
+                  PowerPointOpenXmlReader shall have every XML entry of the package checked for a DTD before the Open XML
+                  SDK parses any of it, including a relationship entry, and shall refuse a package that carries one
+                  with an error whose message says the presentation contains a DTD, which DocDown refuses for
+                  safety, and shall give that message for no other failure.
+                justification: |
+                  The SDK parses parts lazily and prohibits a DTD only in a part it loads, explaining its
+                  refusal as a setting to change, so a DTD in a part never loaded would be accepted and one
+                  in a loaded part explained as a setting to change. Deciding up front, through OfficePackageGuard, refuses
+                  every DTD on one rule; because the decision is made before any parse, the DTD message is
+                  given exactly when a DTD was found, never for a depth refusal, an encrypted file, or a
+                  damaged container.
+                children:
+                  - DocDownOffice-OfficePackageGuard-RefusesDtd
+                tests:
+                  - PowerPointOpenXmlReader_Read_DeckWithDtd_ThrowsDtdRefusal
+                  - PowerPointOpenXmlReader_Read_RelationshipsWithDtd_ThrowsDtdRefusal

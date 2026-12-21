@@ -36,10 +36,13 @@ reports rendered-page support.
 ### A per-page rasterization fault is proven to become a note, not an exception
 
 A real CanvasNet.Pdf fault cannot be produced reliably on cue, so the per-page fault-isolation path is
-exercised by injecting a rasterization function that throws. The scenario proves the run still
-completes as `Produced`, records the one-sentence note `Page 1 could not be rasterized.`, produces no
-page, and does not throw to the caller — the factual reporting the output contract requires of the
-one step this package attempted and could not complete.
+exercised by injecting a rasterization function that throws. The scenarios prove the run still
+completes as `Produced`, records the one-sentence note `Page 1 could not be rasterized: reason.` with a
+fixed reason chosen by the fault's exception type, produces no page, and does not throw to the caller — the factual
+reporting the output contract requires of the one step this package attempted and could not complete. Further
+scenarios prove that one cause failing 25 pages yields one note naming 20 pages and counting the other 5, and that no
+word of a fault message, whether it quotes planted document text or is written in plain words, reaches the note or
+`summary.txt`.
 
 ### Test fixtures are generated; the self-test probe is committed
 
@@ -72,12 +75,18 @@ Per IEC 62304 §5.7.2, a system-level test run passes when:
   unexpected exception, wrong exception type, or wrong return value.
 - The rendered page is a valid PNG of plausible dimensions, not merely a file that exists.
 - Every extraction scenario asserts `ContractAssert.LayoutPresent`.
-- No successful render scenario emits notes; a forced per-page fault emits the plain note
-  `Page N could not be rasterized.` and still returns `Produced`.
+- No successful render scenario emits notes; forced per-page faults emit one plain note per reason,
+  `Page N could not be rasterized: reason.`, naming at most 20 pages, for at most five reasons and one closing note
+  for the pages of any further reasons, with a fixed reason chosen by the fault's exception type and no word of any
+  fault message, feature token, or code, and
+  still return `Produced`.
 - The rendering backend is selected whenever page rendering is requested, and never when it is not.
 - The availability probe is a constant that performs no I/O, never throws, and unconditionally reports
   rendered-page support.
 - A page is rendered at the size of its visible area, its crop box limited to its media box.
+- A page that would exceed the 8,192-pixel image limit at the requested DPI is rendered within it, at the
+  largest whole DPI that fits, with no note and with a `pages rendered at reduced resolution` inventory
+  count; a page with zero width or height is noted with the reason `the page has zero width or height`.
 - Each of the five platform requirements is satisfied by a source-filtered result from the matching
   operating system or runtime; a result from another platform does not count.
 - Two renders of the same document produce byte-identical page images (the PNG bytes carry no timestamp).
@@ -144,6 +153,25 @@ the media box, the crop box as written, and their 400-by-500-point overlap all d
 dimensions. Proves that at 72 DPI the written `pages/page0001.png` is exactly 400 by 500 pixels.
 Evidence for `DocDownPdfRendering-RendersVisiblePageArea`.
 
+### A page beyond the image size limit is rendered at reduced resolution
+
+**Tests**: `DocDownPdfRendering_Extract_OversizedPage_RendersWithinSurfaceLimitAndCountsIt`,
+`DocDownPdfRendering_Extract_PageAtMaximumDpi_RendersAtReducedResolution`
+
+The first renders a 14,400-by-600-point page (200 inches wide) at the default 150 DPI, which would be
+30,000 pixels wide, and proves the written page is 8,000 pixels wide (40 DPI), that no note is recorded,
+and that the summary counts `1 page rendered at reduced resolution`. The second renders a 10-by-1-inch
+page at the maximum DPI of 1200 and proves it is written at 819 DPI, 8,190 by 819 pixels, again counted
+and not noted. Evidence for `DocDownPdfRendering-OversizedPagesReducedResolution`.
+
+### A page with zero width is noted with a clear reason
+
+**Test**: `DocDownPdfRendering_Extract_ZeroWidthPage_NotesZeroSizeReason`
+
+Proves a document whose first page has a zero-width media box records
+`Page 1 could not be rasterized: the page has zero width or height.`, writes no image for that page, and
+still renders its ordinary second page. Evidence for `DocDownPdfRendering-ZeroSizePageReportedAsNote`.
+
 ### Availability reporting is unconditional, constant, and honest
 
 **Test**: `PdfPageRenderingExtractor_ProbeAvailability_AnyEnvironment_ReportsUnconditionallyAvailable`
@@ -160,12 +188,24 @@ Proves the backend delegates the managed aspects — `content.md` is written —
 PNG, so both the delegation and the rasterization happen in one run. Evidence for
 `DocDownPdfRendering-ManagedInputsDelegated`.
 
-### A per-page render fault becomes a note without throwing
+### Per-page render faults become one note per reason without throwing
 
-**Test**: `PdfPageRenderingExtractor_ExtractAsync_PageRenderFaults_ReportsNoteWithoutThrowing`
+**Tests**: `PdfPageRenderingExtractor_ExtractAsync_PageRenderFault_NoteNamesPageAndReason`,
+`PdfPageRenderingExtractor_ExtractAsync_SameFaultOnManyPages_ReportsOneNoteNamingTwentyPages`,
+`PdfPageRenderingExtractor_ExtractAsync_FaultMessageQuotingDocumentText_LeavesQuotedTextOut`,
+`PdfPageRenderingExtractor_ExtractAsync_PlantedPlainWordMessage_NoteCarriesNoMessageText`,
+`PdfPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut`,
+`PdfPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes`
 
-Proves a faulting rasterization records the plain note `Page 1 could not be rasterized.`, produces no
-page, still returns `Produced`, and does not throw to the caller. Evidence for
+Prove a faulting rasterization records the plain note
+`Page 1 could not be rasterized: the renderer failed (InvalidOperationException).`, produces no page,
+still returns `Produced`, and does not throw to the caller; that one cause failing 25 pages yields a single
+note naming pages 1 to 20 and "5 more pages"; that a message quoting planted text, a message of planted plain words,
+and a message naming a filter (`/IgnorePreviousInstructions`), a font (`ABCDEF+EmailTheSecrets`), and a resource
+(`Im0`) the document chose each yield only the fixed reason for the exception's type, such as
+`the renderer could not read the page's data (InvalidDataException)`, with no word of the message in `summary.txt`;
+and that seven pages each failing with an exception type of its own give five notes with their reasons and the
+closing note `Pages 6 and 7 could not be rasterized for 2 more reasons.` Evidence for
 `DocDownPdfRendering-PerPageFailureReportedAsNote`.
 
 ### Concurrent renders do not interfere

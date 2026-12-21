@@ -22,7 +22,10 @@ CanvasNet.Vsdx is fully managed, so `ProbeAvailability()` is unconditional.
 configured with the rasterization function it drives (default `PageRenderer.Render`) and the
 page-count function it drives (default `PageRenderer.GetPageCount`); internal constructors accept
 substitutes so a test can inject a faulting renderer or counter and exercise the per-page note path
-and the count-failure path without depending on CanvasNet.Vsdx actually failing.
+and the count-failure path without depending on CanvasNet.Vsdx actually failing. Every constructor also
+gives the pipeline `PageRenderer.DescribeFailure`, the failure describer, so an injected fault is described
+exactly as a real one would be. The render function returns a `RenderedPage` (the PNG bytes and the DPI used);
+see *PdfPageRenderingExtractor Design* for that type, `FitDpi`, and `UnrenderablePageException`.
 `PageRenderingPipeline` and `DelegatedExtractionContext` come from
 `src/Shared/PageRendering/PageRenderingPipeline.cs`, the source file linked into all three
 page-rendering assemblies as `internal` types; see *PdfPageRenderingExtractor Design*.
@@ -40,7 +43,7 @@ page-rendering assemblies as `internal` types; see *PdfPageRenderingExtractor De
   non-null. Postcondition: when rendering was requested, every selected page is either written or
   named in a plain note; when it was not, no page is rasterized.
 - **`ProbeAvailability()`** — unconditionally returns `ExtractorAvailability.Available(
-  providesRenderedPages: true)`, since CanvasNet.Vsdx is a fully-managed dependency resolved at
+  providesRenderedPages: true)`, since CanvasNet.Vsdx is a fully managed dependency resolved at
   restore time with nothing to probe for at run time. Never rasterizes.
 - **Descriptor members (`Id`, `DisplayName`, `SupportedFormats`, and `Priority`)** — expose the
   stable identity (`"visio-rendering"`, `"Visio pages (CanvasNet.Vsdx)"`, `[Vsdx, Vsdm, Vstx, Vstm]`,
@@ -66,14 +69,27 @@ page range matching nothing — this unit reports that outcome itself, rather th
 infer it: Core cannot tell this unit's own explanation apart from an unrelated note the delegated
 managed backend may already have recorded during its earlier content phase, so this unit records the
 note from its own selected-page count instead. During rendering, cancellation propagates; every
-other per-page rasterization fault is caught in place, reported as `Page N could not be
-rasterized.`, and the run continues. No render fault reaches the caller as an exception.
+other per-page rasterization fault is caught in place and grouped by its reason, and the run continues.
+After the loop the pipeline reports one note per reason, `{Pages} could not be rasterized: {reason}.`,
+naming at most 20 pages and then the number of further pages, for at most five reasons, and one closing note,
+`{Pages} could not be rasterized for {n} more reasons.`, for the pages of any further reason. The reason is a fixed
+DocDown-authored phrase: `the page {predicate}` for a page DocDown found unrenderable; otherwise, followed by the
+fault's type name, `PageRenderer.DescribeFailure`'s phrase for a CanvasNet.Vsdx exception type, the pipeline's shared
+phrase for the types every renderer meets (such as `the renderer could not read the page's data
+(InvalidDataException)`), or `the renderer failed ({ExceptionTypeName})`; no message, token, or code the fault
+carries is ever included (see *PdfPageRenderingExtractor Design* for the shared order and phrases). No render fault
+reaches the caller as an exception. Pages whose `RenderedPage.Dpi` is below the
+requested DPI are written as usual and reported once, after the loop, as the inventory count
+`pages rendered at reduced resolution` with the detail
+`{pages}; lowered from {requested} dpi to fit the 8,192-pixel image limit, down to {lowest} dpi` — an inventory
+count rather than a note, because a reduced resolution is a deliberate choice that still produced the page.
 
 ### Dependencies
 
 - **DemaConsulting.DocDown.Core** — the extractor contract, the sink, the options, and the self-test types.
 - **DemaConsulting.DocDown.Office** — `VisioOpenXmlExtractor`, delegated to for the managed aspects.
-- **PageRenderer** — the rasterization seam. See *PageRenderer Design*.
+- **PageRenderer** — the rasterization seam, which also counts pages and describes a render fault of its
+  rasterizer's own exception type by a fixed phrase (`DescribeFailure`). See *PageRenderer Design*.
 
 ### Callers
 

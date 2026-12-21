@@ -34,8 +34,11 @@ Per IEC 62304 §5.5.2, a `SlideRenderer` unit test run passes when a single slid
 dimensions; when a higher DPI produces a strictly larger image; when a picture that carries only an SVG is drawn from
 the SVG, a picture that carries an SVG and a raster fallback is drawn from the SVG with none of the fallback showing,
 and a native chart is drawn as one column per cached value, rising as the values do; when the reported slide count of
-the probe presentation matches its real slide count; when several parallel renders all produce valid PNGs; and when a
-null document is rejected at the call, for both rendering and slide counting.
+the probe presentation matches its real slide count; when several parallel renders all produce valid PNGs; when a
+null document is rejected at the call, for both rendering and slide counting; when a fault of one of the rasterizer's
+own exception types is described by its fixed phrase and type name with none of its message or feature token, and a
+fault of any other type is not described; and when a slide beyond the surface
+limit at the requested DPI is rendered at the largest whole DPI that fits.
 
 ### Test Scenarios
 
@@ -106,3 +109,33 @@ callers succeed without corrupting one another's output. Evidence for
 Prove a null document is rejected up front, for both rendering and slide counting, rather than
 carried into the rasterization call. Evidence for
 `DocDownPowerPointRendering-SlideRenderer-RejectsNullDocument`.
+
+#### A render fault is described by a fixed phrase for its type, or not at all
+
+**Tests**: `SlideRenderer_DescribeFailure_UnsupportedFeature_UsesFixedPhrase`,
+`SlideRenderer_DescribeFailure_ExceptionOfOtherType_ReturnsNull`
+
+Prove that the exception CanvasNet.Pptx actually throws for a real slide carrying an unsupported preset
+geometry is described as `the renderer does not support an element on the slide (PptxUnsupportedFeatureException)`,
+with neither the quoted preset name its message carries nor its feature token; and that an `InvalidDataException`
+gets no description, so the pipeline's shared and generic reasons apply. Evidence for
+`DocDownPowerPointRendering-SlideRenderer-DescribesFailures` and the
+CanvasNet.Pptx OTS requirement `DocDown-OTS-CanvasNetPptx-UnsupportedFeatureToken`.
+
+#### A slide beyond the surface limit is rendered at the largest DPI that fits
+
+**Test**: `SlideRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit`
+
+Proves the probe deck with a 20-by-1-inch slide size, requested at 1200 DPI, is rendered at 409 DPI, 8,180 by
+409 pixels, and reports 409 as its DPI. Evidence for `DocDownPowerPointRendering-SlideRenderer-FitsSurfaceLimit`
+and the OTS requirements `DocDown-OTS-CanvasNet-SurfaceLimit` and `DocDown-OTS-CanvasNetPptx-SlideSize`.
+
+#### A slide with deeply nested group shapes fails as an exception for that slide alone
+
+**Test**: `SlideRenderer_Render_DeeplyNestedGroupShapes_ThrowsForThatSlideOnly`
+
+Proves the probe deck with a slide whose group shapes nest 5,000 levels deep in the shape tree raises an
+`InvalidDataException` naming the nesting when that slide is rendered, rather than exhausting the stack, and that slide
+1 of the same deck still renders to a valid PNG. Evidence for
+`DocDownPowerPointRendering-SlideRenderer-ContainsNestedGroups` and the CanvasNet.Pptx OTS requirement
+`DocDown-OTS-CanvasNetPptx-NestedGroupsRefused`.

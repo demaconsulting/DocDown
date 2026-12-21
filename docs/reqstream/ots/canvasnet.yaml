@@ -3,7 +3,8 @@
 #
 # Requirements for CanvasNet, the fully-managed canvas and codec library. The four packages that use
 # it reference it directly: DemaConsulting.DocDown.Pdf, whose embedded-image decoder (CanvasNet.Pdf's
-# PdfImageDecoder) produces its PNGs through CanvasNet's pixel surfaces and PNG codec, and
+# PdfImageDecoder) produces its PNGs through CanvasNet's pixel surfaces and PNG codec, and whose text
+# extractor decodes a candidate scanned-page image to pixels with CanvasNet's PNG and JPEG codecs, and
 # DemaConsulting.DocDown.Pdf.Rendering, DemaConsulting.DocDown.PowerPoint.Rendering, and
 # DemaConsulting.DocDown.Visio.Rendering, which encode their rasterized pages with CanvasNet's
 # PngCodec.Save. Like PdfKit, CanvasNet.Pdf, CanvasNet.Pptx, and CanvasNet.Vsdx, it is a runtime
@@ -47,3 +48,47 @@ sections:
               - VisioPageRenderingExtractor_ExtractAsync_RenderRequested_WritesPagePng
               - DocDownVisioRendering_Render_ProbeDrawing_ProducesValidPngPages
               - DocDownTool_Package_CarriesNoNativeAssets
+
+          - id: DocDown-OTS-CanvasNet-DecodesToSurface
+            title: >-
+              CanvasNet shall decode a PNG file, and a baseline or progressive JPEG file, to a surface of
+              its pixels, and give the luma of a pixel.
+            justification: |
+              DemaConsulting.DocDown.Pdf judges whether a page-sized image shows a page's content before it
+              keeps hidden text over or under it, from the image's decoded pixels: CanvasNet.Pdf's decoder
+              returns a PNG or the image's own JPEG, which CanvasNet decodes to a surface, and the spread of
+              the pixels' luma decides.
+            tags: [ots]
+            tests:
+              - PdfTextExtractor_Extract_TextUnderDecodedScan_KeepsItAsOcrLayer
+              - PdfTextExtractor_Extract_TextUnderImageThatIsNotAScan_OmitsIt
+          - id: DocDown-OTS-CanvasNet-UnsupportedImageFeatureToken
+            title: >-
+              CanvasNet shall refuse an image feature its codecs do not decode with a distinct
+              unsupported-image exception type, so the refusal can be recognized by its type alone.
+            justification: |
+              The page-rendering packages state the reason a page or slide could not be rasterized in
+              their notes, and notes reach a consuming model, so the reason must never carry document
+              text. A feature token or message can repeat values the document chose, so DocDown uses
+              neither: it recognizes CanvasNet's `UnsupportedImageFeatureException` (and its
+              `ImageSourceRefusedException` for a refused image source) by type and maps it to a fixed
+              reason. The reason is only as accurate as CanvasNet throwing that type for an image a
+              page draws that its codecs do not implement.
+            tags: [ots]
+            tests:
+              - PdfPageRenderingExtractor_ExtractAsync_UnsupportedImageFeatureFault_NotesFixedReason
+
+          - id: DocDown-OTS-CanvasNet-SurfaceLimit
+            title: >-
+              CanvasNet shall publish the largest width and height a surface can have, and create
+              surfaces up to that size.
+            justification: |
+              The page-rendering packages lower the DPI of a page or slide that would otherwise exceed
+              the largest surface CanvasNet can create, and they read that limit from
+              `Surface.MaxDimension` (8,192 pixels) rather than hard-coding it, so a render sized to the
+              published limit must succeed.
+            tags: [ots]
+            tests:
+              - PageRenderer_Render_PageWiderThanSurfaceLimit_RendersAtReducedDpi
+              - SlideRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit
+              - PageRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit

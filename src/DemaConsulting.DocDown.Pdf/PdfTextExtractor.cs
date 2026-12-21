@@ -3,7 +3,15 @@ using System.Text;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.PdfKit;
 using DemaConsulting.PdfKit.Layout;
+using DemaConsulting.PdfKit.Objects;
+using JpegCodec = DemaConsulting.CanvasNet.Codecs.JpegCodec;
+using PdfImageDecodeOptions = DemaConsulting.CanvasNet.Pdf.PdfImageDecodeOptions;
+using PdfImageDecoder = DemaConsulting.CanvasNet.Pdf.PdfImageDecoder;
+using PdfImageDecodeStatus = DemaConsulting.CanvasNet.Pdf.PdfImageDecodeStatus;
 using PdfKitImageExtractor = DemaConsulting.PdfKit.PdfImageExtractor;
+using PngCodec = DemaConsulting.CanvasNet.Codecs.PngCodec;
+using Rgba32 = DemaConsulting.CanvasNet.Canvas.Rgba32;
+using Surface = DemaConsulting.CanvasNet.Canvas.Surface;
 
 namespace DemaConsulting.DocDown.Pdf;
 
@@ -40,9 +48,11 @@ namespace DemaConsulting.DocDown.Pdf;
 ///         drawn over most of the glyph before it (<see cref="MaxGlyphOverlapShare"/>) is left out
 ///         letter by letter. All are counted, by reason, in the content inventory, without ever
 ///         quoting them.
-///         The one exception is the invisible OCR text layer of a scanned page, which is that page's
-///         only text: it is kept only on a page that one image nearly covers and that carries almost
-///         no visible text, and only where its sole hidden reason is the invisible rendering mode.
+///         The one exception is the OCR text layer of a scanned page, which is that page's only
+///         text: it is kept only on a page that one image looking like a genuine scan (a raster image
+///         of real content, opaque and drawn whole) nearly covers and that carries almost
+///         no visible text, and only where its sole hidden reason is the invisible rendering mode
+///         or lying under that page image, drawn after it.
 ///         Running headers, footers, page numbers, and <c>/Artifact</c> content are page furniture
 ///         rather than document text, so they are left out and counted in the inventory too, as are
 ///         the pages with no text layer, the pages whose text came from an OCR layer, and the
@@ -122,9 +132,20 @@ internal static class PdfTextExtractor
     ///     Such a layer is drawn invisibly (text rendering mode 3). Only text hidden for this one
     ///     reason, and for no other, can be kept, and only on a page that qualifies as a scanned page
     ///     (see <see cref="PageTextReader"/>); text with any other hidden reason is omitted there as
-    ///     on any other page.
+    ///     on any other page, except text a scan's page image covers (<see cref="CoveredReason"/>).
     /// </remarks>
     private const PdfHiddenReasons OcrLayerReason = PdfHiddenReasons.InvisibleRenderMode;
+
+    /// <summary>The hidden reason of the text layer a producer draws under a scanned page's image.</summary>
+    /// <remarks>
+    ///     Some producers draw a scanned page's recognized text first, in an ordinary rendering mode,
+    ///     and the page image over it, so PdfKit marks every letter covered by later opaque paint
+    ///     (<see cref="PdfHiddenReasons.Occluded"/>) rather than invisible. Text hidden for this
+    ///     reason alone, or for it and <see cref="OcrLayerReason"/>, is kept only on a page that
+    ///     qualifies as a scanned page and only when that page's image is what covers it (see
+    ///     <see cref="PageTextReader"/>).
+    /// </remarks>
+    private const PdfHiddenReasons CoveredReason = PdfHiddenReasons.Occluded;
 
     /// <summary>
     ///     The undetermined hidden-text reasons whose text is left out as if it were hidden.
@@ -172,6 +193,159 @@ internal static class PdfTextExtractor
     ///     picture or a logo stays far below it. Without such an image, invisible text is never kept.
     /// </remarks>
     internal const double OcrPageMinImageCoverage = 0.8;
+
+    /// <summary>
+    ///     The distance, in points, by which a letter's box may extend beyond a scanned page's image
+    ///     and still count as lying under it.
+    /// </summary>
+    /// <remarks>
+    ///     PdfKit marks a glyph covered only when the bounds of the later image contain its whole box,
+    ///     and both boxes are computed from the same transformations, so a letter the page image
+    ///     covers lies inside it up to rounding; half a point absorbs that rounding while staying far
+    ///     below the size of any letter, so a letter beside the image never counts as under it.
+    /// </remarks>
+    internal const double CoverContainmentTolerance = 0.5;
+
+    /// <summary>
+    ///     The fewest source pixels a scanned page's image must have along each side.
+    /// </summary>
+    /// <remarks>
+    ///     A scanner samples the page at tens of pixels per inch at the very least, so a genuine page
+    ///     image has hundreds or thousands of pixels a side. An image of a few pixels stretched over
+    ///     the page (a 1×1 white image is the classic) shows no page at all, only a flat color that
+    ///     hides what is under it, so an image narrower or shorter than this is never a scan. Sixteen
+    ///     leaves a wide margin below any real scan while ruling out every flat-color stretch.
+    /// </remarks>
+    internal const int CoverMinSourcePixels = 16;
+
+    /// <summary>
+    ///     The smallest standard deviation, in 8-bit luma levels (0 to 255), of the grid-cell luma of a
+    ///     scanned page's image (see <see cref="CoverLumaGridSize"/>).
+    /// </summary>
+    /// <remarks>
+    ///     A scan of a page with text on it mixes paper and ink, so its luma spreads widely; a blank
+    ///     white, gray, or colored image that only hides what is under it barely spreads at all. Eight
+    ///     levels (about 3 percent of the range) sits well above the sensor noise and JPEG ringing of
+    ///     a flat area, a few levels at most, and far below the spread of any page with a line of
+    ///     text. See also <see cref="CoverMinFarFromModeShare"/>.
+    /// </remarks>
+    internal const double CoverMinLumaStandardDeviation = 8;
+
+    /// <summary>
+    ///     The distance, in 8-bit luma levels, from the most common cell luma at which a grid cell of a
+    ///     scanned page's image counts as content rather than background.
+    /// </summary>
+    /// <remarks>
+    ///     The most common luma of a scan is its paper. Ink, pictures, and rules differ from it by far
+    ///     more than 32 levels (an eighth of the range), while noise, compression artifacts, and the
+    ///     faint unevenness of paper stay within it.
+    /// </remarks>
+    internal const int CoverFarFromModeLevels = 32;
+
+    /// <summary>
+    ///     The smallest share of the grid cells of a scanned page's image that must lie more than
+    ///     <see cref="CoverFarFromModeLevels"/> from its most common cell luma.
+    /// </summary>
+    /// <remarks>
+    ///     The standard deviation alone can be raised by a near-uniform image with a few extreme
+    ///     pixels; requiring 1 percent of the cells to be content as well rules that out. A page
+    ///     carrying even a few lines of text puts several percent of its area in ink, so a genuine
+    ///     scan with an OCR layer clears it easily; a nearly blank scan has no OCR text worth keeping.
+    /// </remarks>
+    internal const double CoverMinFarFromModeShare = 0.01;
+
+    /// <summary>
+    ///     The most cells along each side of the grid a candidate page image's luma is averaged over to
+    ///     judge its content.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         The image is divided into at most 256 by 256 cells of whole pixels and each cell's luma
+    ///         is the mean of every pixel it covers (<see cref="LumaCellGrid"/>), so the cost beyond
+    ///         decoding is bounded whatever the image's resolution, while every pixel still counts.
+    ///     </para>
+    ///     <para>
+    ///         Averaging rather than point sampling is what makes the check trustworthy: a blank image
+    ///         with dots placed exactly on a regular sample grid (every 16th pixel of a 4,096-pixel
+    ///         image) looks like content to point samples yet renders blank. Averaged, each dot is
+    ///         diluted by the paper around it into a cell barely darker than paper, so the cells stay
+    ///         near-uniform; a page with text keeps whole strokes in its cells and so its spread.
+    ///     </para>
+    /// </remarks>
+    internal const int CoverLumaGridSize = 256;
+
+    /// <summary>
+    ///     The largest share of a scanned page's image, on the displayed page, that may be hidden from
+    ///     a reader by the clip or by later opaque paint.
+    /// </summary>
+    /// <remarks>
+    ///     A scan's image is drawn whole and never painted over, so its visible fraction within the
+    ///     crop box is 1 up to floating-point rounding and the rounding of a clip rectangle written
+    ///     with a few decimals. One hundredth of a percent absorbs both, while an image clipped or
+    ///     painted over to hide text beneath it loses far more than that: what hides that text is then
+    ///     the clip or the paint, not the image.
+    /// </remarks>
+    internal const double CoverUnclippedTolerance = 0.0001;
+
+    /// <summary>
+    ///     The most pixels a candidate page image may have and still be decoded to judge its content: 8,192 by 8,192.
+    /// </summary>
+    /// <remarks>
+    ///     The pixels of the largest surface CanvasNet can draw into, and the budget its PDF image decoder
+    ///     applies by default, named here so the raw-sample path and the decoder path share one budget.
+    ///     A 600 dpi scan of a Letter, A4, or Legal page has under 43 million pixels, well inside it. An
+    ///     image over it is never decoded and never qualifies (see <see cref="CoverContentChecks.HasPageContent"/>).
+    /// </remarks>
+    internal const long CoverMaxPixels = 8192L * 8192;
+
+    /// <summary>
+    ///     The most bytes of raw samples a candidate page image's general-purpose filters may decode to: 64 MiB.
+    /// </summary>
+    /// <remarks>
+    ///     PdfKit's own limit on a stream's decoded output (<c>PdfStream.DefaultMaxDecodedBytes</c>),
+    ///     checked here from the image's dictionary (width × height × components × bits per component)
+    ///     before anything is decompressed, so an image whose samples could not be decoded within it is
+    ///     refused without inflating any of its data. A 600 dpi grayscale scan of a Letter or A4 page is
+    ///     about 35 MB of samples.
+    /// </remarks>
+    internal const long CoverMaxSampleBytes = 64L * 1024 * 1024;
+
+    /// <summary>
+    ///     The most pixels the cover check may decode, in all, for one document: 64 times
+    ///     <see cref="CoverMaxPixels"/>, 4,294,967,296 pixels.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Each candidate page image is decoded at most once per document (an image drawn on many
+    ///         pages is judged once, by its object identity), but a document can still draw many
+    ///         different images each just within <see cref="CoverMaxPixels"/>, so the decoding is
+    ///         bounded in total too. Each decode is charged its image's pixels before it starts; once the
+    ///         budget cannot pay for an image, that image is not decoded and does not qualify, so the
+    ///         pages it is drawn on keep no OCR text and their hidden text is left out and counted as on
+    ///         any other page: the safe failure.
+    ///     </para>
+    ///     <para>
+    ///         The budget covers 64 decodes of the largest image the check admits, or more than 500 pages
+    ///         scanned at 300 dpi on Letter or A4 paper (about 8.7 million pixels a page), so real scanned
+    ///         documents keep their OCR text, while a crafted document cannot make the check decode
+    ///         without bound.
+    ///     </para>
+    /// </remarks>
+    internal const long CoverMaxDocumentDecodePixels = 64 * CoverMaxPixels;
+
+    /// <summary>The decoder options a candidate page image is decoded with to judge its content (see <see cref="CoverContentChecks.HasPageContent"/>).</summary>
+    /// <remarks>
+    ///     A JPEG that is faithful on its own is returned as itself and decoded once by CanvasNet's JPEG
+    ///     codec, rather than decoded and re-encoded as a PNG first. Masks are left out, because an image
+    ///     with any mask never gets this far. The pixel budget is <see cref="CoverMaxPixels"/>, the same one
+    ///     the raw-sample path checks, so an image too large to decode does not qualify on either path.
+    /// </remarks>
+    private static readonly PdfImageDecodeOptions CoverDecodeOptions = new()
+    {
+        AllowJpegPassthrough = true,
+        ApplyMasks = false,
+        MaxPixels = CoverMaxPixels
+    };
 
     /// <summary>
     ///     The largest share of the page's letters that may be visible on a page whose invisible
@@ -527,7 +701,7 @@ internal static class PdfTextExtractor
 
         foreach (var page in layout.Pages)
         {
-            var reader = new PageTextReader(page, 0);
+            var reader = new PageTextReader(page, PageCover.None);
             foreach (var figure in page.Figures)
             {
                 if (figure.Image is not { } image || PdfImageDrawKey.Of(page.PageIndex, image) is not { } key)
@@ -548,6 +722,7 @@ internal static class PdfTextExtractor
     /// <summary>
     ///     Builds the markdown for the analyzed pages and records the notes about what it left out.
     /// </summary>
+    /// <param name="document">The open document the pages belong to, which resolves a candidate page image's objects when its samples are decoded. Must not be null.</param>
     /// <param name="layout">The analyzed pages, or <see langword="null"/> when no page was selected.</param>
     /// <param name="pages">The selected pages the layout was analyzed from, measured for a scanned page's image. Must not be null.</param>
     /// <param name="documentTitle">The document title to head the output with, or <see langword="null"/> when unknown.</param>
@@ -555,7 +730,7 @@ internal static class PdfTextExtractor
     /// <param name="sink">The sink the notes are recorded on. Must not be null.</param>
     /// <param name="cancellationToken">A token to observe for cancellation; it is checked between pages.</param>
     /// <returns>The rendered markdown together with the counts it emitted.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="pages"/>, <paramref name="images"/>, or <paramref name="sink"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="document"/>, <paramref name="pages"/>, <paramref name="images"/>, or <paramref name="sink"/> is <see langword="null"/>.</exception>
     /// <remarks>
     ///     <para>
     ///         Emits a <c>&lt;!-- docdown:page N --&gt;</c> marker before each page's content, so a
@@ -575,12 +750,44 @@ internal static class PdfTextExtractor
     ///     </para>
     /// </remarks>
     internal static PdfTextResult Extract(
-        PdfLayoutDocument? layout, IReadOnlyList<PdfPage> pages, string? documentTitle,
-        IReadOnlyList<PdfExtractedImage> images, IExtractionSink sink, CancellationToken cancellationToken)
+        PdfDocument document, PdfLayoutDocument? layout, IReadOnlyList<PdfPage> pages, string? documentTitle,
+        IReadOnlyList<PdfExtractedImage> images, IExtractionSink sink, CancellationToken cancellationToken) =>
+        Extract(document, layout, pages, documentTitle, images, sink, CoverMaxDocumentDecodePixels, cancellationToken);
+
+    /// <summary>
+    ///     Builds the markdown for the analyzed pages within a supplied budget of pixels the cover check
+    ///     may decode, and records the notes about what it left out.
+    /// </summary>
+    /// <param name="document">The open document the pages belong to. Must not be null.</param>
+    /// <param name="layout">The analyzed pages, or <see langword="null"/> when no page was selected.</param>
+    /// <param name="pages">The selected pages the layout was analyzed from. Must not be null.</param>
+    /// <param name="documentTitle">The document title to head the output with, or <see langword="null"/> when unknown.</param>
+    /// <param name="images">The images extracted from the same pages. Must not be null.</param>
+    /// <param name="sink">The sink the notes are recorded on. Must not be null.</param>
+    /// <param name="coverDecodePixelBudget">
+    ///     The most pixels the cover check may decode for the document; at least 0. The production path
+    ///     uses <see cref="CoverMaxDocumentDecodePixels"/>.
+    /// </param>
+    /// <param name="cancellationToken">A token to observe for cancellation; it is checked between pages.</param>
+    /// <returns>The rendered markdown together with the counts it emitted.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="document"/>, <paramref name="pages"/>, <paramref name="images"/>, or <paramref name="sink"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="coverDecodePixelBudget"/> is negative.</exception>
+    /// <remarks>
+    ///     As <see cref="Extract(PdfDocument, PdfLayoutDocument?, IReadOnlyList{PdfPage}, string?, IReadOnlyList{PdfExtractedImage}, IExtractionSink, CancellationToken)"/>;
+    ///     this overload exists so unit tests can prove the document's decode budget, and that an image
+    ///     drawn on many pages is judged once, with small images. One set of content checks
+    ///     (<see cref="CoverContentChecks"/>) serves every page of the document.
+    /// </remarks>
+    internal static PdfTextResult Extract(
+        PdfDocument document, PdfLayoutDocument? layout, IReadOnlyList<PdfPage> pages, string? documentTitle,
+        IReadOnlyList<PdfExtractedImage> images, IExtractionSink sink, long coverDecodePixelBudget,
+        CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(pages);
         ArgumentNullException.ThrowIfNull(images);
         ArgumentNullException.ThrowIfNull(sink);
+        ArgumentOutOfRangeException.ThrowIfNegative(coverDecodePixelBudget);
 
         var markdown = new StringBuilder();
 
@@ -600,17 +807,19 @@ internal static class PdfTextExtractor
         // text and the visible body style, which an inferred heading on an earlier page may need
         var sourcePages = pages.ToDictionary(page => page.Index);
         var readers = new List<PageTextReader>(layout.Pages.Count);
+        var contentChecks = new CoverContentChecks(coverDecodePixelBudget);
         foreach (var page in layout.Pages)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            // Only a page PdfKit classifies as an OCR layer can keep invisible text, so only such a
-            // page is measured for the scanned image that must lie under it
-            var coverage = page.ContentKind == PdfLayoutContentKind.OcrLayer
-                           && sourcePages.TryGetValue(page.PageIndex, out var sourcePage)
-                ? LargestImageCoverage(sourcePage, cancellationToken)
-                : 0;
-            readers.Add(new PageTextReader(page, coverage));
+            // Only a page PdfKit classifies as an OCR layer, or one with text covered by later paint,
+            // can keep hidden text, so only such a page is measured for the scanned image that must
+            // lie over or under that text
+            var cover = (page.ContentKind == PdfLayoutContentKind.OcrLayer || HasCoveredLetter(page))
+                        && sourcePages.TryGetValue(page.PageIndex, out var sourcePage)
+                ? MeasureCover(document, sourcePage, contentChecks, cancellationToken)
+                : PageCover.None;
+            readers.Add(new PageTextReader(page, cover));
         }
 
         // The visible body style walks every letter of the analyzed pages, but only an inferred
@@ -1013,57 +1222,110 @@ internal static class PdfTextExtractor
     }
 
     /// <summary>
-    ///     Measures the largest share of a page's visible area that the visible part of one drawn
-    ///     image covers.
+    ///     Decides whether any letter of a page is covered by paint drawn after it.
     /// </summary>
+    /// <param name="page">The analyzed page.</param>
+    /// <returns>
+    ///     <see langword="true"/> when PdfKit marks a letter of the page
+    ///     <see cref="PdfHiddenReasons.Occluded"/>, whatever its other reasons.
+    /// </returns>
+    /// <remarks>
+    ///     Such a page may carry an OCR layer drawn under its scanned image, so it is measured for that
+    ///     image (<see cref="MeasureCover"/>); a page with no covered letter and no OCR layer is not,
+    ///     which keeps the extra walk of its images off ordinary pages. Pure.
+    /// </remarks>
+    private static bool HasCoveredLetter(PdfLayoutPage page) =>
+        PageLetters(page).Any(letter => (letter.HiddenReasons & CoveredReason) != 0);
+
+    /// <summary>
+    ///     Lists every letter of a page: its body blocks, its decorations, and its figures.
+    /// </summary>
+    /// <param name="page">The analyzed page.</param>
+    /// <returns>The page's letters, whitespace included.</returns>
+    /// <remarks>
+    ///     The one list the scanned-page qualification counts (see <see cref="PageTextReader"/>), so
+    ///     its visible letters, its letters under the page image, and its covered letters are counted
+    ///     from the same letters. Pure.
+    /// </remarks>
+    private static IEnumerable<PdfLetter> PageLetters(PdfLayoutPage page) =>
+        page.Blocks
+            .Concat(page.Decorations.Select(decoration => decoration.Block))
+            .SelectMany(block => block.Letters)
+            .Concat(page.Figures.SelectMany(figure => figure.Letters));
+
+    /// <summary>
+    ///     Measures the images of a page that could be its scanned image: every drawn image that
+    ///     qualifies as one, and the largest share of the page's visible area the visible part of such
+    ///     an image covers.
+    /// </summary>
+    /// <param name="document">The open document the page belongs to, which resolves a candidate image's objects when its samples are decoded.</param>
     /// <param name="page">The page to measure.</param>
-    /// <param name="cancellationToken">A token to observe for cancellation; it is passed into the image listing.</param>
+    /// <param name="contentChecks">The document's content checks (<see cref="CoverContentChecks"/>), which judge each candidate image once within the document's decode budget.</param>
+    /// <param name="cancellationToken">A token to observe for cancellation; it is passed into the content run and the image decoding.</param>
     /// <returns>
     ///     The share, from 0 to 1, of the displayed page (its crop box) the visible part of the largest
-    ///     visible image covers.
+    ///     qualifying image covers, and the qualifying images, each with its bounds on the displayed
+    ///     page and the location of the operation that drew it; <see cref="PageCover.None"/> when the
+    ///     page has no area or no image qualifies.
     /// </returns>
     /// <remarks>
     ///     <para>
     ///         PdfKit's layout analysis sets a page-sized image apart as a page background rather than
-    ///         a figure, so the page's drawn images are listed here directly. An image PdfKit marks as
-    ///         hidden for any reason (clipped out entirely, outside the crop box, transparent, in a
-    ///         layer that is off, covered by later content) does not count.
+    ///         a figure, so the page's drawn images are listed here directly, together with the
+    ///         graphics state and clip each was painted under (<see cref="CoverPaintRecorder"/>). An
+    ///         image PdfKit marks as hidden for any reason (clipped out entirely, outside the crop
+    ///         box, transparent, in a layer that is off, covered by later content) does not count.
     ///     </para>
     ///     <para>
     ///         A visible image counts only for the part a reader can see. Its display bounds are first
     ///         clipped to the displayed page, so an image drawn beyond the page edges counts only for
     ///         the part of the page it covers. Its whole area is then weighted by
     ///         <see cref="PdfPageImage.VisibleFraction"/>, the share of its bounds inside both the clip
-    ///         and the crop box that no later opaque rectangle or image covers, so a page-sized image
-    ///         clipped to a small square counts only for that square, and one half covered by a later
-    ///         opaque fill counts only for the other half; PdfKit marks such an image hidden only when
-    ///         nothing of it is inside the clip or one later cover contains all of it.
-    ///         The smaller of the two areas is used, because the visible fraction already leaves out
-    ///         the part beyond the crop box and the clipped bounds alone ignore the clip. Pure apart
-    ///         from reading the page.
+    ///         and the crop box that no later opaque rectangle or image covers. The smaller of the two
+    ///         areas is used, because the visible fraction already leaves out the part beyond the crop
+    ///         box and the clipped bounds alone ignore the clip. An image whose visible part covers
+    ///         less than <see cref="OcrPageMinImageCoverage"/> of the page is not a scan.
+    ///     </para>
+    ///     <para>
+    ///         An image that covers enough of the page must also look like a genuine scan
+    ///         (<see cref="IsScanLikeImage"/>): a raster image, not a stencil mask, of at least
+    ///         <see cref="CoverMinSourcePixels"/> a side; fully opaque; drawn whole, so a reader sees
+    ///         all of its part on the page; and showing a page's content rather than a flat color. Only
+    ///         such an image is a page's scanned image, whether the page's OCR layer is drawn invisibly
+    ///         over it or under it. A qualifying image is kept with its bounds clipped to the displayed
+    ///         page and the path of its drawing operation (<see cref="PdfContentLocation.GetPath"/>), so
+    ///         the text it covers can be told from text something else covers (see
+    ///         <see cref="PageTextReader"/>). Pure apart from reading and decoding the page.
     ///     </para>
     /// </remarks>
-    private static double LargestImageCoverage(PdfPage page, CancellationToken cancellationToken)
+    private static PageCover MeasureCover(
+        PdfDocument document, PdfPage page, CoverContentChecks contentChecks, CancellationToken cancellationToken)
     {
         var pageWidth = page.DisplayWidth;
         var pageHeight = page.DisplayHeight;
         if (pageWidth <= 0 || pageHeight <= 0)
         {
-            return 0;
+            return PageCover.None;
         }
 
         var largest = 0.0;
-        foreach (var image in PdfKitImageExtractor.Extract(page, null, cancellationToken))
+        var covers = new List<CoverImage>();
+        var (images, marks) = CoverPaintRecorder.ListImages(page, cancellationToken);
+        foreach (var (image, paint) in images)
         {
             // A hidden image shows a reader nothing, so it is not a scan whatever its size
-            if (image.IsHidden || image.DisplayBounds is not { } bounds)
+            if (image.IsHidden || image.DisplayBounds is not { } bounds || image.Location is not { Scope: not null } location)
             {
                 continue;
             }
 
             // The part of the image's bounds on the displayed page
-            var width = Math.Min(bounds.Right, pageWidth) - Math.Max(bounds.X, 0);
-            var height = Math.Min(bounds.Bottom, pageHeight) - Math.Max(bounds.Y, 0);
+            var left = Math.Max(bounds.X, 0);
+            var top = Math.Max(bounds.Y, 0);
+            var right = Math.Min(bounds.Right, pageWidth);
+            var bottom = Math.Min(bounds.Bottom, pageHeight);
+            var width = right - left;
+            var height = bottom - top;
             if (width <= 0 || height <= 0)
             {
                 continue;
@@ -1072,10 +1334,255 @@ internal static class PdfTextExtractor
             // The part a reader can see: no more than the share of the image inside the clip and crop box
             var onPage = width * height;
             var visible = Math.Clamp(image.VisibleFraction, 0, 1) * bounds.Width * bounds.Height;
-            largest = Math.Max(largest, Math.Min(onPage, visible) / (pageWidth * pageHeight));
+            var coverage = Math.Min(onPage, visible) / (pageWidth * pageHeight);
+            if (coverage < OcrPageMinImageCoverage
+                || !IsScanLikeImage(document, image, paint, onPage, visible, contentChecks, cancellationToken))
+            {
+                continue;
+            }
+
+            // Keep the paint drawn after the image, which a letter under it must be clear of to be its OCR text
+            var path = location.GetPath();
+            var laterPaint = marks.Where(mark => IsDrawnAfter(mark.Path, path)).Select(mark => mark.Bounds).ToList();
+            largest = Math.Max(largest, coverage);
+            covers.Add(new CoverImage(left, top, right, bottom, path, laterPaint));
         }
 
-        return largest;
+        return covers.Count == 0 ? PageCover.None : new PageCover(largest, covers);
+    }
+
+    /// <summary>
+    ///     Decides whether a page-sized image looks like a genuine scan of the page.
+    /// </summary>
+    /// <param name="document">The open document the image belongs to.</param>
+    /// <param name="image">The image, as PdfKit lists it.</param>
+    /// <param name="paint">How the image was painted (<see cref="CoverPaintRecorder"/>), or <see langword="null"/> when that is not known.</param>
+    /// <param name="onPage">The area of the image's bounds on the displayed page, in square points.</param>
+    /// <param name="visible">The area of the image a reader can see, in square points.</param>
+    /// <param name="contentChecks">The document's content checks, which judge the image's samples once within the document's decode budget.</param>
+    /// <param name="cancellationToken">A token to observe for cancellation; it is passed into the decoding.</param>
+    /// <returns><see langword="true"/> when the image meets every condition of a scan's page image; otherwise <see langword="false"/>.</returns>
+    /// <remarks>
+    ///     <para>
+    ///         Text hidden under, or drawn invisibly over, a page-sized image is kept only because a
+    ///         scan's OCR layer is shaped that way, so the image must be what a scan's page image is,
+    ///         and each condition shuts out a way to hide text with an image that is not:
+    ///     </para>
+    ///     <list type="bullet">
+    ///         <item><description>
+    ///             A raster image, not a stencil mask (<see cref="PdfPageImage.IsImageMask"/>), which
+    ///             paints a single color and shows no page.
+    ///         </description></item>
+    ///         <item><description>
+    ///             At least <see cref="CoverMinSourcePixels"/> source pixels a side, so a tiny image
+    ///             stretched over the page does not count.
+    ///         </description></item>
+    ///         <item><description>
+    ///             Fully opaque: no soft mask, explicit or color-key mask, or JPEG 2000 opacity, and
+    ///             painted at fill alpha 1 in the Normal blend mode with no soft mask in effect, also
+    ///             through any group it is drawn in. A translucent image does not cover what is under
+    ///             it, so a fill under it, not the image, hides that text.
+    ///         </description></item>
+    ///         <item><description>
+    ///             Drawn whole: an axis-aligned rectangle (<see cref="IsAxisAlignedRectangle"/>), under
+    ///             rectangular clips only, with all of its part on the page visible to within
+    ///             <see cref="CoverUnclippedTolerance"/>, so no strip or hole of it is clipped away or
+    ///             painted over where something else could hide text.
+    ///         </description></item>
+    ///         <item><description>
+    ///             Showing content: its decoded samples are not near-uniform (<see cref="CoverContentChecks.HasPageContent"/>),
+    ///             so a blank white or colored image does not count. An image that cannot be decoded
+    ///             does not qualify.
+    ///         </description></item>
+    ///     </list>
+    ///     <para>
+    ///         The checks run from the cheapest to the costliest, so only an image that passes every
+    ///         other check is decoded. Pure apart from decoding the image.
+    ///     </para>
+    /// </remarks>
+    private static bool IsScanLikeImage(
+        PdfDocument document, PdfPageImage image, CoverPaint? paint, double onPage, double visible,
+        CoverContentChecks contentChecks, CancellationToken cancellationToken)
+    {
+        // A raster image of a real page's resolution, not a stencil mask or a stretched dot
+        if (image.IsImageMask || image.Width < CoverMinSourcePixels || image.Height < CoverMinSourcePixels)
+        {
+            return false;
+        }
+
+        // Fully opaque: no mask of its own and no transparency in the state it is painted in
+        if (image.SoftMask is not null || image.Mask is not null || image.SMaskInData != 0
+            || paint is not { IsTranslucent: false })
+        {
+            return false;
+        }
+
+        // Drawn whole: upright and with all of its part on the page visible to the reader
+        if (paint.IsUnderIrregularClip
+            || image.Quad is not { } quad
+            || !IsAxisAlignedRectangle([quad.BottomLeft, quad.BottomRight, quad.TopRight, quad.TopLeft])
+            || visible < onPage * (1 - CoverUnclippedTolerance))
+        {
+            return false;
+        }
+
+        // Showing a page's content rather than a flat color, judged once per image of the document
+        return contentChecks.ShowsPageContent(document, image, cancellationToken);
+    }
+
+    /// <summary>
+    ///     Decides whether a closed polygon, given by its vertices in drawing order, is a simple rectangle
+    ///     whose edges run along the page axes.
+    /// </summary>
+    /// <param name="vertices">
+    ///     The vertices, in page space, in the order the outline visits them: four, or five when the
+    ///     last repeats the first to close the outline. The edge from the last vertex back to the first
+    ///     closes the outline.
+    /// </param>
+    /// <returns>
+    ///     <see langword="true"/> when the outline is a closed, non-self-intersecting, axis-aligned
+    ///     rectangle: four vertices in order (a fifth only as the closing repeat of the first), each of
+    ///     the four edges horizontal or vertical and the two kinds alternating, every vertex on a corner
+    ///     of the vertices' bounds and every corner taken, all within
+    ///     <see cref="CoverContainmentTolerance"/>; also when the bounds have no width or height.
+    ///     Otherwise <see langword="false"/>.
+    /// </returns>
+    /// <remarks>
+    ///     <para>
+    ///         Visiting the four corners of the bounds is not enough: a bow-tie, which visits them
+    ///         diagonally, crosses itself and fills only two opposite triangles of its bounds, so its
+    ///         bounds claim visible area it hides. Alternating horizontal and vertical edges admit only
+    ///         the rectangle, in either winding direction, from any starting corner. A rotated or skewed
+    ///         image or clip has edges off the axes, so its bounds take in area the image or clip does
+    ///         not.
+    ///     </para>
+    ///     <para>
+    ///         The tolerance is the half point that already absorbs the rounding of coordinates written
+    ///         with a few decimals and carried through the transformations, far below any strip that
+    ///         could hide a letter. A rectangle without area hides everything it clips, so it passes:
+    ///         nothing under it is seen, and the visible fraction PdfKit measures is then zero. Pure.
+    ///     </para>
+    /// </remarks>
+    private static bool IsAxisAlignedRectangle(IReadOnlyList<PdfPoint> vertices)
+    {
+        // Four vertices, or five whose last only closes the outline on the first
+        if (vertices.Count == 5 && IsSamePoint(vertices[4], vertices[0]))
+        {
+            vertices = [vertices[0], vertices[1], vertices[2], vertices[3]];
+        }
+
+        if (vertices.Count != 4)
+        {
+            return false;
+        }
+
+        var minX = vertices.Min(point => point.X);
+        var maxX = vertices.Max(point => point.X);
+        var minY = vertices.Min(point => point.Y);
+        var maxY = vertices.Max(point => point.Y);
+        if (maxX - minX <= CoverContainmentTolerance || maxY - minY <= CoverContainmentTolerance)
+        {
+            return true;
+        }
+
+        // Each edge, the closing one included, must run along one axis, alternating between the two
+        var firstHorizontal = IsHorizontalEdge(vertices[0], vertices[1]);
+        for (var index = 0; index < 4; index++)
+        {
+            var from = vertices[index];
+            var to = vertices[(index + 1) % 4];
+            var horizontal = index % 2 == 0 ? firstHorizontal : !firstHorizontal;
+            if (horizontal ? !IsHorizontalEdge(from, to) : !IsVerticalEdge(from, to))
+            {
+                return false;
+            }
+        }
+
+        // Each vertex must sit on a corner of the bounds, and the four corners must all be taken
+        var corners = 0;
+        foreach (var point in vertices)
+        {
+            var onLeft = Math.Abs(point.X - minX) <= CoverContainmentTolerance;
+            var onRight = Math.Abs(point.X - maxX) <= CoverContainmentTolerance;
+            var onBottom = Math.Abs(point.Y - minY) <= CoverContainmentTolerance;
+            var onTop = Math.Abs(point.Y - maxY) <= CoverContainmentTolerance;
+            if (!(onLeft || onRight) || !(onBottom || onTop))
+            {
+                return false;
+            }
+
+            var corner = (onRight ? 1 : 0) | (onTop ? 2 : 0);
+            corners |= 1 << corner;
+        }
+
+        return corners == 0b1111;
+    }
+
+    /// <summary>
+    ///     Decides whether two points coincide within <see cref="CoverContainmentTolerance"/>.
+    /// </summary>
+    /// <param name="first">The first point.</param>
+    /// <param name="second">The second point.</param>
+    /// <returns><see langword="true"/> when both coordinates agree within the tolerance.</returns>
+    /// <remarks>Pure.</remarks>
+    private static bool IsSamePoint(PdfPoint first, PdfPoint second) =>
+        Math.Abs(first.X - second.X) <= CoverContainmentTolerance && Math.Abs(first.Y - second.Y) <= CoverContainmentTolerance;
+
+    /// <summary>
+    ///     Decides whether an edge runs horizontally with some length.
+    /// </summary>
+    /// <param name="from">The edge's start.</param>
+    /// <param name="to">The edge's end.</param>
+    /// <returns>
+    ///     <see langword="true"/> when its ends agree in y within <see cref="CoverContainmentTolerance"/>
+    ///     and differ in x by more than it.
+    /// </returns>
+    /// <remarks>Pure.</remarks>
+    private static bool IsHorizontalEdge(PdfPoint from, PdfPoint to) =>
+        Math.Abs(from.Y - to.Y) <= CoverContainmentTolerance && Math.Abs(from.X - to.X) > CoverContainmentTolerance;
+
+    /// <summary>
+    ///     Decides whether an edge runs vertically with some length.
+    /// </summary>
+    /// <param name="from">The edge's start.</param>
+    /// <param name="to">The edge's end.</param>
+    /// <returns>
+    ///     <see langword="true"/> when its ends agree in x within <see cref="CoverContainmentTolerance"/>
+    ///     and differ in y by more than it.
+    /// </returns>
+    /// <remarks>Pure.</remarks>
+    private static bool IsVerticalEdge(PdfPoint from, PdfPoint to) =>
+        Math.Abs(from.X - to.X) <= CoverContainmentTolerance && Math.Abs(from.Y - to.Y) > CoverContainmentTolerance;
+
+    /// <summary>
+    ///     Decides whether one drawing operation comes after another in the page's content.
+    /// </summary>
+    /// <param name="later">The path of the operation expected to come later (<see cref="PdfContentLocation.GetPath"/>).</param>
+    /// <param name="earlier">The path of the operation expected to come earlier.</param>
+    /// <returns>
+    ///     <see langword="true"/> when the first index at which the paths differ is larger in
+    ///     <paramref name="later"/>; <see langword="false"/> when the paths are equal or one is a prefix
+    ///     of the other.
+    /// </returns>
+    /// <remarks>
+    ///     A path runs from the page's operation down to the operation inside the form that operation
+    ///     drew, so comparing the paths index by index orders operations as the page runs them. One
+    ///     path that is a prefix of the other names an operation and the content it runs itself (a
+    ///     form, or a Type 3 glyph's procedure), which is neither before nor after it, so it is not
+    ///     ordered and never counts as drawn after. Pure.
+    /// </remarks>
+    private static bool IsDrawnAfter(int[] later, int[] earlier)
+    {
+        var length = Math.Min(later.Length, earlier.Length);
+        for (var index = 0; index < length; index++)
+        {
+            if (later[index] != earlier[index])
+            {
+                return later[index] > earlier[index];
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -1196,6 +1703,867 @@ internal static class PdfTextExtractor
     }
 
     /// <summary>
+    ///     The images of a page that could be its scanned image, as <see cref="MeasureCover"/> measures them.
+    /// </summary>
+    /// <param name="LargestCoverage">
+    ///     The share, from 0 to 1, of the displayed page the visible part of the largest image that looks
+    ///     like a scan covers; 0 when the page was not measured or no image qualifies.
+    /// </param>
+    /// <param name="Images">
+    ///     The images that qualify as the page's scanned image: their visible part covers at least
+    ///     <see cref="OcrPageMinImageCoverage"/> of the page and they look like a genuine scan (<see cref="IsScanLikeImage"/>).
+    /// </param>
+    /// <remarks>Immutable.</remarks>
+    private sealed record PageCover(double LargestCoverage, IReadOnlyList<CoverImage> Images)
+    {
+        /// <summary>Gets the measurement of a page that was not measured: no coverage and no images, which keeps no hidden text.</summary>
+        public static PageCover None { get; } = new(0, []);
+    }
+
+    /// <summary>
+    ///     One image that qualifies as its page's scanned image (<see cref="MeasureCover"/>).
+    /// </summary>
+    /// <param name="Left">The left edge of its bounds on the displayed page, in points from the page's left edge.</param>
+    /// <param name="Top">The top edge of its bounds on the displayed page, in points from the page's top edge.</param>
+    /// <param name="Right">The right edge of its bounds on the displayed page.</param>
+    /// <param name="Bottom">The bottom edge of its bounds on the displayed page.</param>
+    /// <param name="Path">The path of the operation that drew it (<see cref="PdfContentLocation.GetPath"/>).</param>
+    /// <param name="LaterPaint">
+    ///     The display bounds of every paint of the page drawn after it (<see cref="PaintMark"/>): filled
+    ///     or stroked paths, images, and shadings.
+    /// </param>
+    /// <remarks>
+    ///     The bounds are clipped to the displayed page, in display space (origin top-left, y downward),
+    ///     the space of <see cref="PdfLetter.DisplayBounds"/>. The path is not copied and is never changed.
+    /// </remarks>
+    private sealed record CoverImage(
+        double Left, double Top, double Right, double Bottom, int[] Path, IReadOnlyList<PdfDisplayRectangle> LaterPaint)
+    {
+        /// <summary>
+        ///     Decides whether the image's bounds contain a letter's box.
+        /// </summary>
+        /// <param name="box">The letter's bounds on the displayed page (<see cref="PdfLetter.DisplayBounds"/>).</param>
+        /// <returns>
+        ///     <see langword="true"/> when every edge of <paramref name="box"/> lies inside the image's
+        ///     bounds, or beyond them by at most <see cref="CoverContainmentTolerance"/>.
+        /// </returns>
+        /// <remarks>Pure.</remarks>
+        public bool Contains(PdfDisplayRectangle box) =>
+            box.X >= Left - CoverContainmentTolerance
+            && box.Y >= Top - CoverContainmentTolerance
+            && box.Right <= Right + CoverContainmentTolerance
+            && box.Bottom <= Bottom + CoverContainmentTolerance;
+
+        /// <summary>
+        ///     Decides whether any paint drawn after the image overlaps a letter's box.
+        /// </summary>
+        /// <param name="box">The letter's bounds on the displayed page (<see cref="PdfLetter.DisplayBounds"/>).</param>
+        /// <returns>
+        ///     <see langword="true"/> when the bounds of a paint in <see cref="LaterPaint"/> and
+        ///     <paramref name="box"/> share any area, or the paint's bounds reach inside a box without area.
+        /// </returns>
+        /// <remarks>
+        ///     Where later paint lies over the letter, a reader sees that paint there and not the image,
+        ///     so the image alone no longer stands for the letter. Any overlap counts, whatever the paint's
+        ///     color or opacity, because only the letters the image alone covers are its OCR text. Pure.
+        /// </remarks>
+        public bool IsPaintedOver(PdfDisplayRectangle box) =>
+            LaterPaint.Any(paint =>
+                (paint.X < box.Right && paint.Right > box.X && paint.Y < box.Bottom && paint.Bottom > box.Y)
+                || (paint.X <= box.X && paint.Right >= box.Right && paint.Y <= box.Y && paint.Bottom >= box.Bottom));
+    }
+
+    /// <summary>
+    ///     One paint of a page, as <see cref="CoverPaintRecorder"/> records it: a filled or stroked path,
+    ///     an image, or a shading.
+    /// </summary>
+    /// <param name="Path">The path of the operation that drew it (<see cref="PdfContentLocation.GetPath"/>).</param>
+    /// <param name="Bounds">
+    ///     Its bounds on the displayed page, in display space: the path's bounds (a stroke's widened by its
+    ///     line width), the image's, or a shading's clip, each limited to the bounds of the clip in effect.
+    /// </param>
+    /// <remarks>Immutable; the path is not copied and is never changed.</remarks>
+    private sealed record PaintMark(int[] Path, PdfDisplayRectangle Bounds);
+
+    /// <summary>
+    ///     Judges candidate page images for content (<see cref="CoverContentChecks.HasPageContent"/>) for one document,
+    ///     each image once, within a budget of decoded pixels.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         A document can draw one large image on every page, so the result for an image is kept by
+    ///         its object identity (<see cref="PdfPageImage.ObjectId"/>) and every later page that draws
+    ///         it reuses the verdict without decoding it again; the decoded samples depend only on the
+    ///         image object, never on the page that draws it. An inline image has no object identity,
+    ///         so it is judged each time it is met.
+    ///     </para>
+    ///     <para>
+    ///         Every decode, cached or not, is charged its image's pixels before it starts. An image the
+    ///         remaining budget cannot pay for is not decoded and is judged to show no content, which
+    ///         fails closed: its page keeps no OCR text. That verdict is not cached, because it says
+    ///         nothing about the image. Not thread-safe; one instance per extraction.
+    ///     </para>
+    /// </remarks>
+    private sealed class CoverContentChecks
+    {
+        /// <summary>The verdict for each image already judged, by object identity.</summary>
+        private readonly Dictionary<PdfObjectId, bool> _verdicts = [];
+
+        /// <summary>The pixels the check may still decode.</summary>
+        private long _remainingPixels;
+
+        /// <summary>
+        ///     Initializes a new instance of the <see cref="CoverContentChecks"/> class.
+        /// </summary>
+        /// <param name="budgetPixels">The most pixels the checks may decode in all; at least 0.</param>
+        public CoverContentChecks(long budgetPixels) => _remainingPixels = budgetPixels;
+
+        /// <summary>
+        ///     Decides whether an image shows a page's content, reusing the verdict for an image already judged.
+        /// </summary>
+        /// <param name="document">The open document the image belongs to.</param>
+        /// <param name="image">The image to judge.</param>
+        /// <param name="cancellationToken">A token to observe for cancellation; it is passed into the decoding.</param>
+        /// <returns>
+        ///     The verdict of <see cref="CoverContentChecks.HasPageContent"/>, from the cache when the image was judged
+        ///     before; <see langword="false"/> without decoding when the image is over
+        ///     <see cref="CoverMaxPixels"/> or the remaining budget cannot pay for its pixels.
+        /// </returns>
+        /// <remarks>Side effect: charges the budget and records the verdict.</remarks>
+        public bool ShowsPageContent(PdfDocument document, PdfPageImage image, CancellationToken cancellationToken)
+        {
+            if (image.ObjectId is { } known && _verdicts.TryGetValue(known, out var verdict))
+            {
+                return verdict;
+            }
+
+            // An image over the per-image budget is refused from its dictionary, costing nothing
+            var pixels = (long)image.Width * image.Height;
+            if (pixels > CoverMaxPixels)
+            {
+                return false;
+            }
+
+            // The document's decode budget is spent: fail closed without decoding
+            if (pixels > _remainingPixels)
+            {
+                return false;
+            }
+
+            _remainingPixels -= pixels;
+            verdict = HasPageContent(document, image, cancellationToken);
+            if (image.ObjectId is { } id)
+            {
+                _verdicts[id] = verdict;
+            }
+
+            return verdict;
+        }
+
+        /// <summary>
+        ///     Decides whether an image's decoded samples show a page's content rather than a near-uniform color.
+        /// </summary>
+        /// <param name="document">The open document the image belongs to.</param>
+        /// <param name="image">The image to decode.</param>
+        /// <param name="cancellationToken">A token to observe for cancellation; it is passed into the decoding.</param>
+        /// <returns>
+        ///     <see langword="true"/> when the luma of the image, averaged over the cells of a grid of at
+        ///     most <see cref="CoverLumaGridSize"/> cells a side, has a standard deviation of at least
+        ///     <see cref="CoverMinLumaStandardDeviation"/> and at least <see cref="CoverMinFarFromModeShare"/>
+        ///     of the cells lie more than <see cref="CoverFarFromModeLevels"/> from the most common cell luma;
+        ///     <see langword="false"/> otherwise, and when the image cannot be decoded.
+        /// </returns>
+        /// <remarks>
+        ///     <para>
+        ///         The samples are what a reader sees, so they are decoded rather than judged from the
+        ///         image's dictionary: a tint transform, a palette, or a decode array can turn varied stored
+        ///         data into a flat color. 8-bit DeviceGray or DeviceRGB samples with no decode array are
+        ///         already the colors drawn once PdfKit undoes the general-purpose filters
+        ///         (<see cref="PdfPageImage.Decode"/>), so they are read directly; every other image is
+        ///         decoded by CanvasNet.Pdf (<see cref="PdfImageDecoder"/>), which returns a PNG or the
+        ///         image's own JPEG, and CanvasNet decodes that file to pixels.
+        ///     </para>
+        ///     <para>
+        ///         Both paths share one budget, checked from the image's dictionary before any data is
+        ///         decompressed: an image of more than <see cref="CoverMaxPixels"/> pixels, or whose raw
+        ///         samples would exceed <see cref="CoverMaxSampleBytes"/>, never qualifies, so a small,
+        ///         highly compressed stream cannot make the check inflate a huge image. Data that decodes to
+        ///         more than its dictionary declares is still stopped by PdfKit's own decode limit, which is
+        ///         the same number.
+        ///     </para>
+        ///     <para>
+        ///         An image that cannot be decoded (an unsupported filter or color space, damaged data, or
+        ///         more pixels than the decoder or a surface allows) shows a reader nothing DocDown can
+        ///         judge, so it never qualifies: a scan whose OCR layer is lost that way is the safe
+        ///         failure. Pure apart from decoding.
+        ///     </para>
+        /// </remarks>
+        private static bool HasPageContent(PdfDocument document, PdfPageImage image, CancellationToken cancellationToken)
+        {
+            // One pixel budget for both paths, checked from the dictionary before anything is decompressed
+            if ((long)image.Width * image.Height > CoverMaxPixels)
+            {
+                return false;
+            }
+
+            // Raw 8-bit gray or RGB samples are the drawn colors once the general-purpose filters are undone
+            var family = image.ColorSpace?.Family;
+            if (image.BitsPerComponent == 8 && image.DecodeArray is null
+                && family is PdfColorSpaceFamily.DeviceGray or PdfColorSpaceFamily.DeviceRgb)
+            {
+                // The samples must fit the decode budget before any of them is inflated
+                var components = family == PdfColorSpaceFamily.DeviceRgb ? 3 : 1;
+                if ((long)image.Width * image.Height * components * image.BitsPerComponent / 8 > CoverMaxSampleBytes)
+                {
+                    return false;
+                }
+
+                PdfStreamDecodeResult raw;
+                try
+                {
+                    raw = image.Decode();
+                }
+                catch (PdfException)
+                {
+                    // Damaged or unsupported data shows nothing DocDown can judge
+                    return false;
+                }
+
+                if (raw.IsComplete)
+                {
+                    return LumaSpread.OfSamples(raw.Data.Span, image.Width, image.Height, components)?.IsPageContent ?? false;
+                }
+            }
+
+            // Every other image is decoded by CanvasNet.Pdf to a PNG or its own JPEG, then to pixels
+            var result = PdfImageDecoder.Decode(document, image, CoverDecodeOptions, cancellationToken);
+            if (result.Data is not { Length: > 0 } data)
+            {
+                return false;
+            }
+
+            try
+            {
+                using var stream = new MemoryStream(data, writable: false);
+                using var surface = result.Status == PdfImageDecodeStatus.Passthrough ? JpegCodec.Load(stream) : PngCodec.Load(stream);
+                return LumaSpread.OfSurface(surface).IsPageContent;
+            }
+            catch (InvalidDataException)
+            {
+                // A file CanvasNet cannot read back shows nothing DocDown can judge
+                return false;
+            }
+        }
+    }
+
+    /// <summary>
+    ///     How one image of a page was painted: the facts of its graphics state and clip that PdfKit's
+    ///     image listing does not carry.
+    /// </summary>
+    /// <param name="IsTranslucent">
+    ///     Whether it was painted at a fill alpha below 1, in a blend mode other than Normal, or with a
+    ///     soft mask in effect, directly or through a form or group it is drawn in.
+    /// </param>
+    /// <param name="IsUnderIrregularClip">
+    ///     Whether a clip in effect when it was painted is not an axis-aligned rectangle: a curved,
+    ///     rotated, or multi-part path, or a text clip.
+    /// </param>
+    /// <remarks>Immutable.</remarks>
+    private sealed record CoverPaint(bool IsTranslucent, bool IsUnderIrregularClip);
+
+    /// <summary>
+    ///     Lists the images of a page with PdfKit's image extractor and records, for each, how it was painted.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         PdfKit lists a page's images (<see cref="PdfKitImageExtractor"/>) with their own masks,
+    ///         bounds, visible fraction, and hidden reasons, but not the fill alpha, blend mode, soft
+    ///         mask, or clip shape they were painted under, which decide whether an image covers what is
+    ///         under it. This device runs the page once, passes every event the extractor listens to on
+    ///         to it unchanged (so the listing is exactly what <see cref="PdfKitImageExtractor.Extract"/>
+    ///         returns, which runs a default interpreter the same way), and records those facts for each
+    ///         painted image, in the same content order.
+    ///     </para>
+    ///     <para>
+    ///         The transparency of a form or group carries to everything drawn in it, so the translucency
+    ///         of each invoking state is kept on a stack of content runs; the clip shape follows the
+    ///         graphics state, so it is kept on a stack mirrored from PdfKit's save and restore events
+    ///         (<see cref="PdfStateEvent"/>) and restored when a form ends. Not thread-safe; one instance
+    ///         per page run.
+    ///     </para>
+    /// </remarks>
+    private sealed class CoverPaintRecorder : PdfContentDevice
+    {
+        /// <summary>The PdfKit extractor every listened-to event is passed on to.</summary>
+        private readonly PdfKitImageExtractor _extractor;
+
+        /// <summary>The page being run, which maps paint bounds to display space.</summary>
+        private readonly PdfPage _page;
+
+        /// <summary>How each painted image was painted, in content order, with the path of its drawing operation.</summary>
+        private readonly List<(int[] Path, CoverPaint Paint)> _paints = [];
+
+        /// <summary>Every visible paint of the page, in content order: filled or stroked paths, images, and shadings.</summary>
+        private readonly List<PaintMark> _marks = [];
+
+        /// <summary>The clip shape saved by each stored save, innermost last.</summary>
+        private readonly Stack<bool> _savedClips = new();
+
+        /// <summary>The translucency and clip shape in effect when each open content run began, innermost last.</summary>
+        private readonly Stack<(bool Translucent, bool IrregularClip, int SavedClips)> _scopes = new();
+
+        /// <summary>Whether the content run being interpreted is drawn translucently, through any form or group around it.</summary>
+        private bool _translucentScope;
+
+        /// <summary>Whether a clip in effect is not an axis-aligned rectangle.</summary>
+        private bool _irregularClip;
+
+        /// <summary>
+        ///     Initializes a new instance of the <see cref="CoverPaintRecorder"/> class for a page.
+        /// </summary>
+        /// <param name="page">The page whose images are listed.</param>
+        /// <remarks>Creates the PdfKit extractor for the page; runs nothing.</remarks>
+        private CoverPaintRecorder(PdfPage page)
+        {
+            _page = page;
+            _extractor = new PdfKitImageExtractor(page);
+        }
+
+        /// <summary>
+        ///     Lists a page's drawn images, each with how it was painted, and every visible paint of the page.
+        /// </summary>
+        /// <param name="page">The page to list.</param>
+        /// <param name="cancellationToken">A token to observe for cancellation; it is passed into the content run.</param>
+        /// <returns>
+        ///     Each image PdfKit lists, in content order, with how it was painted, or with
+        ///     <see langword="null"/> when its paint could not be matched to it by its drawing location
+        ///     (which then makes it fail every check that needs the paint); and every paint of the page
+        ///     (<see cref="PaintMark"/>), in content order, the images among them.
+        /// </returns>
+        /// <remarks>Runs the page's content once with a default interpreter. Pure apart from reading the page.</remarks>
+        public static (IReadOnlyList<(PdfPageImage Image, CoverPaint? Paint)> Images, IReadOnlyList<PaintMark> Marks) ListImages(
+            PdfPage page, CancellationToken cancellationToken)
+        {
+            var recorder = new CoverPaintRecorder(page);
+            new PdfContentInterpreter(recorder).Run(page, null, cancellationToken);
+            var images = recorder._extractor.GetResult();
+            var listed = new List<(PdfPageImage, CoverPaint?)>(images.Count);
+            for (var index = 0; index < images.Count; index++)
+            {
+                // Pair by content order, and only where the two drawing locations agree
+                var image = images[index];
+                var paint = index < recorder._paints.Count
+                            && image.Location is { } location
+                            && location.GetPath().AsSpan().SequenceEqual(recorder._paints[index].Path)
+                    ? recorder._paints[index].Paint
+                    : null;
+                listed.Add((image, paint));
+            }
+
+            return (listed, recorder._marks);
+        }
+
+        /// <inheritdoc/>
+        /// <remarks>Passes the event on, then records the translucency of the run that begins and the clip it begins under.</remarks>
+        public override void BeginContent(in PdfContentScopeEvent e)
+        {
+            _extractor.BeginContent(in e);
+            _scopes.Push((_translucentScope, _irregularClip, _savedClips.Count));
+            _translucentScope |= IsTranslucent(e.InvokingState);
+        }
+
+        /// <inheritdoc/>
+        /// <remarks>Passes the event on, then restores the translucency and clip shape of the run that invoked the one that ends.</remarks>
+        public override void EndContent(in PdfContentScopeEvent e)
+        {
+            _extractor.EndContent(in e);
+            if (_scopes.TryPop(out var scope))
+            {
+                (_translucentScope, _irregularClip) = (scope.Translucent, scope.IrregularClip);
+                while (_savedClips.Count > scope.SavedClips)
+                {
+                    _savedClips.Pop();
+                }
+            }
+        }
+
+        /// <inheritdoc/>
+        /// <remarks>Passes the event on, then notes a clip that is not an axis-aligned rectangle.</remarks>
+        public override void Clip(in PdfClipEvent e)
+        {
+            _extractor.Clip(in e);
+            if (e.Kind == PdfClipKind.Text || !IsRectangularPath(e.Path))
+            {
+                _irregularClip = true;
+            }
+        }
+
+        /// <inheritdoc/>
+        /// <remarks>Passes the event on, then saves the clip shape when PdfKit stored the state.</remarks>
+        public override void SaveState(in PdfStateEvent e)
+        {
+            _extractor.SaveState(in e);
+            if (e.IsStored)
+            {
+                _savedClips.Push(_irregularClip);
+            }
+        }
+
+        /// <inheritdoc/>
+        /// <remarks>Passes the event on, then restores the clip shape when PdfKit restored a stored state.</remarks>
+        public override void RestoreState(in PdfStateEvent e)
+        {
+            _extractor.RestoreState(in e);
+            if (e.IsApplied && _savedClips.TryPop(out var saved))
+            {
+                _irregularClip = saved;
+            }
+        }
+
+        /// <inheritdoc/>
+        /// <remarks>Passes the event on, then records how the image was painted and where it paints.</remarks>
+        public override void PaintImage(in PdfImageEvent e)
+        {
+            _extractor.PaintImage(in e);
+            var path = e.Location.GetPath();
+            _paints.Add((path, new CoverPaint(_translucentScope || IsTranslucent(e.State), _irregularClip)));
+            if (!e.IsOptionalContentHidden && !e.IsClippedOut)
+            {
+                RecordMark(path, e.Bounds, e.State);
+            }
+        }
+
+        /// <inheritdoc/>
+        /// <remarks>
+        ///     Passes the event on: a later fill can cover an image, which the extractor tracks. Then
+        ///     records where a filled or stroked path paints, a stroke widened by its line width.
+        /// </remarks>
+        public override void PaintPath(in PdfPathEvent e)
+        {
+            _extractor.PaintPath(in e);
+            if (e.IsOptionalContentHidden || (!e.IsFilled && !e.IsStroked) || e.Path.GetBounds() is not { } bounds)
+            {
+                return;
+            }
+
+            if (e.IsStroked)
+            {
+                // The line's full width in page space, at least a point, on every side: wider than the stroke reaches
+                var transform = e.State.Transform;
+                var scale = Math.Max(Math.Sqrt((transform.A * transform.A) + (transform.B * transform.B)),
+                    Math.Sqrt((transform.C * transform.C) + (transform.D * transform.D)));
+                var reach = Math.Max(e.State.LineWidth * scale, 1);
+                bounds = new PdfRectangle(bounds.Left - reach, bounds.Bottom - reach, bounds.Right + reach, bounds.Top + reach);
+            }
+
+            RecordMark(e.Location.GetPath(), bounds, e.State);
+        }
+
+        /// <inheritdoc/>
+        /// <remarks>
+        ///     Passes the event on: the extractor tracks a shading as paint. Then records where it
+        ///     paints: its clip's bounds, or the whole page when no clip bounds are known.
+        /// </remarks>
+        public override void PaintShading(in PdfShadingEvent e)
+        {
+            _extractor.PaintShading(in e);
+            if (!e.IsOptionalContentHidden)
+            {
+                RecordMark(e.Location.GetPath(), null, e.State);
+            }
+        }
+
+        /// <inheritdoc/>
+        /// <remarks>Passes the issue on, so the extractor sees every defect it would see on its own.</remarks>
+        public override void ReportIssue(PdfContentIssue issue) => _extractor.ReportIssue(issue);
+
+        /// <summary>
+        ///     Records where one paint of the page lies on the displayed page.
+        /// </summary>
+        /// <param name="path">The path of the drawing operation (<see cref="PdfContentLocation.GetPath"/>).</param>
+        /// <param name="bounds">The paint's bounds in page space, or <see langword="null"/> for paint that fills its whole clip (a shading).</param>
+        /// <param name="state">The graphics state it was painted in, whose clip bounds limit it.</param>
+        /// <remarks>
+        ///     The bounds are limited to the clip's bounds when those are known, and mapped to display space
+        ///     (<see cref="PdfPage.ToDisplay(PdfQuadrilateral)"/>), the space of <see cref="PdfLetter.DisplayBounds"/>.
+        ///     Paint whose bounds cannot be mapped is recorded over the whole displayed page, so a fault
+        ///     can only take text away, never let it through. Side effect: adds to the recorded paints.
+        /// </remarks>
+        private void RecordMark(int[] path, PdfRectangle? bounds, PdfGraphicsState state)
+        {
+            var area = (bounds, state.ClipBounds) switch
+            {
+                ({ } paint, { } clip) => Intersect(paint, clip),
+                ({ } paint, null) => paint,
+                (null, { } clip) => clip,
+                _ => (PdfRectangle?)null
+            };
+
+            var whole = new PdfDisplayRectangle(0, 0, Math.Max(_page.DisplayWidth, 0), Math.Max(_page.DisplayHeight, 0));
+            if (bounds is not null && area is null)
+            {
+                // Paint wholly outside its clip shows nothing
+                return;
+            }
+
+            try
+            {
+                _marks.Add(new PaintMark(path, area is { } rectangle ? _page.ToDisplay(rectangle) : whole));
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                _marks.Add(new PaintMark(path, whole));
+            }
+        }
+
+        /// <summary>
+        ///     Intersects two page-space rectangles.
+        /// </summary>
+        /// <param name="first">The first rectangle.</param>
+        /// <param name="second">The second rectangle.</param>
+        /// <returns>Their intersection, or <see langword="null"/> when they do not overlap.</returns>
+        /// <remarks>Pure.</remarks>
+        private static PdfRectangle? Intersect(PdfRectangle first, PdfRectangle second)
+        {
+            var left = Math.Max(first.Left, second.Left);
+            var bottom = Math.Max(first.Bottom, second.Bottom);
+            var right = Math.Min(first.Right, second.Right);
+            var top = Math.Min(first.Top, second.Top);
+            return left <= right && bottom <= top ? new PdfRectangle(left, bottom, right, top) : null;
+        }
+
+        /// <summary>
+        ///     Decides whether a graphics state draws translucently.
+        /// </summary>
+        /// <param name="state">The state, or <see langword="null"/> for none (the run a page starts with).</param>
+        /// <returns>
+        ///     <see langword="true"/> when its fill alpha is below 1, its blend mode is not Normal, or a
+        ///     soft mask is in effect; <see langword="false"/> otherwise and for <see langword="null"/>.
+        /// </returns>
+        /// <remarks>
+        ///     An image is painted with the fill alpha. A blend mode is Normal when it is the name
+        ///     <c>Normal</c> or its deprecated synonym <c>Compatible</c>, or an array whose first name is
+        ///     one of them; anything else is treated as not Normal. Pure.
+        /// </remarks>
+        private static bool IsTranslucent(PdfGraphicsState? state) =>
+            state is not null
+            && (state.FillAlpha < 1 || state.RawSoftMask is not null || !IsNormalBlendMode(state.RawBlendMode));
+
+        /// <summary>
+        ///     Decides whether a blend mode is the Normal blend mode.
+        /// </summary>
+        /// <param name="mode">The blend mode as the graphics state holds it (<see cref="PdfGraphicsState.RawBlendMode"/>).</param>
+        /// <returns><see langword="true"/> for <c>Normal</c> or <c>Compatible</c>, alone or first in an array; otherwise <see langword="false"/>.</returns>
+        /// <remarks>Pure.</remarks>
+        private static bool IsNormalBlendMode(PdfObject mode)
+        {
+            var name = mode is PdfArray { Count: > 0 } array ? array[0] as PdfName : mode as PdfName;
+            return name?.Value is "Normal" or "Compatible";
+        }
+
+        /// <summary>
+        ///     Decides whether a clipping path is one axis-aligned rectangle.
+        /// </summary>
+        /// <param name="path">The clipping path, in page space.</param>
+        /// <returns>
+        ///     <see langword="true"/> when the path is one rectangle segment, or one subpath of a move and
+        ///     three or four straight lines with an optional close, whose vertices, in drawing order,
+        ///     outline a closed, non-self-intersecting, axis-aligned rectangle
+        ///     (<see cref="IsAxisAlignedRectangle"/>); otherwise <see langword="false"/>.
+        /// </returns>
+        /// <remarks>
+        ///     The intersection of axis-aligned rectangles is the rectangle PdfKit tracks as the clip's
+        ///     bounds, so the visible fraction PdfKit measures from those bounds is exact; any other clip
+        ///     (a curve, a rotated rectangle, a self-intersecting bow-tie through the four corners of its
+        ///     bounds, two subpaths that can cut a hole) can hide part of an image its bounds say is
+        ///     visible. Pure.
+        /// </remarks>
+        private static bool IsRectangularPath(PdfPath path)
+        {
+            var segments = path.Segments;
+            if (segments.Count == 1 && segments[0].Kind == PdfPathSegmentKind.Rectangle)
+            {
+                var rectangle = segments[0];
+                return IsAxisAlignedRectangle([rectangle.Point1, rectangle.Point2, rectangle.Point3, rectangle.Point4]);
+            }
+
+            // One subpath of straight lines: a move, three or four lines, and an optional close
+            var points = new List<PdfPoint>(5);
+            for (var index = 0; index < segments.Count; index++)
+            {
+                var segment = segments[index];
+                var expected = index == 0 ? PdfPathSegmentKind.MoveTo : PdfPathSegmentKind.LineTo;
+                if (segment.Kind == PdfPathSegmentKind.ClosePath && index == segments.Count - 1)
+                {
+                    break;
+                }
+
+                if (segment.Kind != expected || points.Count == 5)
+                {
+                    return false;
+                }
+
+                points.Add(segment.Point1);
+            }
+
+            return IsAxisAlignedRectangle(points);
+        }
+    }
+
+    /// <summary>
+    ///     The spread of the luma of an image, measured on the cells of an area-averaged grid.
+    /// </summary>
+    /// <param name="StandardDeviation">The standard deviation of the cells' average luma, in 8-bit levels.</param>
+    /// <param name="FarFromModeShare">The share of the cells more than <see cref="CoverFarFromModeLevels"/> from the most common cell luma.</param>
+    /// <remarks>Immutable.</remarks>
+    private sealed record LumaSpread(double StandardDeviation, double FarFromModeShare)
+    {
+        /// <summary>
+        ///     Gets a value indicating whether the cells show a page's content rather than a near-uniform color.
+        /// </summary>
+        /// <remarks>
+        ///     True when the standard deviation is at least <see cref="CoverMinLumaStandardDeviation"/>
+        ///     and the far share at least <see cref="CoverMinFarFromModeShare"/>.
+        /// </remarks>
+        public bool IsPageContent =>
+            StandardDeviation >= CoverMinLumaStandardDeviation && FarFromModeShare >= CoverMinFarFromModeShare;
+
+        /// <summary>
+        ///     Measures raw 8-bit gray or RGB samples, row by row with no padding.
+        /// </summary>
+        /// <param name="samples">The samples.</param>
+        /// <param name="width">The image width in samples; at least 1.</param>
+        /// <param name="height">The image height in samples; at least 1.</param>
+        /// <param name="components">The components per sample: 1 for gray, 3 for RGB.</param>
+        /// <returns>
+        ///     The spread of the luma of the image's grid cells, or <see langword="null"/> when the data is
+        ///     shorter than the image needs.
+        /// </returns>
+        /// <remarks>Pure.</remarks>
+        public static LumaSpread? OfSamples(ReadOnlySpan<byte> samples, int width, int height, int components)
+        {
+            if ((long)width * height * components > samples.Length)
+            {
+                return null;
+            }
+
+            // Feed the cell grid one row of luma at a time: gray rows are read in place, RGB rows
+            // are converted into a single reused row buffer
+            var grid = new LumaCellGrid(width, height);
+            byte[] row = components == 1 ? [] : new byte[width];
+            for (var y = 0; y < height; y++)
+            {
+                var source = samples.Slice(y * width * components, width * components);
+                if (components == 1)
+                {
+                    grid.AddRow(source);
+                    continue;
+                }
+
+                for (var x = 0; x < width; x++)
+                {
+                    var offset = x * components;
+                    row[x] = (byte)Surface.Luma(new Rgba32(source[offset], source[offset + 1], source[offset + 2], byte.MaxValue));
+                }
+
+                grid.AddRow(row);
+            }
+
+            return Of(grid.Finish());
+        }
+
+        /// <summary>
+        ///     Measures the pixels of a decoded image.
+        /// </summary>
+        /// <param name="surface">The decoded pixels.</param>
+        /// <returns>The spread of the luma of the image's grid cells.</returns>
+        /// <remarks>The image was decoded with its masks left out, so every pixel is opaque. Pure.</remarks>
+        public static LumaSpread OfSurface(Surface surface)
+        {
+            // Feed the cell grid one row of luma at a time through a single reused row buffer
+            var grid = new LumaCellGrid(surface.Width, surface.Height);
+            var row = new byte[surface.Width];
+            for (var y = 0; y < surface.Height; y++)
+            {
+                for (var x = 0; x < surface.Width; x++)
+                {
+                    row[x] = (byte)Math.Clamp(Surface.Luma(surface[x, y]), 0, 255);
+                }
+
+                grid.AddRow(row);
+            }
+
+            return Of(grid.Finish());
+        }
+
+        /// <summary>
+        ///     Measures the spread of a luma histogram.
+        /// </summary>
+        /// <param name="histogram">The count of samples at each of the 256 luma levels.</param>
+        /// <returns>The spread; zero for an empty histogram.</returns>
+        /// <remarks>Pure.</remarks>
+        private static LumaSpread Of(long[] histogram)
+        {
+            long count = 0;
+            double sum = 0;
+            double squares = 0;
+            var mode = 0;
+            for (var level = 0; level < histogram.Length; level++)
+            {
+                count += histogram[level];
+                sum += (double)level * histogram[level];
+                squares += (double)level * level * histogram[level];
+                mode = histogram[level] > histogram[mode] ? level : mode;
+            }
+
+            if (count == 0)
+            {
+                return new LumaSpread(0, 0);
+            }
+
+            // Content is what lies far from the most common luma, the paper of a scan
+            var far = 0L;
+            for (var level = 0; level < histogram.Length; level++)
+            {
+                far += Math.Abs(level - mode) > CoverFarFromModeLevels ? histogram[level] : 0;
+            }
+
+            var mean = sum / count;
+            var variance = Math.Max(0, (squares / count) - (mean * mean));
+            return new LumaSpread(Math.Sqrt(variance), (double)far / count);
+        }
+    }
+
+    /// <summary>
+    ///     Averages an image's luma over the cells of a grid of at most <see cref="CoverLumaGridSize"/>
+    ///     cells a side, fed one source row at a time, and counts the cells at each average luma.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Every source pixel falls in exactly one cell: column <c>x</c> in grid column
+    ///         <c>x × columns / width</c> (rounded down) and row <c>y</c> in grid row
+    ///         <c>y × rows / height</c>, so each cell is a box of whole pixels and its luma is the mean
+    ///         of all of them, a box filter. A cell's luma is what a reader sees of that patch of the
+    ///         page; point samples are not, because an image can put its only content exactly where
+    ///         a regular grid samples it. An image no larger than the grid has one pixel a cell, so
+    ///         every pixel is measured.
+    ///     </para>
+    ///     <para>
+    ///         Only one row of running sums, one per grid column, is held, so the cost beyond the
+    ///         decoded image is bounded by the grid whatever the image's resolution. Mutable: built,
+    ///         fed every row in order, then read once.
+    ///     </para>
+    /// </remarks>
+    private sealed class LumaCellGrid
+    {
+        /// <summary>The image height in pixels.</summary>
+        private readonly int _height;
+
+        /// <summary>The number of grid rows.</summary>
+        private readonly int _rows;
+
+        /// <summary>The first source column of each grid column, followed by the image width.</summary>
+        private readonly int[] _columnStarts;
+
+        /// <summary>The luma sum of each grid column within the current grid row.</summary>
+        private readonly long[] _sums;
+
+        /// <summary>The number of grid cells at each of the 256 average luma levels.</summary>
+        private readonly long[] _histogram = new long[256];
+
+        /// <summary>The source row the next <see cref="AddRow"/> call supplies.</summary>
+        private int _nextRow;
+
+        /// <summary>The grid row the running sums belong to.</summary>
+        private int _gridRow;
+
+        /// <summary>The number of source rows summed into the current grid row.</summary>
+        private int _rowsInCell;
+
+        /// <summary>
+        ///     Initializes a new instance of the <see cref="LumaCellGrid"/> class for an image.
+        /// </summary>
+        /// <param name="width">The image width in pixels; at least 1.</param>
+        /// <param name="height">The image height in pixels; at least 1.</param>
+        public LumaCellGrid(int width, int height)
+        {
+            _height = height;
+            _rows = Math.Min(height, CoverLumaGridSize);
+            var columns = Math.Min(width, CoverLumaGridSize);
+            _sums = new long[columns];
+
+            // Column c covers the source columns x with floor(x * columns / width) == c
+            _columnStarts = new int[columns + 1];
+            for (var column = 0; column <= columns; column++)
+            {
+                _columnStarts[column] = (int)((((long)column * width) + columns - 1) / columns);
+            }
+        }
+
+        /// <summary>
+        ///     Completes the last grid row and returns the number of cells at each average luma level.
+        /// </summary>
+        /// <returns>The number of grid cells at each of the 256 average luma levels.</returns>
+        /// <remarks>Side effect: completes the current grid row; call once, after every row is fed.</remarks>
+        public long[] Finish()
+        {
+            Flush();
+            return _histogram;
+        }
+
+        /// <summary>
+        ///     Adds the next source row of luma.
+        /// </summary>
+        /// <param name="luma">The luma of each pixel of the row, at least the image width long.</param>
+        /// <remarks>Side effect: updates the running sums, and the histogram when a grid row is complete.</remarks>
+        public void AddRow(ReadOnlySpan<byte> luma)
+        {
+            // A source row past the current grid row completes that grid row first
+            var gridRow = (int)((long)_nextRow * _rows / _height);
+            if (gridRow != _gridRow)
+            {
+                Flush();
+                _gridRow = gridRow;
+            }
+
+            for (var column = 0; column < _sums.Length; column++)
+            {
+                long sum = 0;
+                for (var x = _columnStarts[column]; x < _columnStarts[column + 1]; x++)
+                {
+                    sum += luma[x];
+                }
+
+                _sums[column] += sum;
+            }
+
+            _rowsInCell++;
+            _nextRow++;
+        }
+
+        /// <summary>
+        ///     Counts the average luma of each cell of the current grid row and clears the running sums.
+        /// </summary>
+        /// <remarks>Side effect: updates the histogram and resets the running sums; does nothing with no rows summed.</remarks>
+        private void Flush()
+        {
+            if (_rowsInCell == 0)
+            {
+                return;
+            }
+
+            for (var column = 0; column < _sums.Length; column++)
+            {
+                var pixels = (long)(_columnStarts[column + 1] - _columnStarts[column]) * _rowsInCell;
+                _histogram[(int)((_sums[column] + (pixels / 2)) / pixels)]++;
+                _sums[column] = 0;
+            }
+
+            _rowsInCell = 0;
+        }
+    }
+
+    /// <summary>
     ///     Reads the visible text of a page's blocks and tallies the hidden text it leaves out.
     /// </summary>
     /// <remarks>
@@ -1218,22 +2586,37 @@ internal static class PdfTextExtractor
     ///         before it, counted as one of the glyphs drawn on top of each other.
     ///     </para>
     ///     <para>
-    ///         Invisible text is kept only on a page that is shaped like a scan with an OCR layer, and
-    ///         every condition must hold, because invisible text on any other page is the shape of a
-    ///         planted instruction: PdfKit classifies the page as an OCR layer (at least half of its
-    ///         letters are invisible); the visible part of one drawn image covers at least
-    ///         <see cref="OcrPageMinImageCoverage"/> of the page; and the page's visible letters, the
+    ///         Hidden text is kept only on a page that is shaped like a scan with an OCR layer, and
+    ///         every condition must hold, because hidden text on any other page is the shape of a
+    ///         planted instruction: the visible part of one drawn image that looks like a genuine scan
+    ///         (<see cref="IsScanLikeImage"/>) covers at least <see cref="OcrPageMinImageCoverage"/> of the
+    ///         page; the page's visible letters, the
     ///         letters this reader would write (<see cref="IsVisibleLetter"/>), are
     ///         fewer than <see cref="OcrPageVisibleLetterAllowance"/> or at most
-    ///         <see cref="OcrPageMaxVisibleLetterShare"/> of its letters. Even then, only a word
-    ///         whose sole hidden reason is <see cref="OcrLayerReason"/> is kept, and none of its
-    ///         glyphs left out letter by letter is. Not thread-safe.
+    ///         <see cref="OcrPageMaxVisibleLetterShare"/> of its letters; and most of its letters are
+    ///         its OCR layer — PdfKit classifies the page as an OCR layer (at least half of its
+    ///         letters are invisible), or at least half of its letters lie under that page image
+    ///         (<see cref="CoveredLetters"/>). Even then, only a word each of whose letters is
+    ///         hidden for <see cref="OcrLayerReason"/> alone or lies under the page image is kept,
+    ///         and none of its glyphs left out letter by letter is. Not thread-safe.
+    ///     </para>
+    ///     <para>
+    ///         A letter lies under the page image when its only reason to be left out is
+    ///         <see cref="CoveredReason"/>, alone or with <see cref="OcrLayerReason"/>, and an image
+    ///         that qualifies as the page's scanned image (<see cref="MeasureCover"/>) contains its box
+    ///         (within <see cref="CoverContainmentTolerance"/>) and is drawn after it. PdfKit does not
+    ///         say what covers a glyph, and those two facts are what makes that image cover it, so a
+    ///         letter covered by an opaque rectangle, by a small, blank, translucent, or clipped image, or
+    ///         by anything drawn over a page image painted before the text stays left out.
     ///     </para>
     /// </remarks>
     private sealed class PageTextReader
     {
-        /// <summary>Whether the page qualifies as a scanned page whose invisible OCR text is kept.</summary>
+        /// <summary>Whether the page qualifies as a scanned page whose OCR text is kept.</summary>
         private readonly bool _keepsOcrLayer;
+
+        /// <summary>The letters of the page that lie under its scanned image (<see cref="CoveredLetters"/>), compared by reference.</summary>
+        private readonly HashSet<PdfLetter> _coveredLetters;
 
         /// <summary>The hidden characters left out, by single reason, in reason order.</summary>
         private readonly SortedDictionary<PdfHiddenReasons, int> _hiddenByReason = [];
@@ -1242,20 +2625,22 @@ internal static class PdfTextExtractor
         ///     Initializes a new instance of the <see cref="PageTextReader"/> class.
         /// </summary>
         /// <param name="page">The page whose blocks are read.</param>
-        /// <param name="imageCoverage">
-        ///     The share of the displayed page the largest visible image covers, from 0 to 1; 0 when
-        ///     it was not measured, which keeps no invisible text.
+        /// <param name="cover">
+        ///     The page's images that could be its scanned image (<see cref="MeasureCover"/>);
+        ///     <see cref="PageCover.None"/> when they were not measured, which keeps no hidden text.
         /// </param>
         /// <remarks>
-        ///     Compares the page's glyphs for overlap once (<see cref="GlyphGeometry.OverlappedLetters(PdfLayoutPage)"/>)
-        ///     and reads its content kind and letters to decide whether it is a scanned page.
+        ///     Compares the page's glyphs for overlap once (<see cref="GlyphGeometry.OverlappedLetters(PdfLayoutPage)"/>),
+        ///     finds the letters under the page image once (<see cref="CoveredLetters"/>), and reads its
+        ///     content kind and letters to decide whether it is a scanned page.
         /// </remarks>
-        public PageTextReader(PdfLayoutPage page, double imageCoverage)
+        public PageTextReader(PdfLayoutPage page, PageCover cover)
         {
             Overlapped = GlyphGeometry.OverlappedLetters(page);
-            _keepsOcrLayer = page.ContentKind == PdfLayoutContentKind.OcrLayer
-                             && imageCoverage >= OcrPageMinImageCoverage
-                             && HasNoMeaningfulVisibleText(page, Overlapped);
+            _coveredLetters = CoveredLetters(page, cover.Images);
+            _keepsOcrLayer = cover.LargestCoverage >= OcrPageMinImageCoverage
+                             && HasNoMeaningfulVisibleText(page, Overlapped)
+                             && (page.ContentKind == PdfLayoutContentKind.OcrLayer || IsMostlyCovered(page, _coveredLetters));
         }
 
         /// <summary>
@@ -1284,9 +2669,89 @@ internal static class PdfTextExtractor
         /// <remarks>Each is also counted in <see cref="HiddenCharacterCount"/>, once.</remarks>
         public int OverlappedGlyphCount { get; private set; }
 
-        /// <summary>Gets the number of invisible OCR-layer characters kept so far.</summary>
+        /// <summary>Gets the number of OCR-layer characters kept so far, drawn invisibly or under the page image.</summary>
         /// <remarks>Always zero on a page that does not qualify as a scanned page.</remarks>
         public int KeptOcrCharacterCount { get; private set; }
+
+        /// <summary>
+        ///     Finds the letters of a page that lie under one of its scanned-page images.
+        /// </summary>
+        /// <param name="page">The analyzed page.</param>
+        /// <param name="covers">The page's images that cover at least <see cref="OcrPageMinImageCoverage"/> of it (<see cref="MeasureCover"/>).</param>
+        /// <returns>
+        ///     The letters, compared by reference, whose reasons to be left out
+        ///     (<see cref="OmittedReasons"/>) are exactly <see cref="CoveredReason"/> or
+        ///     <see cref="CoveredReason"/> and <see cref="OcrLayerReason"/>, and that one of
+        ///     <paramref name="covers"/> contains and is drawn after; empty when there are no covers.
+        /// </returns>
+        /// <remarks>
+        ///     PdfKit marks a glyph covered when a later opaque rectangle or image contains its box, but
+        ///     does not say which, so the image that covers a letter is inferred from the two facts
+        ///     that make an image cover it: its bounds on the displayed page contain the letter's box,
+        ///     within <see cref="CoverContainmentTolerance"/>, and its drawing operation comes after the
+        ///     letter's (<see cref="IsDrawnAfter"/>). A letter without a drawing location is never
+        ///     under the image. Pure.
+        /// </remarks>
+        private static HashSet<PdfLetter> CoveredLetters(PdfLayoutPage page, IReadOnlyList<CoverImage> covers)
+        {
+            var covered = new HashSet<PdfLetter>(ReferenceEqualityComparer.Instance);
+            if (covers.Count == 0)
+            {
+                return covered;
+            }
+
+            foreach (var letter in PageLetters(page))
+            {
+                var reasons = letter.HiddenReasons & OmittedReasons;
+                if ((reasons != CoveredReason && reasons != (CoveredReason | OcrLayerReason)) || letter.Location.Scope is null)
+                {
+                    continue;
+                }
+
+                var path = letter.Location.GetPath();
+                var box = letter.DisplayBounds;
+                if (covers.Any(cover => cover.Contains(box) && IsDrawnAfter(cover.Path, path) && !cover.IsPaintedOver(box)))
+                {
+                    covered.Add(letter);
+                }
+            }
+
+            return covered;
+        }
+
+        /// <summary>
+        ///     Decides whether at least half of a page's letters lie under its scanned image.
+        /// </summary>
+        /// <param name="page">The analyzed page.</param>
+        /// <param name="covered">The page's letters under its scanned image (<see cref="CoveredLetters"/>).</param>
+        /// <returns>
+        ///     <see langword="true"/> when the letters of <paramref name="covered"/> that are not
+        ///     whitespace are at least one and at least half of the page's letters that are not whitespace.
+        /// </returns>
+        /// <remarks>
+        ///     DocDown's counterpart, for text under the page image, of PdfKit's rule that a page whose
+        ///     letters are at least half invisible is an OCR layer
+        ///     (<see cref="PdfLayoutContentKind.OcrLayer"/>): PdfKit classifies a page whose OCR layer
+        ///     is drawn under its image as a text page, because covered letters are not invisible.
+        ///     Whitespace is not counted, as in <see cref="HasNoMeaningfulVisibleText"/>. Pure.
+        /// </remarks>
+        private static bool IsMostlyCovered(PdfLayoutPage page, IReadOnlySet<PdfLetter> covered)
+        {
+            if (covered.Count == 0)
+            {
+                return false;
+            }
+
+            var letters = 0;
+            var under = 0;
+            foreach (var letter in PageLetters(page).Where(letter => !string.IsNullOrWhiteSpace(letter.Text)))
+            {
+                letters++;
+                under += covered.Contains(letter) ? 1 : 0;
+            }
+
+            return under > 0 && 2 * under >= letters;
+        }
 
         /// <summary>
         ///     Decides whether a page carries no meaningful visible text.
@@ -1310,13 +2775,9 @@ internal static class PdfTextExtractor
         /// </remarks>
         private static bool HasNoMeaningfulVisibleText(PdfLayoutPage page, IReadOnlySet<PdfLetter> overlapped)
         {
-            var pageLetters = page.Blocks
-                .Concat(page.Decorations.Select(decoration => decoration.Block))
-                .SelectMany(block => block.Letters)
-                .Concat(page.Figures.SelectMany(figure => figure.Letters));
             var letters = 0;
             var visible = 0;
-            foreach (var letter in pageLetters.Where(letter => !string.IsNullOrWhiteSpace(letter.Text)))
+            foreach (var letter in PageLetters(page).Where(letter => !string.IsNullOrWhiteSpace(letter.Text)))
             {
                 letters++;
                 visible += IsVisibleLetter(letter, overlapped) ? 1 : 0;
@@ -1383,7 +2844,7 @@ internal static class PdfTextExtractor
             if (!block.Letters.Any(letter => OmissionOf(letter, overlapped) != GlyphOmissions.None))
             {
                 // Nothing hidden, or only a kept OCR layer: PdfKit's text as it stands
-                if (!block.IsHidden || IsKept(block.HiddenReasons))
+                if (!block.IsHidden || IsKept(block.HiddenReasons, block.Letters))
                 {
                     if (block.IsHidden)
                     {
@@ -1411,7 +2872,7 @@ internal static class PdfTextExtractor
         /// <param name="block">The block to inspect.</param>
         /// <returns>
         ///     <see langword="true"/> when the page keeps its OCR layer and a word of the block is hidden
-        ///     for that layer's reason alone.
+        ///     only as that layer is (<see cref="IsKept"/>).
         /// </returns>
         /// <remarks>
         ///     Such a block cannot be read with <see cref="VisibleBlockTextOptions"/>, which would drop
@@ -1419,7 +2880,7 @@ internal static class PdfTextExtractor
         /// </remarks>
         private bool HoldsKeptWord(PdfLayoutBlock block) =>
             _keepsOcrLayer
-            && block.Lines.SelectMany(line => line.Words).Any(word => word.IsHidden && IsKept(word.HiddenReasons));
+            && block.Lines.SelectMany(line => line.Words).Any(word => word.IsHidden && IsKept(word.HiddenReasons, word.Letters));
 
         /// <summary>
         ///     Rebuilds one line from its visible words.
@@ -1449,7 +2910,7 @@ internal static class PdfTextExtractor
                     position = start + word.Text.Length;
                 }
 
-                if (word.IsHidden && !IsKept(word.HiddenReasons))
+                if (word.IsHidden && !IsKept(word.HiddenReasons, word.Letters))
                 {
                     TallyLetters(
                         word.Letters.Where(letter => letter.IsHidden || OmissionOf(letter, overlapped) != GlyphOmissions.None),
@@ -1508,19 +2969,44 @@ internal static class PdfTextExtractor
         }
 
         /// <summary>
-        ///     Decides whether text hidden for the given reasons is kept.
+        ///     Decides whether hidden text is kept as OCR text.
         /// </summary>
         /// <param name="reasons">The union of the reasons the text's letters are hidden or undetermined.</param>
+        /// <param name="letters">The text's letters.</param>
         /// <returns>
         ///     <see langword="true"/> only on a page that qualifies as a scanned page, for text whose
-        ///     sole reason to be left out is the invisible rendering mode of an OCR layer.
+        ///     sole reason to be left out is the invisible rendering mode of an OCR layer, or each of
+        ///     whose letters is visible, hidden for that reason alone, or under the page image
+        ///     (<see cref="IsKeptLetter"/>).
         /// </returns>
         /// <remarks>
-        ///     An undetermined reason that does not leave text out (a backdrop PdfKit cannot see,
-        ///     which a visible stamp or signature over a scan can raise) is not compared, so it
-        ///     never takes an OCR word off the scanned page. Pure.
+        ///     The reasons of the whole text are compared first, so text with no letter under the page
+        ///     image is decided exactly as by the reasons alone; the letters are compared one by one
+        ///     only on a page with letters under its image, because their union of reasons
+        ///     (<see cref="CoveredReason"/> beside <see cref="OcrLayerReason"/> on different letters)
+        ///     does not say which letter is covered by what. An undetermined reason that does not
+        ///     leave text out (a backdrop PdfKit cannot see, which a visible stamp or signature over a
+        ///     scan can raise) is not compared, so it never takes an OCR word off the scanned page. Pure.
         /// </remarks>
-        private bool IsKept(PdfHiddenReasons reasons) => _keepsOcrLayer && (reasons & OmittedReasons) == OcrLayerReason;
+        private bool IsKept(PdfHiddenReasons reasons, IEnumerable<PdfLetter> letters) =>
+            _keepsOcrLayer
+            && ((reasons & OmittedReasons) == OcrLayerReason || (_coveredLetters.Count > 0 && letters.All(IsKeptLetter)));
+
+        /// <summary>
+        ///     Decides whether a letter of hidden text on a scanned page may be kept with it.
+        /// </summary>
+        /// <param name="letter">The letter to check.</param>
+        /// <returns>
+        ///     <see langword="true"/> when the letter has no reason to be left out
+        ///     (<see cref="OmittedReasons"/>), has <see cref="OcrLayerReason"/> alone, or lies under the
+        ///     page image (<see cref="CoveredLetters"/>).
+        /// </returns>
+        /// <remarks>Pure.</remarks>
+        private bool IsKeptLetter(PdfLetter letter)
+        {
+            var reasons = letter.HiddenReasons & OmittedReasons;
+            return reasons == PdfHiddenReasons.None || reasons == OcrLayerReason || _coveredLetters.Contains(letter);
+        }
 
         /// <summary>
         ///     Counts the hidden letters of kept text, without its whitespace.
@@ -2142,7 +3628,7 @@ internal static class PdfTextExtractor
     /// <summary>
     ///     The counts gathered while the document's pages are rendered.
     /// </summary>
-    /// <remarks>Not thread-safe; lives for one call of <see cref="Extract"/>.</remarks>
+    /// <remarks>Not thread-safe; lives for one call of <see cref="Extract(PdfDocument, PdfLayoutDocument?, IReadOnlyList{PdfPage}, string?, IReadOnlyList{PdfExtractedImage}, IExtractionSink, long, CancellationToken)"/>.</remarks>
     private sealed class DocumentTally
     {
         /// <summary>Gets or sets the number of headings written.</summary>
@@ -2190,10 +3676,10 @@ internal static class PdfTextExtractor
         /// <summary>Gets the zero-based indexes of the pages with no text layer.</summary>
         private SortedSet<int> ImageOnlyPageIndexes { get; } = [];
 
-        /// <summary>Gets the zero-based indexes of the pages whose invisible OCR text was kept.</summary>
+        /// <summary>Gets the zero-based indexes of the pages whose OCR-layer text was kept.</summary>
         private SortedSet<int> OcrPageIndexes { get; } = [];
 
-        /// <summary>Gets or sets the number of invisible OCR characters kept.</summary>
+        /// <summary>Gets or sets the number of OCR-layer characters kept, drawn invisibly or under the page image.</summary>
         private int KeptOcrCharacterCount { get; set; }
 
         /// <summary>Gets or sets the number of private-use characters.</summary>
@@ -2355,7 +3841,7 @@ internal static class PdfTextExtractor
                 {
                     Detail = string.Format(
                         CultureInfo.InvariantCulture,
-                        "{0}; {1} invisible OCR {2} kept as the page text, only as accurate as that OCR",
+                        "{0}; {1} OCR-layer {2} kept as the page text, only as accurate as that OCR",
                         PdfIssueNotes.DescribePages(OcrPageIndexes),
                         KeptOcrCharacterCount,
                         KeptOcrCharacterCount == 1 ? "character" : "characters")

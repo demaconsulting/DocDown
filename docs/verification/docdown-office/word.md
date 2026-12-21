@@ -378,3 +378,40 @@ tests cited in the unit verification documents.
 
 Proves the backend contributes two cases, one that passes by reading back its embedded probe document
 and one that is skipped for page rendering, with no failures. Evidence for `DocDownWord-SelfValidation`.
+
+### A body nested too deeply is refused; a header nested too deeply is skipped with a note
+
+**Tests**: `DocDownWord_Extract_DeeplyNestedTables_IsUnreadableWithExplanation`,
+`DocDownWord_Extract_DeeplyNestedHeader_SkipsHeaderWithNote`
+
+The first extracts a document whose body nests a hundred tables (305 levels) and proves the result is
+unreadable, with an explanation that names the main part and the 256-level limit, and the output layout
+still written. The second extracts a document whose one header nests a hundred tables and proves the result
+is produced with exactly one note naming one header part, the body text present in `content.md`, and none of
+the header's text. Both nest well short of the depth that would exhaust the test thread's stack, so a
+regression fails an assertion rather than ending the test run. Evidence for `DocDownWord-DeepNestingContained`.
+
+### A relationship to a missing part is skipped with a note
+
+**Test**: `DocDownWord_Extract_RelationshipToMissingPart_ReadsDocumentWithNote`
+
+Extracts an ordinary document whose main part declares an image relationship to a missing part and proves the
+result is produced with exactly that one note, with the body text and the Document Control section still in
+`content.md`. Without the guard the Open XML SDK fails every relationship of the main part, and the document is
+unreadable. Evidence for `DocDownWord-MissingPartsSkipped`.
+
+### A document with a DTD is unreadable with a DTD explanation
+
+**Test**: `DocDownWord_Extract_DocumentWithDtd_IsUnreadableWithDtdExplanation`
+
+Extracts a document whose main part opens with a document type declaration and proves the result is unreadable,
+with an explanation that says the document contains a DTD, which DocDown refuses for safety, and the output layout
+still written. Evidence for `DocDownWord-DtdRefusalExplained`.
+
+### A DTD in a part the reader never loads refuses the document
+
+**Test**: `DocDownWord_Extract_WebSettingsWithDtd_IsUnreadableWithDtdExplanation`
+
+Extracts a document whose web settings part, which the reader never loads, declares a DTD whose entity the part
+uses, and proves the result is unreadable with the DTD explanation, that the entity's expansion text appears in no
+output file, and that the output layout is still written. Evidence for `DocDownWord-DtdRefusalExplained`.

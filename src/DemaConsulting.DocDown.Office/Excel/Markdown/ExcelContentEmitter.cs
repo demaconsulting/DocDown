@@ -137,6 +137,20 @@ internal static class ExcelContentEmitter
             sink.ReportDocumentMetadata(metadata);
         }
 
+        // A part set aside before reading (for example a worksheet nested too deeply to load safely)
+        // is an attempted step that could not complete, so each such note is reported as given
+        foreach (var packageNote in model.PackageNoteList)
+        {
+            sink.ReportNote(new ExtractionNote(packageNote));
+        }
+
+        // Cells left out because the workbook's text exceeds the reader's limits were attempted and
+        // not extracted, so their count is stated once for the workbook
+        if (model.CellValuesNotExtracted > 0)
+        {
+            sink.ReportNote(new ExtractionNote(BuildTextLimitNote(model.CellValuesNotExtracted)));
+        }
+
         // Report the plain-language notes for any image step that could not complete
         ReportImageNotes(sink, imageResult);
 
@@ -312,6 +326,31 @@ internal static class ExcelContentEmitter
         var counted = Counted(result.SizeSkippedCount, result.Found);
         sink.ReportNote(new ExtractionNote(
             $"{counted} embedded images exceeded caller-supplied size limits and were not written."));
+    }
+
+    /// <summary>
+    ///     Builds the note stating how many cell values were not extracted because the workbook's text
+    ///     exceeds the reader's limits.
+    /// </summary>
+    /// <param name="count">The number of cell values not extracted; greater than zero.</param>
+    /// <returns>The note text.</returns>
+    /// <remarks>
+    ///     Names all three limits, because any of them can be the one reached: the characters of resolved
+    ///     cell text (<see cref="ExcelOpenXmlReader.MaxWorkbookTextCharacters"/>), the characters decoded
+    ///     from the shared-string table (the same number, applied to the table on its own, so a value can be
+    ///     omitted because the table stopped loading before the cell text reached its budget), and the
+    ///     shared-string items (<see cref="ExcelOpenXmlReader.MaxSharedStringItems"/>). States the fact
+    ///     only, with no advice or grading language. Pure.
+    /// </remarks>
+    private static string BuildTextLimitNote(int count)
+    {
+        var countText = count.ToString("N0", CultureInfo.InvariantCulture);
+        var subject = count == 1 ? $"{countText} cell value was" : $"{countText} cell values were";
+        var characters = ExcelOpenXmlReader.MaxWorkbookTextCharacters.ToString("N0", CultureInfo.InvariantCulture);
+        var items = ExcelOpenXmlReader.MaxSharedStringItems.ToString("N0", CultureInfo.InvariantCulture);
+        return $"{subject} not extracted because the workbook's text exceeds what DocDown reads from one "
+            + $"workbook ({characters} characters of cell text, {characters} characters of shared-string text, "
+            + $"or {items} shared strings).";
     }
 
     /// <summary>

@@ -530,19 +530,22 @@ public static class SummaryWriter
     ///     inlined values are read from the authored metadata, never from the manifest's possibly
     ///     derived title, so a heuristic value can never leak into this block.
     ///     <para>
-    ///         The author is resolved by preferring the <c>author</c> field, falling back to
-    ///         <c>creator</c>. Only the PDF backend emits an <c>author</c> field (the human author),
-    ///         and for PDFs <c>creator</c> is the producing application, so preferring <c>author</c>
-    ///         avoids naming the application as the author. Every OPC backend (Word, Excel,
-    ///         PowerPoint, Visio) emits no <c>author</c> field and a <c>creator</c> that <em>is</em>
-    ///         the author, so the fallback keeps their output byte-identical.
+    ///         Only a value the document records as its author is inlined as the author; a
+    ///         producing application never is. The <c>author</c> field (the PDF backend's
+    ///         <c>/Author</c> entry) is preferred. Otherwise <c>creator</c> is used only when its
+    ///         provenance is <see cref="MetadataProvenance.OpcCoreProperties"/>, because the OPC
+    ///         <c>dc:creator</c> core property that every Office backend (Word, Excel, PowerPoint,
+    ///         Visio) reports as <c>creator</c> <em>is</em> the document's author field. A PDF
+    ///         <c>creator</c> (<c>/Creator</c>) names the application that produced the file, so a
+    ///         PDF carrying only <c>/Creator</c> gets no Author line; the value still appears in
+    ///         <c>metadata.json</c> under its own name.
     ///     </para>
     /// </remarks>
     private static void AppendDocumentMetadata(StringBuilder builder, DocumentMetadata? metadata)
     {
         AppendHeader(builder, "Document metadata");
 
-        var author = FieldValue(metadata, "author") ?? FieldValue(metadata, "creator");
+        var author = FieldValue(metadata, "author") ?? AuthorFieldCreator(metadata);
         var modified = FieldValue(metadata, "modified");
 
         // State the two inlined values when present; when neither is present, say so explicitly
@@ -576,6 +579,24 @@ public static class SummaryWriter
     /// <remarks>Pure; used to inline only the author and modified date into the summary.</remarks>
     private static string? FieldValue(DocumentMetadata? metadata, string name) =>
         metadata?.Fields.FirstOrDefault(field => string.Equals(field.Name, name, StringComparison.Ordinal))?.Value;
+
+    /// <summary>
+    ///     Reads the <c>creator</c> field's value only when the document records it as its author.
+    /// </summary>
+    /// <param name="metadata">The metadata to read from, or <see langword="null"/>.</param>
+    /// <returns>
+    ///     The <c>creator</c> value when its provenance is <see cref="MetadataProvenance.OpcCoreProperties"/>;
+    ///     otherwise <see langword="null"/>.
+    /// </returns>
+    /// <remarks>
+    ///     Pure. The OPC <c>dc:creator</c> core property is the document's author field, so it may stand in
+    ///     for a missing <c>author</c>; a <c>creator</c> from any other source (the PDF <c>/Creator</c>
+    ///     entry names the producing application) is never treated as the author.
+    /// </remarks>
+    private static string? AuthorFieldCreator(DocumentMetadata? metadata) =>
+        metadata?.Fields.FirstOrDefault(field =>
+            string.Equals(field.Name, "creator", StringComparison.Ordinal) &&
+            field.Source == MetadataProvenance.OpcCoreProperties)?.Value;
 
     /// <summary>
     ///     Appends the block describing what was successfully extracted.

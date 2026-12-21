@@ -60,6 +60,13 @@ output. For a failed extraction it is printed on standard error; with
   remove the password or repair the file (example: [[#missing-file]]).
 - No extractor for the format: Plain text, Markdown, and CSV files need no tool; read them directly (example:
   [[#text-file]]).
+- An Office document nested too deeply: Its main part nests its XML more than 256 levels deep, which DocDown refuses so
+  the process cannot crash. Save it again from its application, or print it to PDF.
+- An Office document with a DTD: Some part of it, read or not, contains a DTD (a document type declaration),
+  which DocDown refuses for safety; no option turns this off. Save it again from its application, or print it to
+  PDF.
+- An Office document too large to read safely: A worksheet, its main part, or its XML as a whole decompresses to
+  more than DocDown reads safely (256 MiB per part, 1 GiB in total). Split the document, or save the data as CSV.
 - A legacy format: .doc, .xls, .ppt, and .vsd must be saved as .docx, .xlsx, .pptx, or .vsdx first, or printed to PDF
   (example: [[#legacy-format]]).
 - The scratch folder was refused: It holds files that an earlier extraction did not write. Use a new folder (example:
@@ -79,13 +86,18 @@ Output was written, but a line such as `1 note(s) recorded` means that
 something could not be extracted. Read the Could not read section of
 summary.txt: each note says what DocDown tried and could not complete, and
 why, such as a chart that is not read, an image over a size limit, a page
-that could not be rendered, or a problem the PDF reader reported.
+that could not be rendered (with the renderer's reason), an Office part nested too deeply to read
+safely, an Office item that links to a missing part, or a problem the PDF
+reader reported.
 
 ## Text is missing
 
 There is no OCR. Text in a scanned page, a picture, or a drawing is only
 visible in a page image; render it with --pages and view the PNG (more in
-[[page-images]]).
+[[page-images]]). A scanned PDF page's own OCR text is kept when the page is
+one image with almost no visible text, whether that text is drawn invisibly
+over the image or under it, and the image looks like a genuine scan (more in
+[[pdf]]).
 
 Some text is left out on purpose, with no note: in a PDF, hidden text and
 page decorations such as running headers, footers, and page numbers. The

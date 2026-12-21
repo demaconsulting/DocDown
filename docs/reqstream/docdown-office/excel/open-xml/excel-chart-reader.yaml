@@ -112,3 +112,15 @@ sections:
                   as the series points with no source range claimed.
                 tests:
                   - ExcelChartReader_ReadChartData_LiteralValues_ReadsPoints
+
+              - id: DocDownExcel-OpenXml-ExcelChartReader-ProhibitsDtd
+                title: >-
+                  ExcelChartReader shall parse chart XML with DTDs prohibited and no resolver, so chart XML
+                  that declares a DTD fails to read rather than having its entities expanded.
+                justification: |
+                  The reader parses chart parts itself, outside the Open XML SDK, so it must enforce the
+                  same refusal: an entity a DTD defines could otherwise expand to millions of characters in
+                  a chart title or category. OfficePackageGuard refuses such a workbook before this runs;
+                  prohibiting DTDs here keeps the reader safe on its own as well.
+                tests:
+                  - ExcelChartReader_ReadChartData_ChartWithDtd_ThrowsXmlException

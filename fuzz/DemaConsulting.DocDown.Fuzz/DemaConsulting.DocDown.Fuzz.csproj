@@ -66,6 +66,7 @@
     <Compile Include="..\..\test\DemaConsulting.DocDown.Office.Tests\PowerPoint\TestData\PptxFixtures.cs" Link="Seeds\Fixtures\PptxFixtures.cs" />
     <Compile Include="..\..\test\DemaConsulting.DocDown.Office.Tests\Visio\TestData\VsdxFixtures.cs" Link="Seeds\Fixtures\VsdxFixtures.cs" />
     <Compile Include="..\..\test\DemaConsulting.DocDown.Office.Tests\Visio\TestData\VisioPackageBuilder.cs" Link="Seeds\Fixtures\VisioPackageBuilder.cs" />
+    <Compile Include="..\..\test\DemaConsulting.DocDown.Office.Tests\TestData\OfficePackageEditor.cs" Link="Seeds\Fixtures\OfficePackageEditor.cs" />
   </ItemGroup>
 
 </Project>

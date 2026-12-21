@@ -57,4 +57,10 @@ content.md still holds every slide.
 Modern comments, which newer versions of PowerPoint store in the
 cloud-synced format, are not read; a note says how many there are. The
 data of a chart is not extracted; view the chart in a slide image. Legacy
-.ppt files must be converted to .pptx first.
+.ppt files must be converted to .pptx first. A slide that nests its XML
+more than 256 levels deep is skipped, and a note says so. Its slide image
+is still attempted, but a slide whose group shapes nest more deeply than
+the renderer supports gets no image: a note says it could not be
+rasterized and why. A part larger than 256 MiB of XML, other than the
+presentation part, is skipped with a note. An item that links to a part
+missing from the file is skipped with a note.

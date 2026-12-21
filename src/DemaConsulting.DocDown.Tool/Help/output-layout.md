@@ -66,7 +66,8 @@ It opens with one line on the document, then names the scratch folder, the
 source, the detected format, the status, the backend that ran, and the
 environment. Its sections:
 
-- Document metadata: What the document says about itself.
+- Document metadata: The author and modified date that the document records. A PDF's creator, the application that
+  made it, is never shown as the author. The rest is in metadata.json.
 - Layout: For each file and folder, whether it is present.
 - What WAS extracted: What each artifact holds, such as pages, headings, tables, and comments.
 - Could not read: Every note on what was not extracted, with the reason, or that nothing was left incomplete.

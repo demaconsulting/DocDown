@@ -60,3 +60,18 @@ parts joined by relationships — is opened end to end through the engine and pr
 four-artifact layout with a real GFM table and a Document Control heading. This evidence is
 transitive, since the SDK performs the packaging calls here rather than DocDown. Evidence for
 `DocDown-OTS-SystemIoPackaging`.
+
+#### A package's parts are measured, and a relationship is deleted in a writable copy
+
+**Tests**: `OfficePackageGuard_Prepare_ShallowPackage_ReturnsPackageUnchangedWithoutNotes`,
+`OfficePackageGuard_Prepare_SecondaryPartBeyondDepthLimit_BlanksPartAndReturnsRoleNote`,
+`OfficePackageGuard_Prepare_RelationshipToMissingPart_RemovesItAndReturnsNote`
+
+`OfficePackageGuard` opens a generated `.docx` read-only, lists its parts, and streams each one through a measuring
+reader; the first proves an ordinary package is listed and streamed without any change. The second proves a header part
+nested past the limit is found by streaming it through the packaging API, and that the rewritten copy, read back through
+the packaging API, holds only an empty root element there (the guard writes that copy at the Zip level, so the packaging
+API must still open it and see the replaced part). The third proves a relationship whose target part is missing is found
+through the relationship list and deleted in a copy opened read-write, by reading the main part's relationships back.
+These are DocDown's own calls into the packaging API, with no Open XML SDK involved. Evidence for
+`DocDown-OTS-SystemIoPackaging-PartRewrite`.

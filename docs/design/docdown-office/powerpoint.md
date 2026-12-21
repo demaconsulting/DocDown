@@ -89,6 +89,14 @@ native renderer and no native interop assembly.
   not classify ordinary document content as acceptable or unacceptable.
 - **Failure containment is outcome-based.** Normal completion returns `Produced`. A document that
   cannot be read becomes `Unreadable` with a plain explanation.
+- **Nesting depth refused before loading.** `PowerPointOpenXmlReader` has the system's `OfficePackageGuard`
+  measure the package before the SDK loads it. A presentation part nested more than 256 levels deep makes the
+  deck unreadable with a plain explanation; a slide nested that deep keeps its place, reads as empty, and is
+  stated in a note. The same guard caps each XML part's decompressed size at 256 MiB, and the package's at 1 GiB,
+  on the same terms, and refuses a deck any of whose XML entries declares a DTD. The rendering package's
+  rasterizer reads the original deck, not the guarded copy, and bounds its own walk over nested group shapes,
+  refusing a slide nested too deeply with an exception that becomes a note (see the *CanvasNet.Pptx* OTS design).
+  See the *OfficePackageGuard* design.
 
 ## Data Flow
 

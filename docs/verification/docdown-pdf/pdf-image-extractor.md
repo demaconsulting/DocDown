@@ -61,9 +61,11 @@ decoded to a PNG with the codestream's size and pixels and no note; when a CMYK 
 a soft mask, is decoded to PNG (the mask as alpha) rather than written as its stored bytes; when a
 CCITT Group 3 image, one-dimensional or mixed two-dimensional, and a Group 4 image are decoded to
 their known pixels; when a JPEG the decoder can neither pass through
-nor decode is reported as undecodable with the decoder's reason and not written; when
+nor decode is reported as undecodable with DocDown's phrase for the decoder's reason code and not written; when
 each written image records truthful provenance fields; when an undecodable encoding produces a plain
-note naming the encoding, the decoder's reason, and the count; when a very wide image (9000 by 1
+note naming the encoding, the reason, and the count, and an encoding outside the standard filters is named
+`an unrecognized filter` while neither a planted filter name nor the decoder's reason text appears in the note; when
+a very wide image (9000 by 1
 pixels) is decoded with or without a caller limit; when size-based skips
 produce their own note, including a decoder refusal caused by the caller's limit for an image larger
 than it declares; when an image beyond the decoder's default pixel budget, or beyond its hard cap
@@ -140,8 +142,9 @@ keyed columns transparent (color-key range), or every sample inverted (decode ar
 
 The predictor stream has lost its second half, which PdfKit's export refuses as corrupt data.
 Run end to end through PdfKit and CanvasNet, it proves no damaged PNG is ever written: nothing is
-written, and the note is the decoding note naming `FlateDecode` and the image and carrying CanvasNet's
-own reason, which names the truncation, so the refusal sent the image to the decoder, which refused
+written, and the note is the decoding note naming `FlateDecode` and the image and carrying DocDown's
+phrase for the decoder's reason code, which names the truncation, so the refusal sent the image to the decoder, which
+refused
 it in turn. Evidence for `DocDownPdf-PdfImageExtractor-RewrapsOnlyWholeUndamagedData`.
 
 #### A PNG-predictor image with a damaged checksum is decoded, not rewrapped
@@ -245,7 +248,7 @@ and `DocDown-OTS-CanvasNetPdf-ImageDecoding`.
 
 The JPEG's frame marker declares arithmetic coding, which neither the decoder nor typical viewers
 support. Proves nothing is written for it and the note is the decoding note naming `DCTDecode`, a
-reason without a stray trailing period, and the image. Evidence for
+reason in DocDown's words without a stray trailing period, and the image. Evidence for
 `DocDownPdf-PdfImageExtractor-ReportsUndecodableJpeg` and `DocDown-OTS-CanvasNetPdf-UndecodableReasons`.
 
 #### A JPEG refused for a reason other than its JPEG data is undecodable
@@ -255,9 +258,20 @@ reason without a stray trailing period, and the image. Evidence for
 The JPEG data is decodable, but the page draws it through a DeviceN color space whose
 `/FunctionType 7` tint transform the decoder does not support, so the decoder reports an unsupported
 feature rather than unsupported JPEG data. Proves the stored JPEG file is not written and the note is
-the decoding note naming `DCTDecode`, the decoder's reason (which names the tint transform), and the
-image. Evidence for `DocDownPdf-PdfImageExtractor-ReportsUndecodableJpeg` and
-`DocDown-OTS-CanvasNetPdf-UndecodableReasons`.
+the decoding note naming `DCTDecode (unsupported image feature)`, DocDown's phrase for the decoder's
+`unsupported-feature` code, never the decoder's own reason text (no `FunctionType` appears), and the image as
+`page 1 image 1`. Evidence for `DocDownPdf-PdfImageExtractor-ReportsUndecodableJpeg`,
+`DocDownPdf-PdfImageExtractor-NotesUndecodableEncodings`, and `DocDown-OTS-CanvasNetPdf-UndecodableReasons`.
+
+#### Planted filter and color space names reach no note
+
+**Test**: `PdfImageExtractor_Extract_InstructionAsFilterName_NamesNeitherInTheNote`
+
+The image's filter and color space names are planted instructions, so the decoder cannot decode it. Proves nothing is
+written and the note reads `could not be decoded (an unrecognized filter (`, followed by DocDown's phrase for the
+reason, names the image as `page 1 image 1`, and contains neither planted word (`Ignore`, `Obey`): a filter outside
+the standard set is described by its kind, and the decoder's reason text, which could repeat the color space name, is
+never quoted. Evidence for `DocDownPdf-PdfImageExtractor-NotesUndecodableEncodings`.
 
 #### A JPEG the page draws differently from its stored file is decoded to PNG
 
@@ -322,7 +336,8 @@ note, both with no caller limit and under a 10000-pixel caller limit. Evidence f
 **Test**: `PdfImageExtractor_Extract_UndecodableEncoding_ReportsPlainNoteAndWritesNothingForIt`
 
 Proves an undecodable image is not written silently and instead produces a one-sentence note naming
-the encoding (`JBIG2Decode`, whose data is malformed), the decoder's reason, the count, and the consequence. Evidence
+the encoding (`JBIG2Decode`, whose data is malformed), the reason in DocDown's words, the count, and the consequence.
+Evidence
 for `DocDownPdf-PdfImageExtractor-NotesUndecodableEncodings`.
 
 #### A JBIG2 image is decoded to PNG
@@ -370,12 +385,11 @@ the image, not a decoding note. Evidence for `DocDownPdf-PdfImageExtractor-Honor
 **Tests**: `PdfImageExtractor_Extract_ImageBeyondDecoderPixelBudgetWithoutLimit_ReportsUndecodableWithReason`,
 `PdfImageExtractor_Extract_ImageBeyondDecoderHardCapWithinCallerLimit_ReportsUndecodableNotSizeSkip`
 
-Prove that with no caller limit a Flate image declaring 9000 by 9000 pixels, beyond the decoder's
-default pixel budget, is counted but not written, with an undecodable note naming `FlateDecode`, the
-decoder's reason (which states the budget), and the image; and that a 30000-by-20000-pixel image,
-beyond the decoder's hard per-image cap, admitted by a 30000-pixel caller limit, also gets an
-undecodable note, never the caller's size-limit note. Evidence for
-`DocDownPdf-PdfImageExtractor-NotesUndecodableEncodings` and
+Prove that with no caller limit a Flate image declaring 9000 by 9000 pixels, beyond the decoder's default pixel budget,
+is counted but not written, with an undecodable note naming `FlateDecode`, the budget as the reason
+(`more than the decoding budget of 67108864 pixels`), and the image; and that a 30000-by-20000-pixel image, beyond the
+decoder's hard per-image cap, admitted by a 30000-pixel caller limit, also gets an undecodable note, never the caller's
+size-limit note. Evidence for `DocDownPdf-PdfImageExtractor-NotesUndecodableEncodings` and
 `DocDownPdf-PdfImageExtractor-HonorsSizeLimits`.
 
 #### A JPEG and a JPEG 2000 image are delivered with nothing to report

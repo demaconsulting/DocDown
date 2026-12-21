@@ -90,7 +90,8 @@ package DocDownDesignViews {
     }
 
     // DocDownOffice is the Microsoft Office extraction system. It has four format subsystems
-    // (Word, Excel, PowerPoint, Visio) and one direct unit (OfficeDocDownBuilderExtensions), so it
+    // (Word, Excel, PowerPoint, Visio) and two direct units (OfficeDocDownBuilderExtensions and
+    // OfficePackageGuard), so it
     // carries a system view plus a view per subsystem. The design documents embed the system view
     // (DocDownOfficeView.svg).
     view DocDownOfficeView : InterconnectionView {

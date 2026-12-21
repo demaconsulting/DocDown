@@ -51,3 +51,51 @@ sections:
             tests:
               - PageRenderer_Render_NullVsdx_Throws
               - PageRenderer_GetPageCount_NullVsdx_Throws
+
+          - id: DocDownVisioRendering-PageRenderer-DescribesFailures
+            title: >-
+              PageRenderer shall describe a rasterization failure of one of the rasterizer's own failure
+              kinds by a fixed reason for that kind followed by the exception type name, never including
+              the failure's message or any token or code it carries, and otherwise give no description.
+            justification: |
+              A failure note needs a reason, and notes reach a consuming model through summary.txt. The
+              rasterizer's messages, feature tokens, and codes can all repeat values the drawing chose
+              (an arrowhead number, a resource name), so none of them can be trusted; a fixed reason
+              chosen by the failure's kind, and the type name fixed by the rasterizer's code, cannot
+              carry drawing text. This unit is the only place that knows the rasterizer's own failure
+              kinds, so it supplies their reasons; giving no description otherwise lets the caller
+              apply the reasons shared by every renderer.
+            children:
+              - DocDown-OTS-CanvasNetVsdx-UnsupportedFeatureToken
+            tests:
+              - PageRenderer_DescribeFailure_UnsupportedFeature_UsesFixedPhrase
+              - PageRenderer_DescribeFailure_ExceptionOfOtherType_ReturnsNull
+
+          - id: DocDownVisioRendering-PageRenderer-ContainsNestedGroups
+            title: >-
+              PageRenderer shall surface a page whose group shapes nest too deeply for the rasterizer as
+              an exception for that page.
+            justification: |
+              The caller isolates each page's render and turns its exception into a note, which is only
+              possible if a pathological page fails as an exception rather than exhausting the stack.
+              This unit is the package's only rasterization seam, so it is where that behavior of the
+              rasterizer is relied on and proven.
+            children:
+              - DocDown-OTS-CanvasNetVsdx-NestedGroupsRefused
+            tests:
+              - PageRenderer_Render_DeeplyNestedGroupShapes_ThrowsForThatPage
+
+          - id: DocDownVisioRendering-PageRenderer-FitsSurfaceLimit
+            title: >-
+              PageRenderer shall render a page whose image at the requested DPI would exceed the
+              rasterizer's surface limit at the largest whole DPI that fits, and report the DPI it
+              rendered at.
+            justification: |
+              Only this unit opens the drawing and knows the page's declared size, so it is where the
+              DPI is fitted to the surface limit, within the same document open. Reporting the DPI used
+              lets the caller count reduced-resolution pages.
+            children:
+              - DocDown-OTS-CanvasNet-SurfaceLimit
+              - DocDown-OTS-CanvasNetVsdx-PageSize
+            tests:
+              - PageRenderer_Render_AtMaximumDpi_RendersWithinSurfaceLimit

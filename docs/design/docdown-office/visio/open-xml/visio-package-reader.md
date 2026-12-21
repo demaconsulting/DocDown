@@ -20,7 +20,8 @@ is correct. It performs no filesystem I/O; the caller hands it a seekable stream
 
 ### Key Methods
 
-- **`VisioDocumentModel Read(Stream stream)`** — opens the package, finds the pages part, reads the
+- **`VisioDocumentModel Read(Stream stream)`** — buffers the drawing and has `OfficePackageGuard.ThrowIfDtd()`
+  check every Zip entry for a DTD before anything parses one, then opens the package, finds the pages part, reads the
   masters once, walks each page reading its name and shapes and resolving its connectors into
   directed edges, and returns the model with its pages, shapes, connections, images, and metadata in
   document order.
@@ -44,14 +45,23 @@ A package that is not a valid Open Packaging container, or a drawing with no pag
 in `VisioExtractionException` so Core can report an unreadable result with the full layout still
 written. A page that carries no shapes with recoverable text and no connections is returned as an
 empty page rather than an error. A page that repeats a shape id keeps the first declaration rather
-than throwing.
+than throwing. A drawing any of whose XML entries (a page, the core properties, the content types, a relationship
+entry) declares a DTD is refused before `System.IO.Packaging` opens it, with the guard's `InvalidDataException`
+carrying `DtdRefusalMessage()` for the drawing, rather than the package reader's advice to enable DTD processing.
+Every part is parsed through an `XmlReader` that prohibits DTDs and has no resolver (and ignores insignificant
+whitespace, as `XDocument.Load` does), so no entity is ever expanded even if a DTD reached it. Deep element nesting
+needs no guard here, unlike the Word, Excel, and PowerPoint readers: LINQ to XML loads and walks a part iteratively,
+so a page nested thousands of levels deep is read without exhausting the stack.
 
 ### Dependencies
 
 - **DemaConsulting.DocDown.Core** — `DocumentMetadata`, mapped from the OPC core properties through
   `OpcCoreProperties` and `OpcMetadataMapper`.
 - **System.IO.Packaging** — the OPC container reader.
-- **System.Xml** — the `XDocument` reader for pages, shapes, connectors, and masters.
+- **System.Xml** — the `XmlReader` and `XDocument` reader for pages, shapes, connectors, and masters.
+- **OfficePackageGuard** — a direct unit of the Office system, outside this subsystem: buffers the drawing and
+  refuses a DTD in any of its XML entries. The reader's unit tests exercise it through `Read()`, as a documented
+  dependency. See *OfficePackageGuard*.
 - **VisioDocumentModel** — the model records it populates.
 - **VisioExtractionException** — the structured unreadable condition it raises.
 
