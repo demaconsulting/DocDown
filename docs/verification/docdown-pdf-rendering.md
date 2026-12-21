@@ -86,7 +86,8 @@ Per IEC 62304 §5.7.2, a system-level test run passes when:
 - A page is rendered at the size of its visible area, its crop box limited to its media box.
 - A page that would exceed the 8,192-pixel image limit at the requested DPI is rendered within it, at the
   largest whole DPI that fits, with no note and with a `pages rendered at reduced resolution` inventory
-  count; a page with zero width or height is noted with the reason `the page has zero width or height`.
+  count; a page whose media box or crop box declares no area is rendered at the size readers show (US Letter, or its
+  media box) with no note.
 - Each of the five platform requirements is satisfied by a source-filtered result from the matching
   operating system or runtime; a result from another platform does not count.
 - Two renders of the same document produce byte-identical page images (the PNG bytes carry no timestamp).
@@ -164,13 +165,14 @@ and that the summary counts `1 page rendered at reduced resolution`. The second 
 page at the maximum DPI of 1200 and proves it is written at 819 DPI, 8,190 by 819 pixels, again counted
 and not noted. Evidence for `DocDownPdfRendering-OversizedPagesReducedResolution`.
 
-### A page with zero width is noted with a clear reason
+### Pages whose boxes declare no area are rendered at the size readers show
 
-**Test**: `DocDownPdfRendering_Extract_ZeroWidthPage_NotesZeroSizeReason`
+**Test**: `DocDownPdfRendering_Extract_EmptyPageBoxes_RendersFallbackSizesWithoutNote`
 
-Proves a document whose first page has a zero-width media box records
-`Page 1 could not be rasterized: the page has zero width or height.`, writes no image for that page, and
-still renders its ordinary second page. Evidence for `DocDownPdfRendering-ZeroSizePageReportedAsNote`.
+Proves a three-page document rendered at 72 DPI — page 1 with a zero-width media box, page 2 with an empty crop box,
+and page 3 with a crop box outside its 600-by-800-point media box — writes all three page images, page 1 at US Letter
+(612 by 792 pixels) and pages 2 and 3 at 600 by 800 pixels, and records no rasterization note. Evidence for
+`DocDownPdfRendering-EmptyPageBoxesRenderedAtFallbackSize`.
 
 ### Availability reporting is unconditional, constant, and honest
 

@@ -49,7 +49,10 @@ The same file holds three small types the render seam shares:
   `fit = floor(maxPixels / max(width, height))`, throws when `fit < 1`, and returns `min(requestedDpi,
   fit)`. The renderers size an image as `round(inches × dpi)`, and `inches × floor(maxPixels / inches)
   ≤ maxPixels`, so the result never exceeds the limit. `maxPixels` is CanvasNet's `Surface.MaxDimension`,
-  passed in by the renderer.
+  passed in by the renderer. The fit is kept even though CanvasNet.Pdf now fits an oversized PDF page by itself: the
+  PowerPoint and Visio renderers still refuse an image over the limit, and a whole DPI is what the
+  reduced-resolution inventory states. The zero-size refusal is defensive for PDF, whose rasterizer always reports an
+  area (US Letter or the media box as fallbacks); a Visio page can still declare none.
 
 The pipeline's own limits are constants of the linked file:
 

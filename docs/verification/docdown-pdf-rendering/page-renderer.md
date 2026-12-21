@@ -109,14 +109,22 @@ and that a PdfKit `PdfFormatException` whose message is the planted instruction
 `the renderer could not read the page's data (PdfFormatException)`. Evidence for
 `DocDownPdfRendering-PageRenderer-DescribesFailures`.
 
-#### A page is fitted to the surface limit, or refused when it has no area
+#### A page is fitted to the surface limit
 
 **Tests**: `PageRenderer_Render_PageWiderThanSurfaceLimit_RendersAtReducedDpi`,
-`PageRenderer_Render_PageWithinSurfaceLimit_KeepsRequestedDpi`,
-`PageRenderer_Render_ZeroWidthPage_ThrowsUnrenderablePage`
+`PageRenderer_Render_PageWithinSurfaceLimit_KeepsRequestedDpi`
 
 Prove a 14,400-by-600-point page requested at 150 DPI is rendered at 40 DPI, 8,000 by 333 pixels, and
-reports 40 as its DPI; that an A4 page at 150 DPI reports 150; and that a page with a zero-width media box
-throws `UnrenderablePageException` with the predicate `has zero width or height` rather than reaching the
-rasterizer. Evidence for `DocDownPdfRendering-PageRenderer-FitsSurfaceLimit` and the OTS requirements
-`DocDown-OTS-CanvasNet-SurfaceLimit` and `DocDown-OTS-CanvasNetPdf-PageSize`.
+reports 40 as its DPI; and that an A4 page at 150 DPI reports 150. Evidence for
+`DocDownPdfRendering-PageRenderer-FitsSurfaceLimit` and the OTS requirements `DocDown-OTS-CanvasNet-SurfaceLimit`
+and `DocDown-OTS-CanvasNetPdf-PageSize`.
+
+#### A page whose boxes declare no area is rendered at its fallback size
+
+**Tests**: `PageRenderer_Render_EmptyMediaBox_RendersAtUsLetterSize`,
+`PageRenderer_Render_EmptyCropBox_RendersAtMediaBoxSize`
+
+Prove, at 72 DPI, that a page with a zero-width media box renders at US Letter, 612 by 792 pixels, reporting 72 as
+its DPI; and that a page with an empty crop box and a page whose crop box lies outside its 600-by-800-point media box
+both render at 600 by 800 pixels. Evidence for `DocDownPdfRendering-PageRenderer-RendersEmptyPageBoxesAtFallbackSize`
+and the OTS requirement `DocDown-OTS-CanvasNetPdf-PageSize`.

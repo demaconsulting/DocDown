@@ -114,17 +114,30 @@ sections:
           - id: DocDownPdfRendering-PageRenderer-FitsSurfaceLimit
             title: >-
               PageRenderer shall render a page whose image at the requested DPI would exceed the
-              rasterizer's surface limit at the largest whole DPI that fits, report the DPI it rendered
-              at, and refuse a page with zero width or height with a fixed reason instead of rendering it.
+              rasterizer's surface limit at the largest whole DPI that fits, and report the DPI it rendered
+              at.
             justification: |
               Only this unit opens the page and knows its displayed size, so it is where the DPI is fitted
               to the surface limit, within the same document open, so no page is parsed twice. Reporting
-              the DPI used lets the caller count reduced-resolution pages, and refusing a page with no
-              area gives the caller a reason a reader understands instead of a surface-size fault.
+              the DPI used lets the caller count reduced-resolution pages; fitting to a whole DPI here,
+              rather than leaving the rasterizer to shrink the page itself, keeps that DPI exact.
             children:
               - DocDown-OTS-CanvasNet-SurfaceLimit
               - DocDown-OTS-CanvasNetPdf-PageSize
             tests:
               - PageRenderer_Render_PageWiderThanSurfaceLimit_RendersAtReducedDpi
               - PageRenderer_Render_PageWithinSurfaceLimit_KeepsRequestedDpi
-              - PageRenderer_Render_ZeroWidthPage_ThrowsUnrenderablePage
+
+          - id: DocDownPdfRendering-PageRenderer-RendersEmptyPageBoxesAtFallbackSize
+            title: >-
+              PageRenderer shall render a page whose media box is missing, invalid, or empty at US Letter
+              size, and a page whose crop box is empty or does not overlap its media box at its media box.
+            justification: |
+              This unit is the package's only rasterization seam, so it is where the size a page is
+              rendered at is decided. Rendering such a page as PDF readers show it keeps its content
+              visible instead of refusing a page that has content.
+            children:
+              - DocDown-OTS-CanvasNetPdf-PageSize
+            tests:
+              - PageRenderer_Render_EmptyMediaBox_RendersAtUsLetterSize
+              - PageRenderer_Render_EmptyCropBox_RendersAtMediaBoxSize

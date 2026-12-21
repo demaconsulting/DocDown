@@ -61,22 +61,33 @@ internal static class PageRenderer
     ///     or lower when the page would otherwise be wider or taller than CanvasNet's image size limit.
     /// </returns>
     /// <exception cref="UnrenderablePageException">
-    ///     Thrown when the page has zero width or height, or is too large to fit the image size limit at any DPI.
+    ///     Thrown when the page is too large to fit the image size limit at any DPI. (The zero-size refusal of
+    ///     <see cref="PageRenderingPipeline.FitDpi"/> is a defensive backstop only: CanvasNet.Pdf sizes a page
+    ///     whose media box is missing, invalid, or empty as US Letter, and a page whose crop box is empty or
+    ///     does not overlap its media box by its media box, so a PDF page always reports an area.)
     /// </exception>
     /// <remarks>
-    ///     Opens the bytes with PdfKit, wraps that document for CanvasNet.Pdf, reads the page's displayed
-    ///     size through <c>PdfDocument.GetPageInfo</c> and lowers the DPI for this page alone when needed
-    ///     so neither side exceeds <c>Surface.MaxDimension</c> (see <see cref="PageRenderingPipeline.FitDpi"/>),
-    ///     then renders the requested
-    ///     page through <c>PdfDocument.Render(int, float)</c> (which reads the page's
-    ///     rotation-adjusted crop-box size in points, scales by <paramref name="dpi"/> / 72, and
-    ///     rounds to the nearest pixel — exactly the DPI semantics this method has always
-    ///     documented), and encodes the resulting <c>Surface</c> to PNG through
-    ///     <c>PngCodec.Save</c>. Any parsing or rasterization fault surfaces here as a thrown
-    ///     exception; the caller isolates it per page and converts it into a plain note naming the
-    ///     page and the reason (see <see cref="DescribeFailure"/>), so a single
-    ///     unrenderable page never aborts a whole extraction and never reaches the library's caller
-    ///     as an exception.
+    ///     <para>
+    ///         Opens the bytes with PdfKit, wraps that document for CanvasNet.Pdf, reads the page's displayed
+    ///         size through <c>PdfDocument.GetPageInfo</c> and lowers the DPI for this page alone when needed
+    ///         so neither side exceeds <c>Surface.MaxDimension</c> (see <see cref="PageRenderingPipeline.FitDpi"/>),
+    ///         then renders the requested
+    ///         page through <c>PdfDocument.Render(int, float)</c> (which reads the page's
+    ///         rotation-adjusted crop-box size in points, scales by <paramref name="dpi"/> / 72, and
+    ///         rounds to the nearest pixel — exactly the DPI semantics this method has always
+    ///         documented), and encodes the resulting <c>Surface</c> to PNG through
+    ///         <c>PngCodec.Save</c>. Any parsing or rasterization fault surfaces here as a thrown
+    ///         exception; the caller isolates it per page and converts it into a plain note naming the
+    ///         page and the reason (see <see cref="DescribeFailure"/>), so a single
+    ///         unrenderable page never aborts a whole extraction and never reaches the library's caller
+    ///         as an exception.
+    ///     </para>
+    ///     <para>
+    ///         CanvasNet.Pdf's <c>Render(int, float)</c> also fits a page over its surface limit by itself;
+    ///         the DPI is still fitted here first so the page is rendered at a whole DPI that the caller
+    ///         compares with the requested one to count pages rendered at reduced resolution, with
+    ///         CanvasNet.Pdf's own fit left as a backstop.
+    ///     </para>
     /// </remarks>
     public static RenderedPage Render(byte[] pdf, int pageIndexZeroBased, int dpi)
     {

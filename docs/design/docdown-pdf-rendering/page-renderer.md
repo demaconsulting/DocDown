@@ -25,8 +25,10 @@ all of them before returning.
   `PdfDocument.Open(PdfKit.PdfDocument)`, reads the page's displayed size in points through
   `GetPageInfo`, and passes it in inches with the requested DPI and `Surface.MaxDimension` (8,192) to the
   shared pipeline's `FitDpi`, which returns the requested DPI or, for a page that would otherwise be wider
-  or taller than the surface limit, the largest whole DPI that fits; a page with zero width or height makes
-  `FitDpi` throw `UnrenderablePageException`. It then renders the page at that DPI through the
+  or taller than the surface limit, the largest whole DPI that fits. `GetPageInfo` already applies CanvasNet.Pdf's
+  page-box fallbacks — US Letter for a missing, invalid, or empty media box, and the media box for a crop box that is
+  empty or does not overlap it — so the reported size always has an area, and `FitDpi`'s zero-size refusal
+  (`UnrenderablePageException`) is only a defensive backstop. It then renders the page at that DPI through the
   `Render(pageIndex, dpi)` overload (which computes pixel width/height from the page's crop-box size,
   clipped to its media box, using the standard `pixels = points * dpi / 72` conversion, so the
   raster is the page's visible area), and encodes

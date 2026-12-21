@@ -297,31 +297,36 @@ public class DocDownPdfRenderingTests
     }
 
     /// <summary>
-    ///     Proves a page with zero width is noted with DocDown's zero-size reason while the other
-    ///     pages are still rendered.
+    ///     Proves pages whose boxes leave nothing to draw as written — an empty media box, an empty crop
+    ///     box, a crop box outside the media box — are all rendered at the size readers show them, with no note.
     /// </summary>
     [Fact]
-    public async Task DocDownPdfRendering_Extract_ZeroWidthPage_NotesZeroSizeReason()
+    public async Task DocDownPdfRendering_Extract_EmptyPageBoxes_RendersFallbackSizesWithoutNote()
     {
-        // Arrange: page 1 has a zero-width media box; page 2 is ordinary A4
+        // Arrange: three pages with an empty media box, an empty crop box, and a disjoint crop box
         using var temp = new TempScratch();
         var engine = BuildEngine();
-        var input = WriteFixture(temp, "zero.pdf", RenderingFixtures.ZeroWidthPage());
+        var input = WriteFixture(temp, "empty-boxes.pdf", RenderingFixtures.EmptyPageBoxes());
         var scratch = Path.Join(temp.Path, "out");
+        var options = RenderingOptions();
+        options.PageRenderDpi = 72;
 
         // Act
-        var result = await engine.ExtractAsync(input, scratch, RenderingOptions(), Ct);
+        var result = await engine.ExtractAsync(input, scratch, options, Ct);
 
-        // Assert: page 1 noted with the fixed reason, page 2 written
+        // Assert: all three pages written, at US Letter and at the media box size, and no rasterization note
         Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
-        Assert.Contains(
-            result.Notes,
-            note => string.Equals(
-                "Page 1 could not be rasterized: the page has zero width or height.",
-                note.Message,
-                StringComparison.Ordinal));
-        Assert.True(File.Exists(Path.Join(scratch, "pages", "page0002.png")));
-        Assert.False(File.Exists(Path.Join(scratch, "pages", "page0001.png")));
+        Assert.Equal(3, result.PagePaths.Count);
+        Assert.DoesNotContain(result.Notes, note => note.Message.Contains("rasterized", StringComparison.Ordinal));
+        Assert.Equal(
+            (RenderingFixtures.UsLetterWidth, RenderingFixtures.UsLetterHeight),
+            Png.ReadDimensions(await File.ReadAllBytesAsync(Path.Join(scratch, "pages", "page0001.png"), Ct)));
+        Assert.Equal(
+            (RenderingFixtures.FallbackMediaWidth, RenderingFixtures.FallbackMediaHeight),
+            Png.ReadDimensions(await File.ReadAllBytesAsync(Path.Join(scratch, "pages", "page0002.png"), Ct)));
+        Assert.Equal(
+            (RenderingFixtures.FallbackMediaWidth, RenderingFixtures.FallbackMediaHeight),
+            Png.ReadDimensions(await File.ReadAllBytesAsync(Path.Join(scratch, "pages", "page0003.png"), Ct)));
         ContractAssert.LayoutPresent(scratch);
     }
     /// <summary>

@@ -70,7 +70,8 @@ supplies the third layer — the facts only a rasterizer knows.
 
 Rendering is always available, so this package never reports a selection-time unavailability. If
 rendering begins and specific pages cannot be rasterized, this package reports one short factual note per
-reason — for example `Pages 3 and 5 could not be rasterized: the page has zero width or height.` —
+reason — for example `Pages 3 and 5 could not be rasterized: the renderer could not read the page's data
+(InvalidDataException).` —
 because it attempted that step and could not complete it, and a reader needs to know why the image is
 missing. The reason is a fixed phrase DocDown wrote, chosen by the kind of fault, followed by the fault's type name
 when the renderer itself failed (for example `the renderer failed (InvalidOperationException)`); no message, token,
@@ -81,7 +82,10 @@ rendered.` and keeps the delegated content, and if no page is selected it report
 requested and a renderer was available, but no pages were produced.` itself. The notes stay limited to
 those extraction facts themselves. A page rendered below the requested DPI, so that its image fits the
 8,192-pixel limit, is not a failure: it is a deliberate reduction, so it is counted in the inventory as
-`pages rendered at reduced resolution`, with a detail naming the pages and the DPIs, rather than noted.
+`pages rendered at reduced resolution`, with a detail naming the pages and the DPIs, rather than noted. A page whose
+boxes declare no area as written — a missing, invalid, or empty media box, or a crop box that is empty or does not
+overlap the media box — is not a failure either: CanvasNet.Pdf sizes it as PDF readers show it (US Letter for an
+unusable media box, the media box for an unusable crop box), so it is rendered with no note.
 
 ## External Interfaces
 
@@ -155,8 +159,14 @@ machine-enforced by a reflection test over the package's exported types.
   page's displayed size and lowers the DPI for that page alone to the largest whole value that fits
   (`PageRenderingPipeline.FitDpi`), inside the same document open, so no page is parsed twice. Because
   `inches × floor(8192 / inches) ≤ 8192`, the rounded image size never exceeds the limit. Each such page
-  is counted in the inventory, not noted, and a page with zero width or height is refused with the
-  reason `the page has zero width or height` instead of reaching the rasterizer.
+  is counted in the inventory, not noted. CanvasNet.Pdf's own `Render(page, dpi)` also shrinks a page over the
+  limit, but to an exact pixel size at a fractional DPI; DocDown keeps its own fit first because the PowerPoint and
+  Visio renderers, which share the pipeline, still need it, and because a whole DPI lets the inventory state exactly
+  the resolution each reduced page carries. CanvasNet.Pdf's fit remains as a backstop. The pipeline's refusal of a
+  page with no area is likewise kept as a defensive backstop, but a PDF page no longer reaches it: CanvasNet.Pdf
+  reports US Letter for an unusable media box and the media box for an unusable crop box, so every PDF page has an
+  area. Pages are thus handled consistently: DocDown renders at the size the renderer reports and refuses only a
+  page that still reports no area (which, of the three renderers, only a Visio page can).
 - **No document text in a failure reason.** CanvasNet.Pdf quotes or names document-derived values in its
   messages (a quoted value, or a resource, font, filter, or color space name), its feature tokens and codes can repeat
   them too, and notes are read by a model through `summary.txt`. Plain lower-case words a document planted look

@@ -102,20 +102,43 @@ public class PageRendererTests
     }
 
     /// <summary>
-    ///     Proves a page with zero width fails with DocDown's own unrenderable-page reason rather than
-    ///     a rasterizer fault.
+    ///     Proves a page whose media box has no width is rendered at US Letter size, as PDF readers show
+    ///     it, rather than refused.
     /// </summary>
+    /// <remarks>At 72 DPI one point is one pixel, so the image is exactly 612 by 792 pixels.</remarks>
     [Fact]
-    public void PageRenderer_Render_ZeroWidthPage_ThrowsUnrenderablePage()
+    public void PageRenderer_Render_EmptyMediaBox_RendersAtUsLetterSize()
     {
         // Arrange: a document whose first page has a zero-width media box
-        var pdf = RenderingFixtures.ZeroWidthPage();
+        var pdf = RenderingFixtures.EmptyPageBoxes();
 
         // Act
-        var exception = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(pdf, 0, 150));
+        var rendered = PageRenderer.Render(pdf, 0, 72);
 
-        // Assert: the fixed zero-size reason
-        Assert.Equal("has zero width or height", exception.Predicate);
+        // Assert: a US Letter image at the requested DPI
+        Assert.Equal(72, rendered.Dpi);
+        var (width, height) = Png.ReadDimensions(rendered.Png);
+        Assert.Equal(RenderingFixtures.UsLetterWidth, width);
+        Assert.Equal(RenderingFixtures.UsLetterHeight, height);
+    }
+
+    /// <summary>
+    ///     Proves a page whose crop box is empty, or does not overlap its media box, is rendered at its
+    ///     media box size rather than refused.
+    /// </summary>
+    [Fact]
+    public void PageRenderer_Render_EmptyCropBox_RendersAtMediaBoxSize()
+    {
+        // Arrange: pages 2 and 3 have an empty and a disjoint crop box over a 600-by-800-point media box
+        var pdf = RenderingFixtures.EmptyPageBoxes();
+
+        // Act
+        var emptyCrop = Png.ReadDimensions(PageRenderer.Render(pdf, 1, 72).Png);
+        var disjointCrop = Png.ReadDimensions(PageRenderer.Render(pdf, 2, 72).Png);
+
+        // Assert: both are the media box size
+        Assert.Equal((RenderingFixtures.FallbackMediaWidth, RenderingFixtures.FallbackMediaHeight), emptyCrop);
+        Assert.Equal((RenderingFixtures.FallbackMediaWidth, RenderingFixtures.FallbackMediaHeight), disjointCrop);
     }
 
     /// <summary>

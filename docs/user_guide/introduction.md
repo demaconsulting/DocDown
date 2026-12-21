@@ -713,16 +713,18 @@ A few things are worth knowing:
   is rendered at the largest DPI that fits instead of failing. The summary's inventory counts such
   pages as `pages rendered at reduced resolution`, naming them and the DPI used; this is not a note,
   because the page was still rendered.
-- **Notes stay factual.** If a page cannot be rasterized, extraction still produces the layout and
-  records a short note naming the page and the reason, such as `Page 4 could not be rasterized: the page has
-  zero width or height.` Pages that fail for the same reason share one note, which names at most
-  20 pages and then says how many more; at most five reasons get notes of their own, and the pages of any further
-  reasons share one closing note. The reason is a fixed phrase DocDown chooses by the kind of failure, followed by the
-  failure's type name when the renderer itself failed, such as `the renderer could not read the page's data
-  (InvalidDataException)`. The renderer's message, feature token, or code is never included, so no text or name from
-  the document is repeated in a note.
+- **Notes stay factual.** If a page cannot be rasterized, extraction still produces the layout and records a short note
+  naming the page and the reason, such as
+  `Page 4 could not be rasterized: the renderer could not read the page's data (InvalidDataException).` Pages that fail
+  for the same reason share one note, which names at most 20 pages and then says how many more; at most five reasons get
+  notes of their own, and the pages of any further reasons share one closing note. The reason is a fixed phrase DocDown
+  chooses by the kind of failure, followed by the failure's type name when the renderer itself failed, such as
+  `the renderer could not read the page's data (InvalidDataException)`. The renderer's message, feature token, or code
+  is never included, so no text or name from the document is repeated in a note.
 - **A page image shows the visible page.** A rendered page covers the page's crop box (the area a
-  PDF viewer shows), limited to its media box, so printer's marks or bleed outside it are not drawn.
+  PDF viewer shows), limited to its media box, so printer's marks or bleed outside it are not drawn. A page whose
+  media box is missing or empty is rendered at US Letter size, and a page whose crop box is empty or lies outside its
+  media box at its media box, as PDF viewers show them.
 - **Fully managed, like the rest of the library.** `DemaConsulting.DocDown.Pdf.Rendering` depends on the
   `DemaConsulting.PdfKit.Core` and `DemaConsulting.CanvasNet.Pdf`/`DemaConsulting.CanvasNet` packages,
   which carry no native assets,

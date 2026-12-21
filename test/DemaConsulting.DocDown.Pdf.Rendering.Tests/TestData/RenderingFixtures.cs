@@ -151,22 +151,53 @@ public static class RenderingFixtures
         return document.ToArray();
     }
 
+    /// <summary>The width, in points, of US Letter, the page size used for a page whose media box is unusable.</summary>
+    public const int UsLetterWidth = 612;
+
+    /// <summary>The height, in points, of US Letter.</summary>
+    public const int UsLetterHeight = 792;
+
+    /// <summary>The width, in points, of the media box of the second and third <see cref="EmptyPageBoxes"/> pages.</summary>
+    public const int FallbackMediaWidth = 600;
+
+    /// <summary>The height, in points, of the media box of the second and third <see cref="EmptyPageBoxes"/> pages.</summary>
+    public const int FallbackMediaHeight = 800;
+
     /// <summary>
-    ///     Builds a one-page PDF whose page has zero width.
+    ///     Builds a three-page PDF whose page boxes leave nothing to draw as written.
     /// </summary>
     /// <returns>The bytes of the built document.</returns>
     /// <remarks>
-    ///     The media box spans no width at all, so the page has no area that could be drawn at any
-    ///     resolution; the second page is an ordinary A4 page, so the document as a whole still reads.
+    ///     Page 1 has a media box with no width, which PDF readers replace with US Letter
+    ///     (<see cref="UsLetterWidth"/> by <see cref="UsLetterHeight"/> points). Page 2 has an ordinary
+    ///     <see cref="FallbackMediaWidth"/>-by-<see cref="FallbackMediaHeight"/>-point media box and an
+    ///     empty crop box, and page 3 the same media box with a crop box that does not overlap it; readers
+    ///     show both at their media box. Each page draws a line of text, so the document reads.
     /// </remarks>
-    public static byte[] ZeroWidthPage()
+    public static byte[] EmptyPageBoxes()
     {
-        using var document = NewDocument("DocDown Rendering Zero Width", "DocDown Test Suite");
-        var page = document.AddPage(PdfPageSize.A4);
-        page.MediaBox = new PdfRectangle(0, 0, 0, 792);
-        var ordinary = document.AddPage(PdfPageSize.A4).BeginContent();
-        ShowText(ordinary, "Ordinary page text", 12, 700);
-        ordinary.Finish();
+        using var document = NewDocument("DocDown Rendering Empty Page Boxes", "DocDown Test Suite");
+
+        // Page 1: a media box with no width
+        var emptyMedia = document.AddPage(PdfPageSize.A4);
+        emptyMedia.MediaBox = new PdfRectangle(0, 0, 0, UsLetterHeight);
+
+        // Page 2: an empty crop box over an ordinary media box
+        var emptyCrop = document.AddPage(PdfPageSize.A4);
+        emptyCrop.MediaBox = new PdfRectangle(0, 0, FallbackMediaWidth, FallbackMediaHeight);
+        emptyCrop.CropBox = new PdfRectangle(100, 100, 100, 100);
+        var emptyCropContent = emptyCrop.BeginContent();
+        ShowText(emptyCropContent, "Empty crop box page", 12, 500);
+        emptyCropContent.Finish();
+
+        // Page 3: a crop box entirely outside the media box
+        var disjointCrop = document.AddPage(PdfPageSize.A4);
+        disjointCrop.MediaBox = new PdfRectangle(0, 0, FallbackMediaWidth, FallbackMediaHeight);
+        disjointCrop.CropBox = new PdfRectangle(700, 900, 800, 1000);
+        var disjointCropContent = disjointCrop.BeginContent();
+        ShowText(disjointCropContent, "Disjoint crop box page", 12, 500);
+        disjointCropContent.Finish();
+
         return document.ToArray();
     }
     /// <summary>

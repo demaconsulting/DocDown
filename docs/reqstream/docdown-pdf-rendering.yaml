@@ -43,6 +43,14 @@
 # DocDownPdfRendering-ConcurrentRendersDoNotInterfere because this unit now opens an
 # independent document per call with no shared mutable state, so there is nothing
 # for a process-wide lock to protect.
+#
+# SUPERSEDED REQUIREMENT: DocDownPdfRendering-ZeroSizePageReportedAsNote
+# required a page with zero width or height to be reported as a page that could not
+# be rasterized. It is superseded (not satisfied) by
+# DocDownPdfRendering-EmptyPageBoxesRenderedAtFallbackSize because the rasterizer now
+# sizes a page whose boxes declare no area as PDF readers show it (US Letter for an
+# unusable media box, the media box for an unusable crop box), so such a page has
+# content to draw and is rendered rather than reported.
 
 sections:
   - title: DocDownPdfRendering Requirements
@@ -231,7 +239,8 @@ sections:
         tags: [system]
         justification: |
           A poster-sized page, or an ordinary page at the top of the documented DPI range, would
-          otherwise fail to render at all, losing the image a multimodal reader needs. Lowering the
+          otherwise fail to render at all, losing the image a multimodal reader needs, or be shrunk by
+          the rasterizer to an arbitrary fractional DPI that the inventory could not state. Lowering the
           DPI for that page alone keeps a readable image. The reduction is a deliberate choice, not
           something that failed, so under the notes-versus-inventory contract it is counted in the
           inventory, where a reader still learns that those pages carry less detail than requested.
@@ -245,21 +254,23 @@ sections:
           - DocDownPdfRendering_Extract_OversizedPage_RendersWithinSurfaceLimitAndCountsIt
           - DocDownPdfRendering_Extract_PageAtMaximumDpi_RendersAtReducedResolution
 
-      - id: DocDownPdfRendering-ZeroSizePageReportedAsNote
+      - id: DocDownPdfRendering-EmptyPageBoxesRenderedAtFallbackSize
         title: >-
-          The system shall report a page with zero width or height as a page that could not be
-          rasterized, giving that as the reason, and continue with the remaining pages.
+          The system shall render a page whose media box is missing, invalid, or empty at US Letter
+          size, and a page whose crop box is empty or does not overlap its media box at its media box,
+          without a note.
         tags: [system]
         justification: |
-          A page with no area has nothing to draw at any resolution. Without a check the rasterizer
-          fails with a message about surface dimensions that does not tell a reader the page itself is
-          empty; stating the cause plainly lets the reader know no image is missing content.
+          Such a page declares no visible area as written, yet PDF readers show it: at US Letter for an
+          unusable media box, and at the media box for an unusable crop box. Rendering it the same way
+          gives a reader the image every other reader would show, instead of reporting a page as empty
+          that has content. The page is rendered as readers show it, so nothing is missing and no note is
+          needed.
         children:
-          - DocDownPdfRendering-PdfPageRenderingExtractor-ChoosesFittingDpi
-          - DocDownPdfRendering-PageRenderer-FitsSurfaceLimit
+          - DocDownPdfRendering-PageRenderer-RendersEmptyPageBoxesAtFallbackSize
           - DocDown-OTS-CanvasNetPdf-PageSize
         tests:
-          - DocDownPdfRendering_Extract_ZeroWidthPage_NotesZeroSizeReason
+          - DocDownPdfRendering_Extract_EmptyPageBoxes_RendersFallbackSizesWithoutNote
 
       - id: DocDownPdfRendering-RendersVisiblePageArea
         title: >-
