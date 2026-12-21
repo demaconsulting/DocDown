@@ -381,12 +381,12 @@ public class DocDownPowerPointRenderingTests
     }
 
     /// <summary>
-    ///     Proves a slide the rasterizer refuses for an unsupported feature is noted with the fixed
-    ///     reason for that exception type, never the preset name its message quotes, while its text
-    ///     and the other slides are still produced.
+    ///     Proves a slide carrying an element the rasterizer does not support is still rendered, and the
+    ///     left-out element is noted with the fixed reason for its exception type, never the preset name
+    ///     its message quotes, while its text and the other slides are still produced.
     /// </summary>
     [Fact]
-    public async Task DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteStatesFixedReason()
+    public async Task DocDownPowerPointRendering_Extract_UnsupportedSlideContent_RendersSlideAndNotesOmission()
     {
         // Arrange: the probe with a third slide carrying a preset geometry the rasterizer does not draw
         using var temp = new TempScratch();
@@ -397,15 +397,13 @@ public class DocDownPowerPointRenderingTests
         // Act: extract with page rendering requested
         var result = await engine.ExtractAsync(input, scratch, RenderingOptions(), Ct);
 
-        // Assert: slides 1 and 2 rendered, slide 3 noted with its reason, and its text still extracted
+        // Assert: all three slides rendered, the omission on slide 3 noted with its reason, and its text still extracted
         Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
-        Assert.Equal(2, result.PagePaths.Count);
-        Assert.Contains(
-            result.Notes,
-            note => string.Equals(
-                "Slide 3 could not be rasterized: the renderer does not support an element on the slide (PptxUnsupportedFeatureException).",
-                note.Message,
-                StringComparison.Ordinal));
+        Assert.Equal(3, result.PagePaths.Count);
+        var note = Assert.Single(result.Notes, note => note.Message.Contains("rasterized", StringComparison.Ordinal));
+        Assert.Equal(
+            "Slide 3 was rasterized with 1 element left out: the renderer does not support an element on the slide (PptxUnsupportedFeatureException).",
+            note.Message);
         var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
         Assert.Contains(PptxRenderingFixtures.UnsupportedShapeCaption, content, StringComparison.Ordinal);
         ContractAssert.LayoutPresent(scratch);

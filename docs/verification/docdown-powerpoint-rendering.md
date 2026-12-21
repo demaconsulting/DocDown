@@ -41,8 +41,9 @@ constructors. One scenario proves a per-slide rasterization fault still complete
 records one note per reason, such as `Slides 1 and 2 could not be rasterized: the renderer failed
 (InvalidOperationException).`, produces no
 image for those slides, and does not throw to the caller. A system scenario then renders a real slide
-the rasterizer refuses for an unsupported preset geometry and proves its note states the fixed reason for
-CanvasNet.Pptx's exception type rather than the quoted preset name or any feature token. A second scenario proves a
+carrying an unsupported preset geometry, which the rasterizer leaves out while drawing the rest, and proves the slide
+image is written and the omission note states the fixed reason for CanvasNet.Pptx's exception type rather than the
+quoted preset name or any feature token. A second scenario proves a
 slide-count fault
 is reported once, as `Slides could not be counted, so no slide images were rendered.`, with the
 delegated managed content (text, images, metadata) left intact.
@@ -95,7 +96,9 @@ Per IEC 62304 §5.7.2, a system-level test run passes when:
   for the slides of any further reasons, with a fixed reason chosen by the fault's exception type and no word of any
   fault message, feature token, or code, and still
   return `Produced`;
-  a slide the rasterizer refuses is noted with the fixed reason for CanvasNet.Pptx's exception type; a forced
+  a slide with an element the rasterizer leaves out is rendered and noted as
+  `Slide N was rasterized with M elements left out: reason.` with the fixed reason for CanvasNet.Pptx's exception
+  type; a forced
   slide-count fault emits
   the single note `Slides could not be counted, so no slide images were rendered.` and keeps the
   delegated managed content.
@@ -197,23 +200,32 @@ happen in one run. Evidence for `DocDownPowerPointRendering-ManagedInputsDelegat
 ### Per-slide render faults become one note per reason without throwing
 
 **Tests**: `PowerPointPageRenderingExtractor_ExtractAsync_TwoSlidesFailForOneReason_ReportsOneNote`,
-`DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteStatesFixedReason`,
+`DocDownPowerPointRendering_Extract_DeeplyNestedGroupSlide_IsProducedWithRasterNote`,
 `PowerPointPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut`,
 `PowerPointPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes`
 
 Prove a faulting rasterization function that fails both slides of the probe for one reason records the
 single note `Slides 1 and 2 could not be rasterized: the renderer failed (InvalidOperationException).`,
-produces no image, still returns `Produced`, and does not throw to the caller; that a real third slide
-carrying a `smileyFace` preset geometry, which CanvasNet.Pptx refuses, is noted as
-`Slide 3 could not be rasterized: the renderer does not support an element on the slide
-(PptxUnsupportedFeatureException).` while slides 1
-and 2 are still rendered and the third slide's text is still extracted; that a message naming a relationship id,
+produces no image, still returns `Produced`, and does not throw to the caller; that a real third slide whose group
+shapes nest 5,000 levels deep, which CanvasNet.Pptx refuses as a whole, is noted as `Slide 3 could not be rasterized:
+the renderer could not read the slide's data (InvalidDataException).` while slides 1 and 2 are still rendered; that a
+message naming a relationship id,
 a font, and a part path the document chose yields only the fixed reason
 `the renderer could not read the slide's data (InvalidDataException)`, with no word of the message; and
 that seven slides each failing with an exception type of its own give five notes and the closing note `Slides 6 and 7
 could not be rasterized for 2 more reasons.` Evidence for
-`DocDownPowerPointRendering-PerSlideFailureReportedAsNote` and the CanvasNet.Pptx OTS requirement
-`DocDown-OTS-CanvasNetPptx-UnsupportedFeatureToken`.
+`DocDownPowerPointRendering-PerSlideFailureReportedAsNote`.
+
+### A slide with an element the rasterizer cannot draw is rendered and the omission noted
+
+**Test**: `DocDownPowerPointRendering_Extract_UnsupportedSlideContent_RendersSlideAndNotesOmission`
+
+Proves a real third slide carrying a `smileyFace` preset geometry, which CanvasNet.Pptx does not draw, is still
+rendered — all three slide images are written — and the left-out element is noted as `Slide 3 was rasterized with 1
+element left out: the renderer does not support an element on the slide (PptxUnsupportedFeatureException).`, with
+no word of the preset name, while the third slide's text is still extracted. Evidence for
+`DocDownPowerPointRendering-OmittedElementsReportedAsNote` and the CanvasNet.Pptx OTS requirements
+`DocDown-OTS-CanvasNetPptx-SkipsUnsupportedElements` and `DocDown-OTS-CanvasNetPptx-UnsupportedFeatureToken`.
 
 ### A slide-count fault becomes a single note and preserves delegated content
 

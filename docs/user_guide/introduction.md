@@ -1108,12 +1108,17 @@ A few things are worth knowing:
   `slides rendered at reduced resolution`.
 - **Notes stay factual.** If a slide cannot be rasterized, extraction still produces the layout and
   records a short note naming the slide and the reason, such as `Slides 4 and 7 could not be
-  rasterized: the renderer does not support an element on the slide (PptxUnsupportedFeatureException).` Slides that
+  rasterized: the renderer could not read the slide's data (InvalidDataException).` Slides that
   fail for the same reason share one note, which names at most 20 slides and then says how many more; at most five
   reasons get notes of their own, and the slides of any further reasons share one closing note. The reason is a fixed
   phrase DocDown chooses by the kind of failure; the renderer's message, feature token, or code is never included, so
   no text or name from the deck is repeated in a note. A failed slide count is recorded the same way and leaves the
   managed content untouched.
+- **A slide with an element the renderer cannot draw is still rendered.** The renderer leaves that one element (for
+  example an unsupported shape or a damaged picture) out and draws the rest of the slide, and DocDown writes the slide
+  image and records a note so the image is not taken as complete, such as `Slides 1, 4, and 5 were rasterized with 3
+  elements left out: the renderer does not support an element on the slide (PptxUnsupportedFeatureException).` These
+  notes are grouped and bounded the same way, with the same fixed reasons.
 - **Fully managed, like the rest of the library.** `DemaConsulting.DocDown.PowerPoint.Rendering` depends on the
   `DemaConsulting.CanvasNet.Pptx`/`DemaConsulting.CanvasNet`/`DemaConsulting.CanvasNet.Charts`
   and `DemaConsulting.CanvasNet.Svg`

@@ -85,6 +85,25 @@ sections:
               - PowerPointPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut
               - PowerPointPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes
 
+          - id: DocDownPowerPointRendering-PowerPointPageRenderingExtractor-NotesOmittedElements
+            title: >-
+              PowerPointPageRenderingExtractor shall write a slide the renderer drew with elements left
+              out, and report the left-out elements as plain notes of the form `Slide N was rasterized
+              with M elements left out: reason.`, one note per reason for at most five reasons, each
+              naming at most 20 slides and then the number of further slides and counting the elements
+              left out for that reason, and one closing note naming the slides and counting the elements
+              and reasons of any further reason, using only the fixed reasons the renderer supplies.
+            justification: |
+              A slide image with an element missing still shows the reader most of the slide, so it is
+              written; but presented alone it would look complete, so the note is what tells a reader
+              the image is incomplete and why. Grouping by reason keeps one cause that recurs on many
+              slides to one note, and the bounds match the failure notes so a deck cannot flood the
+              summary. The reasons are fixed phrases the renderer chose by the failure's kind, so no
+              deck text reaches a note.
+            tests:
+              - PowerPointPageRenderingExtractor_ExtractAsync_SlidesWithOmissions_NotesOnePerReason
+              - PowerPointPageRenderingExtractor_ExtractAsync_ManyOmissionReasons_BoundsTheNotes
+
           - id: DocDownPowerPointRendering-PowerPointPageRenderingExtractor-CountsReducedResolutionSlides
             title: >-
               PowerPointPageRenderingExtractor shall report the slides rendered below the requested DPI

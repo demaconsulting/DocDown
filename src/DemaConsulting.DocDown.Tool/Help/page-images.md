@@ -78,8 +78,8 @@ the reason after a colon, and the other pages are still written. Pages
 that fail for one reason share one note, for example:
 
 ```text
-Slides 4 and 7 could not be rasterized: the renderer does not support
-an element on the slide (PptxUnsupportedFeatureException).
+Slides 4 and 7 could not be rasterized: the renderer could not read
+the slide's data (InvalidDataException).
 ```
 
 The reason is a fixed phrase DocDown chooses by the kind of failure,
@@ -87,3 +87,13 @@ followed by the failure's type name; it never repeats the renderer's
 message or any value, name, or identifier from the document. At most
 five reasons get a note of their own; the pages of any further reasons
 share one last note.
+
+A slide with an element the renderer cannot draw (an unsupported shape,
+a damaged picture) is still written without that element, and a note
+says so, for example:
+
+```text
+Slides 1, 4, and 5 were rasterized with 3 elements left out: the
+renderer does not support an element on the slide
+(PptxUnsupportedFeatureException).
+```

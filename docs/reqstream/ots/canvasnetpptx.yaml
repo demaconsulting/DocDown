@@ -32,19 +32,34 @@ sections:
 
           - id: DocDown-OTS-CanvasNetPptx-UnsupportedFeatureToken
             title: >-
-              CanvasNet.Pptx shall refuse a slide construct it does not draw with a distinct
-              unsupported-feature exception type, so the refusal can be recognized by its type alone.
+              CanvasNet.Pptx shall describe a slide construct it does not draw with a distinct
+              unsupported-feature exception type, so the failure can be recognized by its type alone.
             justification: |
-              DemaConsulting.DocDown.PowerPoint.Rendering states the reason a slide could not be
-              rasterized in its note. CanvasNet.Pptx's messages quote document values (a preset name,
+              DemaConsulting.DocDown.PowerPoint.Rendering states in its notes the reason a slide could
+              not be rasterized or an element was left out of it. CanvasNet.Pptx's messages quote document values (a preset name,
               a graphic-frame URI), and its feature tokens can repeat them too, so neither may reach a
               note; DocDown recognizes `PptxUnsupportedFeatureException` (and CanvasNet.Charts'
               `ChartUnsupportedFeatureException`) by type and maps it to a fixed reason. The reason is
               only as accurate as CanvasNet.Pptx throwing that type for a construct it does not draw.
             tags: [ots]
             tests:
-              - SlideRenderer_DescribeFailure_UnsupportedFeature_UsesFixedPhrase
-              - DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteStatesFixedReason
+              - SlideRenderer_Render_UnsupportedPresetGeometry_RendersSlideAndReportsOmission
+              - DocDownPowerPointRendering_Extract_UnsupportedSlideContent_RendersSlideAndNotesOmission
+
+          - id: DocDown-OTS-CanvasNetPptx-SkipsUnsupportedElements
+            title: >-
+              CanvasNet.Pptx shall, by default, leave out a slide element it cannot draw, render the
+              rest of the slide, and report each left-out element with the exception that describes it.
+            justification: |
+              DemaConsulting.DocDown.PowerPoint.Rendering renders a slide with an element it cannot draw
+              rather than losing the slide, and notes each left-out element. That is only possible if
+              the rasterizer skips the element instead of throwing, and reports every element it skips
+              (through `PptxRenderOptions.OnElementSkipped`) with an exception whose type DocDown can map
+              to a fixed reason.
+            tags: [ots]
+            tests:
+              - SlideRenderer_Render_UnsupportedPresetGeometry_RendersSlideAndReportsOmission
+              - DocDownPowerPointRendering_Extract_UnsupportedSlideContent_RendersSlideAndNotesOmission
 
           - id: DocDown-OTS-CanvasNetPptx-SlideSize
             title: >-

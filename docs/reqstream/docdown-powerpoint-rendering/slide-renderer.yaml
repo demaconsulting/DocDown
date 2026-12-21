@@ -86,13 +86,36 @@ sections:
               codes can repeat them too, so none of them can be trusted; a fixed reason chosen by the
               failure's kind, and the type name fixed by the rasterizer's code, cannot carry deck text.
               This unit is the only place that knows the rasterizer's own failure kinds (an unsupported
-              slide element, an unsupported chart), so it supplies their reasons; giving no description
+              slide element, an unsupported chart, when either costs the whole slide), so it supplies
+              their reasons; giving no description
               otherwise lets the caller apply the reasons shared by every renderer.
             children:
               - DocDown-OTS-CanvasNetPptx-UnsupportedFeatureToken
             tests:
               - SlideRenderer_DescribeFailure_UnsupportedFeature_UsesFixedPhrase
               - SlideRenderer_DescribeFailure_ExceptionOfOtherType_ReturnsNull
+
+          - id: DocDownPowerPointRendering-SlideRenderer-ReportsOmittedElements
+            title: >-
+              SlideRenderer shall render a slide on which the rasterizer leaves out elements it cannot
+              draw, and return with the slide image one reason per left-out element, each a fixed reason
+              chosen by the element's failure kind followed by the exception type name, never including
+              the element's name, the failure's message, or any token or code it carries.
+            justification: |
+              The rasterizer leaves out a single element it cannot draw (an unsupported shape, an
+              undecodable picture) and renders the rest of the slide, which keeps most of the slide
+              visible; but the caller can only tell a reader the image is incomplete if it learns what
+              was left out. This unit is the only place that sees the rasterizer's reports, so it turns
+              each one into a fixed reason. The element's name and the failure's message and feature code
+              can repeat deck text, so none of them is used. A picture the rasterizer draws from the
+              raster fallback beside its SVG is still drawn, so it is not reported.
+            children:
+              - DocDown-OTS-CanvasNetPptx-SkipsUnsupportedElements
+            tests:
+              - SlideRenderer_Render_UnsupportedPresetGeometry_RendersSlideAndReportsOmission
+              - SlideRenderer_Render_FullyDrawnSlide_ReportsNoOmission
+              - SlideRenderer_DescribeOmission_InvalidData_UsesFixedPhrase
+              - SlideRenderer_DescribeOmission_OtherType_UsesGenericPhrase
 
           - id: DocDownPowerPointRendering-SlideRenderer-ContainsNestedGroups
             title: >-

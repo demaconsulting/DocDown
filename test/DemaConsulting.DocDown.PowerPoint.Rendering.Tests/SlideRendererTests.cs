@@ -1,3 +1,4 @@
+using DemaConsulting.CanvasNet.Pptx;
 using DemaConsulting.DocDown.PowerPoint.Rendering;
 using DemaConsulting.DocDown.PowerPoint.Rendering.Tests.TestData;
 using DemaConsulting.DocDown.Rendering.Shared;
@@ -148,27 +149,97 @@ public class SlideRendererTests
     }
 
     /// <summary>
-    ///     Proves a slide CanvasNet.Pptx refuses for an unsupported feature is described by the fixed
-    ///     phrase for its exception type, never by its message or feature token.
+    ///     Proves an unsupported-feature fault that costs a whole slide is described by the fixed
+    ///     phrase for its exception type, never by its message.
     /// </summary>
     /// <remarks>
-    ///     Renders a real slide carrying a preset geometry the rasterizer does not draw, so the
-    ///     described exception is the one CanvasNet.Pptx actually throws; its message quotes the
-    ///     preset name, which the description must not repeat.
+    ///     CanvasNet.Pptx leaves out a single unsupported element and still renders the slide, so this
+    ///     exception reaches the describer only when it costs the whole slide; the message quotes a preset
+    ///     name, as CanvasNet.Pptx's messages do, which the description must not repeat.
     /// </remarks>
     [Fact]
     public void SlideRenderer_DescribeFailure_UnsupportedFeature_UsesFixedPhrase()
     {
-        // Arrange: a fault from rasterizing the slide with an unsupported preset geometry
-        var pptx = PptxRenderingFixtures.ProbeWithUnsupportedPresetGeometry();
-        var exception = Assert.ThrowsAny<Exception>(
-            () => SlideRenderer.Render(pptx, PptxRenderingFixtures.UnsupportedShapeSlideIndex, 96));
+        // Arrange: an unsupported-feature fault whose message quotes a document value
+        var exception = new PptxUnsupportedFeatureException("Preset geometry 'sun' is not supported.");
 
         // Act
         var description = SlideRenderer.DescribeFailure(exception);
 
-        // Assert: the fixed phrase and the exception type, and neither the quoted preset name nor the token
+        // Assert: the fixed phrase and the exception type, and not the quoted preset name
         Assert.Equal("the renderer does not support an element on the slide (PptxUnsupportedFeatureException)", description);
+    }
+
+    /// <summary>
+    ///     Proves a slide carrying an element the rasterizer does not support is still rendered, and the
+    ///     left-out element is reported by the fixed reason for its exception type.
+    /// </summary>
+    /// <remarks>
+    ///     Renders a real slide carrying a preset geometry CanvasNet.Pptx does not draw, so the reported
+    ///     omission is the one the rasterizer actually makes; the preset name its message quotes must not
+    ///     appear in the reason.
+    /// </remarks>
+    [Fact]
+    public void SlideRenderer_Render_UnsupportedPresetGeometry_RendersSlideAndReportsOmission()
+    {
+        // Arrange: the probe with a third slide carrying an unsupported preset geometry
+        var pptx = PptxRenderingFixtures.ProbeWithUnsupportedPresetGeometry();
+
+        // Act: rasterize that slide
+        var rendered = SlideRenderer.Render(pptx, PptxRenderingFixtures.UnsupportedShapeSlideIndex, 96);
+
+        // Assert: a valid PNG, with exactly one omission stated by its fixed reason
+        Assert.True(Png.HasSignature(rendered.Png), "the slide with an unsupported element did not render to a PNG");
+        var omission = Assert.Single(rendered.Omissions ?? []);
+        Assert.Equal("the renderer does not support an element on the slide (PptxUnsupportedFeatureException)", omission);
+    }
+
+    /// <summary>
+    ///     Proves a slide whose every element is drawn reports no omission.
+    /// </summary>
+    [Fact]
+    public void SlideRenderer_Render_FullyDrawnSlide_ReportsNoOmission()
+    {
+        // Arrange: the embedded probe presentation, which carries only supported elements
+        var pptx = PptxRenderingFixtures.Probe();
+
+        // Act
+        var rendered = SlideRenderer.Render(pptx, 0, 96);
+
+        // Assert: nothing was left out
+        Assert.Empty(rendered.Omissions ?? []);
+    }
+
+    /// <summary>
+    ///     Proves an element left out for malformed data is described by a fixed reason, never by its message.
+    /// </summary>
+    [Fact]
+    public void SlideRenderer_DescribeOmission_InvalidData_UsesFixedPhrase()
+    {
+        // Arrange: a malformed-data fault whose message names a part the document chose
+        var exception = new InvalidDataException("The image /media/SecretName.png is truncated.");
+
+        // Act
+        var description = SlideRenderer.DescribeOmission(exception);
+
+        // Assert: the fixed phrase and the exception type only
+        Assert.Equal("the renderer could not read an element's data (InvalidDataException)", description);
+    }
+
+    /// <summary>
+    ///     Proves an element left out for an exception type without a phrase still gets a fixed reason.
+    /// </summary>
+    [Fact]
+    public void SlideRenderer_DescribeOmission_OtherType_UsesGenericPhrase()
+    {
+        // Arrange: a fault of a type the renderer has no phrase for
+        var exception = new KeyNotFoundException("Theme color 'accentSecret' was not found.");
+
+        // Act
+        var description = SlideRenderer.DescribeOmission(exception);
+
+        // Assert: the generic phrase and the exception type only
+        Assert.Equal("the renderer could not draw an element (KeyNotFoundException)", description);
     }
 
     /// <summary>
