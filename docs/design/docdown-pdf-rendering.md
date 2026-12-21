@@ -125,10 +125,12 @@ machine-enforced by a reflection test over the package's exported types.
 - **PdfKit.Core** (OTS) — the managed PDF parser `PageRenderer` opens each document with before wrapping it
   for CanvasNet.Pdf, and the source of the page count, so a valid zero-page document counts zero rather
   than failing. It is also the parser of the delegated `DemaConsulting.DocDown.Pdf` extraction. Confined to
-  `PageRenderer` and absent from the public API. CanvasNet.Pdf is built against an earlier PdfKit.Core than the one
-  this package pins; the pinned release changes no member CanvasNet.Pdf calls, and the page-rendering tests are the
+  `PageRenderer` and absent from the public API. This package pins the same PdfKit.Core version CanvasNet.Pdf is
+  built against, so a restore sees one version, and the page-rendering tests are the
   evidence that the two work together. See *PdfKit.Core* under the OTS integration design.
 - **System.Numerics.Tensors** (OTS, transitive) — shipped through CanvasNet. See *System.Numerics.Tensors*.
+- **FileScope** (OTS, transitive) — shipped through CanvasNet, whose opening of linked files is built on it. This
+  package hands CanvasNet only in-memory bytes, so it never causes a file access through it. See *FileScope*.
 
 ## Risk Control Measures
 
@@ -203,12 +205,11 @@ machine-enforced by a reflection test over the package's exported types.
 
 ## Design Constraints
 
-- **CanvasNet.Pdf replaces the previously used PDFtoImage (PDFium/SkiaSharp) backend.** CanvasNet.Pdf
-  is fully managed. Its dependencies are CanvasNet and PdfKit.Core, both fully managed, and through
-  CanvasNet the managed `System.Numerics.Tensors`; the shipped tool package is inspected to confirm
-  none carries a native binary. Adopting it removes the per-runtime-identifier native asset, the
-  publish-matrix and single-file-extraction concerns, and the process-wide rasterization lock that a
-  native rasterizer required.
+- **CanvasNet.Pdf replaces the previously used PDFtoImage (PDFium/SkiaSharp) backend.** CanvasNet.Pdf is fully managed.
+  Its dependencies are CanvasNet and PdfKit.Core, both fully managed, and through CanvasNet the managed
+  `System.Numerics.Tensors` and `DemaConsulting.FileScope`; the shipped tool package is inspected to confirm none
+  carries a native binary. Adopting it removes the per-runtime-identifier native asset, the publish-matrix and
+  single-file-extraction concerns, and the process-wide rasterization lock that a native rasterizer required.
 - **No `<RuntimeIdentifier>` in the library project, and nothing RID-specific to resolve.** The
   package is RID-agnostic end to end: a framework-dependent reference and a self-contained
   single-file publish behave the same way on every supported platform, because there is no

@@ -58,6 +58,7 @@ sections:
           - DocDown-OTS-CanvasNetVsdx
           - DocDown-OTS-CanvasNet
           - DocDown-OTS-SystemNumericsTensors
+          - DocDown-OTS-FileScope
         tests:
           - DocDownVisioRendering_Render_ProbeDrawing_ProducesValidPngPages
           - DocDownVisioRendering_Render_Variant_ProducesValidPngPage

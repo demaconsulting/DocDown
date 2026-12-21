@@ -43,6 +43,7 @@ sections:
               - DocDown-OTS-CanvasNet
               - DocDown-OTS-PdfKitCore
               - DocDown-OTS-SystemNumericsTensors
+              - DocDown-OTS-FileScope
             tests:
               - PageRenderer_Render_SinglePage_ReturnsValidPng
 

@@ -669,6 +669,8 @@ that lists a page's images, and by the image decoder, and propagates.
   `Surface.Luma` and `Rgba32`, which give a pixel's luma. See *CanvasNet* in the OTS integration design.
 - **System.Numerics.Tensors** (OTS, transitive) - used indirectly through CanvasNet's pixel processing. See
   *System.Numerics.Tensors*.
+- **FileScope** (OTS, transitive) - shipped through CanvasNet, whose opening of linked files is built on it;
+  this unit hands CanvasNet only in-memory bytes, so it never causes a file access through it. See *FileScope*.
 - **PdfRegionWriter** - writes tables and lists. See *PdfRegionWriter Design*.
 - **PdfIssueNotes** - words the bounded page lists of the notes and counts. See *PdfIssueNotes Design*.
 - **PdfExtractedImage**, **PdfImageDrawKey**, and **PdfFigureText** - the image links supplied by, and the figure

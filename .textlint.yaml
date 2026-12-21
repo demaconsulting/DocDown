@@ -121,7 +121,7 @@ words:
   # Increment 3 (DemaConsulting.DocDown.Pdf) technical terms: PDF stream-filter names, the JPEG
   # color model the image decoder does not yet support (YCCK), the PdfKit and CanvasNet OTS item
   # file tokens (the PDF parser, layout analysis, and CJK CMap add-on, CanvasNet.Svg, and the System.Numerics.Tensors
-  # package CanvasNet brings), British 'Neighbour' (quoted in Word design prose), and the
+  # and FileScope packages CanvasNet brings), British 'Neighbour' (quoted in Word design prose), and the
   # solution-file extension.
   # PDF glyph names the fidelity fixtures map codes to (a combining acute accent and a superscript two), and
   # PdfKit's Dehyphenate block-text option.
@@ -129,6 +129,7 @@ words:
   - canvasnetsvg
   - CCITT
   - Dehyphenate
+  - filescope
   - Flate
   - JBIG
   - Neighbour

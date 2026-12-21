@@ -2009,6 +2009,14 @@ reviews:
       - "docs/design/ots/systemnumericstensors.md"                         # OTS integration design
       - "docs/verification/ots/systemnumericstensors.md"                   # OTS verification
 
+  # OTS-FileScope Review (one per OTS item)
+  - id: OTS-FileScope
+    title: Review that FileScope Provides Required Functionality
+    paths:
+      - "docs/reqstream/ots/filescope.yaml"                                # OTS requirements
+      - "docs/design/ots/filescope.md"                                     # OTS integration design
+      - "docs/verification/ots/filescope.md"                               # OTS verification
+
   # OTS-CanvasNet Review (one per OTS item)
   - id: OTS-CanvasNet
     title: Review that CanvasNet Provides Required Functionality

@@ -24,4 +24,6 @@ package DocDownPdf_PdfTextExtractor {
     dependency PdfTextExtractor to CanvasNet;
     // Used indirectly through CanvasNet's pixel processing
     dependency PdfTextExtractor to SystemNumericsTensors;
+    // Shipped through CanvasNet, whose linked-file access is built on it; never invoked on this unit's path
+    dependency PdfTextExtractor to FileScope;
 }

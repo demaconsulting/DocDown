@@ -5,8 +5,8 @@
 # page-rendering package from the perspective of a host that registers it, without
 # specifying implementation details. Each decomposes into unit requirements linked
 # below via children, and is proven by system-level tests. The OTS requirements for
-# the rasterization stack (CanvasNet.Pdf, CanvasNet, PdfKit.Core, and
-# System.Numerics.Tensors) are linked as children so the package's dependence on them
+# the rasterization stack (CanvasNet.Pdf, CanvasNet, PdfKit.Core, System.Numerics.Tensors,
+# and FileScope) are linked as children so the package's dependence on them
 # is traced rather than assumed.
 #
 # SUPERSEDED REQUIREMENT: DocDownPdfRendering-RenderedPagesCapability
@@ -96,6 +96,7 @@ sections:
           - DocDown-OTS-CanvasNet
           - DocDown-OTS-PdfKitCore
           - DocDown-OTS-SystemNumericsTensors
+          - DocDown-OTS-FileScope
         tests:
           - DocDownPdfRendering_Render_GeneratedPdf_ProducesValidPngPages
           - PdfPageRenderingExtractor_ExtractAsync_RenderRequested_WritesPagePngs

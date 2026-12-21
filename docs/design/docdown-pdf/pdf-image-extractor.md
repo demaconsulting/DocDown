@@ -256,6 +256,9 @@ the image listing and decoder, and propagates as `OperationCanceledException`.
   names no type from it.
 - **System.Numerics.Tensors** (OTS, transitive) - used internally by CanvasNet's pixel processing and
   shipped through CanvasNet; this unit names no type from it.
+- **FileScope** (OTS, transitive) - shipped through CanvasNet, whose opening of linked files is built on it;
+  this unit names no type from it and hands CanvasNet only in-memory bytes, so it never causes a file
+  access through it. See *FileScope*.
 - **DemaConsulting.DocDown.Core** - `IExtractionSink`, `ImageHint`, `ImageTransform`, `ExtractionOptions`,
   `ExtractionNote`, `ImageTextSelector` (with `ImageTextCandidate`, `ImageTextSource`, and
   `ImageTextConfidence`), and `ImageLinkText`.

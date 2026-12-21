@@ -111,6 +111,7 @@ input-files:
   - docs/verification/ots/pdfkitcjk.md
   - docs/verification/ots/systemiopackaging.md
   - docs/verification/ots/systemnumericstensors.md
+  - docs/verification/ots/filescope.md
   - docs/verification/ots/testresults.md
   - docs/verification/ots/tools/apimark.md
   - docs/verification/ots/tools/buildmark.md

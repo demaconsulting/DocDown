@@ -21,8 +21,9 @@ because `CanvasNet.Pdf`'s single-image decoder is built on it: the decoder produ
 decoded embedded images. Its text extractor also uses `CanvasNet` itself, to decode a candidate scanned-page image
 (the PNG or JPEG the decoder returns) to pixels and measure their luma before it keeps hidden text over or under that
 image. `CanvasNet` depends on the
-Microsoft `System.Numerics.Tensors` package, which ships transitively with every package that references
-it (see *System.Numerics.Tensors*).
+Microsoft `System.Numerics.Tensors` package and on `DemaConsulting.FileScope`, which its opening of linked files is
+built on; both ship transitively with every package that references it (see *System.Numerics.Tensors* and
+*FileScope*).
 
 ### Related items, not one
 
@@ -103,8 +104,8 @@ and in no public signature of any of these packages. A reflection test over each
 fails the build if `Surface`, `PngCodec`, or any other `CanvasNet` type reaches the public surface,
 so a host can reference the registration seam without those types entering its own compilation.
 
-**Native assets.** None. `CanvasNet` is fully managed: its own only dependency is
-`System.Numerics.Tensors`, and none of them ship a `runtimes/` asset. Neither
+**Native assets.** None. `CanvasNet` is fully managed: its own dependencies are
+`System.Numerics.Tensors` and `DemaConsulting.FileScope`, and none of them ship a `runtimes/` asset. Neither
 `DemaConsulting.DocDown.Pdf.Rendering`'s, `DemaConsulting.DocDown.PowerPoint.Rendering`'s, nor
 `DemaConsulting.DocDown.Visio.Rendering`'s published output contains a native binary of any kind; the inspection of
 the shipped tool package (`DocDownTool_Package_CarriesNoNativeAssets`), which carries every CanvasNet assembly,
@@ -120,6 +121,7 @@ Name (`licenses/NotoFonts-OFL.txt`). OFL-1.1 is a weak copyleft license scoped t
 embedded, and redistributed with any software, including software under another license, provided that their
 copyright notice and license travel with them, that they are not sold on their own, and that a modified font stays
 under OFL-1.1 and does not use a Reserved Font Name. DocDown ships the fonts unmodified, inside `CanvasNet`, so it
-meets these conditions by shipping the package as published. Its one dependency, `System.Numerics.Tensors`, is
-`MIT AND BSD-3-Clause` from Microsoft — see *System.Numerics.Tensors*. See also *CanvasNet.Vsdx*, which
+meets these conditions by shipping the package as published. Its dependencies are `System.Numerics.Tensors`,
+`MIT AND BSD-3-Clause` from Microsoft — see *System.Numerics.Tensors* — and `DemaConsulting.FileScope`, MIT from the
+same maintainer — see *FileScope*. See also *CanvasNet.Vsdx*, which
 `DemaConsulting.DocDown.Visio.Rendering` depends on alongside `CanvasNet`.

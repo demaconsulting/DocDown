@@ -69,8 +69,9 @@ which runs first, refuses the drawing.
 exported types fails the build if any `CanvasNet.Vsdx` type reaches the public surface, so a host can
 reference the registration seam without those types entering its own compilation.
 
-**Native assets.** None. `CanvasNet.Vsdx` and its one dependency, `CanvasNet`, are fully managed, as is the Microsoft
-`System.Numerics.Tensors` package `CanvasNet` brings (see *System.Numerics.Tensors*).
+**Native assets.** None. `CanvasNet.Vsdx` and its one dependency, `CanvasNet`, are fully managed, as are the Microsoft
+`System.Numerics.Tensors` package and the `DemaConsulting.FileScope` package `CanvasNet` brings (see
+*System.Numerics.Tensors* and *FileScope*).
 `DemaConsulting.DocDown.Visio.Rendering`'s published output contains no `runtimes/` folder and no `.dll`, `.so`, or
 `.dylib` native binary, and the package declares no `<RuntimeIdentifier>`.
 

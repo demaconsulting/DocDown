@@ -57,6 +57,7 @@ sections:
           - DocDown-OTS-CanvasNetPptx
           - DocDown-OTS-CanvasNet
           - DocDown-OTS-SystemNumericsTensors
+          - DocDown-OTS-FileScope
         tests:
           - DocDownPowerPointRendering_Render_ProbePresentation_ProducesValidPngPages
           - DocDownPowerPointRendering_Render_Variant_ProducesValidPngPages
@@ -78,6 +79,7 @@ sections:
           - DocDown-OTS-CanvasNetSvg
           - DocDown-OTS-CanvasNetCharts
           - DocDown-OTS-SystemNumericsTensors
+          - DocDown-OTS-FileScope
         tests:
           - DocDownPowerPointRendering_Render_SvgAndChartSlides_RendersGraphicsAndExtractsContent
 

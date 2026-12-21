@@ -56,7 +56,7 @@ project.
 ## Test Environment
 
 - **Framework**: xUnit v3 under the .NET SDK, targeting net10.0 and net11.0
-- **Rasterizer**: PdfKit.Core, CanvasNet.Pdf, CanvasNet, and System.Numerics.Tensors are fully managed
+- **Rasterizer**: PdfKit.Core, CanvasNet.Pdf, CanvasNet, System.Numerics.Tensors, and FileScope are fully managed
   and carry no runtime-identifier-specific asset, so the render scenarios exercise the real parser and
   rasterizer on every operating system and framework in the CI matrix with no conditional skip path
 - **Filesystem**: a per-test `TempScratch` folder holds both the generated input and the output
@@ -94,7 +94,7 @@ Per IEC 62304 §5.7.2, a system-level test run passes when:
 ## Test Scenarios
 
 Each scenario corresponds to one system requirement and names the real test method that evidences it.
-The CanvasNet.Pdf, CanvasNet, PdfKit.Core, and System.Numerics.Tensors OTS items are verified by
+The CanvasNet.Pdf, CanvasNet, PdfKit.Core, System.Numerics.Tensors, and FileScope OTS items are verified by
 transitive evidence from these same scenarios; the exact tests are named in their OTS verification
 documents.
 

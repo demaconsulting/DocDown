@@ -119,6 +119,8 @@ Additional interface constraints:
   luma the text extractor decodes and measures a candidate scanned-page image with. See *CanvasNet*.
 - **System.Numerics.Tensors** (OTS, transitive) - shipped through CanvasNet. See
   *System.Numerics.Tensors*.
+- **FileScope** (OTS, transitive) - shipped through CanvasNet, whose opening of linked files is built on it. This
+  package hands CanvasNet only in-memory bytes, so it never causes a file access through it. See *FileScope*.
 
 Every one of these is fully managed and carries no native asset. The package does not rasterize
 pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rendering` package.

@@ -56,7 +56,8 @@ sections:
               Keeping the rasterizer's and the parser's types off the public surface lets a host
               reference the registration seam without dragging CanvasNet's or PdfKit's types into its
               own compilation, which is the whole reason this is a separate, opt-in package. Both are
-              pre-1.0 libraries whose APIs may change in any pre-release, so a leaked type would turn
-              each of their changes into a breaking change for every host.
+              pre-1.0 libraries whose APIs may change in a minor version (CanvasNet in any
+              pre-release), so a leaked type would turn each of their changes into a breaking change
+              for every host.
             tests:
               - PublicApi_AllPublicMembers_ExposeNoCanvasNetTypes

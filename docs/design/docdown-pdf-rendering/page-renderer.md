@@ -81,6 +81,9 @@ password, an exhausted resource limit, or a document with no usable page.
 - **System.Numerics.Tensors** (OTS, transitive) — used internally by CanvasNet's pixel processing and
   shipped through CanvasNet; this unit names no type from it. See *System.Numerics.Tensors* under the
   OTS integration design.
+- **FileScope** (OTS, transitive) — shipped through CanvasNet, whose opening of linked files is built on it;
+  this unit names no type from it and hands CanvasNet only in-memory bytes, so it never causes a file
+  access through it. See *FileScope* under the OTS integration design.
 
 ### Callers
 

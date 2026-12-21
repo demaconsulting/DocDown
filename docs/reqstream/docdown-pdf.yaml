@@ -238,6 +238,7 @@ sections:
           - DocDown-OTS-CanvasNetPdf-PixelBudget
           - DocDown-OTS-CanvasNet
           - DocDown-OTS-SystemNumericsTensors
+          - DocDown-OTS-FileScope
         tests:
           - DocDownPdf_Extract_DctImage_RoundTripsByteIdenticalAsPassthrough
           - DocDownPdf_Extract_FlateSampleImage_IsLabeledDecodedToPng
@@ -887,7 +888,7 @@ sections:
           fully managed, but a consumer who only needs text, images, and metadata must be able to
           rely on this package alone being runtime-identifier agnostic. Every runtime dependency of
           this package - PdfKit.Core, PdfKit.Layout, PdfKit.CJK, CanvasNet.Pdf, CanvasNet, and the
-          System.Numerics.Tensors package CanvasNet brings - is fully managed, so the guarantee holds
+          System.Numerics.Tensors and FileScope packages CanvasNet brings - is fully managed, so the guarantee holds
           for the whole dependency graph and not merely for this assembly.
         children:
           - DocDown-OTS-PdfKitCore
@@ -896,6 +897,7 @@ sections:
           - DocDown-OTS-CanvasNetPdf-ImageDecoding
           - DocDown-OTS-CanvasNet
           - DocDown-OTS-SystemNumericsTensors
+          - DocDown-OTS-FileScope
         tests:
           - DocDownPdf_Package_BuildOutput_ContainsNoNativeAssets
           - DocDownPdf_Package_ContainsNoNativeAssets
@@ -904,8 +906,9 @@ sections:
         title: The system shall expose no third-party PDF-library type on its public API surface.
         tags: [system]
         justification: |
-          The underlying parser (PdfKit) and image decoder (CanvasNet) are pre-1.0 and may change
-          their public APIs on any pre-release. If their types reached this package's surface, every
+          The underlying parser (PdfKit) and image decoder (CanvasNet) are pre-1.0, so a minor
+          version (and, for CanvasNet, any pre-release) may change their public APIs. If their
+          types reached this package's surface, every
           such change would become a breaking change for every consumer; confining them keeps them
           replaceable without a consumer ever noticing.
         tests:

@@ -208,6 +208,8 @@ The following runtime OTS items, shipped with the packages, are also covered:
   rather than from a pipeline stage
 - **CanvasNet.Vsdx** — fully-managed Visio rasterization API, verified by transitive evidence from the
   DemaConsulting.DocDown.Visio.Rendering render tests rather than from a pipeline stage
+- **FileScope** — confined file-access library CanvasNet depends on, verified by transitive evidence from
+  the CanvasNet decode and render tests and the inspection of the shipped tool package
 - **HelpCards** — built-in help library, verified by integration evidence from the
   DemaConsulting.DocDown.Tool help tests
 - **Open XML SDK** — managed Open XML reader/writer, verified by transitive evidence from the

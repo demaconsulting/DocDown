@@ -118,9 +118,8 @@ sequence per extraction: a document is opened from a buffered byte array, read, 
 retained between calls, and no process-level state.
 
 **Version pinning.** The package reference is pinned to an exact version (see the project file) rather than a floating
-minimum, because PdfKit is pre-1.0 and its public API may change on any pre-release. The pinned version satisfies the
-minimum version `CanvasNet.Pdf` itself depends on, and the PdfKit members `CanvasNet.Pdf` references are identical in
-the pinned release (checked whenever the pin moves), so a restore sees one version.
+minimum, because PdfKit is pre-1.0 and a minor version may change its public API. The pinned version is the version
+`CanvasNet.Pdf` itself depends on (checked whenever either pin moves), so a restore sees one version.
 
 **Lossless image export.** `TryExportFile` never throws for malformed data; it either returns a file whose
 compressed data is byte-identical to the stream, or refuses with a stable reason. For a PNG export it validates the

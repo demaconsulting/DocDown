@@ -100,9 +100,9 @@ types fails the build if any `CanvasNet.Pdf` type reaches the public surface, so
 seam without those types entering its own compilation.
 
 **Native assets.** None. Unlike the native-carrying package this one replaces, `CanvasNet.Pdf` and its dependencies —
-`CanvasNet`, `PdfKit.Core`, and `System.Numerics.Tensors` — are fully managed. `DemaConsulting.DocDown.Pdf.Rendering`'s
-published output contains no `runtimes/` folder and no `.dll`, `.so`, or `.dylib` native binary, and the package
-declares no `<RuntimeIdentifier>`. The inspection of the shipped tool package
+`CanvasNet`, `PdfKit.Core`, `System.Numerics.Tensors`, and `DemaConsulting.FileScope` — are fully managed.
+`DemaConsulting.DocDown.Pdf.Rendering`'s published output contains no `runtimes/` folder and no `.dll`, `.so`, or
+`.dylib` native binary, and the package declares no `<RuntimeIdentifier>`. The inspection of the shipped tool package
 (`DocDownTool_Package_CarriesNoNativeAssets`), which carries `CanvasNet.Pdf` and its dependencies, checks it carries
 nothing under `runtimes/`.
 

@@ -25,7 +25,8 @@
     <!-- This package rasterizes Visio pages through DemaConsulting.CanvasNet.Vsdx, a
          fully-managed rasterizer: its only dependency is DemaConsulting.CanvasNet, which
          supplies the Surface pixel buffer it rasterizes into and the PngCodec that encodes a
-         Surface to PNG bytes. Unlike DemaConsulting.CanvasNet.Pptx, CanvasNet.Vsdx carries no
+         Surface to PNG bytes, and whose dependencies are System.Numerics.Tensors and
+         DemaConsulting.FileScope. Unlike DemaConsulting.CanvasNet.Pptx, CanvasNet.Vsdx carries no
          CanvasNet.Charts-equivalent dependency, since Visio drawings have no embedded chart
          content to render. No native stack and no runtimes/<rid>/native asset appears anywhere
          in this package's dependency graph, so it is runtime-identifier agnostic through and
@@ -87,26 +88,28 @@
          a mismatched pin anywhere would fail restore with NU1107. Neither package carries a native
          asset for any runtime identifier — see docs/design/ots/canvasnetvsdx.md for the
          rationale. -->
-    <PackageReference Include="DemaConsulting.CanvasNet.Vsdx" Version="0.3.0-beta.6" />
-    <PackageReference Include="DemaConsulting.CanvasNet" Version="0.3.0-beta.6" />
+    <PackageReference Include="DemaConsulting.CanvasNet.Vsdx" Version="0.3.0-beta.7" />
+    <PackageReference Include="DemaConsulting.CanvasNet" Version="0.3.0-beta.7" />
   </ItemGroup>
 
   <!-- Reviewed license conclusions of the third-party packages this package ships. Only packages in this project's
        restore graph are listed: a conclusion for an absent package is SBM3047, which TreatWarningsAsErrors turns
        into a failed pack. -->
-  <ItemGroup Label="Reviewed license conclusions (license register 2026-12-18)">
+  <ItemGroup Label="Reviewed license conclusions (license register 2026-12-20)">
     <SbomMarkConclude Include="DemaConsulting.CanvasNet" Version="[0.3.0-beta.5, 0.4.0-0)" Declared="MIT"
                       License="MIT AND OFL-1.1-RFN AND OFL-1.1-no-RFN" Reason="nuspec MIT expression; bundled Liberation fonts under OFL-1.1 with the Reserved Font Name Liberation (licenses/LiberationFonts-OFL.txt) and Noto fonts under OFL-1.1 without a Reserved Font Name (licenses/NotoFonts-OFL.txt), as the package's own embedded SBOM concludes reviewed 2026-12-18" />
     <SbomMarkConclude Include="DemaConsulting.CanvasNet.Vsdx" Version="[0.3.0-beta.5, 0.4.0-0)" Declared="MIT"
                       License="MIT" Reason="nuspec MIT expression; no third-party data in the package reviewed 2026-12-18" />
+    <SbomMarkConclude Include="DemaConsulting.FileScope" Version="[0.2.0, 0.3.0-0)" Declared="MIT"
+                      License="MIT" Reason="nuspec MIT expression; no third-party data and no runtime dependencies in the package; matches the conclusion in the CanvasNet embedded SBOM reviewed 2026-12-20" />
     <SbomMarkConclude Include="DocumentFormat.OpenXml" Version="[3.0.0, 4.0.0-0)" Declared="MIT"
                       License="MIT" Reason="nuspec MIT expression; upstream LICENSE of the Open XML SDK (MIT text) reviewed 2026-12-18" />
     <SbomMarkConclude Include="DocumentFormat.OpenXml.Framework" Version="[3.0.0, 4.0.0-0)" Declared="MIT"
                       License="MIT" Reason="nuspec MIT expression; upstream LICENSE of the Open XML SDK (MIT text) reviewed 2026-12-18" />
     <SbomMarkConclude Include="System.IO.Packaging" Version="[11.0.0, 12.0.0-0)" Declared="MIT"
                       License="MIT" Reason="nuspec MIT expression; the shipped THIRD-PARTY-NOTICES.TXT is the repository-wide notice of dotnet/runtime, and none of its entries covers code in System.IO.Packaging; reviewed 2026-12-18" />
-    <SbomMarkConclude Include="System.Numerics.Tensors" Version="[10.0.0, 11.0.0-0)" Declared="MIT"
-                      License="MIT AND BSD-3-Clause" Reason="nuspec MIT expression; the vectorized math of TensorPrimitives (for example Exp and Cosh) is based on amd/aocl-libm-ose code under BSD-3-Clause, whose notice the package ships in THIRD-PARTY-NOTICES.TXT; matches the conclusion in the CanvasNet embedded SBOM; reviewed 2026-12-18" />
+    <SbomMarkConclude Include="System.Numerics.Tensors" Version="[11.0.0, 12.0.0-0)" Declared="MIT"
+                      License="MIT AND BSD-3-Clause" Reason="nuspec MIT expression; the vectorized math of TensorPrimitives (for example Exp and Cosh) is based on amd/aocl-libm-ose code under BSD-3-Clause, whose notice the package ships in THIRD-PARTY-NOTICES.TXT; matches the conclusion in the CanvasNet embedded SBOM; reviewed 2026-12-20" />
   </ItemGroup>
 
   <!-- Build Tool Dependencies -->
