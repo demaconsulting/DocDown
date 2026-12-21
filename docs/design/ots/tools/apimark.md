@@ -18,18 +18,13 @@ network access and no documentation site to resolve.
 
 ApiMark is MIT-licensed, compatible with this repository's MIT license, and carries no package
 dependencies of its own: the `.nupkg` contains only the MSBuild task assembly, the `apimark`
-tool, and the tool's private closure (Mono.Cecil, ANTLR runtime, and
-`Microsoft.Extensions.FileSystemGlobbing`), none of which enters this repository's dependency
-graph.
+tool, and the tool's private closure (Mono.Cecil, ANTLR runtime, `DemaConsulting.FileScope`,
+`DemaConsulting.HelpCards`, and `DemaConsulting.TestResults`), none of which enters this
+repository's dependency graph through ApiMark.
 
-### Prerelease Version — a Recorded Judgment Call
+### Version
 
-**The pinned version is a prerelease.** An older, stable ApiMark release line exists, so pinning
-a newer prerelease in a repository with this compliance posture is a deliberate judgment rather
-than the absence of an alternative. It is recorded here so that it is a decision on the record
-rather than an unnoticed default.
-
-The reasoning, and the exposure it accepts:
+**The pin is an exact stable release.** The exposure it carries is bounded:
 
 - **What is exposed is documentation, not runtime behavior.** ApiMark is a build-time tool with
   `PrivateAssets="All"`. It contributes no assembly, no native asset, and no dependency to any
@@ -38,15 +33,8 @@ The reasoning, and the exposure it accepts:
   compiled output, and cannot reach a consumer's application code.
 - **The failure mode is loud, not silent.** The MSBuild task runs after `Build` and fails the
   build on error. A regression surfaces as a red build in CI, not as a quietly corrupt artifact.
-- **The prerelease is what supports the feature being used.** `ApiMarkPackDocs` is wired through
-  `TargetsForTfmSpecificContentInPackage`, and the pinned prerelease line is where that packaging
-  path and the `--format` selection it depends on are current.
-- **The pin is exact.** The reference cannot float onto a later prerelease, so no restore can
+- **The pin is exact.** The reference cannot float onto a later release, so no restore can
   change the generator without a reviewed commit.
-
-The exposure is therefore bounded to the content of a documentation folder inside the package,
-and is accepted on that basis. The pin should be moved to a stable release once one is
-published.
 
 ### Features Used
 
@@ -83,8 +71,8 @@ dependency.
 **Version pinning — the same rule applied to PdfKit and the Open XML SDK.** The reference is
 pinned to an exact version for restore determinism and SBOM reproducibility: a
 floating reference would allow a restore to substitute a different generator and silently change
-the documentation shipped in a package. The pin is also what bounds the prerelease exposure
-described above.
+the documentation shipped in a package. The pin is also what bounds the exposure described
+above.
 
 **Disabled where there is no consumer API.** Every test project and `DemaConsulting.DocDown.TestSupport`
 set `DisableApiMark=true`. They are not packable and expose no consumer surface, so a generated
@@ -105,7 +93,9 @@ same grounds: internal types are not a consumer contract. The tool's user-facing
 command line, which is documented in the README and the User Guide.
 
 **Generated output is build output.** The `api/` folder is regenerated from the assembly and its
-XML doc comments on every build and is never committed. It is excluded in three places, and for
+XML doc comments on every build and is never committed. ApiMark also keeps the list of the pages
+it wrote in that folder, so the next run can delete the pages it no longer writes; its pack hook
+leaves that list out of the package. The folder is excluded in three places, and for
 one reason — it is build output, not a relaxation of any authored-content rule:
 
 - `.gitignore` (`src/*/api/`) so it cannot be committed;
@@ -135,9 +125,9 @@ The fix follows the existing precedent. Each packable library accepts an optiona
 it; when the property is unset — which is every ordinary build and every CI build — ApiMark's
 own `$(MSBuildProjectDirectory)\api` default applies unchanged. `NuGetPackHelper` passes
 `-p:ApiMarkOutputRoot=<unique folder>` per invocation. The per-project subfolder is
-load-bearing: an MSBuild global property flows into referenced projects, and ApiMark *merges*
-into an existing output directory rather than clearing it, so a single shared folder would have
-put `DemaConsulting.DocDown.Core`'s type pages inside `DemaConsulting.DocDown.Pdf`'s package. The
-CI pipeline is unaffected —
+load-bearing: an MSBuild global property flows into referenced projects, and ApiMark treats its
+output directory as its own — it deletes the pages of its previous run there that the current run
+does not rewrite — so in a single shared folder one project's run would delete another project's
+pages, and a package could carry another project's pages or miss its own. The CI pipeline is unaffected —
 it builds once and packs with `--no-build`, so generation runs exactly once per project and
 nothing races.
