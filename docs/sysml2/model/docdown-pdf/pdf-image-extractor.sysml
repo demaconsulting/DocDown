@@ -6,7 +6,7 @@ package DocDownPdf_PdfImageExtractor {
         doc /* Writes a PDF's embedded images, choosing an encoding per image and accounting honestly for every one it cannot deliver, and describes an image by the caption or alternate description of the figure that draws it, through Core's image-text policy. */
 
         metadata info : SoftwareInfo {
-            sourceFiles = ("src/DemaConsulting.DocDown.Pdf/PdfImageExtractor.cs");
+            sourceFiles = ("src/DemaConsulting.DocDown.Pdf/PdfImageExtractor.cs", "src/Shared/Pdf/PdfColorSpaceGuard.cs");
             testFiles = ("test/DemaConsulting.DocDown.Pdf.Tests/PdfImageExtractorTests.cs");
             designFiles = ("docs/design/docdown-pdf/pdf-image-extractor.md");
             verificationFiles = ("docs/verification/docdown-pdf/pdf-image-extractor.md");

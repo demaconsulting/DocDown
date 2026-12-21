@@ -144,6 +144,14 @@
     </PackageReference>
   </ItemGroup>
 
+  <!-- The color-space guard shared with DemaConsulting.DocDown.Pdf.Rendering: it checks that an image's or a
+       page's color spaces end within a bounded number of steps before either package hands them to CanvasNet.
+       It is compiled into both assemblies as an internal type (a linked source file), so neither publishes it
+       as API and no InternalsVisibleTo is needed between the production assemblies. -->
+  <ItemGroup>
+    <Compile Include="..\Shared\Pdf\PdfColorSpaceGuard.cs" Link="Shared\PdfColorSpaceGuard.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="DemaConsulting.DocDown.Pdf.Tests" />
   </ItemGroup>

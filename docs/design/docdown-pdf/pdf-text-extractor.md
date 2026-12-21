@@ -391,7 +391,10 @@ document tally live only for the duration of one call.
 - **`CoverContentChecks.HasPageContent`** (private) - decides whether an image's decoded samples show a page's content
   rather than a near-uniform color, from what a reader sees rather than from the image's dictionary, because a tint
   transform, a palette, or a decode array can turn varied stored data into a flat color. It first refuses, from the
-  dictionary alone and before anything is decompressed, an image of more than `CoverMaxPixels` pixels. An 8-bit
+  dictionary alone and before anything is decompressed, an image of more than `CoverMaxPixels` pixels, and then an
+  image whose color spaces refer to themselves or nest beyond `PdfColorSpaceGuard.MaxColorSpaceNesting` steps
+  (`PdfColorSpaceGuard.Inspect`; see *PdfImageExtractor Design*, *Color-space check*), which is never handed to the
+  decoder and so cannot be judged; the image extractor notes that image. An 8-bit
   `DeviceGray` or `DeviceRGB` image with no decode array is already the colors drawn once PdfKit undoes the
   general-purpose filters, so, once its samples (width × height × components) are within `CoverMaxSampleBytes`, its
   samples are read from `PdfPageImage.Decode()` and measured with `LumaSpread.OfSamples`; a `PdfException` from the
@@ -646,7 +649,8 @@ no text contributes zero counts rather than throwing. A layout page with no matc
 its invisible text is omitted. A candidate page image that cannot be judged is handled locally and never throws: a
 `PdfException` from PdfKit's sample decode, a decoder result without data, and an `InvalidDataException` from
 CanvasNet's codecs each make the image fail `CoverContentChecks.HasPageContent`, so the page keeps no hidden text,
-which is the safe failure; so does an image the document's decode budget (`CoverMaxDocumentDecodePixels`) can no
+which is the safe failure; so does an image whose color spaces the color-space check refuses, and an image the
+document's decode budget (`CoverMaxDocumentDecodePixels`) can no
 longer pay for. A negative decode budget passed to the internal overload is rejected with
 `ArgumentOutOfRangeException`. An image whose paint the recorder could not match to it fails the opacity check the
 same way. A page cut
@@ -667,6 +671,9 @@ that lists a page's images, and by the image decoder, and propagates.
   candidate scanned-page image to a PNG or its own JPEG. See *CanvasNet.Pdf* in the OTS integration design.
 - **CanvasNet** (OTS) - `PngCodec.Load` and `JpegCodec.Load`, which decode that file to a `Surface`, and
   `Surface.Luma` and `Rgba32`, which give a pixel's luma. See *CanvasNet* in the OTS integration design.
+- **PdfColorSpaceGuard** (linked source, `src/Shared/Pdf/PdfColorSpaceGuard.cs`) - `Inspect(PdfPageImage, resolver)`
+  and `ColorSpaceFinding`, the color-space check run before a candidate image is decoded. See *PdfImageExtractor
+  Design*, *Color-space check*.
 - **System.Numerics.Tensors** (OTS, transitive) - used indirectly through CanvasNet's pixel processing. See
   *System.Numerics.Tensors*.
 - **FileScope** (OTS, transitive) - shipped through CanvasNet, whose opening of linked files is built on it;

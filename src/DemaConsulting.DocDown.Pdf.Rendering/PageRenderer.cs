@@ -1,5 +1,6 @@
 using DemaConsulting.CanvasNet.Canvas;
 using DemaConsulting.CanvasNet.Codecs;
+using DemaConsulting.DocDown.Pdf.Shared;
 using DemaConsulting.DocDown.Rendering.Shared;
 using CanvasPdfDocument = DemaConsulting.CanvasNet.Pdf.PdfDocument;
 using KitPdfDocument = DemaConsulting.PdfKit.PdfDocument;
@@ -50,6 +51,17 @@ internal static class PageRenderer
     /// <remarks>CanvasNet.Pdf reports page sizes in points, and a DPI is per inch.</remarks>
     private const double PointsPerInch = 72.0;
 
+    /// <summary>The reason, as a predicate after "the page", for a page refused because a color space refers to itself.</summary>
+    /// <remarks>Fixed DocDown wording; the note reads "the page has a color space that refers to itself".</remarks>
+    internal const string CyclicColorSpacePredicate = "has a color space that refers to itself";
+
+    /// <summary>The reason, as a predicate after "the page", for a page refused because its color spaces nest too deeply.</summary>
+    /// <remarks>Fixed DocDown wording built from <see cref="PdfColorSpaceGuard.MaxColorSpaceNesting"/>.</remarks>
+    internal static readonly string DeepColorSpacePredicate = string.Format(
+        System.Globalization.CultureInfo.InvariantCulture,
+        "has color spaces nested more than {0} levels deep",
+        PdfColorSpaceGuard.MaxColorSpaceNesting);
+
     /// <summary>
     ///     Rasterizes one page of a PDF to PNG bytes at a given DPI.
     /// </summary>
@@ -61,7 +73,11 @@ internal static class PageRenderer
     ///     or lower when the page would otherwise be wider or taller than CanvasNet's image size limit.
     /// </returns>
     /// <exception cref="UnrenderablePageException">
-    ///     Thrown when the page is too large to fit the image size limit at any DPI. (The zero-size refusal of
+    ///     Thrown when a color space the page's content can resolve refers to itself or nests more than
+    ///     <see cref="PdfColorSpaceGuard.MaxColorSpaceNesting"/> steps deep (checked with
+    ///     <see cref="PdfColorSpaceGuard"/> before the page reaches CanvasNet.Pdf, as DocDown's own defense in
+    ///     depth against a walk that could exhaust the stack), or when the page is too large to fit the image
+    ///     size limit at any DPI. (The zero-size refusal of
     ///     <see cref="PageRenderingPipeline.FitDpi"/> is a defensive backstop only: CanvasNet.Pdf sizes a page
     ///     whose media box is missing, invalid, or empty as US Letter, and a page whose crop box is empty or
     ///     does not overlap its media box by its media box, so a PDF page always reports an area.)
@@ -94,6 +110,16 @@ internal static class PageRenderer
         ArgumentNullException.ThrowIfNull(pdf);
 
         using var kit = KitPdfDocument.Open(pdf);
+
+        // A page whose color spaces refer to themselves or nest too deeply is never handed to the rasterizer
+        switch (PdfColorSpaceGuard.Inspect(kit.Pages[pageIndexZeroBased], kit))
+        {
+            case ColorSpaceFinding.Cycle:
+                throw new UnrenderablePageException(CyclicColorSpacePredicate);
+            case ColorSpaceFinding.TooDeep:
+                throw new UnrenderablePageException(DeepColorSpacePredicate);
+        }
+
         using var document = CanvasPdfDocument.Open(kit);
 
         // Lower the DPI for this page alone if its image would exceed the surface limit

@@ -128,6 +128,28 @@ sections:
               - PageRenderer_Render_PageWiderThanSurfaceLimit_RendersAtReducedDpi
               - PageRenderer_Render_PageWithinSurfaceLimit_KeepsRequestedDpi
 
+          - id: DocDownPdfRendering-PageRenderer-RefusesCyclicColorSpaces
+            title: >-
+              PageRenderer shall refuse, before the rasterizer sees it, a page any of whose color spaces
+              (named in its resources, or used by its images, forms, patterns, shadings, soft-mask groups,
+              Type 3 fonts, or page group) refers to itself or takes more than eight steps to resolve, with
+              the reason `has a color space that refers to itself` or `has color spaces nested more than 8
+              levels deep`, and shall render a page whose color spaces end within the limit.
+            justification: |
+              This unit is the package's only rasterization seam, so it is where a page is handed to the
+              rasterizer and where the check belongs. A page whose fill color space is self-referencing,
+              with no image at all, is the shape of the real file that once exhausted the stack, so the
+              page's resources are walked as well as its images. The fixed predicates become the
+              pipeline's per-page note.
+            children:
+              - DocDown-OTS-PdfKitCore-ColorSpaceModel
+            tests:
+              - PageRenderer_Render_SelfReferencingIccAlternate_ThrowsUnrenderablePage
+              - PageRenderer_Render_SelfReferencingIndexedBase_ThrowsUnrenderablePage
+              - PageRenderer_Render_PageColorSpaceCycle_ThrowsUnrenderablePage
+              - PageRenderer_Render_ColorSpacesBeyondNestingLimit_ThrowsUnrenderablePage
+              - PageRenderer_Render_IndexedOverIccBased_RendersPage
+
           - id: DocDownPdfRendering-PageRenderer-RendersEmptyPageBoxesAtFallbackSize
             title: >-
               PageRenderer shall render a page whose media box is missing, invalid, or empty at US Letter

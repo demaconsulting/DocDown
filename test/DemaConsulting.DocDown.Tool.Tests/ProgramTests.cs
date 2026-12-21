@@ -101,6 +101,36 @@ public class ProgramTests
         Assert.StartsWith(Path.GetFullPath(scratch), summaryLine, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    ///     Proves an extraction with <c>--pages</c> of a document whose images use self-referencing color
+    ///     spaces ends normally, writes the layout, renders the ordinary page, and states the fixed reasons.
+    /// </summary>
+    /// <remarks>
+    ///     End to end through the command line, as the reported crash was: a walk without a bound would end
+    ///     the test process instead of returning an exit code.
+    /// </remarks>
+    [Fact]
+    public void Program_Run_SelfReferencingColorSpacesWithPages_ExitsWithSuccess()
+    {
+        // Arrange: the two-cycle document and a fresh scratch folder
+        using var temp = new TempScratch();
+        var input = Path.Join(temp.Path, "cycles.pdf");
+        File.WriteAllBytes(input, ColorSpaceCyclePdf.SelfReferencingColorSpaces());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract with page rendering
+        var (exit, log) = CliHarness.Run("--input", input, "--scratch", scratch, "--pages");
+
+        // Assert: success, the layout written, page 2 rendered, and the fixed reasons in the summary
+        Assert.Equal(0, exit);
+        Assert.Contains("Extraction produced the output layout.", log, StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Join(scratch, "pages", "page0002.png")));
+        Assert.False(File.Exists(Path.Join(scratch, "pages", "page0001.png")));
+        var summary = File.ReadAllText(Path.Join(scratch, "summary.txt"));
+        Assert.Contains("the page has a color space that refers to itself", summary, StringComparison.Ordinal);
+        Assert.Contains("a color space that refers to itself): 2", summary, StringComparison.Ordinal);
+    }
+
     /// <summary>Proves an unreadable input renders the structured failure rather than throwing.</summary>
     [Fact]
     public void Program_Run_UnreadableInput_RendersStructuredFailure()

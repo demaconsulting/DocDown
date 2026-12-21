@@ -96,6 +96,14 @@ typed annotations, a raw-letter text extractor, and a document writer used to ge
   refusal with an `export.*` code (soft mask, stencil or color-key mask a PNG cannot express, non-default decode
   array, unsupported color space or bit depth, data that needs decoding, and damaged data:
   `PdfErrorCodes.ExportCorruptData` and `PdfErrorCodes.ExportLengthMismatch`), sends the image to the decoder instead
+- The object model, for DocDown's own color-space check before an image or a page is handed to CanvasNet:
+  `PdfPageImage.Dictionary`, `RawColorSpace`, `SoftMask`, and `Resources`; `PdfDocument.Pages`, `PdfPage.Resources`
+  and `Dictionary`; `PdfDocument.Resolve` (the document as `IPdfObjectResolver`); and `PdfDictionary.Get`,
+  `PdfArray`, `PdfStream.Dictionary`, `PdfName.Value`, and `PdfReference.Id`. DocDown walks the color-space chain
+  itself, with its own on-path set and step limit, so it relies only on PdfKit returning the stored values with their
+  references intact and resolving a reference on request — never on PdfKit following the chain. PdfKit's typed
+  `PdfPageImage.ColorSpace` already stops a self-containing chain, but no public reader of an arbitrary page color
+  space exists, so the object model is what both checks read
 - `PdfTextExtractor.Extract(PdfPage, PdfTextExtractionOptions?, CancellationToken)` — used only by the self-test to
   count the letters of the probe document's first page
 - The exceptions `PdfException` (with its stable `Code`), `PdfFormatException`, `PdfPasswordException`, and

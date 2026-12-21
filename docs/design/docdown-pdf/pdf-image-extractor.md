@@ -80,7 +80,9 @@ lives for the duration of one call.
   sink. An
   image the sink declines to store (it returns an empty path) is dropped silently: it is not linked
   and is not counted as written, and no note is recorded for it.
-- **`Encode`** (private) - tries `TryExportPng` first and, when it yields a PNG, reports
+- **`Encode`** (private) - first checks the image's color spaces (`ColorSpaceRefusal`; see *Color-space check*) and,
+  when they are refused, records the image as undecodable with the fixed reason and hands it to neither the exporter
+  nor the decoder; otherwise tries `TryExportPng` and, when it yields a PNG, reports
   `image/png` and `RewrappedToPng`; otherwise calls `PdfImageDecoder.Decode` and maps its status
   (see below).
 - **`TryExportPng`** (private) - when the image is within the decode budget (capped at
@@ -203,6 +205,37 @@ copy while it is written.
 The decoder never throws for content, so no image condition raises an exception after the walk
 starts.
 
+### Color-space check
+
+A PDF color space can name another one — an ICC-based space its `/Alternate`, an indexed space its base, a separation
+or DeviceN space its alternate (and a DeviceN space its `/Colorants` and `/Process` spaces), a pattern space its
+underlying space — and a crafted document can make that chain refer back to itself or nest without end. A walk that
+follows it without a bound exhausts the stack and ends the process, beyond any exception handler. CanvasNet bounds its
+own walk; DocDown checks the chain itself before the image reaches the exporter or the decoder, as cheap defense in
+depth that also lets it state a fixed reason.
+
+The check is the shared linked source `src/Shared/Pdf/PdfColorSpaceGuard.cs` (`PdfColorSpaceGuard`), compiled into
+this assembly and into `DemaConsulting.DocDown.Pdf.Rendering` as an internal type. `Inspect(PdfPageImage, resolver)`
+walks the image's stored `/ColorSpace` (its dictionary value, so a reference keeps its identity, else PdfKit's
+`RawColorSpace`) and its soft mask's `/ColorSpace`, resolving names through `PdfPageImage.Resources`:
+
+- a device name (`DeviceGray`, `DeviceRGB`, `DeviceCMYK`, their inline abbreviations) or `Pattern` ends the chain;
+  any other name is looked up in the resources' `/ColorSpace` dictionary and counts as one step;
+- an array is a definition: if it is already on the current path (identified by its object identity when stored as
+  a reference, else by instance) the result is `Cycle`; if the step count exceeds `MaxColorSpaceNesting` (8, the same
+  bound PdfKit's own color-space reader uses; real documents nest at most a few levels) the result is `TooDeep`;
+  otherwise the values its family refers to are walked one step deeper;
+- a definition found to end is remembered per resource context, so a sub-space shared by many images is walked once;
+- an object that cannot be read ends the chain (the decoder reports damage itself); only `ObjectDisposedException`
+  and cancellation propagate.
+
+`ColorSpaceRefusal` maps `Cycle` to `CyclicColorSpaceReason` (`a color space that refers to itself`) and `TooDeep`
+to `DeepColorSpaceReason` (`color spaces nested more than 8 levels deep`, built from the constant). The image is
+recorded with that reason under its encoding, so the existing undecodable note names it, for example
+`1 of 1 embedded images could not be decoded (FlateDecode (a color space that refers to itself): 1); those images
+were not written; affected items: page 1 image 1.` An ordinary chain such as an indexed space over an ICC-based
+space over DeviceRGB is not refused.
+
 ### Decoder pixel budget
 
 CanvasNet.Pdf limits a decode by its pixel count, never by its width or height alone, so an image of
@@ -252,6 +285,10 @@ the image listing and decoder, and propagates as `OperationCanceledException`.
   Design*.
 - **CanvasNet.Pdf** (OTS) - `PdfImageDecoder.Decode`, `PdfImageDecodeOptions`, and
   `PdfImageDecodeResult`.
+- **PdfColorSpaceGuard** (linked source, `src/Shared/Pdf/PdfColorSpaceGuard.cs`) - `Inspect(PdfPageImage, resolver)`,
+  `ColorSpaceFinding`, and `MaxColorSpaceNesting`, which the color-space check uses; it reads PdfKit.Core's object model
+  (`PdfPageImage.Dictionary`, `RawColorSpace`, `SoftMask`, and `Resources`, `PdfDocument.Resolve`, `PdfDictionary`,
+  `PdfArray`, `PdfStream`, and `PdfReference.Id`). See *Color-space check*.
 - **CanvasNet** (OTS) - the pixel and PNG codec foundation the image decoder builds on; this unit
   names no type from it.
 - **System.Numerics.Tensors** (OTS, transitive) - used internally by CanvasNet's pixel processing and

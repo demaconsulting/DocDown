@@ -149,6 +149,12 @@
     <Compile Include="..\Shared\PageRendering\PageRenderingPipeline.cs" Link="Shared\PageRenderingPipeline.cs" />
   </ItemGroup>
 
+  <!-- The color-space guard shared with DemaConsulting.DocDown.Pdf (see that project file): the page renderer
+       checks a page's color spaces with it before handing the page to CanvasNet.Pdf. -->
+  <ItemGroup>
+    <Compile Include="..\Shared\Pdf\PdfColorSpaceGuard.cs" Link="Shared\PdfColorSpaceGuard.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="DemaConsulting.DocDown.Pdf.Rendering.Tests" />
   </ItemGroup>

@@ -148,6 +148,23 @@ sections:
         tests:
           - PdfPageRenderingExtractor_ProbeAvailability_AnyEnvironment_ReportsUnconditionallyAvailable
 
+      - id: DocDownPdfRendering-CyclicColorSpacesContained
+        title: >-
+          The system shall not rasterize a page any of whose color spaces refers to itself or nests more
+          than eight levels deep, shall report it as a page that could not be rasterized with a fixed
+          reason for each case, and shall still render the other pages and complete normally.
+        tags: [system, security]
+        justification: |
+          The rasterizer resolves every color space a page's content uses (fill and stroke spaces,
+          images, shadings, patterns, groups), and a crafted chain that never ends can make that walk
+          exhaust the stack and end the host process, as a real document once did. Checking the page's
+          color spaces first is a cheap defense that does not depend on how the rasterizer bounds its
+          own walk; the per-page note keeps the cost to that page alone.
+        children:
+          - DocDownPdfRendering-PageRenderer-RefusesCyclicColorSpaces
+        tests:
+          - DocDownPdfRendering_Extract_SelfReferencingColorSpaces_NotesPagesAndRendersTheRest
+
       - id: DocDownPdfRendering-PerPageFailureReportedAsNote
         title: >-
           The system shall report per-page rasterization failures as plain notes, one note per

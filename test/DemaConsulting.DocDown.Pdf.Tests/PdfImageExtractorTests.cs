@@ -1445,6 +1445,92 @@ public class PdfImageExtractorTests
     }
 
     /// <summary>
+    ///     Proves an image whose ICC-based color space names itself as its alternate is not decoded and not
+    ///     written, and the note states the fixed reason.
+    /// </summary>
+    /// <remarks>
+    ///     A decoder that followed the alternate without a bound would recurse until the stack is exhausted,
+    ///     ending the test process; the call returning at all is part of the evidence.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_SelfReferencingIccAlternate_NotesFixedReasonWithoutDecoding()
+    {
+        // Arrange: a document whose one image's ICC-based space is its own alternate
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(ColorSpaceCyclePdf.SelfReferencingIccAlternateImage(), sink);
+
+        // Assert: found, not written, and noted with the fixed cycle reason
+        Assert.Equal(1, result.Found);
+        Assert.Equal(0, result.Written);
+        Assert.Empty(sink.Images);
+        var note = SingleNoteMessage(sink);
+        Assert.Contains("could not be decoded", note, StringComparison.Ordinal);
+        Assert.Contains("(a color space that refers to itself): 1", note, StringComparison.Ordinal);
+        Assert.Contains("page 1 image 1", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves an image whose indexed color space names itself as its base is not decoded and not
+    ///     written, and the note states the fixed reason.
+    /// </summary>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_SelfReferencingIndexedBase_NotesFixedReasonWithoutDecoding()
+    {
+        // Arrange: a document whose one image's indexed space is its own base
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(ColorSpaceCyclePdf.SelfReferencingIndexedBaseImage(), sink);
+
+        // Assert: found, not written, and noted with the fixed cycle reason
+        Assert.Equal(1, result.Found);
+        Assert.Equal(0, result.Written);
+        Assert.Empty(sink.Images);
+        var note = SingleNoteMessage(sink);
+        Assert.Contains("(a color space that refers to itself): 1", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves an image whose color spaces nest one level beyond the limit is not decoded and not
+    ///     written, and the note states the fixed depth reason.
+    /// </summary>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_ColorSpacesBeyondNestingLimit_NotesDepthReason()
+    {
+        // Arrange: a document whose one image's color space is a chain of nine indexed spaces
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(ColorSpaceCyclePdf.DeeplyNestedColorSpaceImage(), sink);
+
+        // Assert: not written, and noted with the fixed depth reason
+        Assert.Equal(0, result.Written);
+        var note = SingleNoteMessage(sink);
+        Assert.Contains("(color spaces nested more than 8 levels deep): 1", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves an ordinary nested color space, indexed over ICC-based over DeviceRGB, is not refused by
+    ///     the color-space check and is written.
+    /// </summary>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_IndexedOverIccBased_IsDecoded()
+    {
+        // Arrange: a document whose one image uses a legal three-level color space
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(ColorSpaceCyclePdf.IndexedOverIccImage(), sink);
+
+        // Assert: written, and no note about its color space
+        Assert.Equal(1, result.Written);
+        Assert.Single(sink.Images);
+        Assert.DoesNotContain(sink.Notes, note => note.Message.Contains("color space", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     ///     Returns the single note message recorded by the sink.
     /// </summary>
     /// <param name="sink">The sink whose notes are inspected.</param>

@@ -437,6 +437,22 @@ the description, with source `description`; and that an image no figure describe
 link text with no naming hint and no description. Evidence for
 `DocDownPdf-PdfImageExtractor-DescribesImagesFromFigureText` and `DocDown-OTS-PdfKitCore-ImageDrawLocation`.
 
+#### An image whose color spaces refer to themselves or nest too deeply is never decoded
+
+**Tests**: `PdfImageExtractor_Extract_SelfReferencingIccAlternate_NotesFixedReasonWithoutDecoding`,
+`PdfImageExtractor_Extract_SelfReferencingIndexedBase_NotesFixedReasonWithoutDecoding`,
+`PdfImageExtractor_Extract_ColorSpacesBeyondNestingLimit_NotesDepthReason`,
+`PdfImageExtractor_Extract_IndexedOverIccBased_IsDecoded`
+
+The fixtures are assembled byte by byte (`ColorSpaceCyclePdf` in the shared test support), because PDF writers refuse
+these shapes. Prove that an image whose ICC-based space names itself as its alternate, and one whose indexed space
+names itself as its base, are found, not written, and noted with `(a color space that refers to itself): 1` and the
+image's page and ordinal; that an image whose color space is a chain of nine indexed spaces is noted with `(color
+spaces nested more than 8 levels deep): 1`; and that a legal indexed space over an ICC-based space over DeviceRGB is
+written with no color-space note. Each extraction returning at all shows no walk exhausted the stack. Evidence for
+`DocDownPdf-PdfImageExtractor-RefusesCyclicColorSpaces` and the OTS requirement
+`DocDown-OTS-PdfKitCore-ColorSpaceModel`.
+
 #### A null sink is rejected
 
 **Test**: `PdfImageExtractor_Extract_NullSink_ThrowsArgumentNullException`

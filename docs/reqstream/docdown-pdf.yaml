@@ -824,6 +824,26 @@ sections:
           - DocDownPdf_Extract_UndecodableImage_ReportsPlainNoteNamingEncoding
           - DocDownPdf_Extract_InstructionAsFilterName_IsQuotedInNoArtifact
 
+      - id: DocDownPdf-CyclicColorSpacesContained
+        title: >-
+          The system shall not decode or write an embedded image whose color spaces refer to themselves
+          or nest more than eight levels deep, shall report it in the undecodable-images note with a
+          fixed reason for each case, and shall still complete normally.
+        tags: [system, security]
+        justification: |
+          A color space can name another (an ICC-based space its alternate, an indexed space its base),
+          and a crafted document can make that chain refer back to itself or nest without end. A
+          decoder that follows it without a bound exhausts the stack, which ends the host process
+          beyond any exception handler, as a real document once did. Checking the chain before anything
+          is decoded is a cheap defense that does not depend on how a dependency bounds its own walk,
+          and stating a fixed reason keeps the note free of document text. Real documents nest at most
+          a few levels, so eight is a wide margin.
+        children:
+          - DocDownPdf-PdfImageExtractor-RefusesCyclicColorSpaces
+          - DocDownPdf-PdfTextExtractor-CoverCheckSkipsCyclicColorSpaces
+        tests:
+          - DocDownPdf_Extract_SelfReferencingColorSpaces_ProducesLayoutWithNote
+
       - id: DocDownPdf-ImagesKeepSourceEncoding
         title: >-
           The system shall write an embedded JPEG image in the JPEG encoding the document stored it in

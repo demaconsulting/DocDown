@@ -888,6 +888,15 @@ Prove the rendered `summary.txt` for each scenario matches its committed golden 
 after the timestamp, scratch path, source path, and host-environment lines are replaced with
 placeholders. These are supporting evidence; no requirement is linked to them.
 
+### Images with self-referencing color spaces are refused and the extraction completes
+
+**Test**: `DocDownPdf_Extract_SelfReferencingColorSpaces_ProducesLayoutWithNote`
+
+Proves a document whose first page draws an image with a self-referencing ICC alternate and an image with a
+self-referencing indexed base, and whose second page is ordinary text, is produced with the standard layout and the
+second page's text, writes no image, and records one undecodable note with `(a color space that refers to itself): 2`.
+Evidence for `DocDownPdf-CyclicColorSpacesContained`.
+
 ### Every outcome writes the standard layout
 
 **Test**: `DocDownPdf_Extract_AnyOutcome_WritesStandardLayout`

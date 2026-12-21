@@ -2,6 +2,7 @@ using DemaConsulting.CanvasNet.Codecs;
 using DemaConsulting.DocDown.Pdf.Rendering;
 using DemaConsulting.DocDown.Pdf.Rendering.Tests.TestData;
 using DemaConsulting.DocDown.Rendering.Shared;
+using DemaConsulting.DocDown.TestSupport;
 
 namespace DemaConsulting.DocDown.Pdf.Rendering.Tests;
 
@@ -99,6 +100,95 @@ public class PageRendererTests
 
         // Assert: the requested DPI is reported unchanged
         Assert.Equal(150, rendered.Dpi);
+    }
+
+    /// <summary>
+    ///     Proves a page drawing an image whose ICC-based color space names itself as its alternate is
+    ///     refused with DocDown's fixed reason before it reaches the rasterizer.
+    /// </summary>
+    /// <remarks>A walk without a bound would end the test process; the call returning at all is part of the evidence.</remarks>
+    [Fact]
+    public void PageRenderer_Render_SelfReferencingIccAlternate_ThrowsUnrenderablePage()
+    {
+        // Arrange: a page whose one image's ICC-based space is its own alternate
+        var pdf = ColorSpaceCyclePdf.SelfReferencingIccAlternateImage();
+
+        // Act
+        var exception = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(pdf, 0, 72));
+
+        // Assert: the fixed cycle reason
+        Assert.Equal("has a color space that refers to itself", exception.Predicate);
+    }
+
+    /// <summary>
+    ///     Proves a page drawing an image whose indexed color space names itself as its base is refused
+    ///     with DocDown's fixed reason.
+    /// </summary>
+    [Fact]
+    public void PageRenderer_Render_SelfReferencingIndexedBase_ThrowsUnrenderablePage()
+    {
+        // Arrange: a page whose one image's indexed space is its own base
+        var pdf = ColorSpaceCyclePdf.SelfReferencingIndexedBaseImage();
+
+        // Act
+        var exception = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(pdf, 0, 72));
+
+        // Assert: the fixed cycle reason
+        Assert.Equal("has a color space that refers to itself", exception.Predicate);
+    }
+
+    /// <summary>
+    ///     Proves a page that fills in a named, self-referencing color space (no image involved) is refused
+    ///     with DocDown's fixed reason, for both an ICC-based and an indexed cycle.
+    /// </summary>
+    /// <remarks>The shape of the file that once made the rasterizer exhaust the stack: <c>/CS0 cs 1 sc … f</c>.</remarks>
+    [Fact]
+    public void PageRenderer_Render_PageColorSpaceCycle_ThrowsUnrenderablePage()
+    {
+        // Arrange: two pages that fill in a self-referencing named color space
+        var icc = ColorSpaceCyclePdf.PageColorSpaceSelfReferencingIcc();
+        var indexed = ColorSpaceCyclePdf.PageColorSpaceSelfReferencingIndexed();
+
+        // Act
+        var iccException = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(icc, 0, 72));
+        var indexedException = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(indexed, 0, 72));
+
+        // Assert: the fixed cycle reason for both
+        Assert.Equal("has a color space that refers to itself", iccException.Predicate);
+        Assert.Equal("has a color space that refers to itself", indexedException.Predicate);
+    }
+
+    /// <summary>
+    ///     Proves a page drawing an image whose color spaces nest one level beyond the limit is refused with
+    ///     DocDown's fixed depth reason.
+    /// </summary>
+    [Fact]
+    public void PageRenderer_Render_ColorSpacesBeyondNestingLimit_ThrowsUnrenderablePage()
+    {
+        // Arrange: a page whose one image's color space is a chain of nine indexed spaces
+        var pdf = ColorSpaceCyclePdf.DeeplyNestedColorSpaceImage();
+
+        // Act
+        var exception = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(pdf, 0, 72));
+
+        // Assert: the fixed depth reason
+        Assert.Equal("has color spaces nested more than 8 levels deep", exception.Predicate);
+    }
+
+    /// <summary>
+    ///     Proves a page drawing an image with an ordinary nested color space is rendered, not refused.
+    /// </summary>
+    [Fact]
+    public void PageRenderer_Render_IndexedOverIccBased_RendersPage()
+    {
+        // Arrange: a page whose one image uses a legal three-level color space
+        var pdf = ColorSpaceCyclePdf.IndexedOverIccImage();
+
+        // Act
+        var rendered = PageRenderer.Render(pdf, 0, 72);
+
+        // Assert: a US Letter page image
+        Assert.Equal((612, 792), Png.ReadDimensions(rendered.Png));
     }
 
     /// <summary>

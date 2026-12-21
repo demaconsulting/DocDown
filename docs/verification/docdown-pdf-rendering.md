@@ -238,6 +238,14 @@ Proves the backend contributes a distinctly named render round-trip case that ra
 CanvasNet.Pdf carries no environment-dependent failure mode. Evidence for
 `DocDownPdfRendering-SelfValidation`.
 
+### A page with self-referencing color spaces is noted and the other pages render
+
+**Test**: `DocDownPdfRendering_Extract_SelfReferencingColorSpaces_NotesPagesAndRendersTheRest`
+
+Proves the same two-page document, extracted with page rendering, is produced; page 1 is noted as `Page 1 could not
+be rasterized: the page has a color space that refers to itself.` with no page image, page 2 is rendered, and the
+managed extraction's note counts both refused images. Evidence for `DocDownPdfRendering-CyclicColorSpacesContained`.
+
 ### An empty page selection becomes a single note
 
 **Test**: `PdfPageRenderingExtractor_ExtractAsync_PageRangeSelectsNoPage_ReportsEmptyPagesNote`

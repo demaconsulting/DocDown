@@ -146,6 +146,14 @@ pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rend
   propagated: annotation reading is guarded per page, so a damaged comment cannot cost a reader a document whose text
   and images were perfectly readable, and an unreadable document information dictionary costs only the metadata, with a
   note.
+- **Color-space cycle containment.** A crafted color space can refer back to itself (an ICC-based space whose alternate
+  is itself, an indexed space whose base is itself) or nest without end, and a walk that follows it without a bound
+  exhausts the stack and ends the host process beyond any handler, as a real document once did in the rasterizer.
+  Before an image is handed to PdfKit's exporter or CanvasNet.Pdf's decoder — by `PdfImageExtractor` and by
+  `PdfTextExtractor`'s scan check — DocDown walks its color spaces itself with the shared linked source
+  `PdfColorSpaceGuard`, with an on-path set and a limit of eight steps. A refused image is not decoded and not written;
+  the undecodable note gives the fixed reason `a color space that refers to itself` or `color spaces nested more than 8
+  levels deep`, and the extraction completes normally. This is defense in depth: CanvasNet bounds its own walk too.
 - **Truncation disclosure.** PdfKit's layout analysis bounds the letters it reads per page; a page
   it cut short keeps the text found before the limit and is named in a plain note.
 - **Hidden-text containment.** Text a reader cannot see (white on white, also inside a stroked box or a ruled table cell

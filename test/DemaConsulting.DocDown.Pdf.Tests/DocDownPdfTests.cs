@@ -67,6 +67,37 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves a document whose images use self-referencing color spaces is produced normally, with the
+    ///     ordinary page's text, neither image written, and one note stating the fixed reason for both.
+    /// </summary>
+    /// <remarks>
+    ///     Page 1 draws an image with a self-referencing ICC alternate and one with a self-referencing indexed
+    ///     base; page 2 is ordinary text. A walk without a bound would end the test process; the extraction
+    ///     returning a produced result is part of the evidence.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_SelfReferencingColorSpaces_ProducesLayoutWithNote()
+    {
+        // Arrange: an engine with the PDF backend and the two-cycle document
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "cycles.pdf", ColorSpaceCyclePdf.SelfReferencingColorSpaces());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract into a fresh scratch folder
+        var result = await engine.ExtractAsync(input, scratch, FixedOptions(), Ct);
+
+        // Assert: produced, with the ordinary page's text, no image, and the fixed reason for both images
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Empty(result.ImagePaths);
+        var content = await File.ReadAllTextAsync(Path.Join(scratch, "content.md"), Ct);
+        Assert.Contains(ColorSpaceCyclePdf.OrdinaryPageText, content, StringComparison.Ordinal);
+        var note = Assert.Single(result.Notes, note => note.Message.Contains("could not be decoded", StringComparison.Ordinal));
+        Assert.Contains("(a color space that refers to itself): 2", note.Message, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves a multi-page PDF reports its page count and carries every page's text in order.
     /// </summary>
     [Fact]

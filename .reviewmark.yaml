@@ -501,6 +501,7 @@ reviews:
       - "docs/design/docdown-pdf/pdf-text-extractor.md"                     # unit design
       - "docs/verification/docdown-pdf/pdf-text-extractor.md"               # unit verification
       - "src/DemaConsulting.DocDown.Pdf/PdfTextExtractor.cs"                # unit source
+      - "src/Shared/Pdf/PdfColorSpaceGuard.cs"                 # shared color-space guard linked into this unit
       - "test/DemaConsulting.DocDown.Pdf.Tests/PdfTextExtractorTests.cs"    # unit tests
 
   # DocDownPdf-PdfImageExtractor Unit Review (one per unit)
@@ -514,6 +515,7 @@ reviews:
       - "docs/design/docdown-pdf/pdf-image-extractor.md"                    # unit design
       - "docs/verification/docdown-pdf/pdf-image-extractor.md"              # unit verification
       - "src/DemaConsulting.DocDown.Pdf/PdfImageExtractor.cs"               # unit source
+      - "src/Shared/Pdf/PdfColorSpaceGuard.cs"                 # shared color-space guard linked into this unit
       - "test/DemaConsulting.DocDown.Pdf.Tests/PdfImageExtractorTests.cs"   # unit tests
 
   # DocDownPdf-PdfRegionWriter Unit Review (one per unit)
@@ -649,6 +651,7 @@ reviews:
       - "docs/design/docdown-pdf-rendering/page-renderer.md"               # unit design
       - "docs/verification/docdown-pdf-rendering/page-renderer.md"         # unit verification
       - "src/DemaConsulting.DocDown.Pdf.Rendering/PageRenderer.cs"         # unit source
+      - "src/Shared/Pdf/PdfColorSpaceGuard.cs"                 # shared color-space guard linked into this unit
       - "test/DemaConsulting.DocDown.Pdf.Rendering.Tests/PageRendererTests.cs"  # unit tests
 
   # DocDownPdfRendering-PdfRenderingDocDownBuilderExtensions Unit Review (one per unit)

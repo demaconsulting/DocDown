@@ -297,6 +297,43 @@ public class DocDownPdfRenderingTests
     }
 
     /// <summary>
+    ///     Proves a document whose first page draws images with self-referencing color spaces is produced
+    ///     normally: that page is noted with the fixed reason and not rendered, and the ordinary page is rendered.
+    /// </summary>
+    /// <remarks>
+    ///     The managed extraction also refuses both images; page rendering then refuses page 1 before it
+    ///     reaches the rasterizer. A walk without a bound would end the test process.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdfRendering_Extract_SelfReferencingColorSpaces_NotesPagesAndRendersTheRest()
+    {
+        // Arrange: page 1 draws an image with a self-referencing ICC alternate and one with a self-referencing
+        // indexed base; page 2 is ordinary text
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(temp, "cycles.pdf", ColorSpaceCyclePdf.SelfReferencingColorSpaces());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, RenderingOptions(), Ct);
+
+        // Assert: produced, page 1 noted and not rendered, page 2 rendered, and both images noted
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Contains(
+            result.Notes,
+            note => string.Equals(
+                "Page 1 could not be rasterized: the page has a color space that refers to itself.",
+                note.Message,
+                StringComparison.Ordinal));
+        Assert.False(File.Exists(Path.Join(scratch, "pages", "page0001.png")));
+        Assert.True(File.Exists(Path.Join(scratch, "pages", "page0002.png")));
+        Assert.Contains(
+            result.Notes,
+            note => note.Message.Contains("(a color space that refers to itself): 2", StringComparison.Ordinal));
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves pages whose boxes leave nothing to draw as written — an empty media box, an empty crop
     ///     box, a crop box outside the media box — are all rendered at the size readers show them, with no note.
     /// </summary>

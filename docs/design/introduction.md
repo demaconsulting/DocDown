@@ -474,6 +474,9 @@ DemaConsulting.DocDown.Visio.Rendering/
 Shared/PageRendering/
 ├── PageRenderingPipeline.cs         — Linked source: the internal delegate-then-rasterize pipeline compiled into each rendering backend
 
+Shared/Pdf/
+├── PdfColorSpaceGuard.cs            — Linked source: the internal color-space cycle and depth check compiled into the Pdf and Pdf.Rendering backends
+
 DemaConsulting.DocDown.Tool/
 ├── Program.cs                       — Unit: entry point, priority dispatch, banner/help, extraction and reporting
 ├── Cli/

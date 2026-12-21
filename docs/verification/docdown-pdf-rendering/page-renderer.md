@@ -109,6 +109,23 @@ and that a PdfKit `PdfFormatException` whose message is the planted instruction
 `the renderer could not read the page's data (PdfFormatException)`. Evidence for
 `DocDownPdfRendering-PageRenderer-DescribesFailures`.
 
+#### A page whose color spaces refer to themselves or nest too deeply is refused before rasterizing
+
+**Tests**: `PageRenderer_Render_SelfReferencingIccAlternate_ThrowsUnrenderablePage`,
+`PageRenderer_Render_SelfReferencingIndexedBase_ThrowsUnrenderablePage`,
+`PageRenderer_Render_PageColorSpaceCycle_ThrowsUnrenderablePage`,
+`PageRenderer_Render_ColorSpacesBeyondNestingLimit_ThrowsUnrenderablePage`,
+`PageRenderer_Render_IndexedOverIccBased_RendersPage`
+
+Prove that a page drawing an image with a self-referencing ICC alternate, a page drawing an image with a
+self-referencing indexed base, and pages that fill in a named self-referencing ICC-based or indexed space with no
+image (the `/CS0 cs 1 sc … f` shape of the file that once exhausted a rasterizer's stack) each throw
+`UnrenderablePageException` with the predicate `has a color space that refers to itself`; that a page drawing an
+image whose color space is a chain of nine indexed spaces throws with `has color spaces nested more than 8 levels
+deep`; and that a page drawing a legal indexed-over-ICC-based image renders at US Letter size. Evidence for
+`DocDownPdfRendering-PageRenderer-RefusesCyclicColorSpaces` and the OTS requirement
+`DocDown-OTS-PdfKitCore-ColorSpaceModel`.
+
 #### A page is fitted to the surface limit
 
 **Tests**: `PageRenderer_Render_PageWiderThanSurfaceLimit_RendersAtReducedDpi`,

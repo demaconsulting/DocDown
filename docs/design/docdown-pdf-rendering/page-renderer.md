@@ -21,7 +21,8 @@ all of them before returning.
 ### Key Methods
 
 - **`Render(byte[] pdf, int pageIndexZeroBased, int dpi)`** — opens the bytes with
-  `PdfKit.PdfDocument.Open`, wraps that document with CanvasNet.Pdf's non-owning
+  `PdfKit.PdfDocument.Open`, checks the page's color spaces (see *Color-space check* below) and throws
+  `UnrenderablePageException` when they are refused, then wraps that document with CanvasNet.Pdf's non-owning
   `PdfDocument.Open(PdfKit.PdfDocument)`, reads the page's displayed size in points through
   `GetPageInfo`, and passes it in inches with the requested DPI and `Surface.MaxDimension` (8,192) to the
   shared pipeline's `FitDpi`, which returns the requested DPI or, for a page that would otherwise be wider
@@ -52,6 +53,21 @@ all of them before returning.
   read, because each can repeat a value the document chose. The chain walk is the shared pipeline's `DescribeByType`,
   so the three renderers apply one rule; this unit supplies only the phrases for its rasterizer's types.
 
+**Color-space check.** Before the page reaches CanvasNet.Pdf, `Render` calls the shared linked source
+`PdfColorSpaceGuard.Inspect(PdfPage, resolver)` (`src/Shared/Pdf/PdfColorSpaceGuard.cs`, also compiled into
+`DemaConsulting.DocDown.Pdf`; its color-space walk is described under *PdfImageExtractor Design*, *Color-space
+check*). The page walk covers every color space the rasterizer can resolve for the page: the page's `/Group /CS`,
+and, for each resource dictionary reachable from the page — visited once each, iteratively, so deep form nesting
+cannot exhaust the stack — its named `/ColorSpace` entries, its image XObjects' color spaces and soft masks' color
+spaces, its form XObjects' `/Group /CS` and own resources, its tiling patterns' resources and shading patterns'
+shadings, its `/Shading` entries, its graphics states' soft-mask groups (`/SMask /G`), and its Type 3 fonts'
+resources. Annotation appearances are not walked, because the rasterizer does not draw them. A page that fills in a
+self-referencing named space with no image at all (`/CS0 cs 1 sc … f`) is therefore refused. A `Cycle` finding throws
+`UnrenderablePageException` with the predicate `has a color space that refers to itself` (`CyclicColorSpacePredicate`)
+and a `TooDeep` finding with `has color spaces nested more than 8 levels deep` (`DeepColorSpacePredicate`, built from
+`MaxColorSpaceNesting`), so the pipeline's note reads, for example, `Page 1 could not be rasterized: the page has a
+color space that refers to itself.` and the other pages still render.
+
 The renderer still opens the document once per call rather than sharing the document the delegated
 `DemaConsulting.DocDown.Pdf` extraction opened: the shared page-rendering pipeline (the
 `src/Shared/PageRendering/PageRenderingPipeline.cs` source linked into each rendering package) passes document
@@ -67,7 +83,9 @@ password, an exhausted resource limit, or a document with no usable page.
 
 ### Dependencies
 
-- **PdfKit.Core** (OTS) — `PdfDocument.Open(byte[], string?)` and `PageCount`, and the `PdfUnsupportedFeatureException`
+- **PdfKit.Core** (OTS) — `PdfDocument.Open(byte[], string?)`, `PageCount`, and `Pages`, the object model the
+  color-space check reads (`PdfPage.Resources` and `Dictionary`, `PdfDocument.Resolve`, `PdfDictionary`, `PdfArray`,
+  `PdfStream`, `PdfReference.Id`), and the `PdfUnsupportedFeatureException`
   and `PdfFormatException` types `DescribeFailure` recognizes. See *PdfKit.Core*
   under the OTS integration design.
 - **CanvasNet.Pdf** (OTS) — `PdfDocument.Open(PdfKit.PdfDocument)`, `GetPageInfo` (the page's displayed size in points,
@@ -80,6 +98,8 @@ password, an exhausted resource limit, or a document with no usable page.
   `DescribeByType`, the shared exception-chain walk `DescribeFailure` delegates to, and
   `FitDpi`, `RenderedPage`, and `UnrenderablePageException`, which `Render` uses to fit the DPI. See
   *PdfPageRenderingExtractor Design*, which describes the pipeline.
+- **PdfColorSpaceGuard** (linked source, `src/Shared/Pdf/PdfColorSpaceGuard.cs`) — `Inspect(PdfPage, resolver)`,
+  `ColorSpaceFinding`, and `MaxColorSpaceNesting`, which the color-space check uses.
 - **System.Numerics.Tensors** (OTS, transitive) — used internally by CanvasNet's pixel processing and
   shipped through CanvasNet; this unit names no type from it. See *System.Numerics.Tensors* under the
   OTS integration design.
