@@ -730,7 +730,9 @@ A few things are worth knowing:
   is never included, so no text or name from the document is repeated in a note. A page whose color spaces refer to
   themselves, or nest more than eight levels deep, is not rendered at all, as a safeguard against crafted files; its
   note reads `Page 1 could not be rasterized: the page has a color space that refers to itself.` (or `… has color
-  spaces nested more than 8 levels deep.`), and the other pages are still rendered.
+  spaces nested more than 8 levels deep.`), and the other pages are still rendered. A page whose color-space
+  resources are too many to check within a fixed bound is refused the same way (`… has more color-space resources
+  than DocDown checks safely.`); real pages are far below it.
 - **A page image shows the visible page.** A rendered page covers the page's crop box (the area a
   PDF viewer shows), limited to its media box, so printer's marks or bleed outside it are not drawn. A page whose
   media box is missing or empty is rendered at US Letter size, and a page whose crop box is empty or lies outside its
@@ -779,7 +781,8 @@ Other facts about how the pages were read are counts on the Contains line rather
   its page and number (`page 1 image 1`). A filter, color space, or other name the document chose is never repeated.
   An image whose color spaces refer to themselves, or nest more than eight levels deep, is never decoded, as a
   safeguard against crafted files; it is listed in the same note with the reason `a color space that refers to
-  itself` or `color spaces nested more than 8 levels deep`.
+  itself` or `color spaces nested more than 8 levels deep`, or `more color-space resources than DocDown checks
+  safely` when its color spaces are too many to check within a fixed bound.
 - **An image is too large to decode.** An embedded image of any width or height is decoded as long as
   its pixel count fits the decode budget. Without a dimension limit the budget is the image-decoding
   library's default of 67,108,864 pixels, a guard against a document that declares an

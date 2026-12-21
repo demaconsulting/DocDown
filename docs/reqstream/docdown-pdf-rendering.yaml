@@ -151,8 +151,9 @@ sections:
       - id: DocDownPdfRendering-CyclicColorSpacesContained
         title: >-
           The system shall not rasterize a page any of whose color spaces refers to itself or nests more
-          than eight levels deep, shall report it as a page that could not be rasterized with a fixed
-          reason for each case, and shall still render the other pages and complete normally.
+          than eight levels deep, or whose color spaces cannot be checked within a fixed bound on work,
+          shall report it as a page that could not be rasterized with a fixed reason for each case, and
+          shall still render the other pages and complete normally.
         tags: [system, security]
         justification: |
           The rasterizer resolves every color space a page's content uses (fill and stroke spaces,

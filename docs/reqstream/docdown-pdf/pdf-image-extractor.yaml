@@ -323,17 +323,20 @@ sections:
           - id: DocDownPdf-PdfImageExtractor-RefusesCyclicColorSpaces
             title: >-
               PdfImageExtractor shall neither export nor decode an image any of whose color spaces (its
-              own or its soft mask's) refers to itself or takes more than eight steps to resolve, and shall
-              count it as undecodable with the reason `a color space that refers to itself` or
-              `color spaces nested more than 8 levels deep`, while an image whose color spaces end within
-              the limit is handled as before.
+              own or its soft mask's) refers to itself or takes more than eight steps to resolve, or whose
+              check would visit more than 1,000,000 nodes, and shall count it as undecodable with the reason
+              `a color space that refers to itself`, `color spaces nested more than 8 levels deep`, or
+              `more color-space resources than DocDown checks safely`, while an image whose color spaces end
+              within the limits is handled as before.
             justification: |
               The exporter and the decoder both resolve an image's color space; a chain that never ends
               can make such a walk exhaust the stack. This unit is where an image is handed to them, so it
               checks the chain first and states a fixed reason in the existing note, which no document
               text can change. The soft mask's chain is measured in full even when the image's own chain,
               checked first, is its tail. Ordinary nesting (an indexed space over an ICC-based space over
-              DeviceRGB) must not be refused.
+              DeviceRGB) must not be refused. A color space that fans out across many shared definitions is
+              still a bounded amount of work only up to a limit, so a check that would visit more nodes than
+              that fails closed rather than handing the image on unchecked.
             children:
               - DocDown-OTS-PdfKitCore-ColorSpaceModel
             tests:
@@ -343,6 +346,7 @@ sections:
               - PdfImageExtractor_Extract_IndexedOverIccBased_IsDecoded
               - PdfImageExtractor_Extract_SelfReferencingSoftMaskColorSpace_NotesFixedReasonWithoutDecoding
               - PdfImageExtractor_Extract_SoftMaskChainSpanningCheckedTail_NotesDepthReason
+              - PdfImageExtractor_Extract_ColorantFanOutBeyondWorkLimit_NotesFixedReasonWithoutDecoding
 
           - id: DocDownPdf-PdfImageExtractor-HonorsSuppression
             title: PdfImageExtractor shall attempt no image extraction when embedded images are disabled.

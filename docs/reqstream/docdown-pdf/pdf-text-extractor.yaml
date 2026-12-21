@@ -381,7 +381,8 @@ sections:
           - id: DocDownPdf-PdfTextExtractor-CoverCheckSkipsCyclicColorSpaces
             title: >-
               PdfTextExtractor shall not decode a candidate page image any of whose color spaces refers to
-              itself or takes more than eight steps to resolve, and such an image shall not qualify as a
+              itself, takes more than eight steps to resolve, or cannot be checked within the guard's bound on
+              work, and such an image shall not qualify as a
               scan's page image, so the hidden text of its page is left out and counted.
             justification: |
               Judging whether an image shows a page's content means decoding it, and the decoder resolves

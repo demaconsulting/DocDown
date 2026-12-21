@@ -88,7 +88,9 @@ in one place; the Visio reader shares its DTD refusal.
   force tens of gigabytes of decompression; every byte read before an entry is decided is charged to this budget, and
   an entry still undecided once it is used up refuses the package. The first read of each entry is only
   `PrologFirstReadBytes` (512 bytes), which decides an Office prolog of under a hundred bytes, so 100,000 ordinary
-  entries use under 50 MiB and no real package is refused.
+  entries use under 50 MiB and no real package is refused. The first read too is cut to what the budget still allows,
+  so the budget is exact; once fewer than `EncodingProbeBytes` (4, the length of a UTF-32 byte order mark) remain, too
+  few to tell an entry's encoding, the next entry is not read at all and the package is refused as over the budget.
 - **`ScanLimits(long PrologBudgetBytes, long CentralDirectoryCapBytes)`** (internal) — the two package-wide scan
   limits as one value, `ScanLimits.Default` holding the production ones, so internal overloads of `Prepare` and
   `ThrowIfDtdWithin` let unit tests prove them with small packages.
@@ -127,19 +129,29 @@ in one place; the Visio reader shares its DTD refusal.
   the package is alive while it is read; the guard never writes to it. A writable stream is always copied.
 - **`static PreparedPackage Prepare(byte[] package, string documentNoun)`** — the whole decision, with the
   production caps (an internal overload takes the caps, so unit tests can prove them with small packages):
-  1. Reads the end-of-central-directory record (found as the Zip reader finds it, by a backward search for its signature
-     over at most its 22 bytes plus a 65,535-byte comment) and, when a Zip64 locator immediately precedes it and points
-     at a Zip64 record inside the package, the Zip64 record (`TryReadDeclaredDirectory`; the field offsets are named
-     constants citing sections 4.3.14 to 4.3.16 of the Zip specification). It keeps the larger declared entry count. It
-     does not trust the declared directory size, which the Zip reader ignores (the reader reads directory records from
-     the declared offset for as long as they follow one another): the directory's extent is measured from the layout, as
-     the position of the record that follows the directory (the Zip64 record when there is one, else the classic record)
-     less the declared offset, for each record's offset. When a Zip64 record is present, a classic field holding 0xFFFF
-     or 0xFFFFFFFF defers to the Zip64 field (Zip specification 4.4.1.4). It then refuses, before the directory is
-     listed, a container that declares more than `MaxPackageEntries` entries ("The {noun}'s package declares more than
-     100,000 entries, beyond what DocDown reads safely, so the {noun} cannot be read."); one whose declared offset, or
-     offset plus declared size, lies past the record that follows the directory, so a size understated to pass the cap
-     or overstated past the package is never believed ("The {noun}'s package declares a list of entries (its central
+  1. Reads the end-of-central-directory record and, when a Zip64 locator immediately precedes it and points at a Zip64
+     record inside the package, the Zip64 record (`TryReadDeclaredDirectory`; the field offsets are named constants
+     citing sections 4.3.12 to 4.3.16 of the Zip specification). The record is searched for backward from the end over
+     at most its 22 bytes plus a 65,535-byte comment, as the Zip reader searches for it, but a comment can hold the
+     record's signature or even a whole 22-byte record, so each signature met is only a candidate (`TryMeasureRecord`):
+     the first, from the last backward, whose comment length reaches exactly to the end of the package and whose every
+     declared directory fits before the record that follows it and, unless it declares no entries and no bytes, starts
+     with a central-directory header signature (`PK\x01\x02`) at its declared offset, is the record. A candidate whose
+     classic fields defer to a Zip64 record behind a locator that leads to none does not validate; a locator that leads
+     nowhere in front of a classic record whose fields do not defer is ignored, as the Zip reader ignores it. A package
+     with a signature but no candidate that validates is refused as a misplaced directory (below); one with no signature
+     at all is left to the package reader. Because .NET's Zip reader takes the last signature without validating it, the
+     count that record declares is kept alongside the validated record's, so a record carried in a comment cannot make
+     the reader list more entries than the check allowed. It keeps the larger declared entry count. It does not trust
+     the declared directory size, which the Zip reader ignores (the reader reads directory records from the declared
+     offset for as long as they follow one another): the directory's extent is measured from the layout, as the position
+     of the record that follows the directory (the Zip64 record when there is one, else the classic record) less the
+     declared offset, for each record's offset. When a Zip64 record is present, a classic field holding 0xFFFF or
+     0xFFFFFFFF defers to the Zip64 field (Zip specification 4.4.1.4). It then refuses, before the directory is listed,
+     a container that declares more than `MaxPackageEntries` entries ("The {noun}'s package declares more than 100,000
+     entries, beyond what DocDown reads safely, so the {noun} cannot be read."); one whose declared offset, or offset
+     plus declared size, lies past the record that follows the directory, so a size understated to pass the cap or
+     overstated past the package is never believed ("The {noun}'s package declares a list of entries (its central
      directory) that does not fit before the record that ends it, so DocDown cannot confirm safely how large that list
      is and does not read this {noun}."); and one whose measured extent is over `MaxCentralDirectoryBytes` ("The
      {noun}'s package has a list of entries (its central directory) larger than 64 MiB, beyond what DocDown reads
@@ -274,14 +286,16 @@ the copy; and the input array is never modified.
   is opened.
 - **A central directory over `MaxCentralDirectoryBytes`** (measured from the layout) — `InvalidDataException` naming
   the cap, before the directory is listed.
-- **A declared central directory that does not fit before the record that follows it** — `InvalidDataException`
-  explaining that its size cannot be confirmed, before the directory is listed; a declared size is never believed
-  against the layout.
+- **A declared central directory that does not fit before the record that follows it** (no end-of-central-directory
+  candidate validates) — `InvalidDataException` explaining that its size cannot be confirmed, before the directory is
+  listed; a declared size is never believed against the layout, and a fake record in a comment is passed over for the
+  genuine record before it rather than refused.
 - **A container declaring fewer entries than it holds** — not refused by the guard: .NET's `ZipArchive` throws once
   it has listed one entry more than declared, so the scan leaves the container to the package reader, which fails on
   it the same way, and Core reports the document unreadable.
 - **Prologs over `MaxPackagePrologBytes`** — `InvalidDataException` with `PrologBudgetMessage`: the entry still
-  undecided cannot be shown to be free of a DTD within the budget.
+  undecided cannot be shown to be free of a DTD within the budget, and an entry met once fewer bytes remain than
+  telling its encoding takes is not read at all.
 - **A relationship-only rewrite of a package over `MaxRewriteBytes`** — `InvalidDataException` naming the budget,
   before the copy is made.
 - **An entry undecided at `MaxPrologBytes`** — `InvalidDataException` with `UndecidedPrologMessage`: the entry

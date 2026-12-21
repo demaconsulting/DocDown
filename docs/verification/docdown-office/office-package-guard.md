@@ -355,17 +355,38 @@ declares only one entry raises no refusal of the guard's own while .NET's `ZipAr
 Evidence for `DocDownOffice-OfficePackageGuard-LimitsEntryCount` and
 `DocDownOffice-OfficePackageGuard-LimitsCentralDirectorySize`.
 
+#### A fake record in the Zip comment is passed over, and a broken record fails closed
+
+**Tests**: `OfficePackageGuard_Prepare_CommentHoldingFakeEndRecord_HandsPackageOnUnchanged`,
+`OfficePackageGuard_ThrowIfDtd_CommentRecordDeclaringTooManyEntries_RefusesByItsCount`,
+`OfficePackageGuard_ThrowIfDtd_BrokenEndRecord_ThrowsMisplacedDirectoryRefusal`
+
+Prove that a clean document whose Zip comment holds a copy of its end-of-central-directory record with a directory
+size of 0xFFFFFFF0, once in the middle of the comment and once as its last 22 bytes, is handed on unchanged with no
+note by `Prepare` and passes `ThrowIfDtd`: the fake, whose directory does not fit, is passed over for the genuine
+record, which validates. Prove that a fake record ending the comment, behind a Zip64 record and locator also in the
+comment declaring 100,001 entries, refuses its one-entry container with the entry-count explanation although the
+genuine record validates, because the Zip reader takes that last record. Prove that a three-entry container whose only
+record points its directory at offset 0 (a local header, not a directory header), and one followed by four bytes its
+comment length does not cover, are both refused with the misplaced-directory explanation. Evidence for
+`DocDownOffice-OfficePackageGuard-LimitsCentralDirectorySize` and `DocDownOffice-OfficePackageGuard-LimitsEntryCount`.
+
 #### The prolog budget bounds the scan across entries, and charges ordinary entries only their first read
 
 **Tests**: `OfficePackageGuard_Prepare_PrologsAroundAggregateBudget_ScansWithinBudgetRefusesBeyond`,
 `OfficePackageGuard_ThrowIfDtd_PrologsBeyondAggregateBudget_ThrowsPrologBudgetRefusal`,
-`OfficePackageGuard_Prepare_ManyOrdinaryEntries_StayWithinPrologBudget`
+`OfficePackageGuard_Prepare_ManyOrdinaryEntries_StayWithinPrologBudget`,
+`OfficePackageGuard_ThrowIfDtd_FirstReadBeyondRemainingBudget_ThrowsPrologBudgetRefusal`,
+`OfficePackageGuard_ThrowIfDtd_BudgetBelowEncodingProbe_ThrowsPrologBudgetRefusal`
 
 Prove that a document whose header starts with 50,000 spaces is read unchanged within a 1 MiB prolog budget and
 refused with `PrologBudgetMessage` within a 40,000-byte one; that three entries each starting with 40,000 spaces pass
 `ThrowIfDtdWithin` within a 200,000-byte budget and are refused within a 100,000-byte one, although each prolog is
 within the per-entry bound; and that 1,000 entries of over 4,000 bytes each, with ordinary prologs, pass within a
-budget of 512 bytes per entry, so only the bytes read before an entry is decided are charged. Evidence for
+budget of 512 bytes per entry, so only the bytes read before an entry is decided are charged. Prove that the first
+read is cut to the budget left: one entry whose first element follows 400 spaces, decided within an uncut 512-byte
+first read, is refused within a 300-byte budget and read within a 600-byte one; and that a four-byte entry is refused
+within a three-byte budget, too few bytes to tell its encoding, and read within a four-byte one. Evidence for
 `DocDownOffice-OfficePackageGuard-LimitsPrologScan`.
 
 #### A relationship-only rewrite is bounded by the rewrite budget

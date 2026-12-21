@@ -86,6 +86,13 @@ internal static class PdfImageExtractor
     internal static readonly string DeepColorSpaceReason = string.Format(
         CultureInfo.InvariantCulture, "color spaces nested more than {0} levels deep", PdfColorSpaceGuard.MaxColorSpaceNesting);
 
+    /// <summary>The reason stated for an image refused because checking its color spaces would visit too many nodes.</summary>
+    /// <remarks>
+    ///     Fixed DocDown wording for <see cref="ColorSpaceFinding.TooComplex"/>; see
+    ///     <see cref="PdfColorSpaceGuard.MaxNodesVisited"/>.
+    /// </remarks>
+    internal const string ComplexColorSpaceReason = "more color-space resources than DocDown checks safely";
+
     /// <summary>The longest decoder reason code repeated in a note when DocDown has no phrase for it.</summary>
     /// <remarks>The decoder's codes are short identifiers such as <c>unsupported-color-space</c>.</remarks>
     private const int MaxReasonCodeLength = 40;
@@ -421,20 +428,22 @@ internal static class PdfImageExtractor
     /// <param name="document">The open document the image was listed from, which resolves its objects.</param>
     /// <param name="image">The image to check.</param>
     /// <returns>
-    ///     <see cref="CyclicColorSpaceReason"/> or <see cref="DeepColorSpaceReason"/> when the image must not be
-    ///     handed on; otherwise <see langword="null"/>.
+    ///     <see cref="CyclicColorSpaceReason"/>, <see cref="DeepColorSpaceReason"/>, or
+    ///     <see cref="ComplexColorSpaceReason"/> when the image must not be handed on; otherwise <see langword="null"/>.
     /// </returns>
     /// <remarks>
     ///     DocDown's own defense in depth in front of the decoder and the exporter: a color space that refers
     ///     to itself, or nests beyond <see cref="PdfColorSpaceGuard.MaxColorSpaceNesting"/> steps, could drive a
-    ///     dependency's walk until the process's stack is exhausted, which no handler can catch. Such an image
-    ///     is not decoded and not written, and the accounting states the fixed reason. Read-only.
+    ///     dependency's walk until the process's stack is exhausted, which no handler can catch, and one whose
+    ///     check would visit more than <see cref="PdfColorSpaceGuard.MaxNodesVisited"/> nodes cannot be shown free
+    ///     of either. Such an image is not decoded and not written, and the accounting states the fixed reason. Read-only.
     /// </remarks>
     private static string? ColorSpaceRefusal(PdfDocument document, PdfPageImage image) =>
         PdfColorSpaceGuard.Inspect(image, document) switch
         {
             ColorSpaceFinding.Cycle => CyclicColorSpaceReason,
             ColorSpaceFinding.TooDeep => DeepColorSpaceReason,
+            ColorSpaceFinding.TooComplex => ComplexColorSpaceReason,
             _ => null
         };
 

@@ -1573,6 +1573,33 @@ public class PdfImageExtractorTests
     }
 
     /// <summary>
+    ///     Proves an image whose acyclic, three-step DeviceN color space fans out over 1,024 DeviceN colorants,
+    ///     each listing the same 1,024 colorants again, is not decoded and not written once checking it would
+    ///     pass the guard's work limit, and the note states the fixed reason; the same shape 32 wide is not
+    ///     refused for it.
+    /// </summary>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_ColorantFanOutBeyondWorkLimit_NotesFixedReasonWithoutDecoding()
+    {
+        // Arrange: a narrow and a wide colorant fan-out
+        var narrowSink = new RecordingSink();
+        var wideSink = new RecordingSink();
+
+        // Act: extract the images of each
+        await ExtractAsync(ColorSpaceCyclePdf.ColorantFanOutImage(32), narrowSink);
+        var result = await ExtractAsync(ColorSpaceCyclePdf.ColorantFanOutImage(1_024), wideSink);
+
+        // Assert: the wide one found, not written, and noted with the fixed work-limit reason; the narrow one not so refused
+        Assert.Equal(1, result.Found);
+        Assert.Equal(0, result.Written);
+        Assert.Empty(wideSink.Images);
+        Assert.Contains("(more color-space resources than DocDown checks safely): 1", SingleNoteMessage(wideSink), StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            narrowSink.Notes,
+            note => note.Message.Contains("color-space resources", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     ///     Returns the single note message recorded by the sink.
     /// </summary>
     /// <param name="sink">The sink whose notes are inspected.</param>

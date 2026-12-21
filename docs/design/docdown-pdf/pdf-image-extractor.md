@@ -221,8 +221,9 @@ walks the image's stored `/ColorSpace` (its dictionary value, so a reference kee
 
 - a device name (`DeviceGray`, `DeviceRGB`, `DeviceCMYK`, their inline abbreviations) or `Pattern` ends the chain;
   any other name is looked up in the resources' `/ColorSpace` dictionary and counts as one step. A name is kept on
-  the current path (identified by its resource dictionary and its text) while what it names is walked, so names that
-  refer to one another in a loop are reported as `Cycle`, not as too deep;
+  the current path (identified by its resource context, the `/ColorSpace` dictionary it resolves through, and its
+  text) while what it names is walked, so names that refer to one another in a loop are reported as `Cycle`, not as
+  too deep;
 - an array is a definition: if it is already on the current path (identified by its object identity when stored as
   a reference, else by instance) the result is `Cycle`; if the step count exceeds `MaxColorSpaceNesting` (8, the same
   bound PdfKit's own color-space reader uses; real documents nest at most a few levels) the result is `TooDeep`;
@@ -233,11 +234,16 @@ walks the image's stored `/ColorSpace` (its dictionary value, so a reference kee
   met again at step `n` is accepted only when `n + height - 1` is within the limit, otherwise the result is `TooDeep`;
   so a chain longer than the limit is refused even when a shorter tail of it was walked first (for example an image
   whose own color space is the last eight links of a fifteen-link chain and whose soft mask uses the whole chain);
+- every color-space value met counts as one node visited, memo hits included; once the check has visited
+  `MaxNodesVisited` (1,000,000) nodes it stops with `TooComplex` rather than walk on, so a crafted color space that
+  fans out across many shared definitions (for example a DeviceN space whose 1,024 colorants each list the same 1,024
+  colorants again) fails closed instead of costing unbounded work;
 - an object that cannot be read ends the chain (the decoder reports damage itself); only `ObjectDisposedException`
   and cancellation propagate.
 
-`ColorSpaceRefusal` maps `Cycle` to `CyclicColorSpaceReason` (`a color space that refers to itself`) and `TooDeep`
-to `DeepColorSpaceReason` (`color spaces nested more than 8 levels deep`, built from the constant). The image is
+`ColorSpaceRefusal` maps `Cycle` to `CyclicColorSpaceReason` (`a color space that refers to itself`), `TooDeep`
+to `DeepColorSpaceReason` (`color spaces nested more than 8 levels deep`, built from the constant), and `TooComplex`
+to `ComplexColorSpaceReason` (`more color-space resources than DocDown checks safely`). The image is
 recorded with that reason under its encoding, so the existing undecodable note names it, for example
 `1 of 1 embedded images could not be decoded (FlateDecode (a color space that refers to itself): 1); those images
 were not written; affected items: page 1 image 1.` An ordinary chain such as an indexed space over an ICC-based
@@ -293,9 +299,9 @@ the image listing and decoder, and propagates as `OperationCanceledException`.
 - **CanvasNet.Pdf** (OTS) - `PdfImageDecoder.Decode`, `PdfImageDecodeOptions`, and
   `PdfImageDecodeResult`.
 - **PdfColorSpaceGuard** (linked source, `src/Shared/Pdf/PdfColorSpaceGuard.cs`) - `Inspect(PdfPageImage, resolver)`,
-  `ColorSpaceFinding`, and `MaxColorSpaceNesting`, which the color-space check uses; it reads PdfKit.Core's object model
-  (`PdfPageImage.Dictionary`, `RawColorSpace`, `SoftMask`, and `Resources`, `PdfDocument.Resolve`, `PdfDictionary`,
-  `PdfArray`, `PdfStream`, and `PdfReference.Id`). See *Color-space check*.
+  `ColorSpaceFinding`, `MaxColorSpaceNesting`, and `MaxNodesVisited`, which the color-space check uses; it reads
+  PdfKit.Core's object model (`PdfPageImage.Dictionary`, `RawColorSpace`, `SoftMask`, and `Resources`,
+  `PdfDocument.Resolve`, `PdfDictionary`, `PdfArray`, `PdfStream`, and `PdfReference.Id`). See *Color-space check*.
 - **CanvasNet** (OTS) - the pixel and PNG codec foundation the image decoder builds on; this unit
   names no type from it.
 - **System.Numerics.Tensors** (OTS, transitive) - used internally by CanvasNet's pixel processing and

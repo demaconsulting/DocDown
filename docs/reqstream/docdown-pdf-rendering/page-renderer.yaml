@@ -132,9 +132,13 @@ sections:
             title: >-
               PageRenderer shall refuse, before the rasterizer sees it, a page any of whose color spaces
               (named in its resources, or used by its images, forms, patterns, shadings, soft-mask groups,
-              Type 3 fonts, or page group) refers to itself or takes more than eight steps to resolve, with
-              the reason `has a color space that refers to itself` or `has color spaces nested more than 8
-              levels deep`, and shall render a page whose color spaces end within the limit.
+              Type 3 fonts, or page group) refers to itself or takes more than eight steps to resolve, or
+              whose check would visit more than 1,000,000 nodes, with the reason `has a color space that
+              refers to itself`, `has color spaces nested more than 8 levels deep`, or `has more
+              color-space resources than DocDown checks safely`, shall check every image, form, pattern,
+              and soft mask in each resource context it is reused from, shall end the check of a resource
+              graph whose forms name one another in a loop, and shall render a page whose color spaces end
+              within the limits.
             justification: |
               This unit is the package's only rasterization seam, so it is where a page is handed to the
               rasterizer and where the check belongs. A page whose fill color space is self-referencing,
@@ -142,7 +146,13 @@ sections:
               page's resources are walked as well as its images, in every context listed. A chain is measured
               in full however its parts were first reached, so walking a short tail of a long chain first
               cannot make the whole chain pass, and names that refer to one another in a loop are a cycle.
-              The fixed predicates become the pipeline's per-page note.
+              A color-space name resolves through the resources it is used from, so a stream reused from
+              a second resource dictionary can reach a different chain there and is checked again; resolving
+              a reference again can yield a new object, so resource dictionaries are recognized by object
+              identity, or a loop of forms would be walked without end. Checking per context multiplies the
+              work by the number of contexts, so a bound on the nodes visited keeps a crafted fan-out from
+              costing unbounded time, and a page that needs more is refused rather than handed on unchecked;
+              real pages visit a few thousand nodes. The fixed predicates become the pipeline's per-page note.
             children:
               - DocDown-OTS-PdfKitCore-ColorSpaceModel
             tests:
@@ -156,6 +166,10 @@ sections:
               - PageRenderer_Render_ChainBeyondLimitReachedTailFirst_ThrowsUnrenderablePage
               - PageRenderer_Render_SoftMaskChainSpanningCheckedTail_ThrowsUnrenderablePage
               - PageRenderer_Render_FiveStepChain_RendersPage
+              - PageRenderer_Render_CyclicFormResourceGraph_EndsAndDecidesDeterministically
+              - PageRenderer_Render_SharedImageCycleInSecondContext_ThrowsUnrenderablePage
+              - PageRenderer_Render_SharedImageDeepChainInSecondContext_ThrowsUnrenderablePage
+              - PageRenderer_Render_ResourceFanOutBeyondWorkLimit_ThrowsUnrenderablePage
 
           - id: DocDownPdfRendering-PageRenderer-RendersEmptyPageBoxesAtFallbackSize
             title: >-

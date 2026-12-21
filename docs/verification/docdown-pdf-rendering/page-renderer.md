@@ -120,7 +120,11 @@ and that a PdfKit `PdfFormatException` whose message is the planted instruction
 `PageRenderer_Render_NameLoop_ThrowsUnrenderablePageAsCycle`,
 `PageRenderer_Render_ChainBeyondLimitReachedTailFirst_ThrowsUnrenderablePage`,
 `PageRenderer_Render_SoftMaskChainSpanningCheckedTail_ThrowsUnrenderablePage`,
-`PageRenderer_Render_FiveStepChain_RendersPage`
+`PageRenderer_Render_FiveStepChain_RendersPage`,
+`PageRenderer_Render_CyclicFormResourceGraph_EndsAndDecidesDeterministically`,
+`PageRenderer_Render_SharedImageCycleInSecondContext_ThrowsUnrenderablePage`,
+`PageRenderer_Render_SharedImageDeepChainInSecondContext_ThrowsUnrenderablePage`,
+`PageRenderer_Render_ResourceFanOutBeyondWorkLimit_ThrowsUnrenderablePage`
 
 Prove that a page drawing an image with a self-referencing ICC alternate, a page drawing an image with a
 self-referencing indexed base, and pages that fill in a named self-referencing ICC-based or indexed space with no
@@ -136,7 +140,16 @@ referring to one another in a loop (`/A /B /B /A`) are refused with that cycle p
 indexed chains of 20 and of 50,000 links, whose resources name every seventh link from the tail before the head so
 the tail is walked first, and an image whose own space is the last eight links of a fifteen-link chain and whose soft
 mask uses the whole chain, are refused with the depth predicate; and that a page naming a legal five-step chain
-(pattern over DeviceN over separation over ICC-based over CalRGB) renders. Evidence for
+(pattern over DeviceN over separation over ICC-based over CalRGB) renders. Prove that a page whose form A's resources
+name form B and form B's resources name form A again, through indirect references, is checked to an end and decided
+the same way on two checks: rendered when its color spaces are ordinary, refused with the cycle predicate when form
+B's resources also name a self-referencing space. Prove that an image drawn first from the page, where its `/CS0` is
+DeviceGray, and then from a form whose `/CS0` is self-referencing is refused with the cycle predicate, and that the
+same image is refused with the depth predicate when the form's `/CS0` is an eight-link chain (within the limit on its
+own, nine steps through the image's name), which only a check that walks the image again in the form's context finds.
+Prove that 1,000 forms each naming the same 1,000 images from a resource context of their own are refused with `has
+more color-space resources than DocDown checks safely` once the check reaches its work limit, while the same shape at
+20 by 20 renders. Evidence for
 `DocDownPdfRendering-PageRenderer-RefusesCyclicColorSpaces` and the OTS requirement
 `DocDown-OTS-PdfKitCore-ColorSpaceModel`.
 

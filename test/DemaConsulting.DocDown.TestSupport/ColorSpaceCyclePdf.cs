@@ -18,6 +18,9 @@ namespace DemaConsulting.DocDown.TestSupport;
 ///         put a cycle in each context a page can reach a color space through (forms, patterns, shadings,
 ///         soft-mask groups, Type 3 fonts, the page group, an image's soft mask), make names refer to one
 ///         another in a loop, and build chains whose tail is reached first, against a legal five-step chain.
+///         Others build resource graphs: forms whose resources name one another in a loop, one image
+///         reused from two resource contexts that resolve its color-space name differently, and fan-outs
+///         over resource contexts or shared colorants large enough to need more than the guard's work limit.
 ///     </para>
 ///     <para>
 ///         Shared by three test projects so the shapes stay identical across the extraction, rendering,
@@ -337,6 +340,170 @@ public static class ColorSpaceCyclePdf
             ("12 0 obj\n<< /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [0 0 0] /N 1 >>\nendobj\n", null));
 
     /// <summary>
+    ///     Builds a one-page PDF whose form resources name one another in a loop through indirect references.
+    /// </summary>
+    /// <param name="colorSpaceCycle">Whether the second form's resources also name a self-referencing indexed space.</param>
+    /// <returns>The document bytes.</returns>
+    /// <remarks>
+    ///     The page draws form A (object 5), whose resources (object 6) name form B (object 7), whose
+    ///     resources (object 8) name form A again. Each form's content only fills a rectangle, so the cycle is
+    ///     in the resource graph alone and a renderer never draws it. Object 9, named <c>/CS0</c> in object 8,
+    ///     is <c>[/Indexed 9 0 R 1 &lt;…&gt;]</c> when <paramref name="colorSpaceCycle"/> is set, else an
+    ///     ordinary indexed space over DeviceRGB.
+    /// </remarks>
+    public static byte[] CyclicFormResourcesPage(bool colorSpaceCycle)
+    {
+        var fill = "0 0 10 10 re f\n"u8.ToArray();
+        const string FormEntries = "/Type /XObject /Subtype /Form /BBox [0 0 100 100] ";
+        return ResourcePage(
+            string.Empty,
+            "/XObject << /FmA 5 0 R >>",
+            "/FmA Do\n",
+            (StreamHeader(5, FormEntries + "/Resources 6 0 R ", fill.Length), fill),
+            ("6 0 obj\n<< /XObject << /FmB 7 0 R >> >>\nendobj\n", null),
+            (StreamHeader(7, FormEntries + "/Resources 8 0 R ", fill.Length), fill),
+            ("8 0 obj\n<< /ColorSpace << /CS0 9 0 R >> /XObject << /FmA 5 0 R >> >>\nendobj\n", null),
+            (colorSpaceCycle ? $"9 0 obj\n[/Indexed 9 0 R 1 {Palette}]\nendobj\n" : IndexedLink(9, null), null));
+    }
+
+    /// <summary>
+    ///     Builds a one-page PDF drawing one image from the page and from a form whose <c>/CS0</c> refers to itself.
+    /// </summary>
+    /// <returns>The document bytes.</returns>
+    /// <remarks>
+    ///     The image (object 5) names its color space <c>/CS0</c>. The page's resources map <c>/CS0</c> to
+    ///     DeviceGray and name the image before the form (object 6); the form's resources map <c>/CS0</c> to
+    ///     object 7, <c>[/Indexed 7 0 R 1 &lt;…&gt;]</c>, and name the same image.
+    /// </remarks>
+    public static byte[] SharedImageCycleInSecondContextPage() =>
+        SharedImageInTwoContextsPage(($"7 0 obj\n[/Indexed 7 0 R 1 {Palette}]\nendobj\n", null));
+
+    /// <summary>
+    ///     Builds a one-page PDF drawing one image from the page and from a form whose <c>/CS0</c> is an
+    ///     eight-link chain, so the image's color space takes nine steps in the form alone.
+    /// </summary>
+    /// <returns>The document bytes.</returns>
+    /// <remarks>
+    ///     As <see cref="SharedImageCycleInSecondContextPage"/>, with the form's <c>/CS0</c> the head of eight
+    ///     indexed links (objects 7 to 14). The chain itself takes eight steps and is within the limit; the
+    ///     image reaches it through its name, one step more, only in the form's context, which it is drawn in
+    ///     second.
+    /// </remarks>
+    public static byte[] SharedImageDeepChainInSecondContextPage()
+    {
+        var chain = new List<(string Header, byte[]? Stream)>();
+        for (var link = 0; link < 8; link++)
+        {
+            chain.Add((IndexedLink(7 + link, link == 7 ? null : 8 + link), null));
+        }
+
+        return SharedImageInTwoContextsPage([.. chain]);
+    }
+
+    /// <summary>
+    ///     Builds a one-page PDF whose resources fan out over the given numbers of forms and images: every
+    ///     form has resources of its own, with a color-space dictionary of its own, that name all the images.
+    /// </summary>
+    /// <param name="forms">The number of forms; at least 1.</param>
+    /// <param name="images">The number of images; at least 1.</param>
+    /// <returns>The document bytes.</returns>
+    /// <remarks>
+    ///     Object 5 is the shared XObject dictionary naming the images (objects 6 onward, DeviceGray). Each form
+    ///     follows, then each form's resources, which name a color space of their own and share object 5. No
+    ///     cycle and no deep chain is involved; the page names the forms and fills a plain rectangle. Each
+    ///     image is used from <paramref name="forms"/> resource contexts, so a check that walks each image once
+    ///     per context visits about <paramref name="forms"/> × <paramref name="images"/> images.
+    /// </remarks>
+    public static byte[] ResourceFanOutPage(int forms, int images)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(forms, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(images, 1);
+
+        var fill = "0 0 10 10 re f\n"u8.ToArray();
+        var firstImage = 6;
+        var firstForm = firstImage + images;
+        var firstResources = firstForm + forms;
+        var objects = new List<(string Header, byte[]? Stream)>(1 + images + (2 * forms));
+
+        var shared = new StringBuilder("5 0 obj\n<< ");
+        for (var image = 0; image < images; image++)
+        {
+            shared.Append(CultureInfo.InvariantCulture, $"/I{image} {firstImage + image} 0 R ");
+        }
+
+        objects.Add((shared.Append(">>\nendobj\n").ToString(), null));
+        for (var image = 0; image < images; image++)
+        {
+            objects.Add((StreamHeader(firstImage + image, ImageEntries + "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray ", Samples.Length), Samples));
+        }
+
+        for (var form = 0; form < forms; form++)
+        {
+            var entries = string.Create(
+                CultureInfo.InvariantCulture, $"/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Resources {firstResources + form} 0 R ");
+            objects.Add((StreamHeader(firstForm + form, entries, fill.Length), fill));
+        }
+
+        for (var form = 0; form < forms; form++)
+        {
+            objects.Add((string.Create(
+                CultureInfo.InvariantCulture,
+                $"{firstResources + form} 0 obj\n<< /ColorSpace << /CS{form} /DeviceGray >> /XObject 5 0 R >>\nendobj\n"), null));
+        }
+
+        var pageForms = new StringBuilder("/XObject << ");
+        for (var form = 0; form < forms; form++)
+        {
+            pageForms.Append(CultureInfo.InvariantCulture, $"/F{form} {firstForm + form} 0 R ");
+        }
+
+        return ResourcePage(string.Empty, pageForms.Append(">>").ToString(), "0 0 50 50 re f\n", [.. objects]);
+    }
+
+    /// <summary>
+    ///     Builds a one-page PDF drawing one image whose DeviceN color space fans out over the given number of
+    ///     DeviceN colorants, each of which lists the same number of colorants again.
+    /// </summary>
+    /// <param name="width">The number of colorants at each of the two levels; at least 1.</param>
+    /// <returns>The document bytes.</returns>
+    /// <remarks>
+    ///     The image's color space (object 6) is a DeviceN space whose <c>/Colorants</c> (object 8) names
+    ///     <paramref name="width"/> distinct DeviceN spaces (objects 11 onward); each of those shares one
+    ///     <c>/Colorants</c> dictionary (object 9) naming one separation space (object 10)
+    ///     <paramref name="width"/> times. The chain is three steps deep and has no cycle, yet a check that
+    ///     visits every value it meets visits about <paramref name="width"/> squared.
+    /// </remarks>
+    public static byte[] ColorantFanOutImage(int width)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
+
+        var top = new StringBuilder("8 0 obj\n<< ");
+        var shared = new StringBuilder("9 0 obj\n<< ");
+        for (var index = 0; index < width; index++)
+        {
+            top.Append(CultureInfo.InvariantCulture, $"/c{index} {11 + index} 0 R ");
+            shared.Append(CultureInfo.InvariantCulture, $"/s{index} 10 0 R ");
+        }
+
+        var objects = new List<(string Header, byte[]? Stream)>
+        {
+            ("6 0 obj\n[/DeviceN [/x] /DeviceGray 7 0 R << /Colorants 8 0 R >>]\nendobj\n", null),
+            ("7 0 obj\n<< /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >>\nendobj\n", null),
+            (top.Append(">>\nendobj\n").ToString(), null),
+            (shared.Append(">>\nendobj\n").ToString(), null),
+            ("10 0 obj\n[/Separation /s /DeviceGray 7 0 R]\nendobj\n", null)
+        };
+        for (var index = 0; index < width; index++)
+        {
+            objects.Add((string.Create(
+                CultureInfo.InvariantCulture,
+                $"{11 + index} 0 obj\n[/DeviceN [/d] /DeviceGray 7 0 R << /Colorants 9 0 R >>]\nendobj\n"), null));
+        }
+
+        return SingleImagePage("6 0 R", [.. objects]);
+    }
+
+    /// <summary>
     ///     Formats one indexed color space object whose base is the next link, or DeviceRGB for the last link.
     /// </summary>
     /// <param name="number">The object number.</param>
@@ -365,6 +532,31 @@ public static class ColorSpaceCyclePdf
              + "/CharProcs << /a 7 0 R >> /Encoding << /Type /Encoding /Differences [97 /a] >> "
              + "/FirstChar 97 /LastChar 97 /Widths [1000] " + fontResources + ">>\nendobj\n", null),
             (StreamHeader(7, string.Empty, glyph.Length), glyph));
+    }
+
+    /// <summary>
+    ///     Assembles a one-page PDF drawing image 5, named <c>/CS0</c>-colored, from the page and then from form 6.
+    /// </summary>
+    /// <param name="secondContext">The form's <c>/CS0</c> (object 7) and the objects it refers to, numbered from 7 in order.</param>
+    /// <returns>The document bytes.</returns>
+    /// <remarks>The page's <c>/CS0</c> is DeviceGray; the page's XObject dictionary names the image before the form.</remarks>
+    private static byte[] SharedImageInTwoContextsPage(params (string Header, byte[]? Stream)[] secondContext)
+    {
+        var formContent = "q 100 0 0 100 0 0 cm /Im1 Do Q\n"u8.ToArray();
+        var objects = new List<(string Header, byte[]? Stream)>
+        {
+            (StreamHeader(5, ImageEntries + "/Type /XObject /Subtype /Image /ColorSpace /CS0 ", Samples.Length), Samples),
+            (StreamHeader(
+                6,
+                "/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Resources << /ColorSpace << /CS0 7 0 R >> /XObject << /Im1 5 0 R >> >> ",
+                formContent.Length), formContent)
+        };
+        objects.AddRange(secondContext);
+        return ResourcePage(
+            string.Empty,
+            "/ColorSpace << /CS0 /DeviceGray >> /XObject << /Im1 5 0 R /Fm1 6 0 R >>",
+            "q 100 0 0 100 30 400 cm /Im1 Do Q /Fm1 Do\n",
+            [.. objects]);
     }
 
     /// <summary>

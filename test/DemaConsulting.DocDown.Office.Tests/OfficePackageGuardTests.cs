@@ -1057,6 +1057,126 @@ public class OfficePackageGuardTests
     }
 
     /// <summary>
+    ///     Proves a valid package whose Zip comment holds a fake end-of-central-directory record, in the middle
+    ///     of the comment or as its last 22 bytes, is read: the fake, whose directory size does not fit, is
+    ///     passed over for the genuine record before it.
+    /// </summary>
+    /// <remarks>
+    ///     The fake repeats the genuine record's count and offset, so the Zip reader, which takes the last
+    ///     signature and ignores the size, reads the package normally; a check that trusted the last signature
+    ///     would refuse it as a misplaced directory.
+    /// </remarks>
+    [Fact]
+    public void OfficePackageGuard_Prepare_CommentHoldingFakeEndRecord_HandsPackageOnUnchanged()
+    {
+        // Arrange: a clean document with the fake record inside its comment, and with it ending the comment
+        var inside = WithFakeRecordInComment(DocxFixtures.CleanDocument(), 10, 30, fakeDirectorySize: 0xFFFFFFF0);
+        var atEnd = WithFakeRecordInComment(DocxFixtures.CleanDocument(), 10, 0, fakeDirectorySize: 0xFFFFFFF0);
+
+        // Act: prepare each, and check each for a DTD as a drawing
+        var preparedInside = Prepare(inside, OfficePackageGuard.ScanLimits.Default);
+        var preparedAtEnd = Prepare(atEnd, OfficePackageGuard.ScanLimits.Default);
+        var visioInside = Record.Exception(() => OfficePackageGuard.ThrowIfDtd(inside, "drawing"));
+        var visioAtEnd = Record.Exception(() => OfficePackageGuard.ThrowIfDtd(atEnd, "drawing"));
+
+        // Assert: both handed on as they are, with no note, and neither refused
+        Assert.Same(inside, preparedInside.Buffer);
+        Assert.Empty(preparedInside.Notes);
+        Assert.Same(atEnd, preparedAtEnd.Buffer);
+        Assert.Empty(preparedAtEnd.Notes);
+        Assert.Null(visioInside);
+        Assert.Null(visioAtEnd);
+    }
+
+    /// <summary>
+    ///     Proves the count a fake record ending the Zip comment declares is still checked, because the Zip
+    ///     reader takes that record: one whose Zip64 record, also in the comment, declares 100,001 entries
+    ///     refuses the container though the genuine record before it validates.
+    /// </summary>
+    [Fact]
+    public void OfficePackageGuard_ThrowIfDtd_CommentRecordDeclaringTooManyEntries_RefusesByItsCount()
+    {
+        // Arrange: a one-entry container whose comment ends in a Zip64 record, locator, and record declaring 100,001 entries
+        var package = WithFakeRecordInComment(
+            ZipWithEntry("part.xml", "<r/>"u8.ToArray()), 0, 0, fakeDirectorySize: 0xFFFFFFF0, fakeZip64EntryCount: 100_001);
+
+        // Act
+        var exception = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.ThrowIfDtd(package, "drawing"));
+
+        // Assert: refused with the entry-count explanation
+        Assert.StartsWith("The drawing's package declares more than 100,000 entries", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a container whose only end-of-central-directory record does not validate is refused as a
+    ///     misplaced directory: one whose directory offset points at a local header rather than a directory
+    ///     header, and one followed by bytes its comment length does not cover.
+    /// </summary>
+    [Fact]
+    public void OfficePackageGuard_ThrowIfDtd_BrokenEndRecord_ThrowsMisplacedDirectoryRefusal()
+    {
+        // Arrange: a three-entry container whose record points its directory at offset 0, and one with trailing bytes
+        var honest = ZipWithEntries(3, "<r/>"u8.ToArray());
+        var wrongOffset = honest.ToArray();
+        BinaryPrimitives.WriteUInt32LittleEndian(wrongOffset.AsSpan(EndOfCentralDirectoryOffset(wrongOffset) + 16), 0);
+        byte[] trailing = [.. honest, .. "junk"u8];
+
+        // Act: check each with the production limits
+        var offsetException = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.ThrowIfDtd(wrongOffset, "drawing"));
+        var trailingException = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.ThrowIfDtd(trailing, "drawing"));
+
+        // Assert: both refused with the explanation that the directory does not fit where the record places it
+        const string Expected = "The drawing's package declares a list of entries (its central directory) that does not "
+            + "fit before the record that ends it, so DocDown cannot confirm safely how large that list is and does not "
+            + "read this drawing.";
+        Assert.Equal(Expected, offsetException.Message);
+        Assert.Equal(Expected, trailingException.Message);
+    }
+
+    /// <summary>
+    ///     Proves the first read of an entry is cut to what the prolog budget still allows: an entry whose
+    ///     first element follows 400 spaces, decided within one ordinary 512-byte first read, is refused within a
+    ///     300-byte budget and read within a 600-byte one.
+    /// </summary>
+    [Fact]
+    public void OfficePackageGuard_ThrowIfDtd_FirstReadBeyondRemainingBudget_ThrowsPrologBudgetRefusal()
+    {
+        // Arrange: one entry starting with 400 spaces, with budgets below and above its prolog
+        var package = ZipWithEntry("part.xml", Encoding.ASCII.GetBytes(new string(' ', 400) + "<p/>"));
+        var small = new OfficePackageGuard.ScanLimits(300, OfficePackageGuard.MaxCentralDirectoryBytes);
+        var generous = new OfficePackageGuard.ScanLimits(600, OfficePackageGuard.MaxCentralDirectoryBytes);
+
+        // Act: check it within each budget
+        var exception = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.ThrowIfDtdWithin(package, "drawing", small));
+        var generousException = Record.Exception(() => OfficePackageGuard.ThrowIfDtdWithin(package, "drawing", generous));
+
+        // Assert: refused within the small budget with its explanation, read within the generous one
+        Assert.Equal(OfficePackageGuard.PrologBudgetMessage("drawing", 300), exception.Message);
+        Assert.Null(generousException);
+    }
+
+    /// <summary>
+    ///     Proves an entry is not read at all once fewer bytes of the prolog budget remain than telling its
+    ///     encoding takes: a four-byte entry is refused within a three-byte budget and read within a four-byte one.
+    /// </summary>
+    [Fact]
+    public void OfficePackageGuard_ThrowIfDtd_BudgetBelowEncodingProbe_ThrowsPrologBudgetRefusal()
+    {
+        // Arrange: one entry of four bytes, with budgets of three and four bytes
+        var package = ZipWithEntry("part.xml", "<p/>"u8.ToArray());
+        var tooSmall = new OfficePackageGuard.ScanLimits(3, OfficePackageGuard.MaxCentralDirectoryBytes);
+        var enough = new OfficePackageGuard.ScanLimits(4, OfficePackageGuard.MaxCentralDirectoryBytes);
+
+        // Act: check it within each budget
+        var exception = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.ThrowIfDtdWithin(package, "drawing", tooSmall));
+        var enoughException = Record.Exception(() => OfficePackageGuard.ThrowIfDtdWithin(package, "drawing", enough));
+
+        // Assert: refused within three bytes with the budget explanation, read within four
+        Assert.Equal(OfficePackageGuard.PrologBudgetMessage("drawing", 3), exception.Message);
+        Assert.Null(enoughException);
+    }
+
+    /// <summary>
     ///     Proves the package buffer a reader is handed is reused, not copied, when the stream is a
     ///     read-only stream exposing its whole buffer, and copied otherwise.
     /// </summary>
@@ -1372,6 +1492,53 @@ public class OfficePackageGuardTests
         BinaryPrimitives.WriteUInt16LittleEndian(copy.AsSpan(record + 8), count);
         BinaryPrimitives.WriteUInt16LittleEndian(copy.AsSpan(record + 10), count);
         return copy;
+    }
+
+    /// <summary>
+    ///     Copies a Zip container with a comment that holds a fake end-of-central-directory record.
+    /// </summary>
+    /// <param name="zip">The container bytes, written without a comment.</param>
+    /// <param name="before">The number of comment bytes before the fake record (and its Zip64 records, when asked).</param>
+    /// <param name="after">The number of comment bytes after the fake record; 0 makes it end the comment.</param>
+    /// <param name="fakeDirectorySize">The directory size the fake record declares.</param>
+    /// <param name="fakeZip64EntryCount">
+    ///     When set, a Zip64 record declaring this count (and a directory of <paramref name="fakeDirectorySize"/>
+    ///     bytes at offset 0) and a locator pointing at it precede the fake record in the comment, and the fake
+    ///     record's counts are 0xFFFF, deferring to it.
+    /// </param>
+    /// <returns>The new container bytes.</returns>
+    /// <remarks>
+    ///     The fake record is a copy of the genuine one, its comment length 0, with only the size (and, for
+    ///     Zip64, the counts) changed; the other comment bytes are all <c>a</c>. The genuine record's comment
+    ///     length covers the whole comment.
+    /// </remarks>
+    private static byte[] WithFakeRecordInComment(byte[] zip, int before, int after, uint fakeDirectorySize, ulong? fakeZip64EntryCount = null)
+    {
+        var record = EndOfCentralDirectoryOffset(zip);
+        var fake = zip.AsSpan(record, 22).ToArray();
+        BinaryPrimitives.WriteUInt32LittleEndian(fake.AsSpan(12), fakeDirectorySize);
+
+        byte[] zip64 = [];
+        if (fakeZip64EntryCount is { } count)
+        {
+            // The Zip64 record (56 bytes) and its locator (20 bytes), placed in the comment just before the fake
+            zip64 = new byte[56 + 20];
+            BinaryPrimitives.WriteUInt32LittleEndian(zip64.AsSpan(0), 0x06064b50);
+            BinaryPrimitives.WriteUInt64LittleEndian(zip64.AsSpan(4), 44);
+            BinaryPrimitives.WriteUInt64LittleEndian(zip64.AsSpan(24), count);
+            BinaryPrimitives.WriteUInt64LittleEndian(zip64.AsSpan(32), count);
+            BinaryPrimitives.WriteUInt64LittleEndian(zip64.AsSpan(40), fakeDirectorySize);
+            BinaryPrimitives.WriteUInt32LittleEndian(zip64.AsSpan(56), 0x07064b50);
+            BinaryPrimitives.WriteUInt64LittleEndian(zip64.AsSpan(64), (ulong)(record + 22 + before));
+            BinaryPrimitives.WriteUInt32LittleEndian(zip64.AsSpan(72), 1);
+            BinaryPrimitives.WriteUInt16LittleEndian(fake.AsSpan(8), 0xFFFF);
+            BinaryPrimitives.WriteUInt16LittleEndian(fake.AsSpan(10), 0xFFFF);
+        }
+
+        byte[] comment = [.. Enumerable.Repeat((byte)'a', before), .. zip64, .. fake, .. Enumerable.Repeat((byte)'a', after)];
+        var copy = zip.ToArray();
+        BinaryPrimitives.WriteUInt16LittleEndian(copy.AsSpan(record + 20), checked((ushort)comment.Length));
+        return [.. copy, .. comment];
     }
 
     /// <summary>

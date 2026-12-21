@@ -827,8 +827,9 @@ sections:
       - id: DocDownPdf-CyclicColorSpacesContained
         title: >-
           The system shall not decode or write an embedded image whose color spaces refer to themselves
-          or nest more than eight levels deep, shall report it in the undecodable-images note with a
-          fixed reason for each case, and shall still complete normally.
+          or nest more than eight levels deep, or cannot be checked within a fixed bound on work, shall
+          report it in the undecodable-images note with a fixed reason for each case, and shall still
+          complete normally.
         tags: [system, security]
         justification: |
           A color space can name another (an ICC-based space its alternate, an indexed space its base),

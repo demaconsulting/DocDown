@@ -185,7 +185,9 @@ sections:
               declare any number; the larger declared count is trusted, so the check fails closed, and the
               listed count is checked again before any entry is opened. A count that understates the
               entries is bounded by the Zip reader itself, which refuses to list more entries than
-              declared, so such a package is unreadable rather than listed in full.
+              declared, so such a package is unreadable rather than listed in full. The Zip reader takes
+              the last end-of-central-directory signature, even one inside a comment, so the count that
+              record declares is checked too when another record is the one that validates.
             tests:
               - OfficePackageGuard_Prepare_EntriesAroundEntryBudget_ScansAtBudgetRefusesAbove
               - OfficePackageGuard_Prepare_Zip64RecordDeclaringTooManyEntries_RefusesBeforeListing
@@ -193,15 +195,19 @@ sections:
               - OfficePackageGuard_ThrowIfDtd_Zip64LocatorBadSignatureOrOutOfRange_IgnoresZip64Record
               - OfficePackageGuard_ThrowIfDtd_SaturatedZip64Declarations_FailClosed
               - OfficePackageGuard_ThrowIfDtd_EntryCountUnderstated_ZipReaderRefusesToList
+              - OfficePackageGuard_ThrowIfDtd_CommentRecordDeclaringTooManyEntries_RefusesByItsCount
 
           - id: DocDownOffice-OfficePackageGuard-LimitsCentralDirectorySize
             title: >-
               OfficePackageGuard shall refuse, with a plain explanation and before listing its entries, a
               package whose central directory, measured from the directory offset its
               end-of-central-directory records declare to the end record that follows the directory, is
-              larger than 64 MiB, or whose declared directory offset and size do not fit before that end
-              record, whatever size it declares, for the Word, Excel, PowerPoint, and Visio readers alike,
-              and shall read a package whose directory is declared honestly and within the limit.
+              larger than 64 MiB, or that has no end-of-central-directory record that validates (one whose
+              comment ends the package and whose declared directory offset and size fit before the end
+              record that follows the directory, starting with a directory header), whatever size it
+              declares, for the Word, Excel, PowerPoint, and Visio readers alike, and shall read a package
+              whose directory is declared honestly and within the limit, even when its Zip comment holds
+              a record signature or a whole fake record.
             justification: |
               Listing a container's entries reads its whole central directory into memory, one record per
               entry; a directory crafted with enormous names or extra fields costs that memory even within
@@ -210,7 +216,11 @@ sections:
               declared offset for as long as they follow one another, so a declared size can be understated
               to pass a cap or overstated past the package without changing what is read; the extent is
               therefore measured from the layout, and a declared size that does not fit the layout is
-              refused rather than believed.
+              refused rather than believed. A comment may hold anything, a record's signature or a whole
+              22-byte record included, so a signature is a candidate, not a record: each one met searching
+              backward is validated against the layout and the first that validates is used, so a fake
+              record in a comment cannot make a valid package look broken, while a package whose records
+              all fail to validate is refused rather than guessed at.
             tests:
               - OfficePackageGuard_Prepare_CentralDirectoryBeyondCap_RefusesBeforeListing
               - OfficePackageGuard_ThrowIfDtd_CentralDirectorySizeUnderstated_ThrowsCentralDirectoryRefusal
@@ -219,25 +229,31 @@ sections:
               - OfficePackageGuard_ThrowIfDtd_RecordBehindLongestComment_IsStillChecked
               - OfficePackageGuard_ThrowIfDtd_SaturatedZip64Declarations_FailClosed
               - OfficePackageGuard_ThrowIfDtd_SaturatedClassicSizeWithZip64Record_DefersToZip64
+              - OfficePackageGuard_Prepare_CommentHoldingFakeEndRecord_HandsPackageOnUnchanged
+              - OfficePackageGuard_ThrowIfDtd_BrokenEndRecord_ThrowsMisplacedDirectoryRefusal
 
           - id: DocDownOffice-OfficePackageGuard-LimitsPrologScan
             title: >-
               OfficePackageGuard shall read, across all the Zip entries of a package, at most 128 MiB of
               decompressed bytes before each entry's first element or DTD is reached, charging an entry only
-              the bytes read before it is decided, and shall refuse the package with a plain explanation
-              naming that budget when an entry is still undecided once it is used up, for the Word, Excel,
-              PowerPoint, and Visio readers alike.
+              the bytes read before it is decided and never reading past what the budget still allows, even
+              in an entry's first read, and shall refuse the package with a plain explanation naming that
+              budget when an entry is still undecided once it is used up, or when fewer bytes remain than
+              telling an entry's encoding takes, for the Word, Excel, PowerPoint, and Visio readers alike.
             justification: |
               The 1 MiB bound on one entry's prolog does not bound the package: 100,000 entries each padded
               to almost that bound would make the DTD check decompress tens of gigabytes. A budget across
               all entries bounds that work, and an entry that cannot be decided within it cannot be shown
               free of a DTD, so the package is refused. An Office prolog is under a hundred bytes and is
               decided in the first small read, so even 100,000 ordinary entries use under 50 MiB and no real
-              package is refused.
+              package is refused. Cutting even the first read to what remains keeps the budget exact rather
+              than letting each entry overrun it by a read.
             tests:
               - OfficePackageGuard_Prepare_PrologsAroundAggregateBudget_ScansWithinBudgetRefusesBeyond
               - OfficePackageGuard_ThrowIfDtd_PrologsBeyondAggregateBudget_ThrowsPrologBudgetRefusal
               - OfficePackageGuard_Prepare_ManyOrdinaryEntries_StayWithinPrologBudget
+              - OfficePackageGuard_ThrowIfDtd_FirstReadBeyondRemainingBudget_ThrowsPrologBudgetRefusal
+              - OfficePackageGuard_ThrowIfDtd_BudgetBelowEncodingProbe_ThrowsPrologBudgetRefusal
 
           - id: DocDownOffice-OfficePackageGuard-BoundsRelationshipRewrite
             title: >-

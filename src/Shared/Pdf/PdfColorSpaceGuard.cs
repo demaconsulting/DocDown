@@ -30,6 +30,18 @@ namespace DemaConsulting.DocDown.Pdf.Shared;
 ///         cannot be read cannot be followed, and the renderer reports such damage itself.
 ///     </para>
 ///     <para>
+///         Every object the walk keeps track of is identified by its object identity when it is stored
+///         as a reference, and by its instance only when it is stored directly, because resolving the
+///         same reference again may yield a new instance: a resource graph whose forms name one another
+///         is therefore recognized as already visited however often its references are resolved. A
+///         resource context — what a color-space name resolves through — is identified by the
+///         resources' <c>/ColorSpace</c> dictionary, so an image, form, pattern, or soft mask reused from
+///         two resource dictionaries is checked in each context whose names could resolve differently.
+///         As a backstop the walk visits at most <see cref="MaxNodesVisited"/> nodes; a document that
+///         needs more is refused (<see cref="ColorSpaceFinding.TooComplex"/>) rather than checked without
+///         a bound.
+///     </para>
+///     <para>
 ///         The file is compiled into <c>DemaConsulting.DocDown.Pdf</c> and
 ///         <c>DemaConsulting.DocDown.Pdf.Rendering</c> as an internal type (a linked source file), so
 ///         both hand-off points share one implementation without either publishing it as API. All
@@ -47,8 +59,21 @@ internal static class PdfColorSpaceGuard
     /// </remarks>
     internal const int MaxColorSpaceNesting = 8;
 
+    /// <summary>The most nodes one check visits before it refuses the image or page as too complex to check.</summary>
+    /// <remarks>
+    ///     A node is a resource dictionary, a resource entry, or a color-space value met on a chain, each
+    ///     counted every time it is visited. Real pages visit a few thousand; a million, each a dictionary
+    ///     lookup, keeps the check to about a second, while a crafted resource graph that reuses many
+    ///     streams across many resource contexts, or fans a color space out across many shared
+    ///     definitions, is refused rather than walked without a bound.
+    /// </remarks>
+    internal const int MaxNodesVisited = 1_000_000;
+
     /// <summary>The resource category, and the image dictionary key, that names color spaces.</summary>
     private const string ColorSpaceKey = "ColorSpace";
+
+    /// <summary>The dictionary key of the resources a form, tiling pattern, Type 3 font, or page draws with.</summary>
+    private const string ResourcesKey = "Resources";
 
     /// <summary>
     ///     Checks the color spaces of one image: its own, and that of its soft mask.
@@ -58,7 +83,9 @@ internal static class PdfColorSpaceGuard
     /// <returns>
     ///     <see cref="ColorSpaceFinding.Cycle"/> when a color space refers back to itself,
     ///     <see cref="ColorSpaceFinding.TooDeep"/> when a chain takes more than
-    ///     <see cref="MaxColorSpaceNesting"/> steps, otherwise <see cref="ColorSpaceFinding.None"/>.
+    ///     <see cref="MaxColorSpaceNesting"/> steps, <see cref="ColorSpaceFinding.TooComplex"/> when the
+    ///     check would visit more than <see cref="MaxNodesVisited"/> nodes, otherwise
+    ///     <see cref="ColorSpaceFinding.None"/>.
     /// </returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="image"/> or <paramref name="resolver"/> is null.</exception>
     /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
@@ -72,16 +99,16 @@ internal static class PdfColorSpaceGuard
         ArgumentNullException.ThrowIfNull(resolver);
 
         var walker = new Walker(resolver);
-        var resources = Read(() => image.Resources);
+        var scope = walker.ScopeOf(Read(() => image.Resources));
 
         // The image's own color space, as its dictionary stores it (so a reference keeps its identity)
         var stored = Read(() => image.Dictionary.Get(ColorSpaceKey)) ?? Read(() => image.RawColorSpace);
-        var finding = walker.Visit(stored, resources, 1);
+        var finding = walker.Visit(stored, scope, 1);
 
         // The soft mask's color space, which the decoder resolves when it applies the mask
         if (finding == ColorSpaceFinding.None && Read(() => image.SoftMask) is { } softMask)
         {
-            finding = walker.Visit(Read(() => softMask.Dictionary.Get(ColorSpaceKey)), resources, 1);
+            finding = walker.Visit(Read(() => softMask.Dictionary.Get(ColorSpaceKey)), scope, 1);
         }
 
         return finding;
@@ -107,7 +134,9 @@ internal static class PdfColorSpaceGuard
     ///     <para>
     ///         Iterative over resource dictionaries, so the depth of form nesting does not consume the
     ///         stack; only a single color-space chain recurses, and that is bounded by
-    ///         <see cref="MaxColorSpaceNesting"/>. Read-only.
+    ///         <see cref="MaxColorSpaceNesting"/>. A resource dictionary is visited once per identity
+    ///         (its object identity when stored as a reference), so a cyclic resource graph ends, and
+    ///         the whole walk is bounded by <see cref="MaxNodesVisited"/>. Read-only.
     ///     </para>
     /// </remarks>
     internal static ColorSpaceFinding Inspect(PdfPage page, IPdfObjectResolver resolver)
@@ -119,23 +148,25 @@ internal static class PdfColorSpaceGuard
         var pageResources = Read(() => page.Resources);
 
         // The page's own transparency group color space
-        var finding = walker.VisitGroup(Read(() => page.Dictionary.Get("Group")), pageResources);
+        var finding = walker.VisitGroup(Read(() => page.Dictionary.Get("Group")), walker.ScopeOf(pageResources));
 
-        // Every resource dictionary reachable from the page, each once
-        var pending = new Queue<PdfDictionary>();
-        var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
+        // Every resource dictionary reachable from the page, each once by its stable identity
+        var pending = new Queue<ResourceDictionary>();
+        var seen = new HashSet<ObjectKey>();
         if (pageResources is not null)
         {
-            pending.Enqueue(pageResources);
-            seen.Add(pageResources);
+            var stored = Read(() => page.Dictionary.Get(ResourcesKey)) as PdfReference;
+            var root = new ResourceDictionary(pageResources, ObjectKey.Of((PdfObject?)stored ?? pageResources, pageResources));
+            pending.Enqueue(root);
+            seen.Add(root.Identity);
         }
 
         while (pending.Count > 0 && finding == ColorSpaceFinding.None)
         {
             var resources = pending.Dequeue();
-            finding = walker.VisitResources(resources, nested =>
+            finding = walker.VisitResources(resources.Dictionary, nested =>
             {
-                if (seen.Add(nested))
+                if (seen.Add(nested.Identity))
                 {
                     pending.Enqueue(nested);
                 }
@@ -172,7 +203,8 @@ internal static class PdfColorSpaceGuard
     }
 
     /// <summary>
-    ///     One walk over a document's color spaces, holding the on-path set and the memo of definitions found to end.
+    ///     One walk over a document's color spaces, holding the on-path set, the memo of definitions found to end,
+    ///     and the count of nodes visited.
     /// </summary>
     /// <remarks>Owned by a single call; not thread-safe and never shared.</remarks>
     private sealed class Walker
@@ -181,19 +213,22 @@ internal static class PdfColorSpaceGuard
         private readonly IPdfObjectResolver _resolver;
 
         /// <summary>The definitions on the path currently being followed.</summary>
-        private readonly HashSet<NodeKey> _onPath = [];
+        private readonly HashSet<ObjectKey> _onPath = [];
 
-        /// <summary>The color-space names on the path currently being followed, each with the resources it is looked up in.</summary>
+        /// <summary>The color-space names on the path currently being followed, each with the context it is looked up in.</summary>
         private readonly HashSet<NameKey> _namesOnPath = [];
 
         /// <summary>
         ///     The definitions already found to end, per resource context, each with its height: the number
         ///     of steps its longest chain takes, counting itself.
         /// </summary>
-        private readonly Dictionary<NodeKey, int> _verified = [];
+        private readonly Dictionary<ContextualKey, int> _verified = [];
 
-        /// <summary>The image, form, and pattern streams already walked, so each is walked once.</summary>
-        private readonly HashSet<NodeKey> _streams = [];
+        /// <summary>The image, form, pattern, and soft-mask streams already walked, each once per resource context.</summary>
+        private readonly HashSet<ContextualKey> _streams = [];
+
+        /// <summary>The number of nodes visited so far, against <see cref="MaxNodesVisited"/>.</summary>
+        private int _visited;
 
         /// <summary>
         ///     Initializes a new instance of the <see cref="Walker"/> class.
@@ -202,26 +237,47 @@ internal static class PdfColorSpaceGuard
         public Walker(IPdfObjectResolver resolver) => _resolver = resolver;
 
         /// <summary>
+        ///     Describes the resource context of a resource dictionary: the <c>/ColorSpace</c> dictionary its names resolve through.
+        /// </summary>
+        /// <param name="resources">The resource dictionary; may be null.</param>
+        /// <returns>
+        ///     The context, identified by the <c>/ColorSpace</c> dictionary's object identity when it is stored
+        ///     as a reference, else by its instance; the empty context, shared by every resource dictionary
+        ///     that names no color space, when there is none.
+        /// </returns>
+        /// <remarks>
+        ///     Two resource dictionaries that share one <c>/ColorSpace</c> dictionary resolve every name alike,
+        ///     so they are one context; any other two are different contexts.
+        /// </remarks>
+        public Scope ScopeOf(PdfDictionary? resources)
+        {
+            var stored = resources is null ? null : Read(() => resources.Get(ColorSpaceKey));
+            return stored is not null && Resolve(stored) is PdfDictionary colorSpaces
+                ? new Scope(colorSpaces, ObjectKey.Of(stored, colorSpaces))
+                : default;
+        }
+
+        /// <summary>
         ///     Follows one color-space value to its ends.
         /// </summary>
         /// <param name="value">The value as stored: a name, an array, or a reference to either; may be null.</param>
-        /// <param name="resources">The resources names are resolved through; may be null.</param>
+        /// <param name="scope">The resource context names are resolved through.</param>
         /// <param name="level">The step this value is at, starting at 1.</param>
         /// <returns>The finding for this chain.</returns>
         /// <remarks>
-        ///     A device or pattern name ends the chain; any other name is looked up in the resources'
+        ///     A device or pattern name ends the chain; any other name is looked up in the context's
         ///     <c>/ColorSpace</c> dictionary and counts as a step. An array is a definition and counts as a
         ///     step; its family decides which values it refers to. A name or definition met again on its
         ///     own path is a cycle.
         /// </remarks>
-        public ColorSpaceFinding Visit(PdfObject? value, PdfDictionary? resources, int level) =>
-            Visit(value, resources, level, out _);
+        public ColorSpaceFinding Visit(PdfObject? value, Scope scope, int level) =>
+            Visit(value, scope, level, out _);
 
         /// <summary>
         ///     Follows one color-space value to its ends, reporting how many steps it takes below and including itself.
         /// </summary>
         /// <param name="value">The value as stored: a name, an array, or a reference to either; may be null.</param>
-        /// <param name="resources">The resources names are resolved through; may be null.</param>
+        /// <param name="scope">The resource context names are resolved through.</param>
         /// <param name="level">The step this value is at, starting at 1.</param>
         /// <param name="height">
         ///     When the finding is <see cref="ColorSpaceFinding.None"/>, the number of steps the longest chain
@@ -230,24 +286,30 @@ internal static class PdfColorSpaceGuard
         /// </param>
         /// <returns>The finding for this chain.</returns>
         /// <remarks>
-        ///     A device or pattern name ends the chain; any other name is looked up in the resources'
+        ///     A device or pattern name ends the chain; any other name is looked up in the context's
         ///     <c>/ColorSpace</c> dictionary and counts as a step. A name met again on its own path (names
         ///     that refer to one another in a loop) is a cycle, as is an array met again on its own path.
-        ///     The on-path checks come before the step limit, so a loop is always reported as a cycle.
+        ///     The on-path checks come before the step limit, so a loop is always reported as a cycle. Each
+        ///     call counts as one node visited.
         /// </remarks>
-        private ColorSpaceFinding Visit(PdfObject? value, PdfDictionary? resources, int level, out int height)
+        private ColorSpaceFinding Visit(PdfObject? value, Scope scope, int level, out int height)
         {
             height = 0;
+            if (!TryVisitNode())
+            {
+                return ColorSpaceFinding.TooComplex;
+            }
+
             switch (Resolve(value))
             {
                 case PdfName name when IsTerminalName(name.Value):
                     return ColorSpaceFinding.None;
 
                 case PdfName name:
-                    return VisitName(name, resources, level, out height);
+                    return VisitName(name, scope, level, out height);
 
                 case PdfArray array:
-                    return VisitDefinition(value!, array, resources, level, out height);
+                    return VisitDefinition(value!, array, scope, level, out height);
 
                 default:
                     return ColorSpaceFinding.None;
@@ -255,22 +317,37 @@ internal static class PdfColorSpaceGuard
         }
 
         /// <summary>
-        ///     Follows a color-space name through the resources' <c>/ColorSpace</c> dictionary.
+        ///     Counts one node visited, against <see cref="MaxNodesVisited"/>.
+        /// </summary>
+        /// <returns><see langword="true"/> while the count is within the limit; once past it, <see langword="false"/> on every call.</returns>
+        /// <remarks>Side effect: advances the count.</remarks>
+        private bool TryVisitNode()
+        {
+            if (_visited >= MaxNodesVisited)
+            {
+                return false;
+            }
+
+            _visited++;
+            return true;
+        }
+
+        /// <summary>
+        ///     Follows a color-space name through the context's <c>/ColorSpace</c> dictionary.
         /// </summary>
         /// <param name="name">The name, which is not a device or pattern name.</param>
-        /// <param name="resources">The resources the name is resolved through; may be null.</param>
+        /// <param name="scope">The resource context the name is resolved through.</param>
         /// <param name="level">The step this name is at.</param>
-        /// <param name="height">As for <see cref="Visit(PdfObject?, PdfDictionary?, int, out int)"/>.</param>
+        /// <param name="height">As for <see cref="Visit(PdfObject?, Scope, int, out int)"/>.</param>
         /// <returns>The finding for this name.</returns>
         /// <remarks>
-        ///     A name is identified by the resource dictionary it is looked up in and its text, so the same
-        ///     name in another resource context is a different step. A name that names nothing ends the
-        ///     chain after one step.
+        ///     A name is identified by the context it is looked up in and its text, so the same name in
+        ///     another context is a different step. A name that names nothing ends the chain after one step.
         /// </remarks>
-        private ColorSpaceFinding VisitName(PdfName name, PdfDictionary? resources, int level, out int height)
+        private ColorSpaceFinding VisitName(PdfName name, Scope scope, int level, out int height)
         {
             height = 0;
-            var key = new NameKey(resources, name.Value);
+            var key = new NameKey(scope.Identity, name.Value);
             if (_namesOnPath.Contains(key))
             {
                 return ColorSpaceFinding.Cycle;
@@ -281,7 +358,8 @@ internal static class PdfColorSpaceGuard
                 return ColorSpaceFinding.TooDeep;
             }
 
-            var named = Read(() => resources?.Get<PdfDictionary>(ColorSpaceKey, _resolver)?.Get(name));
+            var colorSpaces = scope.ColorSpaces;
+            var named = colorSpaces is null ? null : Read(() => colorSpaces.Get(name));
             if (named is null)
             {
                 height = 1;
@@ -290,7 +368,7 @@ internal static class PdfColorSpaceGuard
 
             // Follow what the name stands for, with the name on the path
             _namesOnPath.Add(key);
-            var finding = Visit(named, resources, level + 1, out var below);
+            var finding = Visit(named, scope, level + 1, out var below);
             _namesOnPath.Remove(key);
             height = below + 1;
             return finding;
@@ -300,26 +378,36 @@ internal static class PdfColorSpaceGuard
         ///     Checks a transparency group's color space.
         /// </summary>
         /// <param name="group">The group dictionary as stored; may be null.</param>
-        /// <param name="resources">The resources its color-space name is resolved through.</param>
+        /// <param name="scope">The resource context its color-space name is resolved through.</param>
         /// <returns>The finding for the group's <c>/CS</c>.</returns>
-        public ColorSpaceFinding VisitGroup(PdfObject? group, PdfDictionary? resources) =>
+        public ColorSpaceFinding VisitGroup(PdfObject? group, Scope scope) =>
             Resolve(group) is PdfDictionary dictionary
-                ? Visit(Read(() => dictionary.Get("CS")), resources, 1)
+                ? Visit(Read(() => dictionary.Get("CS")), scope, 1)
                 : ColorSpaceFinding.None;
 
         /// <summary>
         ///     Checks one resource dictionary's color spaces, and hands on the resource dictionaries nested in it.
         /// </summary>
         /// <param name="resources">The resource dictionary.</param>
-        /// <param name="enqueue">Receives each nested resource dictionary (forms, tiling patterns, Type 3 fonts).</param>
+        /// <param name="enqueue">Receives each nested resource dictionary (forms, tiling patterns, soft-mask groups, Type 3 fonts).</param>
         /// <returns>The first finding.</returns>
-        /// <remarks>Each image, form, or pattern stream is examined once per walk, however many dictionaries name it.</remarks>
-        public ColorSpaceFinding VisitResources(PdfDictionary resources, Action<PdfDictionary> enqueue)
+        /// <remarks>
+        ///     Each image, form, pattern, or soft-mask stream is examined once per resource context, however
+        ///     many dictionaries name it. The dictionary and each of its resource entries count as nodes visited.
+        /// </remarks>
+        public ColorSpaceFinding VisitResources(PdfDictionary resources, Action<ResourceDictionary> enqueue)
         {
+            if (!TryVisitNode())
+            {
+                return ColorSpaceFinding.TooComplex;
+            }
+
+            var scope = ScopeOf(resources);
+
             // Named color spaces
             foreach (var value in Entries(resources, ColorSpaceKey))
             {
-                var finding = Visit(value, resources, 1);
+                var finding = Visit(value, scope, 1);
                 if (finding != ColorSpaceFinding.None)
                 {
                     return finding;
@@ -329,27 +417,30 @@ internal static class PdfColorSpaceGuard
             // Image and form XObjects
             foreach (var value in Entries(resources, "XObject"))
             {
-                var finding = VisitXObject(value, resources, enqueue);
+                var finding = TryVisitNode() ? VisitXObject(value, scope, enqueue) : ColorSpaceFinding.TooComplex;
                 if (finding != ColorSpaceFinding.None)
                 {
                     return finding;
                 }
             }
 
-            // Patterns, shadings, and soft-mask groups
-            var others = VisitPatterns(resources, enqueue);
+            // Patterns, shadings, soft-mask groups, and Type 3 fonts, whose glyph procedures run with resources of their own
+            var others = VisitPatterns(resources, scope, enqueue);
             if (others == ColorSpaceFinding.None)
             {
-                others = VisitShadings(Entries(resources, "Shading"), resources);
+                others = VisitShadings(Entries(resources, "Shading"), scope);
             }
 
             if (others == ColorSpaceFinding.None)
             {
-                others = VisitSoftMaskGroups(resources, enqueue);
+                others = VisitSoftMaskGroups(resources, scope, enqueue);
             }
 
-            // Type 3 fonts, whose glyph procedures run with resources of their own
-            VisitType3Fonts(resources, enqueue);
+            if (others == ColorSpaceFinding.None)
+            {
+                others = VisitType3Fonts(resources, enqueue);
+            }
+
             return others;
         }
 
@@ -358,9 +449,9 @@ internal static class PdfColorSpaceGuard
         /// </summary>
         /// <param name="stored">The value as stored, used for its identity.</param>
         /// <param name="array">The resolved array.</param>
-        /// <param name="resources">The resources names are resolved through.</param>
+        /// <param name="scope">The resource context names are resolved through.</param>
         /// <param name="level">The step this definition is at.</param>
-        /// <param name="height">As for <see cref="Visit(PdfObject?, PdfDictionary?, int, out int)"/>.</param>
+        /// <param name="height">As for <see cref="Visit(PdfObject?, Scope, int, out int)"/>.</param>
         /// <returns>The finding for this definition.</returns>
         /// <remarks>
         ///     <para>
@@ -369,7 +460,7 @@ internal static class PdfColorSpaceGuard
         ///     </para>
         ///     <para>
         ///         A definition found to end is remembered per resource context (the names inside it
-        ///         resolve through those resources) together with its height, the number of steps its
+        ///         resolve through that context) together with its height, the number of steps its
         ///         longest chain takes counting itself. A remembered definition met again is accepted
         ///         only when the step it is met at plus its height, less one, is within
         ///         <see cref="MaxColorSpaceNesting"/>; otherwise the chain through it is too deep. A
@@ -378,10 +469,10 @@ internal static class PdfColorSpaceGuard
         ///         lead back onto the current path, because its whole walk ended without meeting itself.
         ///     </para>
         /// </remarks>
-        private ColorSpaceFinding VisitDefinition(PdfObject stored, PdfArray array, PdfDictionary? resources, int level, out int height)
+        private ColorSpaceFinding VisitDefinition(PdfObject stored, PdfArray array, Scope scope, int level, out int height)
         {
             height = 0;
-            var key = NodeKey.Of(stored, array);
+            var key = ObjectKey.Of(stored, array);
             if (_onPath.Contains(key))
             {
                 return ColorSpaceFinding.Cycle;
@@ -392,7 +483,7 @@ internal static class PdfColorSpaceGuard
                 return ColorSpaceFinding.TooDeep;
             }
 
-            var memoKey = key with { Context = resources };
+            var memoKey = new ContextualKey(key, scope.Identity);
             if (_verified.TryGetValue(memoKey, out var remembered))
             {
                 height = remembered;
@@ -405,7 +496,7 @@ internal static class PdfColorSpaceGuard
             var deepest = 0;
             foreach (var referred in Referred(array))
             {
-                finding = Visit(referred, resources, level + 1, out var below);
+                finding = Visit(referred, scope, level + 1, out var below);
                 if (finding != ColorSpaceFinding.None)
                 {
                     break;
@@ -487,12 +578,17 @@ internal static class PdfColorSpaceGuard
         ///     Checks one XObject: an image's color space and soft mask, or a form's group and resources.
         /// </summary>
         /// <param name="value">The XObject as stored.</param>
-        /// <param name="resources">The resources it was named in.</param>
+        /// <param name="scope">The resource context it was named in.</param>
         /// <param name="enqueue">Receives a form's own resources.</param>
         /// <returns>The finding.</returns>
-        private ColorSpaceFinding VisitXObject(PdfObject value, PdfDictionary resources, Action<PdfDictionary> enqueue)
+        /// <remarks>
+        ///     An image is walked once per context it is named in, because its color-space names resolve
+        ///     there; a form once per context its group color space resolves in (its own resources, or the
+        ///     naming context when it has none).
+        /// </remarks>
+        private ColorSpaceFinding VisitXObject(PdfObject value, Scope scope, Action<ResourceDictionary> enqueue)
         {
-            if (Resolve(value) is not PdfStream stream || !_streams.Add(NodeKey.Of(value, stream)))
+            if (Resolve(value) is not PdfStream stream)
             {
                 return ColorSpaceFinding.None;
             }
@@ -501,57 +597,81 @@ internal static class PdfColorSpaceGuard
             var subtype = (Resolve(Read(() => dictionary.Get("Subtype"))) as PdfName)?.Value;
             if (subtype == "Image")
             {
-                var finding = Visit(Read(() => dictionary.Get(ColorSpaceKey)), resources, 1);
+                if (!_streams.Add(new ContextualKey(ObjectKey.Of(value, stream), scope.Identity)))
+                {
+                    return ColorSpaceFinding.None;
+                }
+
+                var finding = Visit(Read(() => dictionary.Get(ColorSpaceKey)), scope, 1);
                 if (finding == ColorSpaceFinding.None && Read(() => dictionary.Get<PdfStream>("SMask", _resolver)) is { } mask)
                 {
-                    finding = Visit(Read(() => mask.Dictionary.Get(ColorSpaceKey)), resources, 1);
+                    finding = Visit(Read(() => mask.Dictionary.Get(ColorSpaceKey)), scope, 1);
                 }
 
                 return finding;
             }
 
-            return subtype == "Form" ? VisitForm(stream, resources, enqueue) : ColorSpaceFinding.None;
+            return subtype == "Form" ? VisitForm(value, stream, scope, enqueue) : ColorSpaceFinding.None;
         }
 
         /// <summary>
-        ///     Checks a form's group color space and hands on its resources.
+        ///     Checks a form's group color space and hands on its resources, once per resource context the group resolves in.
         /// </summary>
+        /// <param name="stored">The form as stored, used for its identity.</param>
         /// <param name="form">The form stream.</param>
-        /// <param name="inherited">The resources of the content that draws it, used when the form has none.</param>
+        /// <param name="inherited">The context of the content that draws it, used when the form has no resources of its own.</param>
         /// <param name="enqueue">Receives the form's own resources.</param>
         /// <returns>The finding for the group color space.</returns>
-        private ColorSpaceFinding VisitForm(PdfStream form, PdfDictionary? inherited, Action<PdfDictionary> enqueue)
+        private ColorSpaceFinding VisitForm(PdfObject stored, PdfStream form, Scope inherited, Action<ResourceDictionary> enqueue)
         {
-            var own = Read(() => form.Dictionary.Get<PdfDictionary>("Resources", _resolver));
-            if (own is not null)
+            var own = ResourcesOf(form.Dictionary);
+            var scope = own is { } resources ? ScopeOf(resources.Dictionary) : inherited;
+            if (!_streams.Add(new ContextualKey(ObjectKey.Of(stored, form), scope.Identity)))
             {
-                enqueue(own);
+                return ColorSpaceFinding.None;
             }
 
-            return VisitGroup(Read(() => form.Dictionary.Get("Group")), own ?? inherited);
+            if (own is { } nested)
+            {
+                enqueue(nested);
+            }
+
+            return VisitGroup(Read(() => form.Dictionary.Get("Group")), scope);
         }
 
         /// <summary>
         ///     Checks the patterns of a resource dictionary: a tiling pattern's resources, a shading pattern's shading.
         /// </summary>
         /// <param name="resources">The resource dictionary.</param>
+        /// <param name="scope">Its resource context, which a shading pattern's color-space names resolve through.</param>
         /// <param name="enqueue">Receives a tiling pattern's resources.</param>
         /// <returns>The first finding.</returns>
-        private ColorSpaceFinding VisitPatterns(PdfDictionary resources, Action<PdfDictionary> enqueue)
+        /// <remarks>
+        ///     A tiling pattern is walked once per resource context of its own resources, which are all it
+        ///     draws with; each pattern entry counts as a node visited.
+        /// </remarks>
+        private ColorSpaceFinding VisitPatterns(PdfDictionary resources, Scope scope, Action<ResourceDictionary> enqueue)
         {
             foreach (var value in Entries(resources, "Pattern"))
             {
-                var resolved = Resolve(value);
-                if (resolved is PdfStream tiling && _streams.Add(NodeKey.Of(value, tiling)))
+                if (!TryVisitNode())
                 {
-                    if (Read(() => tiling.Dictionary.Get<PdfDictionary>("Resources", _resolver)) is { } own)
+                    return ColorSpaceFinding.TooComplex;
+                }
+
+                var resolved = Resolve(value);
+                if (resolved is PdfStream tiling)
+                {
+                    var own = ResourcesOf(tiling.Dictionary);
+                    var ownScope = own is { } ownResources ? ScopeOf(ownResources.Dictionary) : scope;
+                    if (_streams.Add(new ContextualKey(ObjectKey.Of(value, tiling), ownScope.Identity)) && own is { } nested)
                     {
-                        enqueue(own);
+                        enqueue(nested);
                     }
                 }
                 else if (resolved is PdfDictionary shadingPattern)
                 {
-                    var finding = VisitShadings([Read(() => shadingPattern.Get("Shading"))], resources);
+                    var finding = VisitShadings([Read(() => shadingPattern.Get("Shading"))], scope);
                     if (finding != ColorSpaceFinding.None)
                     {
                         return finding;
@@ -566,9 +686,9 @@ internal static class PdfColorSpaceGuard
         ///     Checks the color spaces of shadings.
         /// </summary>
         /// <param name="shadings">The shadings as stored (dictionaries or streams); null entries are skipped.</param>
-        /// <param name="resources">The resources color-space names are resolved through.</param>
+        /// <param name="scope">The resource context color-space names are resolved through.</param>
         /// <returns>The first finding.</returns>
-        private ColorSpaceFinding VisitShadings(IEnumerable<PdfObject?> shadings, PdfDictionary resources)
+        private ColorSpaceFinding VisitShadings(IEnumerable<PdfObject?> shadings, Scope scope)
         {
             foreach (var value in shadings)
             {
@@ -583,7 +703,7 @@ internal static class PdfColorSpaceGuard
                     continue;
                 }
 
-                var finding = Visit(Read(() => dictionary.Get(ColorSpaceKey)), resources, 1);
+                var finding = Visit(Read(() => dictionary.Get(ColorSpaceKey)), scope, 1);
                 if (finding != ColorSpaceFinding.None)
                 {
                     return finding;
@@ -597,22 +717,28 @@ internal static class PdfColorSpaceGuard
         ///     Checks the soft-mask groups of a resource dictionary's graphics states.
         /// </summary>
         /// <param name="resources">The resource dictionary.</param>
+        /// <param name="scope">Its resource context, which a group without resources of its own resolves through.</param>
         /// <param name="enqueue">Receives each group form's resources.</param>
         /// <returns>The first finding.</returns>
-        private ColorSpaceFinding VisitSoftMaskGroups(PdfDictionary resources, Action<PdfDictionary> enqueue)
+        /// <remarks>Each graphics state counts as a node visited; a group is walked as a form is.</remarks>
+        private ColorSpaceFinding VisitSoftMaskGroups(PdfDictionary resources, Scope scope, Action<ResourceDictionary> enqueue)
         {
             foreach (var value in Entries(resources, "ExtGState"))
             {
+                if (!TryVisitNode())
+                {
+                    return ColorSpaceFinding.TooComplex;
+                }
+
                 if (Resolve(value) is not PdfDictionary state
                     || Read(() => state.Get<PdfDictionary>("SMask", _resolver)) is not { } softMask
                     || Read(() => softMask.Get("G")) is not { } groupValue
-                    || Resolve(groupValue) is not PdfStream group
-                    || !_streams.Add(NodeKey.Of(groupValue, group)))
+                    || Resolve(groupValue) is not PdfStream group)
                 {
                     continue;
                 }
 
-                var finding = VisitForm(group, resources, enqueue);
+                var finding = VisitForm(groupValue, group, scope, enqueue);
                 if (finding != ColorSpaceFinding.None)
                 {
                     return finding;
@@ -627,17 +753,39 @@ internal static class PdfColorSpaceGuard
         /// </summary>
         /// <param name="resources">The resource dictionary.</param>
         /// <param name="enqueue">Receives each Type 3 font's resources.</param>
-        private void VisitType3Fonts(PdfDictionary resources, Action<PdfDictionary> enqueue)
+        /// <returns><see cref="ColorSpaceFinding.TooComplex"/> once the walk has visited too many nodes; otherwise <see cref="ColorSpaceFinding.None"/>.</returns>
+        /// <remarks>Each font entry counts as a node visited.</remarks>
+        private ColorSpaceFinding VisitType3Fonts(PdfDictionary resources, Action<ResourceDictionary> enqueue)
         {
             foreach (var value in Entries(resources, "Font"))
             {
+                if (!TryVisitNode())
+                {
+                    return ColorSpaceFinding.TooComplex;
+                }
+
                 if (Resolve(value) is PdfDictionary font
                     && (Resolve(Read(() => font.Get("Subtype"))) as PdfName)?.Value == "Type3"
-                    && Read(() => font.Get<PdfDictionary>("Resources", _resolver)) is { } own)
+                    && ResourcesOf(font) is { } own)
                 {
                     enqueue(own);
                 }
             }
+
+            return ColorSpaceFinding.None;
+        }
+
+        /// <summary>
+        ///     Reads the resources a form, tiling pattern, or Type 3 font draws with, with their stable identity.
+        /// </summary>
+        /// <param name="owner">The dictionary that holds the <c>/Resources</c> entry.</param>
+        /// <returns>The resources, or <see langword="null"/> when absent or unreadable.</returns>
+        private ResourceDictionary? ResourcesOf(PdfDictionary owner)
+        {
+            var stored = Read(() => owner.Get(ResourcesKey));
+            return stored is not null && Resolve(stored) is PdfDictionary resources
+                ? new ResourceDictionary(resources, ObjectKey.Of(stored, resources))
+                : null;
         }
 
         /// <summary>
@@ -688,17 +836,17 @@ internal static class PdfColorSpaceGuard
     }
 
     /// <summary>
-    ///     The identity of one object in the walk: its object identity when stored as a reference, else the instance.
+    ///     The stable identity of one object in the walk: its object identity when stored as a reference, else the instance.
     /// </summary>
     /// <param name="Id">The referenced object's identity, when the value was stored as a reference.</param>
     /// <param name="Instance">The direct object, compared by reference, when the value was stored directly.</param>
-    /// <param name="Context">The resource dictionary a memo entry belongs to, compared by reference; null otherwise.</param>
     /// <remarks>
-    ///     A reference is identified by its object identity, so a definition reached again through any
+    ///     A reference is identified by its object identity, so an object reached again through any
     ///     reference to it is recognized even if the object model returns a new instance; a direct object
-    ///     can only be reached through its container, so its instance identifies it.
+    ///     can only be reached through its container, so its instance identifies it. The default value,
+    ///     with neither, identifies "no object" (for example the empty resource context).
     /// </remarks>
-    private readonly record struct NodeKey(PdfObjectId? Id, object? Instance, object? Context)
+    private readonly record struct ObjectKey(PdfObjectId? Id, object? Instance)
     {
         /// <summary>
         ///     Creates the identity of a value as stored.
@@ -706,42 +854,60 @@ internal static class PdfColorSpaceGuard
         /// <param name="stored">The value as stored.</param>
         /// <param name="direct">The direct object it resolved to.</param>
         /// <returns>The identity.</returns>
-        public static NodeKey Of(PdfObject stored, PdfObject direct) =>
-            stored is PdfReference reference ? new NodeKey(reference.Id, null, null) : new NodeKey(null, direct, null);
+        public static ObjectKey Of(PdfObject stored, PdfObject direct) =>
+            stored is PdfReference reference ? new ObjectKey(reference.Id, null) : new ObjectKey(null, direct);
 
-        /// <summary>Compares two identities: object identities by value, instances and contexts by reference.</summary>
+        /// <summary>Compares two identities: object identities by value, instances by reference.</summary>
         /// <param name="other">The identity to compare with.</param>
-        /// <returns><see langword="true"/> when both name the same object in the same context.</returns>
-        public bool Equals(NodeKey other) =>
-            Nullable.Equals(Id, other.Id) && ReferenceEquals(Instance, other.Instance) && ReferenceEquals(Context, other.Context);
+        /// <returns><see langword="true"/> when both name the same object.</returns>
+        public bool Equals(ObjectKey other) =>
+            Nullable.Equals(Id, other.Id) && ReferenceEquals(Instance, other.Instance);
 
-        /// <summary>Returns a hash code consistent with <see cref="Equals(NodeKey)"/>.</summary>
+        /// <summary>Returns a hash code consistent with <see cref="Equals(ObjectKey)"/>.</summary>
         /// <returns>The hash code.</returns>
         public override int GetHashCode() => HashCode.Combine(
             Id,
-            Instance is null ? 0 : RuntimeHelpers.GetHashCode(Instance),
-            Context is null ? 0 : RuntimeHelpers.GetHashCode(Context));
+            Instance is null ? 0 : RuntimeHelpers.GetHashCode(Instance));
     }
 
     /// <summary>
-    ///     The identity of one color-space name on a path: the resource dictionary it is looked up in and its text.
+    ///     The identity of one object within one resource context, for the memo and the set of walked streams.
     /// </summary>
-    /// <param name="Resources">The resource dictionary, compared by reference; null when there are none.</param>
+    /// <param name="Object">The object's identity.</param>
+    /// <param name="Context">The identity of the resource context it was walked in.</param>
+    private readonly record struct ContextualKey(ObjectKey Object, ObjectKey Context);
+
+    /// <summary>
+    ///     The identity of one color-space name on a path: the resource context it is looked up in and its text.
+    /// </summary>
+    /// <param name="Context">The identity of the resource context.</param>
     /// <param name="Name">The name, without its slash, compared by ordinal comparison.</param>
-    private readonly record struct NameKey(PdfDictionary? Resources, string Name)
+    private readonly record struct NameKey(ObjectKey Context, string Name)
     {
-        /// <summary>Compares two identities: resources by reference, names by ordinal comparison.</summary>
+        /// <summary>Compares two identities: contexts by identity, names by ordinal comparison.</summary>
         /// <param name="other">The identity to compare with.</param>
-        /// <returns><see langword="true"/> when both are the same name in the same resource dictionary.</returns>
+        /// <returns><see langword="true"/> when both are the same name in the same context.</returns>
         public bool Equals(NameKey other) =>
-            ReferenceEquals(Resources, other.Resources) && string.Equals(Name, other.Name, StringComparison.Ordinal);
+            Context.Equals(other.Context) && string.Equals(Name, other.Name, StringComparison.Ordinal);
 
         /// <summary>Returns a hash code consistent with <see cref="Equals(NameKey)"/>.</summary>
         /// <returns>The hash code.</returns>
-        public override int GetHashCode() => HashCode.Combine(
-            Resources is null ? 0 : RuntimeHelpers.GetHashCode(Resources),
-            StringComparer.Ordinal.GetHashCode(Name));
+        public override int GetHashCode() => HashCode.Combine(Context, StringComparer.Ordinal.GetHashCode(Name));
     }
+
+    /// <summary>
+    ///     A resource context: the <c>/ColorSpace</c> dictionary color-space names resolve through, and its identity.
+    /// </summary>
+    /// <param name="ColorSpaces">The <c>/ColorSpace</c> dictionary; null for the empty context, where no name resolves.</param>
+    /// <param name="Identity">The dictionary's stable identity; the default value for the empty context.</param>
+    private readonly record struct Scope(PdfDictionary? ColorSpaces, ObjectKey Identity);
+
+    /// <summary>
+    ///     A resource dictionary to walk, with its stable identity.
+    /// </summary>
+    /// <param name="Dictionary">The resource dictionary.</param>
+    /// <param name="Identity">Its object identity when stored as a reference, else its instance.</param>
+    private readonly record struct ResourceDictionary(PdfDictionary Dictionary, ObjectKey Identity);
 }
 
 /// <summary>
@@ -757,5 +923,8 @@ internal enum ColorSpaceFinding
     Cycle,
 
     /// <summary>A color-space chain takes more than <see cref="PdfColorSpaceGuard.MaxColorSpaceNesting"/> steps.</summary>
-    TooDeep
+    TooDeep,
+
+    /// <summary>The check would visit more than <see cref="PdfColorSpaceGuard.MaxNodesVisited"/> nodes, so it fails closed.</summary>
+    TooComplex
 }

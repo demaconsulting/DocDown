@@ -62,6 +62,13 @@ internal static class PageRenderer
         "has color spaces nested more than {0} levels deep",
         PdfColorSpaceGuard.MaxColorSpaceNesting);
 
+    /// <summary>The reason, as a predicate after "the page", for a page refused because its color spaces are too many to check.</summary>
+    /// <remarks>
+    ///     Fixed DocDown wording for <see cref="ColorSpaceFinding.TooComplex"/>: the check would visit more than
+    ///     <see cref="PdfColorSpaceGuard.MaxNodesVisited"/> nodes, so it fails closed.
+    /// </remarks>
+    internal const string ComplexColorSpacePredicate = "has more color-space resources than DocDown checks safely";
+
     /// <summary>
     ///     Rasterizes one page of a PDF to PNG bytes at a given DPI.
     /// </summary>
@@ -74,7 +81,8 @@ internal static class PageRenderer
     /// </returns>
     /// <exception cref="UnrenderablePageException">
     ///     Thrown when a color space the page's content can resolve refers to itself or nests more than
-    ///     <see cref="PdfColorSpaceGuard.MaxColorSpaceNesting"/> steps deep (checked with
+    ///     <see cref="PdfColorSpaceGuard.MaxColorSpaceNesting"/> steps deep, or when checking that would visit
+    ///     more than <see cref="PdfColorSpaceGuard.MaxNodesVisited"/> nodes (checked with
     ///     <see cref="PdfColorSpaceGuard"/> before the page reaches CanvasNet.Pdf, as DocDown's own defense in
     ///     depth against a walk that could exhaust the stack), or when the page is too large to fit the image
     ///     size limit at any DPI. (The zero-size refusal of
@@ -111,13 +119,15 @@ internal static class PageRenderer
 
         using var kit = KitPdfDocument.Open(pdf);
 
-        // A page whose color spaces refer to themselves or nest too deeply is never handed to the rasterizer
+        // A page whose color spaces refer to themselves, nest too deeply, or are too many to check is never handed to the rasterizer
         switch (PdfColorSpaceGuard.Inspect(kit.Pages[pageIndexZeroBased], kit))
         {
             case ColorSpaceFinding.Cycle:
                 throw new UnrenderablePageException(CyclicColorSpacePredicate);
             case ColorSpaceFinding.TooDeep:
                 throw new UnrenderablePageException(DeepColorSpacePredicate);
+            case ColorSpaceFinding.TooComplex:
+                throw new UnrenderablePageException(ComplexColorSpacePredicate);
         }
 
         using var document = CanvasPdfDocument.Open(kit);

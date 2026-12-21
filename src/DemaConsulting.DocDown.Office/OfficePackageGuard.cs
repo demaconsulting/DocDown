@@ -257,8 +257,18 @@ internal static class OfficePackageGuard
     /// </remarks>
     private const int PrologFirstReadBytes = 512;
 
+    /// <summary>The bytes an entry's first read must take, when the entry holds them, to decide its text encoding.</summary>
+    /// <remarks>A UTF-32 byte order mark, the longest pattern <see cref="DetectEncoding"/> tells apart, is four bytes.</remarks>
+    private const int EncodingProbeBytes = 4;
+
     /// <summary>The signature of the end-of-central-directory record, read as a little-endian integer.</summary>
     private const uint EndOfCentralDirectorySignature = 0x06054b50;
+
+    /// <summary>The signature of a central-directory file header, which the central directory starts with (Zip specification 4.3.12).</summary>
+    private const uint CentralDirectoryHeaderSignature = 0x02014b50;
+
+    /// <summary>The offset, in the end-of-central-directory record, of its 16-bit comment length (Zip specification 4.3.16).</summary>
+    private const int EndOfCentralDirectoryCommentLengthOffset = 20;
 
     /// <summary>The signature of the Zip64 end-of-central-directory locator.</summary>
     private const uint Zip64LocatorSignature = 0x07064b50;
@@ -956,7 +966,8 @@ internal static class OfficePackageGuard
     ///     end-of-central-directory records are read (see <see cref="TryReadDeclaredDirectory"/>): a
     ///     container declaring more than <see cref="MaxPackageEntries"/> entries, a central directory whose
     ///     extent, measured from the layout, is larger than the cap, or a declared directory that does not fit
-    ///     before the record that follows it, is refused without the directory being read into memory. A
+    ///     before the record that follows it (no end-of-central-directory record found validates), is refused
+    ///     without the directory being read into memory. A
     ///     container that declares fewer entries than its directory holds is bounded by the Zip reader
     ///     itself: .NET's <see cref="ZipArchive"/> stops listing and throws as soon as it has read one entry
     ///     more than declared, so it never lists more than the declared count plus one, and the scan leaves
@@ -1191,10 +1202,13 @@ internal static class OfficePackageGuard
     ///     when <paramref name="prologBudget"/> ran out first.
     /// </returns>
     /// <remarks>
-    ///     The first read takes at most <see cref="PrologFirstReadBytes"/>, which decides an ordinary entry;
-    ///     an undecided entry is read on in blocks for at most <see cref="MaxPrologBytes"/> in all, the last
-    ///     read cut short so the bound is exact, and never past what <paramref name="prologBudget"/> still
-    ///     allows, so the total prolog work of a package is bounded however many entries it lists. An entry still undecided there is reported as undecided rather than guessed at,
+    ///     The first read takes at most <see cref="PrologFirstReadBytes"/>, which decides an ordinary entry, and
+    ///     never more than <paramref name="prologBudget"/> still allows; when fewer than
+    ///     <see cref="EncodingProbeBytes"/> remain, too few to tell the entry's encoding, the entry is reported
+    ///     as over the budget without being read. An undecided entry is read on in blocks for at most
+    ///     <see cref="MaxPrologBytes"/> in all, the last read cut short so the bound is exact, and never past what
+    ///     <paramref name="prologBudget"/> still allows, so the total prolog work of a package is bounded however
+    ///     many entries it lists. An entry still undecided there is reported as undecided rather than guessed at,
     ///     so the caller can fail closed. An entry that faults while decompressing is reported as far as
     ///     it was read: an XML verdict reached before the fault stands, otherwise the entry is not XML.
     ///     The scratch buffers belong to the caller and are reused from entry to entry; only the first
@@ -1212,8 +1226,15 @@ internal static class OfficePackageGuard
             var block = buffer.AsMemory(0, ReadBufferLength);
 
             // Decide the encoding from the first bytes, as an XML parser does, then read the prolog as characters;
-            // the first read is small, because an ordinary prolog is decided within it
-            var read = stream.ReadAtLeast(buffer.AsSpan(0, PrologFirstReadBytes), 4, throwOnEndOfStream: false);
+            // the first read is small, because an ordinary prolog is decided within it, and never more than the
+            // package's prologs may still read together
+            if (prologBudget < EncodingProbeBytes)
+            {
+                return (EntryKind.PrologBudgetExhausted, bytes);
+            }
+
+            var firstLength = (int)Math.Min(PrologFirstReadBytes, prologBudget);
+            var read = stream.ReadAtLeast(buffer.AsSpan(0, firstLength), EncodingProbeBytes, throwOnEndOfStream: false);
             bytes = read;
             prologBudget -= read;
             var (encoding, preamble) = DetectEncoding(buffer.AsSpan(0, read));
@@ -1937,46 +1958,47 @@ internal static class OfficePackageGuard
     ///     from its end-of-central-directory record and, when present, its Zip64 record, without listing any entry.
     /// </summary>
     /// <param name="package">The package bytes.</param>
-    /// <param name="entryCount">The larger of the declared total entry counts; 0 when none was found.</param>
+    /// <param name="entryCount">
+    ///     The larger of the total entry counts declared by the record that validates and by the record the Zip
+    ///     reader takes; 0 when no record was found.
+    /// </param>
     /// <param name="directoryBytes">
     ///     The central directory's extent: the largest distance from a declared directory offset to the end
-    ///     record that follows the directory; 0 when no record was found or the layout is not consistent.
+    ///     record that follows the directory; 0 when no record was found or none validates.
     /// </param>
     /// <param name="layoutConsistent">
-    ///     <see langword="false"/> when a declared directory offset, or that offset plus the declared size,
-    ///     lies past the end record that follows the directory; otherwise <see langword="true"/>.
+    ///     <see langword="false"/> when an end-of-central-directory signature was found but no record carrying
+    ///     it validates (see <see cref="TryMeasureRecord"/>); otherwise <see langword="true"/>.
     /// </param>
     /// <returns>
-    ///     <see langword="true"/> when an end-of-central-directory record was found; otherwise
+    ///     <see langword="true"/> when an end-of-central-directory signature was found; otherwise
     ///     <see langword="false"/>, leaving the container to the Zip reader, which reports the fault itself.
     /// </returns>
     /// <remarks>
     ///     <para>
     ///         Listing a container's entries reads its whole central directory into memory, so the count and
     ///         size are decided first from the records at the end. The end-of-central-directory record is
-    ///         found as the Zip reader finds it, by searching backward from the end for its signature over at
-    ///         most its length plus the longest comment it can carry. When a Zip64 locator immediately
-    ///         precedes it and points at a Zip64 record inside the package, that record is read too, and it
-    ///         is the end record that follows the directory; otherwise the classic record is.
+    ///         searched for backward from the end over at most its length plus the longest comment it can
+    ///         carry, as the Zip reader searches for it. A comment can itself hold the record's signature, even
+    ///         a whole 22-byte record, so a signature is not taken on trust: each one met, from the last
+    ///         backward, is a candidate, and the first that validates is the record. A container with a
+    ///         signature but no record that validates is reported inconsistent, so the check fails closed.
     ///     </para>
     ///     <para>
     ///         The declared size is not trusted: the Zip reader ignores it and reads directory records from
     ///         the declared offset for as long as they follow one another. The directory's extent is
     ///         therefore measured from the layout, as the following record's position less the declared
-    ///         offset, and the declared size serves only to check the layout: an offset, or an offset plus
-    ///         size, past that record means the records do not describe where the directory is, and the
-    ///         layout is reported inconsistent, so a size understated to pass the cap or overstated past the
-    ///         package is refused rather than believed. Records the reader could still take from past the
-    ///         following record lie within the trailing records and comment, at most
-    ///         <see cref="MaxZipCommentLength"/> plus the records' fixed lengths, which the cap's margin
+    ///         offset, and the declared size serves only to validate the layout. Records the reader could
+    ///         still take from past the following record lie within the trailing records and comment, at
+    ///         most <see cref="MaxZipCommentLength"/> plus the records' fixed lengths, which the cap's margin
     ///         absorbs.
     ///     </para>
     ///     <para>
-    ///         Where the two records disagree, the larger count is kept and both offsets are measured, so a
-    ///         crafted container cannot make the check pass with one record while the reader trusts the
-    ///         other: the check fails closed. When a Zip64 record is present, a classic field holding its
-    ///         largest value (0xFFFF or 0xFFFFFFFF) defers to the Zip64 field, as section 4.4.1.4 of the
-    ///         Zip specification requires, so it is not taken as an offset or a size. Pure and thread-safe.
+    ///         .NET's Zip reader takes the last signature without validating it, so the count that record
+    ///         declares (it lists at most that many entries plus one) is kept too when another record is the
+    ///         one that validates, and the larger count is checked: a comment cannot carry a record that makes
+    ///         the reader list more than the check allowed. Where a classic record and its Zip64 record
+    ///         disagree, the larger count is likewise kept and both offsets are measured. Pure and thread-safe.
     ///     </para>
     /// </remarks>
     private static bool TryReadDeclaredDirectory(byte[] package, out long entryCount, out long directoryBytes, out bool layoutConsistent)
@@ -1986,19 +2008,88 @@ internal static class OfficePackageGuard
         layoutConsistent = true;
         var bytes = package.AsSpan();
 
-        // Find the end-of-central-directory record, searching backward from the last position it can start at
+        // Search backward from the last position the record can start at, taking the first candidate that validates
         var lowest = Math.Max(0, bytes.Length - EndOfCentralDirectoryLength - MaxZipCommentLength);
-        var record = -1;
+        var found = false;
         for (var position = bytes.Length - EndOfCentralDirectoryLength; position >= lowest; position--)
         {
-            if (BinaryPrimitives.ReadUInt32LittleEndian(bytes[position..]) == EndOfCentralDirectorySignature)
+            if (BinaryPrimitives.ReadUInt32LittleEndian(bytes[position..]) != EndOfCentralDirectorySignature)
             {
-                record = position;
-                break;
+                continue;
+            }
+
+            // The last signature is the record the Zip reader takes, so its declared count bounds the listing too
+            if (!found)
+            {
+                found = true;
+                entryCount = DeclaredEntryCount(bytes, position);
+            }
+
+            if (TryMeasureRecord(bytes, position, out var count, out var extent))
+            {
+                entryCount = Math.Max(entryCount, count);
+                directoryBytes = extent;
+                return true;
             }
         }
 
-        if (record < 0)
+        // A signature that no record validates fails closed; no signature at all is left to the Zip reader
+        layoutConsistent = !found;
+        return found;
+    }
+
+    /// <summary>
+    ///     Reads the total entry count one end-of-central-directory record declares, without validating it.
+    /// </summary>
+    /// <param name="bytes">The package bytes.</param>
+    /// <param name="record">The position of the end-of-central-directory signature.</param>
+    /// <returns>The classic count, or the Zip64 record's when a locator points at one and it is larger.</returns>
+    /// <remarks>Used for the record the Zip reader takes, whatever its layout. Pure.</remarks>
+    private static long DeclaredEntryCount(ReadOnlySpan<byte> bytes, int record)
+    {
+        long count = BinaryPrimitives.ReadUInt16LittleEndian(bytes[(record + EndOfCentralDirectoryEntryCountOffset)..]);
+        return FindZip64Record(bytes, record) is { } zip64
+            ? Math.Max(count, Saturate(BinaryPrimitives.ReadUInt64LittleEndian(bytes[(zip64 + Zip64EntryCountOffset)..])))
+            : count;
+    }
+
+    /// <summary>
+    ///     Validates one end-of-central-directory candidate and, when it validates, measures the directory it declares.
+    /// </summary>
+    /// <param name="bytes">The package bytes.</param>
+    /// <param name="record">The position of the candidate's signature.</param>
+    /// <param name="entryCount">The larger of the candidate's declared total entry counts, classic and Zip64.</param>
+    /// <param name="directoryBytes">The largest distance from a declared directory offset to the record that follows the directory.</param>
+    /// <returns>
+    ///     <see langword="true"/> when the candidate's comment length reaches exactly to the end of the package
+    ///     and every directory it declares fits before the record that follows the directory and, unless empty,
+    ///     starts with a central-directory header signature; otherwise <see langword="false"/>.
+    /// </returns>
+    /// <remarks>
+    ///     <para>
+    ///         When a Zip64 locator immediately precedes the candidate and points at a Zip64 record inside the
+    ///         package, that record is read too, and it is the record that follows the directory; otherwise the
+    ///         classic record is. A classic field holding its largest value (0xFFFF or 0xFFFFFFFF) defers to the
+    ///         Zip64 field, as section 4.4.1.4 of the Zip specification requires, so it is not taken as an
+    ///         offset or a size. A candidate whose fields defer to a Zip64 record behind a locator that does not
+    ///         lead to one does not validate; a locator that leads nowhere in front of a classic record whose
+    ///         fields do not defer is ignored, as the Zip reader ignores it.
+    ///     </para>
+    ///     <para>
+    ///         A directory fits when its declared offset, and that offset plus its declared size, lie at or
+    ///         before the record that follows it. A directory with no entries and no bytes need hold no header;
+    ///         any other must start with one at its declared offset, which a record carried in a comment, its
+    ///         offsets made up, cannot show. Pure.
+    ///     </para>
+    /// </remarks>
+    private static bool TryMeasureRecord(ReadOnlySpan<byte> bytes, int record, out long entryCount, out long directoryBytes)
+    {
+        entryCount = 0;
+        directoryBytes = 0;
+
+        // The comment the record declares must end exactly where the package ends
+        var commentLength = BinaryPrimitives.ReadUInt16LittleEndian(bytes[(record + EndOfCentralDirectoryCommentLengthOffset)..]);
+        if ((long)record + EndOfCentralDirectoryLength + commentLength != bytes.Length)
         {
             return false;
         }
@@ -2007,10 +2098,16 @@ internal static class OfficePackageGuard
         var classicCount = BinaryPrimitives.ReadUInt16LittleEndian(bytes[(record + EndOfCentralDirectoryEntryCountOffset)..]);
         var classicSize = BinaryPrimitives.ReadUInt32LittleEndian(bytes[(record + EndOfCentralDirectorySizeOffset)..]);
         var classicStart = BinaryPrimitives.ReadUInt32LittleEndian(bytes[(record + EndOfCentralDirectoryStartOffset)..]);
+        var defers = classicCount == ushort.MaxValue || classicSize == uint.MaxValue || classicStart == uint.MaxValue;
         entryCount = classicCount;
 
         // A Zip64 locator immediately before it points at the Zip64 record, whose 64-bit values may be larger
         var zip64 = FindZip64Record(bytes, record);
+        if (zip64 is null && defers && HasZip64Locator(bytes, record))
+        {
+            return false;
+        }
+
         var following = zip64 ?? record;
         var candidates = new List<(ulong Start, ulong Size)>(2);
         if (zip64 is { } zip64Record)
@@ -2031,20 +2128,58 @@ internal static class OfficePackageGuard
             candidates.Add((classicStart, classicSize));
         }
 
-        // Measure the directory from each declared offset to the record that follows it
+        // Every declared directory must fit before the record that follows it, and start with a header unless empty
         foreach (var (start, size) in candidates)
         {
-            if (start > (ulong)following || size > (ulong)following - start)
+            if (!DirectoryFits(bytes, start, size, following, entryCount == 0 && size == 0))
             {
-                layoutConsistent = false;
                 directoryBytes = 0;
-                return true;
+                return false;
             }
 
             directoryBytes = Math.Max(directoryBytes, following - (long)start);
         }
 
         return true;
+    }
+
+    /// <summary>
+    ///     Decides whether a declared central directory fits the layout before the record that follows it.
+    /// </summary>
+    /// <param name="bytes">The package bytes.</param>
+    /// <param name="start">The declared directory offset.</param>
+    /// <param name="size">The declared directory size.</param>
+    /// <param name="following">The position of the record that follows the directory.</param>
+    /// <param name="empty">Whether the directory is declared to hold no entries and no bytes, so it need hold no header.</param>
+    /// <returns>
+    ///     <see langword="true"/> when the offset, and the offset plus the size, lie at or before
+    ///     <paramref name="following"/> and, unless <paramref name="empty"/>, a central-directory header
+    ///     signature starts at the offset; otherwise <see langword="false"/>.
+    /// </returns>
+    /// <remarks>Pure.</remarks>
+    private static bool DirectoryFits(ReadOnlySpan<byte> bytes, ulong start, ulong size, int following, bool empty)
+    {
+        if (start > (ulong)following || size > (ulong)following - start)
+        {
+            return false;
+        }
+
+        return empty
+            || ((ulong)following - start >= sizeof(uint)
+                && BinaryPrimitives.ReadUInt32LittleEndian(bytes[(int)start..]) == CentralDirectoryHeaderSignature);
+    }
+
+    /// <summary>
+    ///     Tells whether a Zip64 locator signature immediately precedes an end-of-central-directory record.
+    /// </summary>
+    /// <param name="bytes">The package bytes.</param>
+    /// <param name="record">The position of the end-of-central-directory record.</param>
+    /// <returns><see langword="true"/> when the four bytes a locator would start with hold its signature.</returns>
+    /// <remarks>Says nothing about where the locator points; see <see cref="FindZip64Record"/>. Pure.</remarks>
+    private static bool HasZip64Locator(ReadOnlySpan<byte> bytes, int record)
+    {
+        var locator = record - Zip64LocatorLength;
+        return locator >= 0 && BinaryPrimitives.ReadUInt32LittleEndian(bytes[locator..]) == Zip64LocatorSignature;
     }
 
     /// <summary>
@@ -2058,16 +2193,17 @@ internal static class OfficePackageGuard
     /// </returns>
     /// <remarks>
     ///     A locator with a wrong signature, or pointing outside the package or at anything but a Zip64 record,
-    ///     is ignored, as the Zip reader ignores it, and the classic record alone describes the directory. Pure.
+    ///     leads to no record; whether the candidate then validates is decided by
+    ///     <see cref="TryMeasureRecord"/>. Pure.
     /// </remarks>
     private static int? FindZip64Record(ReadOnlySpan<byte> bytes, int record)
     {
-        var locator = record - Zip64LocatorLength;
-        if (locator < 0 || BinaryPrimitives.ReadUInt32LittleEndian(bytes[locator..]) != Zip64LocatorSignature)
+        if (!HasZip64Locator(bytes, record))
         {
             return null;
         }
 
+        var locator = record - Zip64LocatorLength;
         var offset = BinaryPrimitives.ReadUInt64LittleEndian(bytes[(locator + Zip64LocatorRecordPositionOffset)..]);
         return locator >= Zip64EndOfCentralDirectoryLength
             && offset <= (ulong)(locator - Zip64EndOfCentralDirectoryLength)
@@ -2428,7 +2564,10 @@ internal static class OfficePackageGuard
         /// <summary>The central directory, measured from its offset to the end record that follows it, is beyond the cap.</summary>
         CentralDirectoryOversized,
 
-        /// <summary>The declared central-directory offset and size do not fit before the end record that follows the directory.</summary>
+        /// <summary>
+        ///     No end-of-central-directory record validates: none declares a comment that ends the package and a
+        ///     central directory that fits before the end record that follows it, starting with a directory header.
+        /// </summary>
         CentralDirectoryMisplaced
     }
 
