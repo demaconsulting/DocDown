@@ -73,10 +73,24 @@ in one place; the Visio reader shares its DTD refusal.
 - **`MaxPackageEntries = 100,000`** — the most Zip entries a package may list and still be read. Every entry
   costs the scan some work however small it is (a central directory record, a name, a stream to open), so without
   a bound a small file listing millions of tiny entries could drive unbounded work while staying under every byte
-  cap. The count is read from the central directory before any entry is opened. Ordinary documents list tens of
-  entries and very large workbooks or presentations a few thousand to some tens of thousands; 100,000 is above the
-  65,535 entries a Zip container can list without the Zip64 extension, so no package an ordinary Zip writer
-  produces is refused.
+  cap. The count is first taken from what the end-of-central-directory records declare, before the central
+  directory is listed (listing it reads every record into memory), and checked again on the listed entries before
+  any entry is opened. Ordinary documents list tens of entries and very large workbooks or presentations a few
+  thousand to some tens of thousands; 100,000 is above the 65,535 entries a Zip container can list without the
+  Zip64 extension, so no package an ordinary Zip writer produces is refused.
+- **`MaxCentralDirectoryBytes = 64 MiB`** — the largest central directory a package may declare. A central
+  directory record is 46 bytes plus the entry's name and extra fields, so 100,000 entries with ordinary names take a
+  few megabytes; the cap refuses a directory crafted to be read into memory for nothing. A declared size larger than
+  the package itself is damage, left to the Zip reader.
+- **`MaxPackagePrologBytes = 128 MiB`** — the most decompressed bytes the first pass reads, across every entry, before
+  each entry is decided. `MaxPrologBytes` bounds one entry, but 100,000 entries each padded to almost that bound would
+  force tens of gigabytes of decompression; every byte read before an entry is decided is charged to this budget, and
+  an entry still undecided once it is used up refuses the package. The first read of each entry is only
+  `PrologFirstReadBytes` (512 bytes), which decides an Office prolog of under a hundred bytes, so 100,000 ordinary
+  entries use under 50 MiB and no real package is refused.
+- **`ScanLimits(long PrologBudgetBytes, long CentralDirectoryCapBytes)`** (internal) — the two package-wide scan
+  limits as one value, `ScanLimits.Default` holding the production ones, so internal overloads of `Prepare` and
+  `ThrowIfDtdWithin` let unit tests prove them with small packages.
 - **`MaxRootProbeBytes = MaxPrologBytes + 64 KiB`** — the most decompressed bytes read from an oversized secondary
   part to find the name of its root element. The first pass has already refused any entry whose first element
   does not begin within `MaxPrologBytes`, so the 64 KiB leave room for a root start tag's namespace declarations.
@@ -112,22 +126,34 @@ in one place; the Visio reader shares its DTD refusal.
   the package is alive while it is read; the guard never writes to it. A writable stream is always copied.
 - **`static PreparedPackage Prepare(byte[] package, string documentNoun)`** — the whole decision, with the
   production caps (an internal overload takes the caps, so unit tests can prove them with small packages):
-  1. Refuses a container that lists more than `MaxPackageEntries` entries ("The {noun}'s package lists more than 100,000
-     entries, beyond what DocDown reads safely, so the {noun} cannot be read."), from the central directory before any
-     entry is opened. Then reads every entry of the Zip container directly with `System.IO.Compression`, before anything
-     parses one, so `[Content_Types].xml`, the relationship entries, the document properties, and parts no reader loads
-     are all covered. An entry is XML when its content says so: after an optional UTF-8, UTF-16, or UTF-32 byte order
-     mark (or the byte pattern of a UTF-16 or UTF-32 `<` without one) and whitespace, it starts with `<`. Its name and
-     content type play no part. For each XML entry the prolog is read as characters, skipping the XML declaration,
-     processing instructions, comments, and whitespace, up to the first element; a `<!DOCTYPE` met on the way is a DTD.
-     No XML parser runs, so no DTD is ever processed. The prolog is read for at most `MaxPrologBytes`; an entry still
-     undecided there is recorded as undecided. The rest of an XML entry is then counted, stopping one byte past
-     `MaxPartXmlBytes`. An entry with neither compressed nor decompressed bytes is skipped without being opened, since
-     it holds nothing to parse, and one pair of scratch buffers, rented once from the shared array pool, serves every
-     entry, so the scan's allocations do not grow with the number of entries. A bytes array that is not a readable Zip
-     container is left to the SDK.
-  2. Refuses, in this order, with `InvalidDataException`: a DTD in any XML entry, with `DtdRefusalMessage`, or an
-     entry undecided at `MaxPrologBytes`, with `UndecidedPrologMessage`, whichever the scan meets first; XML
+  1. Reads the end-of-central-directory record (found as the Zip reader finds it, by a backward search for its signature
+     over at most its 22 bytes plus a 65,535-byte comment) and, when a Zip64 locator immediately precedes it and points
+     inside the package, the Zip64 record, keeping the larger declared entry count and the larger declared directory
+     size (`TryReadDeclaredDirectory`), and refuses a container that declares more than `MaxPackageEntries` entries
+     ("The {noun}'s package lists more than 100,000 entries, beyond what DocDown reads safely, so the {noun} cannot be
+     read.") or a central directory over `MaxCentralDirectoryBytes` but within the package ("The {noun}'s package
+     declares a list of entries (its central directory) larger than 64 MiB, beyond what DocDown reads safely, so the
+     {noun} cannot be read."), before the directory is listed. It then lists the entries and refuses a container that
+     lists more than `MaxPackageEntries`, as a backstop, before any entry is opened. Then reads every entry of the Zip
+     container directly with `System.IO.Compression`, before anything parses one, so `[Content_Types].xml`, the
+     relationship entries, the document properties, and parts no reader loads are all covered. An entry is XML when its
+     content says so: after an optional UTF-8, UTF-16, or UTF-32 byte order mark (or the byte pattern of a UTF-16 or
+     UTF-32 `<` without one) and whitespace, it starts with `<`. Its name and content type play no part. For each XML
+     entry the prolog is read as characters, skipping the XML declaration, processing instructions, comments, and
+     whitespace, up to the first element; a `<!DOCTYPE` met on the way is a DTD. No XML parser runs, so no DTD is ever
+     processed. The first read of an entry takes at most `PrologFirstReadBytes`; an entry still undecided is read on in
+     16 KiB blocks for at most `MaxPrologBytes` in all, and every byte read before the entry is decided is charged to
+     `MaxPackagePrologBytes`. An entry still undecided at `MaxPrologBytes` is recorded as undecided, and one still
+     undecided when the budget is used up stops the scan as over the budget. The rest of an XML entry is then counted,
+     stopping one byte past `MaxPartXmlBytes`. An entry with neither compressed nor decompressed bytes is skipped
+     without being opened, since it holds nothing to parse, and one pair of scratch buffers, rented once from the shared
+     array pool, serves every entry, so the scan's allocations do not grow with the number of entries. A bytes array
+     that is not a readable Zip container is left to the SDK.
+  2. Refuses, in this order, with `InvalidDataException`: a DTD in any XML entry, with `DtdRefusalMessage`, an
+     entry undecided at `MaxPrologBytes`, with `UndecidedPrologMessage`, or the prolog budget used up, with
+     `PrologBudgetMessage` ("The {noun}'s parts hold more than 128 MiB of whitespace, comments, or declarations before
+     their first elements in total, so DocDown cannot confirm safely that it declares no DTD and does not read this
+     {noun}."), whichever the scan meets first; XML
      entries that together exceed `MaxPackageXmlBytes` ("The {noun}'s XML decompresses to more than 1 GiB in
      total, beyond what DocDown reads safely, so the {noun} cannot be read."); and a content types or
      relationship entry over `MaxPartXmlBytes`, which cannot be set aside ("The {noun}'s package structure
@@ -154,7 +180,13 @@ in one place; the Visio reader shares its DTD refusal.
   5. Lists the relationships of the package and of every part. An internal relationship whose target resolves
      to a part name the package does not contain is dangling. An external relationship, and a target that does
      not resolve to a part name, are left alone, so the SDK keeps its own behavior for them.
-  6. When nothing is set aside and no relationship dangles, returns the caller's bytes with no notes.
+  6. When nothing is set aside and no relationship dangles, returns the caller's bytes with no notes. When only
+     relationships dangle, the rewrite copies the whole package, images included, so a package larger than
+     `MaxRewriteBytes` is refused before that copy is made ("The {noun} has relationships to missing parts that
+     DocDown must remove, but the {noun} is larger than 1 GiB, beyond what DocDown rewrites safely, so the {noun}
+     cannot be read."). The copy holds the package's own bytes, so its size is the package's length. Editing only
+     the relationship entry, without copying the others, was rejected: local headers, data descriptors, Zip64
+     fields, and central-directory offsets make raw Zip surgery far riskier than the bound.
   7. Otherwise writes a copy in which each set-aside part holds only an empty root element of the same prefix,
      local name, and namespace, entry by entry at the Zip level: every kept entry is streamed from the original
      and each set-aside entry is written afresh, so an oversized part is never decompressed again (the package
@@ -192,7 +224,8 @@ in one place; the Visio reader shares its DTD refusal.
 - **`static void ThrowIfDtd(byte[] package, string documentNoun)`** — the DTD refusal alone, for the Visio
   reader: runs step 1's scan without counting sizes and throws `InvalidDataException` with `DtdRefusalMessage`
   for a DTD, or with `UndecidedPrologMessage` for an entry undecided at `MaxPrologBytes`, so the Visio path fails
-  closed exactly as `Prepare` does; a container over `MaxPackageEntries` is refused the same way.
+  closed exactly as `Prepare` does; a container over `MaxPackageEntries` or `MaxCentralDirectoryBytes`, and prologs
+  over `MaxPackagePrologBytes`, are refused the same way. The internal `ThrowIfDtdWithin` takes the scan limits.
 - **`static bool ContainsDtd(byte[] package)`** — step 1's DTD check on its own: whether any Zip entry is XML by
   its content and declares a DTD before its first element. It reads each entry only as far as its first element
   (at most `MaxPrologBytes` of prolog); an undecided entry is not reported by it, but `ThrowIfDtd` and `Prepare`
@@ -220,8 +253,15 @@ the copy; and the input array is never modified.
 - **A DTD in any XML entry** — `InvalidDataException` with `DtdRefusalMessage`, decided before anything parses
   the package. Core reports it as an unreadable document with the message as its explanation. No other failure
   carries this message.
-- **A container listing more than `MaxPackageEntries` entries** — `InvalidDataException` naming the limit, before
-  any entry is opened.
+- **A container declaring or listing more than `MaxPackageEntries` entries** — `InvalidDataException` naming the
+  limit, from the declared count before the central directory is listed, or from the listed count before any entry
+  is opened.
+- **A declared central directory over `MaxCentralDirectoryBytes`** — `InvalidDataException` naming the cap, before
+  the directory is listed.
+- **Prologs over `MaxPackagePrologBytes`** — `InvalidDataException` with `PrologBudgetMessage`: the entry still
+  undecided cannot be shown to be free of a DTD within the budget.
+- **A relationship-only rewrite of a package over `MaxRewriteBytes`** — `InvalidDataException` naming the budget,
+  before the copy is made.
 - **An entry undecided at `MaxPrologBytes`** — `InvalidDataException` with `UndecidedPrologMessage`: the entry
   cannot be shown to be free of a DTD within the bound, so it fails closed rather than being guessed at.
 - **XML over the package cap, or a structure entry, the main part, or a worksheet over the per-part cap** —

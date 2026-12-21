@@ -106,6 +106,11 @@ runtime-identifier agnostic end to end.
   PowerPoint package whose XML exceeds 1 GiB in total, or whose main part, a worksheet, or a structure entry
   exceeds 256 MiB, is unreadable with a plain explanation, and any other part over 256 MiB is emptied and
   reported in a note by role.
+- **The guard's own work is bounded across the package.** The number of Zip entries (100,000) and the size of the
+  central directory (64 MiB) are checked from what the container declares, before its directory is read into memory;
+  the prolog bytes the DTD check reads are bounded across all entries (128 MiB), not only per entry; and a rewrite
+  that only removes dangling relationships, which copies the whole package, is bounded by the same 1 GiB budget as a
+  set-aside rewrite. Each refuses the package with a plain explanation.
 
 ## Data Flow
 

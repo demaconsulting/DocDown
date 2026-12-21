@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Globalization;
 using System.IO.Compression;
 using System.IO.Packaging;
@@ -202,6 +203,77 @@ internal static class OfficePackageGuard
     internal const int MaxPackageEntries = 100_000;
 
     /// <summary>
+    ///     The most decompressed bytes the first pass reads, across every entry of a package, before each
+    ///     entry's first element or DTD is reached: 128 MiB.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         <see cref="MaxPrologBytes"/> bounds one entry's prolog, but a package can list up to
+    ///         <see cref="MaxPackageEntries"/> entries, each with a prolog of almost that bound, which would
+    ///         make the scan decompress tens of gigabytes while every single entry stays within its own
+    ///         bound. This budget bounds the total instead: every byte read from an entry before the scan
+    ///         has decided what it is counts against it, and a package that uses it up is refused (see
+    ///         <see cref="PrologBudgetMessage"/>), because its remaining entries cannot be shown to be free
+    ///         of a DTD.
+    ///     </para>
+    ///     <para>
+    ///         The first read of each entry is only <see cref="PrologFirstReadBytes"/> long, and an Office
+    ///         prolog is under a hundred bytes, so an ordinary entry is decided within that read: even
+    ///         <see cref="MaxPackageEntries"/> ordinary entries use under 50 MiB of the budget, and no real
+    ///         package is refused by it.
+    ///     </para>
+    /// </remarks>
+    internal const long MaxPackagePrologBytes = 128L * 1024 * 1024;
+
+    /// <summary>The largest central directory, in bytes, a package may declare and still be read: 64 MiB.</summary>
+    /// <remarks>
+    ///     <para>
+    ///         Listing a Zip container's entries reads its whole central directory into memory, one record
+    ///         per entry, before any count can be checked on the list. The count and the size the
+    ///         end-of-central-directory records declare are therefore checked first, from those records
+    ///         alone. A central directory record is 46 bytes plus the entry's name and extra fields, so
+    ///         <see cref="MaxPackageEntries"/> entries with ordinary names take a few megabytes; 64 MiB
+    ///         leaves room for long names while refusing a directory crafted to be read into memory for
+    ///         nothing.
+    ///     </para>
+    ///     <para>
+    ///         A declared size larger than the package itself is not checked against this cap: it is
+    ///         damage, which the Zip reader reports itself.
+    ///     </para>
+    /// </remarks>
+    internal const long MaxCentralDirectoryBytes = 64L * 1024 * 1024;
+
+    /// <summary>The number of decompressed bytes the first read of each entry takes: 512.</summary>
+    /// <remarks>
+    ///     Enough for an XML declaration and the start of the first element of any Office part, so an
+    ///     ordinary entry is decided in one small read and costs <see cref="MaxPackagePrologBytes"/> at
+    ///     most this much; an entry still undecided after it is read on in <see cref="ReadBufferLength"/>
+    ///     blocks, each counted against the budget.
+    /// </remarks>
+    private const int PrologFirstReadBytes = 512;
+
+    /// <summary>The signature of the end-of-central-directory record, read as a little-endian integer.</summary>
+    private const uint EndOfCentralDirectorySignature = 0x06054b50;
+
+    /// <summary>The signature of the Zip64 end-of-central-directory locator.</summary>
+    private const uint Zip64LocatorSignature = 0x07064b50;
+
+    /// <summary>The signature of the Zip64 end-of-central-directory record.</summary>
+    private const uint Zip64EndOfCentralDirectorySignature = 0x06064b50;
+
+    /// <summary>The fixed length of the end-of-central-directory record, before its comment.</summary>
+    private const int EndOfCentralDirectoryLength = 22;
+
+    /// <summary>The length of the Zip64 end-of-central-directory locator, which precedes the record above.</summary>
+    private const int Zip64LocatorLength = 20;
+
+    /// <summary>The fixed length of the Zip64 end-of-central-directory record, before its extensible data.</summary>
+    private const int Zip64EndOfCentralDirectoryLength = 56;
+
+    /// <summary>The longest comment an end-of-central-directory record can carry, which bounds the backward search for it.</summary>
+    private const int MaxZipCommentLength = ushort.MaxValue;
+
+    /// <summary>
     ///     The capacity, in bytes, a set-aside rewrite's buffer starts at before it grows: 64 KiB, or the
     ///     original package's length when that is smaller.
     /// </summary>
@@ -321,7 +393,13 @@ internal static class OfficePackageGuard
         ///     Still undecided after <see cref="MaxPrologBytes"/>: whitespace, comments, or declarations
         ///     ran on past the bound without reaching a first element or a DTD.
         /// </summary>
-        Undecided
+        Undecided,
+
+        /// <summary>
+        ///     Still undecided when the prologs of the package's entries together had used up
+        ///     <see cref="MaxPackagePrologBytes"/>.
+        /// </summary>
+        PrologBudgetExhausted
     }
 
     /// <summary>
@@ -477,7 +555,8 @@ internal static class OfficePackageGuard
     ///         <paramref name="maxRewriteBytes"/> before it is written, are copied into it, so it never
     ///         holds more than the budget allows and a large part replaced by an empty one costs no buffer
     ///         of its size; a rewrite that only removes dangling relationships starts at the original's
-    ///         length, because it copies the original whole. That
+    ///         length, because it copies the original whole, so a package larger than
+    ///         <paramref name="maxRewriteBytes"/> is refused before that copy is made. That
     ///         buffer itself, with the length written, is handed on without a trimmed copy; removing
     ///         dangling relationships edits the same buffer in place. The guard keeps no reference to the
     ///         original once the rewrite is written, so apart from the caller's own array only the
@@ -493,17 +572,49 @@ internal static class OfficePackageGuard
     ///     </para>
     /// </remarks>
     internal static PreparedPackage Prepare(
-        byte[] package, string documentNoun, long maxPartXmlBytes, long maxPackageXmlBytes, long maxRewriteBytes)
+        byte[] package, string documentNoun, long maxPartXmlBytes, long maxPackageXmlBytes, long maxRewriteBytes) =>
+        Prepare(package, documentNoun, maxPartXmlBytes, maxPackageXmlBytes, maxRewriteBytes, ScanLimits.Default);
+
+    /// <summary>
+    ///     Inspects a package within the supplied size caps, rewrite budget, and scan limits, and returns the
+    ///     bytes the Open XML SDK may safely open, with any notes about what was set aside.
+    /// </summary>
+    /// <param name="package">The package bytes. Must not be null.</param>
+    /// <param name="documentNoun">The plain noun for the document in messages. Must not be null or blank.</param>
+    /// <param name="maxPartXmlBytes">The most decompressed bytes one XML entry may hold; at least 1.</param>
+    /// <param name="maxPackageXmlBytes">The most decompressed bytes all XML entries may hold together; at least 1.</param>
+    /// <param name="maxRewriteBytes">The rewrite budget, as for <see cref="Prepare(byte[], string, long, long, long)"/>; at least 1.</param>
+    /// <param name="limits">The prolog budget and central-directory cap of the entry scan; each at least 1.</param>
+    /// <returns>The prepared package, as for <see cref="Prepare(byte[], string)"/>.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="package"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="documentNoun"/> is blank.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when any cap or limit is less than 1.</exception>
+    /// <exception cref="InvalidDataException">
+    ///     As for <see cref="Prepare(byte[], string)"/>, against the supplied caps; also when the prologs of the
+    ///     package's entries use up <see cref="ScanLimits.PrologBudgetBytes"/> (the message is
+    ///     <see cref="PrologBudgetMessage"/>), when the end-of-central-directory records declare more than
+    ///     <see cref="MaxPackageEntries"/> entries or a central directory larger than
+    ///     <see cref="ScanLimits.CentralDirectoryCapBytes"/>, and when a rewrite that only removes dangling
+    ///     relationships would copy a package larger than <paramref name="maxRewriteBytes"/>.
+    /// </exception>
+    /// <remarks>
+    ///     The implementation of every <c>Prepare</c> overload, described there; this one exists so unit tests
+    ///     can prove the scan limits with small packages. Pure apart from allocation; thread-safe.
+    /// </remarks>
+    internal static PreparedPackage Prepare(
+        byte[] package, string documentNoun, long maxPartXmlBytes, long maxPackageXmlBytes, long maxRewriteBytes, ScanLimits limits)
     {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentException.ThrowIfNullOrWhiteSpace(documentNoun);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxPartXmlBytes, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxPackageXmlBytes, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxRewriteBytes, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(limits.PrologBudgetBytes, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(limits.CentralDirectoryCapBytes, 1);
 
         // Inspect every Zip entry before anything parses one: a DTD or an oversized package is refused outright
-        var scan = ScanEntries(package, maxPartXmlBytes, maxPackageXmlBytes, measureSizes: true);
-        ThrowIfScanRefuses(scan, documentNoun, maxPartXmlBytes, maxPackageXmlBytes);
+        var scan = ScanEntries(package, maxPartXmlBytes, maxPackageXmlBytes, measureSizes: true, limits);
+        ThrowIfScanRefuses(scan, documentNoun, maxPartXmlBytes, maxPackageXmlBytes, limits);
 
         // Survey the package read-only; a package that cannot even be opened is left to the SDK
         var survey = Survey(package, scan);
@@ -512,6 +623,12 @@ internal static class OfficePackageGuard
         if (survey.SetAsideParts.Count == 0 && survey.DanglingRelationships.Count == 0)
         {
             return new PreparedPackage(package, package.Length, []);
+        }
+
+        // A rewrite that only removes relationships copies the whole package, so the package itself must fit the budget
+        if (survey.SetAsideParts.Count == 0 && package.LongLength > maxRewriteBytes)
+        {
+            throw new InvalidDataException(DescribeRelationshipRewriteOverBudget(documentNoun, maxRewriteBytes));
         }
 
         // Empty each set-aside part, then remove each dangling relationship, all in one growing buffer; a
@@ -586,8 +703,10 @@ internal static class OfficePackageGuard
     /// <exception cref="InvalidDataException">
     ///     Thrown, with <see cref="DtdRefusalMessage"/> as its message, when an XML entry declares a DTD,
     ///     or with <see cref="UndecidedPrologMessage"/> when an entry's first element does not begin
-    ///     within <see cref="MaxPrologBytes"/>; also when the container lists more than
-    ///     <see cref="MaxPackageEntries"/> entries.
+    ///     within <see cref="MaxPrologBytes"/>, or with <see cref="PrologBudgetMessage"/> when the prologs of all
+    ///     its entries together run past <see cref="MaxPackagePrologBytes"/>; also when the container lists, or
+    ///     its end-of-central-directory records declare, more than <see cref="MaxPackageEntries"/> entries, or
+    ///     declare a central directory larger than <see cref="MaxCentralDirectoryBytes"/>.
     /// </exception>
     /// <remarks>
     ///     For a reader that needs the DTD refusal without the rest of <see cref="Prepare(byte[], string)"/>:
@@ -595,12 +714,31 @@ internal static class OfficePackageGuard
     ///     before anything parses the package, so the refusal is decided up front. An entry the scan
     ///     cannot decide fails closed here exactly as it does in <see cref="Prepare(byte[], string)"/>. Pure.
     /// </remarks>
-    public static void ThrowIfDtd(byte[] package, string documentNoun)
+    public static void ThrowIfDtd(byte[] package, string documentNoun) => ThrowIfDtdWithin(package, documentNoun, ScanLimits.Default);
+
+    /// <summary>
+    ///     Refuses a package as <see cref="ThrowIfDtd(byte[], string)"/> does, within the supplied scan limits.
+    /// </summary>
+    /// <param name="package">The package bytes. Must not be null.</param>
+    /// <param name="documentNoun">The plain noun for the document in the message. Must not be null or blank.</param>
+    /// <param name="limits">The prolog budget and central-directory cap of the entry scan; each at least 1.</param>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="package"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="documentNoun"/> is blank.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when either limit is less than 1.</exception>
+    /// <exception cref="InvalidDataException">
+    ///     As for <see cref="ThrowIfDtd(byte[], string)"/>; also with <see cref="PrologBudgetMessage"/> when the
+    ///     prologs use up <see cref="ScanLimits.PrologBudgetBytes"/>, and when the declared central
+    ///     directory exceeds <see cref="ScanLimits.CentralDirectoryCapBytes"/>.
+    /// </exception>
+    /// <remarks>Exists so unit tests can prove the scan limits with small packages. Pure.</remarks>
+    internal static void ThrowIfDtdWithin(byte[] package, string documentNoun, ScanLimits limits)
     {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentException.ThrowIfNullOrWhiteSpace(documentNoun);
-        var scan = ScanEntries(package, MaxPartXmlBytes, MaxPackageXmlBytes, measureSizes: false);
-        ThrowIfScanRefuses(scan, documentNoun, MaxPartXmlBytes, MaxPackageXmlBytes);
+        ArgumentOutOfRangeException.ThrowIfLessThan(limits.PrologBudgetBytes, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(limits.CentralDirectoryCapBytes, 1);
+        var scan = ScanEntries(package, MaxPartXmlBytes, MaxPackageXmlBytes, measureSizes: false, limits);
+        ThrowIfScanRefuses(scan, documentNoun, MaxPartXmlBytes, MaxPackageXmlBytes, limits);
     }
 
     /// <summary>
@@ -636,7 +774,8 @@ internal static class OfficePackageGuard
     public static bool ContainsDtd(byte[] package)
     {
         ArgumentNullException.ThrowIfNull(package);
-        return ScanEntries(package, MaxPartXmlBytes, MaxPackageXmlBytes, measureSizes: false).Finding == EntryScanFinding.Dtd;
+        return ScanEntries(package, MaxPartXmlBytes, MaxPackageXmlBytes, measureSizes: false, ScanLimits.Default).Finding
+            == EntryScanFinding.Dtd;
     }
 
     /// <summary>
@@ -671,6 +810,25 @@ internal static class OfficePackageGuard
     public static string UndecidedPrologMessage(string documentNoun) =>
         $"The {documentNoun} has a part that starts with more than {FormatBytes(MaxPrologBytes)} of whitespace, comments, "
         + $"or declarations before its first element, so DocDown cannot confirm safely that it declares no DTD "
+        + $"and does not read this {documentNoun}.";
+
+    /// <summary>
+    ///     Composes the explanation for a document refused because the prologs of its parts together run
+    ///     past the prolog budget.
+    /// </summary>
+    /// <param name="documentNoun">
+    ///     The plain noun for the document: <c>document</c>, <c>workbook</c>, <c>presentation</c>, or <c>drawing</c>.
+    /// </param>
+    /// <param name="maxPackagePrologBytes">The prolog budget, named in the explanation; at least 1.</param>
+    /// <returns>
+    ///     A sentence such as "The {noun}'s parts hold more than 128 MiB of whitespace, comments, or
+    ///     declarations before their first elements in total, so DocDown cannot confirm safely that it
+    ///     declares no DTD and does not read this {noun}."
+    /// </returns>
+    /// <remarks>Names no part, because part names are text the document controls. Pure.</remarks>
+    internal static string PrologBudgetMessage(string documentNoun, long maxPackagePrologBytes) =>
+        $"The {documentNoun}'s parts hold more than {FormatBytes(maxPackagePrologBytes)} of whitespace, comments, or "
+        + $"declarations before their first elements in total, so DocDown cannot confirm safely that it declares no DTD "
         + $"and does not read this {documentNoun}.";
 
     /// <summary>
@@ -750,28 +908,49 @@ internal static class OfficePackageGuard
     ///     Whether to read each XML entry to its end (or one byte past the cap) to count its size, or to
     ///     stop at its first element, which is all a DTD check needs.
     /// </param>
+    /// <param name="limits">The prolog budget across all entries and the cap on the declared central directory.</param>
     /// <returns>
     ///     What the scan found, with the normalized name of every entry that is XML by its content and
     ///     the name of every entry keyed by its normalized form; empty when the bytes are not a readable
     ///     Zip container, so the package reader reports that fault itself.
     /// </returns>
     /// <remarks>
-    ///     Stops at the first DTD, and at the first entry still undecided after
-    ///     <see cref="MaxPrologBytes"/>, which fails closed. A container listing more than
-    ///     <see cref="MaxPackageEntries"/> entries is refused before any entry is opened. An entry with
+    ///     Stops at the first DTD, at the first entry still undecided after
+    ///     <see cref="MaxPrologBytes"/>, and at the first entry still undecided once the prologs read so far
+    ///     have used up the prolog budget, all of which fail closed. Before the entries are even listed, the
+    ///     end-of-central-directory records are read (see <see cref="TryReadDeclaredDirectory"/>): a
+    ///     container declaring more than <see cref="MaxPackageEntries"/> entries, or a central directory
+    ///     larger than the cap, is refused without the directory being read into memory; the count of the
+    ///     listed entries is checked again as a backstop before any entry is opened. An entry with
     ///     neither compressed nor decompressed bytes is skipped without being opened, because there is
     ///     nothing in it for any reader to parse. One pair of scratch buffers, rented once, serves every
     ///     entry, so the scan's allocations do not grow with the number of entries. An entry that cannot
     ///     be decompressed contributes what was read before the fault: the package reader meets the same
     ///     fault at the same point, before it could parse anything further. Pure apart from allocation.
     /// </remarks>
-    private static EntryScan ScanEntries(byte[] package, long maxPartXmlBytes, long maxPackageXmlBytes, bool measureSizes)
+    private static EntryScan ScanEntries(
+        byte[] package, long maxPartXmlBytes, long maxPackageXmlBytes, bool measureSizes, ScanLimits limits)
     {
         var oversized = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var xmlEntries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var entryNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var structureOversized = false;
         long total = 0;
+        var prologBudget = limits.PrologBudgetBytes;
+
+        // What the end-of-central-directory records declare refuses the package before the directory is listed
+        if (TryReadDeclaredDirectory(package, out var declaredEntries, out var declaredDirectoryBytes))
+        {
+            if (declaredEntries > MaxPackageEntries)
+            {
+                return new EntryScan(EntryScanFinding.TooManyEntries, oversized, xmlEntries, entryNames);
+            }
+
+            if (declaredDirectoryBytes > limits.CentralDirectoryCapBytes && declaredDirectoryBytes <= package.LongLength)
+            {
+                return new EntryScan(EntryScanFinding.CentralDirectoryOversized, oversized, xmlEntries, entryNames);
+            }
+        }
 
         // One pair of scratch buffers serves every entry of the scan, so many entries cost no allocation each
         var buffer = ArrayPool<byte>.Shared.Rent(ReadBufferLength);
@@ -781,7 +960,7 @@ internal static class OfficePackageGuard
             using var stream = new MemoryStream(package, writable: false);
             using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
 
-            // An absurd number of entries refuses the package before any of them is opened
+            // Backstop: an absurd number of listed entries refuses the package before any of them is opened
             if (archive.Entries.Count > MaxPackageEntries)
             {
                 return new EntryScan(EntryScanFinding.TooManyEntries, oversized, xmlEntries, entryNames);
@@ -797,13 +976,15 @@ internal static class OfficePackageGuard
                     continue;
                 }
 
-                var (kind, bytes) = InspectEntry(entry, maxPartXmlBytes, measureSizes, buffer, characters);
+                var (kind, bytes) = InspectEntry(entry, maxPartXmlBytes, measureSizes, buffer, characters, ref prologBudget);
                 switch (kind)
                 {
                     case EntryKind.XmlWithDtd:
                         return new EntryScan(EntryScanFinding.Dtd, oversized, xmlEntries, entryNames);
                     case EntryKind.Undecided:
                         return new EntryScan(EntryScanFinding.UndecidedProlog, oversized, xmlEntries, entryNames);
+                    case EntryKind.PrologBudgetExhausted:
+                        return new EntryScan(EntryScanFinding.PrologBudgetExhausted, oversized, xmlEntries, entryNames);
                     case EntryKind.NotXml:
                         continue;
                     default:
@@ -859,13 +1040,16 @@ internal static class OfficePackageGuard
     /// <param name="documentNoun">The plain noun for the document.</param>
     /// <param name="maxPartXmlBytes">The per-entry cap, for the message.</param>
     /// <param name="maxPackageXmlBytes">The package cap, for the message.</param>
+    /// <param name="limits">The scan limits, for the messages.</param>
     /// <exception cref="InvalidDataException">
     ///     Thrown when a DTD was found, an entry's prolog was undecided at <see cref="MaxPrologBytes"/>,
-    ///     the package is oversized, a structure entry is, or the container lists more than
-    ///     <see cref="MaxPackageEntries"/> entries.
+    ///     the prologs used up the prolog budget, the package is oversized, a structure entry is, the
+    ///     container lists or declares more than <see cref="MaxPackageEntries"/> entries, or it declares a
+    ///     central directory beyond the cap.
     /// </exception>
     /// <remarks>Each scan records at most one finding, and a DTD is recorded the moment it is met, so its explanation is given whenever one was found. Pure.</remarks>
-    private static void ThrowIfScanRefuses(EntryScan scan, string documentNoun, long maxPartXmlBytes, long maxPackageXmlBytes)
+    private static void ThrowIfScanRefuses(
+        EntryScan scan, string documentNoun, long maxPartXmlBytes, long maxPackageXmlBytes, ScanLimits limits)
     {
         switch (scan.Finding)
         {
@@ -886,6 +1070,13 @@ internal static class OfficePackageGuard
                     $"The {documentNoun}'s package lists more than "
                     + $"{MaxPackageEntries.ToString("N0", CultureInfo.InvariantCulture)} entries, beyond what DocDown reads "
                     + $"safely, so the {documentNoun} cannot be read.");
+            case EntryScanFinding.PrologBudgetExhausted:
+                throw new InvalidDataException(PrologBudgetMessage(documentNoun, limits.PrologBudgetBytes));
+            case EntryScanFinding.CentralDirectoryOversized:
+                throw new InvalidDataException(
+                    $"The {documentNoun}'s package declares a list of entries (its central directory) larger than "
+                    + $"{FormatBytes(limits.CentralDirectoryCapBytes)}, beyond what DocDown reads safely, so the "
+                    + $"{documentNoun} cannot be read.");
             default:
                 return;
         }
@@ -937,15 +1128,22 @@ internal static class OfficePackageGuard
     /// <param name="measureSize">Whether to read an XML entry on to its end, or the cap, to count its size.</param>
     /// <param name="buffer">The scan's scratch buffer for decompressed bytes; at least <see cref="ReadBufferLength"/> long.</param>
     /// <param name="characters">The scan's scratch buffer for decoded characters; at least <see cref="MaxCharactersPerRead"/> long.</param>
+    /// <param name="prologBudget">
+    ///     The prolog bytes the scan may still read across all entries; every byte read before this entry is
+    ///     decided is subtracted from it.
+    /// </param>
     /// <returns>
     ///     What the entry is, and the decompressed bytes read from it: its full size when it is XML,
     ///     <paramref name="measureSize"/> is set, and it is within the cap; more than the cap when it is
     ///     larger; otherwise only what was read to decide. <see cref="EntryKind.Undecided"/> when the
-    ///     first <see cref="MaxPrologBytes"/> did not decide it.
+    ///     first <see cref="MaxPrologBytes"/> did not decide it, and <see cref="EntryKind.PrologBudgetExhausted"/>
+    ///     when <paramref name="prologBudget"/> ran out first.
     /// </returns>
     /// <remarks>
-    ///     The prolog is read for at most <see cref="MaxPrologBytes"/>, the last read cut short so the
-    ///     bound is exact. An entry still undecided there is reported as undecided rather than guessed at,
+    ///     The first read takes at most <see cref="PrologFirstReadBytes"/>, which decides an ordinary entry;
+    ///     an undecided entry is read on in blocks for at most <see cref="MaxPrologBytes"/> in all, the last
+    ///     read cut short so the bound is exact, and never past what <paramref name="prologBudget"/> still
+    ///     allows, so the total prolog work of a package is bounded however many entries it lists. An entry still undecided there is reported as undecided rather than guessed at,
     ///     so the caller can fail closed. An entry that faults while decompressing is reported as far as
     ///     it was read: an XML verdict reached before the fault stands, otherwise the entry is not XML.
     ///     The scratch buffers belong to the caller and are reused from entry to entry; only the first
@@ -953,7 +1151,7 @@ internal static class OfficePackageGuard
     ///     array reads no more at a time. Side effect: decompresses the entry and overwrites the buffers.
     /// </remarks>
     private static (EntryKind Kind, long Bytes) InspectEntry(
-        ZipArchiveEntry entry, long maxPartXmlBytes, bool measureSize, byte[] buffer, char[] characters)
+        ZipArchiveEntry entry, long maxPartXmlBytes, bool measureSize, byte[] buffer, char[] characters, ref long prologBudget)
     {
         var scanner = new PrologScanner();
         long bytes = 0;
@@ -962,16 +1160,30 @@ internal static class OfficePackageGuard
             using var stream = entry.Open();
             var block = buffer.AsMemory(0, ReadBufferLength);
 
-            // Decide the encoding from the first bytes, as an XML parser does, then read the prolog as characters
-            var read = stream.ReadAtLeast(block.Span, 4, throwOnEndOfStream: false);
+            // Decide the encoding from the first bytes, as an XML parser does, then read the prolog as characters;
+            // the first read is small, because an ordinary prolog is decided within it
+            var read = stream.ReadAtLeast(buffer.AsSpan(0, PrologFirstReadBytes), 4, throwOnEndOfStream: false);
             bytes = read;
+            prologBudget -= read;
             var (encoding, preamble) = DetectEncoding(buffer.AsSpan(0, read));
             var decoder = encoding.GetDecoder();
             var decided = Feed(scanner, decoder, buffer, preamble, read - preamble, characters);
-            while (!decided && bytes < MaxPrologBytes
-                && (read = stream.Read(buffer, 0, (int)Math.Min(ReadBufferLength, MaxPrologBytes - bytes))) > 0)
+            while (!decided && bytes < MaxPrologBytes)
             {
+                // The package's prologs together may read no more than the budget
+                if (prologBudget <= 0)
+                {
+                    return (EntryKind.PrologBudgetExhausted, bytes);
+                }
+
+                var length = (int)Math.Min(ReadBufferLength, Math.Min(MaxPrologBytes - bytes, prologBudget));
+                if ((read = stream.Read(buffer, 0, length)) <= 0)
+                {
+                    break;
+                }
+
                 bytes += read;
+                prologBudget -= read;
                 decided = Feed(scanner, decoder, buffer, 0, read, characters);
             }
 
@@ -1653,6 +1865,102 @@ internal static class OfficePackageGuard
         + $"than {FormatBytes(maxRewriteBytes)}, beyond what DocDown rewrites safely, so the {documentNoun} cannot be read.";
 
     /// <summary>
+    ///     Composes the explanation for a package refused because removing its dangling relationships would
+    ///     copy a package larger than the rewrite budget.
+    /// </summary>
+    /// <param name="documentNoun">The plain noun for the document.</param>
+    /// <param name="maxRewriteBytes">The rewrite budget, named in the explanation.</param>
+    /// <returns>
+    ///     A sentence such as "The document has relationships to missing parts that DocDown must remove, but
+    ///     the document is larger than 1 GiB, beyond what DocDown rewrites safely, so the document cannot be
+    ///     read."
+    /// </returns>
+    /// <remarks>Names no part, because part names are text the document controls. Pure.</remarks>
+    private static string DescribeRelationshipRewriteOverBudget(string documentNoun, long maxRewriteBytes) =>
+        $"The {documentNoun} has relationships to missing parts that DocDown must remove, but the {documentNoun} is "
+        + $"larger than {FormatBytes(maxRewriteBytes)}, beyond what DocDown rewrites safely, so the {documentNoun} "
+        + "cannot be read.";
+
+    /// <summary>
+    ///     Reads the entry count and central-directory size a Zip container declares, from its
+    ///     end-of-central-directory record and, when present, its Zip64 record, without listing any entry.
+    /// </summary>
+    /// <param name="package">The package bytes.</param>
+    /// <param name="entryCount">The larger of the declared total entry counts; 0 when none was found.</param>
+    /// <param name="directoryBytes">The larger of the declared central-directory sizes; 0 when none was found.</param>
+    /// <returns>
+    ///     <see langword="true"/> when an end-of-central-directory record was found; otherwise
+    ///     <see langword="false"/>, leaving the container to the Zip reader, which reports the fault itself.
+    /// </returns>
+    /// <remarks>
+    ///     <para>
+    ///         Listing a container's entries reads its whole central directory into memory, so the count and
+    ///         size are read first from the records that declare them. The end-of-central-directory record is
+    ///         found as the Zip reader finds it, by searching backward from the end for its signature over at
+    ///         most its length plus the longest comment it can carry. When a Zip64 locator immediately
+    ///         precedes it and points at a Zip64 record inside the package, that record's count and size are
+    ///         read too.
+    ///     </para>
+    ///     <para>
+    ///         Where the two records disagree, the larger value of each is kept, so a crafted container cannot
+    ///         make the check pass with one record while the reader trusts the other: the check fails closed.
+    ///         Pure and thread-safe.
+    ///     </para>
+    /// </remarks>
+    private static bool TryReadDeclaredDirectory(byte[] package, out long entryCount, out long directoryBytes)
+    {
+        entryCount = 0;
+        directoryBytes = 0;
+        var bytes = package.AsSpan();
+
+        // Find the end-of-central-directory record, searching backward from the last position it can start at
+        var lowest = Math.Max(0, bytes.Length - EndOfCentralDirectoryLength - MaxZipCommentLength);
+        var record = -1;
+        for (var position = bytes.Length - EndOfCentralDirectoryLength; position >= lowest; position--)
+        {
+            if (BinaryPrimitives.ReadUInt32LittleEndian(bytes[position..]) == EndOfCentralDirectorySignature)
+            {
+                record = position;
+                break;
+            }
+        }
+
+        if (record < 0)
+        {
+            return false;
+        }
+
+        // Its 16-bit total entry count and 32-bit directory size
+        entryCount = BinaryPrimitives.ReadUInt16LittleEndian(bytes[(record + 10)..]);
+        directoryBytes = BinaryPrimitives.ReadUInt32LittleEndian(bytes[(record + 12)..]);
+
+        // A Zip64 locator immediately before it points at the Zip64 record, whose 64-bit values may be larger
+        var locator = record - Zip64LocatorLength;
+        if (locator >= 0 && BinaryPrimitives.ReadUInt32LittleEndian(bytes[locator..]) == Zip64LocatorSignature)
+        {
+            var offset = BinaryPrimitives.ReadUInt64LittleEndian(bytes[(locator + 8)..]);
+            if (locator >= Zip64EndOfCentralDirectoryLength
+                && offset <= (ulong)(locator - Zip64EndOfCentralDirectoryLength)
+                && BinaryPrimitives.ReadUInt32LittleEndian(bytes[(int)offset..]) == Zip64EndOfCentralDirectorySignature)
+            {
+                var zip64 = (int)offset;
+                entryCount = Math.Max(entryCount, Saturate(BinaryPrimitives.ReadUInt64LittleEndian(bytes[(zip64 + 32)..])));
+                directoryBytes = Math.Max(directoryBytes, Saturate(BinaryPrimitives.ReadUInt64LittleEndian(bytes[(zip64 + 40)..])));
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    ///     Converts a declared 64-bit count or size to a signed value, saturating at <see cref="long.MaxValue"/>.
+    /// </summary>
+    /// <param name="value">The declared value.</param>
+    /// <returns>The value, or <see cref="long.MaxValue"/> when it does not fit.</returns>
+    /// <remarks>A value too large to hold is larger than any limit, so saturating keeps the comparison fail-closed. Pure.</remarks>
+    private static long Saturate(ulong value) => value > long.MaxValue ? long.MaxValue : (long)value;
+
+    /// <summary>
     ///     Composes the one note that reports every relationship removed because its part is missing.
     /// </summary>
     /// <param name="count">The number of removed relationships; at least one.</param>
@@ -1952,6 +2260,22 @@ internal static class OfficePackageGuard
         IReadOnlyDictionary<string, string> EntryNames);
 
     /// <summary>
+    ///     The limits of the entry scan that bound its work across the whole package rather than per entry.
+    /// </summary>
+    /// <param name="PrologBudgetBytes">The most prolog bytes the scan reads across all entries; at least 1.</param>
+    /// <param name="CentralDirectoryCapBytes">The largest central directory a package may declare; at least 1.</param>
+    /// <remarks>
+    ///     Grouped so the production limits (<see cref="Default"/>) travel as one value and unit tests can
+    ///     prove each limit with a small package. Immutable.
+    /// </remarks>
+    internal readonly record struct ScanLimits(long PrologBudgetBytes, long CentralDirectoryCapBytes)
+    {
+        /// <summary>Gets the production limits: <see cref="OfficePackageGuard.MaxPackagePrologBytes"/> and <see cref="OfficePackageGuard.MaxCentralDirectoryBytes"/>.</summary>
+        public static ScanLimits Default { get; } =
+            new(OfficePackageGuard.MaxPackagePrologBytes, OfficePackageGuard.MaxCentralDirectoryBytes);
+    }
+
+    /// <summary>
     ///     The refusals an entry scan can find.
     /// </summary>
     private enum EntryScanFinding
@@ -1971,8 +2295,14 @@ internal static class OfficePackageGuard
         /// <summary>An entry is still undecided after <see cref="MaxPrologBytes"/>, so it cannot be shown to be free of a DTD.</summary>
         UndecidedProlog,
 
-        /// <summary>The container lists more than <see cref="MaxPackageEntries"/> entries.</summary>
-        TooManyEntries
+        /// <summary>The container lists, or its end-of-central-directory records declare, more than <see cref="MaxPackageEntries"/> entries.</summary>
+        TooManyEntries,
+
+        /// <summary>The prologs of the package's entries together used up the prolog budget before an entry was decided.</summary>
+        PrologBudgetExhausted,
+
+        /// <summary>The end-of-central-directory records declare a central directory beyond the cap.</summary>
+        CentralDirectoryOversized
     }
 
     /// <summary>

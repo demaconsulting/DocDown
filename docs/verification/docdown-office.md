@@ -186,3 +186,13 @@ Extracts a clean document whose package lists 100,001 Zip entries, the extra one
 with the explanation "The document's package lists more than 100,000 entries, beyond what DocDown reads safely, ..."
 and the output layout still written. This exercises the production entry limit, not a test override. Evidence for
 `DocDownOffice-DecompressedSizeBounded`.
+
+### A package whose parts hold too much padding before their first elements is refused
+
+**Test**: `OfficeContainment_PackageWithManyLongPrologs_IsUnreadableWithExplanation`
+
+Extracts a clean document with 130 extra entries that each start with almost 1 MiB of whitespace, each within the
+per-entry prolog bound, and proves it is unreadable with the explanation "The document's parts hold more than 128 MiB
+of whitespace, comments, or declarations before their first elements in total, ..." and the output layout still
+written. This exercises the production prolog budget, not a test override. Evidence for
+`DocDownOffice-DecompressedSizeBounded`.

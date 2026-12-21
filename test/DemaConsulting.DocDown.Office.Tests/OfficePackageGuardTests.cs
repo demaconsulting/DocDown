@@ -707,6 +707,159 @@ public class OfficePackageGuardTests
     }
 
     /// <summary>
+    ///     Proves a rewrite that only removes a dangling relationship copies a package exactly as large as the
+    ///     rewrite budget, and refuses one a byte larger with an explanation naming the budget.
+    /// </summary>
+    /// <remarks>
+    ///     Such a rewrite copies the whole package, so the package's own length is what the budget bounds.
+    /// </remarks>
+    [Fact]
+    public void OfficePackageGuard_Prepare_RelationshipOnlyRewriteAroundBudget_RewritesAtBudgetRefusesAbove()
+    {
+        // Arrange: a document whose only change needed is removing a relationship to a missing part
+        var package = DocxFixtures.DocumentWithRelationshipToMissingPart();
+        var caps = (OfficePackageGuard.MaxPartXmlBytes, OfficePackageGuard.MaxPackageXmlBytes);
+
+        // Act: prepare it with the budget at its length, and one byte below
+        var atBudget = OfficePackageGuard.Prepare(package, "document", caps.MaxPartXmlBytes, caps.MaxPackageXmlBytes, package.Length);
+        var exception = Assert.Throws<InvalidDataException>(
+            () => OfficePackageGuard.Prepare(package, "document", caps.MaxPartXmlBytes, caps.MaxPackageXmlBytes, package.Length - 1));
+
+        // Assert: at the budget the relationship is removed; below it the package is refused with the budget named
+        Assert.Single(atBudget.Notes);
+        Assert.Equal(
+            "The document has relationships to missing parts that DocDown must remove, but the document is larger than "
+            + $"{(package.Length - 1).ToString("N0", CultureInfo.InvariantCulture)} bytes, beyond what DocDown rewrites "
+            + "safely, so the document cannot be read.",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Proves the prologs of a package's entries are scanned within the prolog budget and the package is
+    ///     refused, with the budget named, once they use it up.
+    /// </summary>
+    /// <remarks>
+    ///     The header starts with 50,000 spaces, within the per-entry bound but more than the small budget
+    ///     the refused case allows, so only the budget across the package can refuse it.
+    /// </remarks>
+    [Fact]
+    public void OfficePackageGuard_Prepare_PrologsAroundAggregateBudget_ScansWithinBudgetRefusesBeyond()
+    {
+        // Arrange: a shallow header after 50,000 spaces, with a generous and a small prolog budget
+        var package = DocumentWithHeaderXml(new string(' ', 50_000) + NestedHeaderXml(2));
+        var generous = new OfficePackageGuard.ScanLimits(1024 * 1024, OfficePackageGuard.MaxCentralDirectoryBytes);
+        var small = new OfficePackageGuard.ScanLimits(40_000, OfficePackageGuard.MaxCentralDirectoryBytes);
+
+        // Act: prepare it within each
+        var prepared = Prepare(package, generous);
+        var exception = Assert.Throws<InvalidDataException>(() => Prepare(package, small));
+
+        // Assert: within the generous budget it is read unchanged; beyond the small one it is refused
+        Assert.Same(package, prepared.Buffer);
+        Assert.Equal(OfficePackageGuard.PrologBudgetMessage("document", 40_000), exception.Message);
+        Assert.StartsWith(
+            "The document's parts hold more than 40,000 bytes of whitespace, comments, or declarations",
+            exception.Message,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves the DTD check a Visio drawing uses refuses a container whose entries' prologs together run
+    ///     past the prolog budget, even though each prolog is within the per-entry bound.
+    /// </summary>
+    [Fact]
+    public void OfficePackageGuard_ThrowIfDtd_PrologsBeyondAggregateBudget_ThrowsPrologBudgetRefusal()
+    {
+        // Arrange: three entries that each start with 40,000 spaces, 120,000 prolog bytes in all
+        var package = ZipWithEntries(3, Encoding.ASCII.GetBytes(new string(' ', 40_000) + "<p/>"));
+
+        // Act: check it within a budget of 100,000 and of 200,000 bytes
+        var exception = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.ThrowIfDtdWithin(
+            package, "drawing", new OfficePackageGuard.ScanLimits(100_000, OfficePackageGuard.MaxCentralDirectoryBytes)));
+        OfficePackageGuard.ThrowIfDtdWithin(
+            package, "drawing", new OfficePackageGuard.ScanLimits(200_000, OfficePackageGuard.MaxCentralDirectoryBytes));
+
+        // Assert: refused within the smaller budget with its explanation (the larger one passed above)
+        Assert.Equal(OfficePackageGuard.PrologBudgetMessage("drawing", 100_000), exception.Message);
+    }
+
+    /// <summary>
+    ///     Proves ordinary entries, whose prologs are decided at once, cost the prolog budget only their
+    ///     first small read, however large their content.
+    /// </summary>
+    /// <remarks>
+    ///     1,000 entries of over 4,000 bytes each hold four times the budget given, which is 512 bytes per
+    ///     entry; the scan passes because only the bytes read before an entry is decided are charged.
+    /// </remarks>
+    [Fact]
+    public void OfficePackageGuard_Prepare_ManyOrdinaryEntries_StayWithinPrologBudget()
+    {
+        // Arrange: 1,000 entries, each a short declaration and an element holding 4,000 characters
+        var content = Encoding.ASCII.GetBytes("<?xml version=\"1.0\"?><r>" + new string('a', 4_000) + "</r>");
+        var package = ZipWithEntries(1_000, content);
+        var limits = new OfficePackageGuard.ScanLimits(1_000 * 512, OfficePackageGuard.MaxCentralDirectoryBytes);
+
+        // Act: check it for a DTD within a budget of 512 bytes per entry
+        var exception = Record.Exception(() => OfficePackageGuard.ThrowIfDtdWithin(package, "drawing", limits));
+
+        // Assert: the prolog budget did not refuse it
+        Assert.Null(exception);
+    }
+
+    /// <summary>
+    ///     Proves a container whose Zip64 end-of-central-directory record declares more than 100,000 entries
+    ///     is refused from that declaration, before its central directory is listed.
+    /// </summary>
+    /// <remarks>
+    ///     The container really holds one entry, and its classic record says 0xFFFF (defer to Zip64), so only
+    ///     reading the Zip64 record refuses it; listing the entries would instead fail on the mismatch and
+    ///     leave the container to the package reader without a refusal.
+    /// </remarks>
+    [Fact]
+    public void OfficePackageGuard_Prepare_Zip64RecordDeclaringTooManyEntries_RefusesBeforeListing()
+    {
+        // Arrange: a one-entry container whose Zip64 record declares 100,001 entries
+        var package = WithZip64Record(ZipWithEntry("word/document.xml", "<r/>"u8.ToArray()), 100_001);
+
+        // Act: prepare it, and check it for a DTD alone
+        var exception = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.Prepare(package, "document"));
+        var visioException = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.ThrowIfDtd(package, "drawing"));
+
+        // Assert: both are refused with the entry-count explanation
+        Assert.Equal(
+            "The document's package lists more than 100,000 entries, beyond what DocDown reads safely, so the document cannot be read.",
+            exception.Message);
+        Assert.Equal(
+            "The drawing's package lists more than 100,000 entries, beyond what DocDown reads safely, so the drawing cannot be read.",
+            visioException.Message);
+    }
+
+    /// <summary>
+    ///     Proves a container whose declared central directory is larger than the cap is refused from that
+    ///     declaration, while one exactly at the cap is scanned.
+    /// </summary>
+    [Fact]
+    public void OfficePackageGuard_Prepare_CentralDirectoryBeyondCap_RefusesBeforeListing()
+    {
+        // Arrange: a one-entry container, with caps at its central directory's size and one byte below
+        var package = ZipWithEntry("word/document.xml", "<r/>"u8.ToArray());
+        var directoryBytes = DeclaredDirectoryBytes(package);
+        var atCap = new OfficePackageGuard.ScanLimits(OfficePackageGuard.MaxPackagePrologBytes, directoryBytes);
+        var belowCap = new OfficePackageGuard.ScanLimits(OfficePackageGuard.MaxPackagePrologBytes, directoryBytes - 1);
+
+        // Act: check it within each cap, and prepare it below the cap
+        OfficePackageGuard.ThrowIfDtdWithin(package, "drawing", atCap);
+        var exception = Assert.Throws<InvalidDataException>(() => Prepare(package, belowCap));
+
+        // Assert: below the cap it is refused with an explanation naming the cap
+        Assert.Equal(
+            "The document's package declares a list of entries (its central directory) larger than "
+            + $"{(directoryBytes - 1).ToString("N0", CultureInfo.InvariantCulture)} bytes, beyond what DocDown reads "
+            + "safely, so the document cannot be read.",
+            exception.Message);
+    }
+
+    /// <summary>
     ///     Proves the package buffer a reader is handed is reused, not copied, when the stream is a
     ///     read-only stream exposing its whole buffer, and copied otherwise.
     /// </summary>
@@ -868,6 +1021,96 @@ public class OfficePackageGuardTests
         }
 
         return output.ToArray();
+    }
+
+    /// <summary>
+    ///     Prepares a document package with the production caps and rewrite budget and the given scan limits.
+    /// </summary>
+    /// <param name="package">The package bytes.</param>
+    /// <param name="limits">The scan limits.</param>
+    /// <returns>The prepared package.</returns>
+    private static PreparedPackage Prepare(byte[] package, OfficePackageGuard.ScanLimits limits) =>
+        OfficePackageGuard.Prepare(
+            package, "document", OfficePackageGuard.MaxPartXmlBytes, OfficePackageGuard.MaxPackageXmlBytes,
+            OfficePackageGuard.MaxRewriteBytes, limits);
+
+    /// <summary>
+    ///     Builds a Zip container of the given number of entries, each holding the same content.
+    /// </summary>
+    /// <param name="entryCount">The number of entries.</param>
+    /// <param name="content">The content of every entry.</param>
+    /// <returns>The container bytes.</returns>
+    private static byte[] ZipWithEntries(int entryCount, byte[] content)
+    {
+        using var output = new MemoryStream();
+        using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            for (var index = 0; index < entryCount; index++)
+            {
+                using var entry = archive.CreateEntry($"part{index.ToString(CultureInfo.InvariantCulture)}.xml").Open();
+                entry.Write(content);
+            }
+        }
+
+        return output.ToArray();
+    }
+
+    /// <summary>
+    ///     Finds the end-of-central-directory record of a Zip container written without a comment.
+    /// </summary>
+    /// <param name="zip">The container bytes.</param>
+    /// <returns>The record's offset.</returns>
+    private static int EndOfCentralDirectoryOffset(byte[] zip)
+    {
+        var offset = zip.Length - 22;
+        Assert.Equal(0x06054b50u, BinaryPrimitives.ReadUInt32LittleEndian(zip.AsSpan(offset)));
+        return offset;
+    }
+
+    /// <summary>
+    ///     Reads the central-directory size a Zip container's end-of-central-directory record declares.
+    /// </summary>
+    /// <param name="zip">The container bytes, written without a comment or Zip64 record.</param>
+    /// <returns>The declared size in bytes.</returns>
+    private static long DeclaredDirectoryBytes(byte[] zip) =>
+        BinaryPrimitives.ReadUInt32LittleEndian(zip.AsSpan(EndOfCentralDirectoryOffset(zip) + 12));
+
+    /// <summary>
+    ///     Copies a Zip container with a Zip64 end-of-central-directory record and locator inserted before its
+    ///     classic record, declaring the given total entry count, and the classic record's counts set to 0xFFFF.
+    /// </summary>
+    /// <param name="zip">The container bytes, written without a comment or Zip64 record.</param>
+    /// <param name="totalEntries">The total entry count the Zip64 record declares.</param>
+    /// <returns>The new container bytes.</returns>
+    /// <remarks>
+    ///     The Zip64 record repeats the classic record's directory size and offset, so only its entry count
+    ///     disagrees with the directory; the classic record's 0xFFFF counts tell a reader to use the Zip64 one.
+    /// </remarks>
+    private static byte[] WithZip64Record(byte[] zip, ulong totalEntries)
+    {
+        var record = EndOfCentralDirectoryOffset(zip);
+        var directorySize = BinaryPrimitives.ReadUInt32LittleEndian(zip.AsSpan(record + 12));
+        var directoryOffset = BinaryPrimitives.ReadUInt32LittleEndian(zip.AsSpan(record + 16));
+
+        // The Zip64 end-of-central-directory record (56 bytes) and its locator (20 bytes)
+        var zip64 = new byte[56 + 20];
+        BinaryPrimitives.WriteUInt32LittleEndian(zip64.AsSpan(0), 0x06064b50);
+        BinaryPrimitives.WriteUInt64LittleEndian(zip64.AsSpan(4), 44);
+        BinaryPrimitives.WriteUInt16LittleEndian(zip64.AsSpan(12), 45);
+        BinaryPrimitives.WriteUInt16LittleEndian(zip64.AsSpan(14), 45);
+        BinaryPrimitives.WriteUInt64LittleEndian(zip64.AsSpan(24), totalEntries);
+        BinaryPrimitives.WriteUInt64LittleEndian(zip64.AsSpan(32), totalEntries);
+        BinaryPrimitives.WriteUInt64LittleEndian(zip64.AsSpan(40), directorySize);
+        BinaryPrimitives.WriteUInt64LittleEndian(zip64.AsSpan(48), directoryOffset);
+        BinaryPrimitives.WriteUInt32LittleEndian(zip64.AsSpan(56), 0x07064b50);
+        BinaryPrimitives.WriteUInt64LittleEndian(zip64.AsSpan(64), (ulong)record);
+        BinaryPrimitives.WriteUInt32LittleEndian(zip64.AsSpan(72), 1);
+
+        // The classic record, its entry counts deferring to the Zip64 record
+        var classic = zip.AsSpan(record).ToArray();
+        BinaryPrimitives.WriteUInt16LittleEndian(classic.AsSpan(8), 0xFFFF);
+        BinaryPrimitives.WriteUInt16LittleEndian(classic.AsSpan(10), 0xFFFF);
+        return [.. zip.AsSpan(0, record), .. zip64, .. classic];
     }
 
     /// <summary>

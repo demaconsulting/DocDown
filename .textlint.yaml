@@ -332,6 +332,10 @@ words:
   - luma
   - unclipped
   - bilevel
+  # Office package guard (OfficePackageGuard): prologs, the plural of the XML term prolog (everything before an
+  # entry's first element), as in the MaxPackagePrologBytes budget across all of a package's prologs. A genuine
+  # XML term, not a misspelling.
+  - prologs
 # Ignore the raster and PDF payloads the PDF test fixtures build documents from. These are
 # generated binary data expressed as text so the repository stays free of committed binaries:
 # base64 image bytes, and PDF object syntax appended after a '\n' escape (which a spell checker

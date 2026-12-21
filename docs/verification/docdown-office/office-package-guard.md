@@ -301,6 +301,45 @@ entries is refused by `Prepare` ("The document's package lists more than 100,000
 safely, so the document cannot be read.") and by `ThrowIfDtd` (the same for a drawing) before the DTD could be found.
 This is the boundary value on both sides. Evidence for `DocDownOffice-OfficePackageGuard-LimitsEntryCount`.
 
+#### A Zip64 record declaring too many entries is refused before the directory is listed
+
+**Test**: `OfficePackageGuard_Prepare_Zip64RecordDeclaringTooManyEntries_RefusesBeforeListing`
+
+Builds a one-entry container, inserts a Zip64 end-of-central-directory record and locator declaring 100,001 entries,
+and sets the classic record's counts to 0xFFFF so a reader defers to the Zip64 record. Proves `Prepare` and
+`ThrowIfDtd` both refuse it with the entry-count explanation. Listing the entries would fail on the mismatch and
+leave the container to the package reader without a refusal, so only the declared count can refuse it. Evidence for
+`DocDownOffice-OfficePackageGuard-LimitsEntryCount`.
+
+#### A declared central directory over the cap is refused, and one at the cap is scanned
+
+**Test**: `OfficePackageGuard_Prepare_CentralDirectoryBeyondCap_RefusesBeforeListing`
+
+Proves a one-entry container passes the DTD check with the cap set to its declared central-directory size and is
+refused by `Prepare` with the cap one byte below, with the explanation naming the cap. Evidence for
+`DocDownOffice-OfficePackageGuard-LimitsCentralDirectorySize`.
+
+#### The prolog budget bounds the scan across entries, and charges ordinary entries only their first read
+
+**Tests**: `OfficePackageGuard_Prepare_PrologsAroundAggregateBudget_ScansWithinBudgetRefusesBeyond`,
+`OfficePackageGuard_ThrowIfDtd_PrologsBeyondAggregateBudget_ThrowsPrologBudgetRefusal`,
+`OfficePackageGuard_Prepare_ManyOrdinaryEntries_StayWithinPrologBudget`
+
+Prove that a document whose header starts with 50,000 spaces is read unchanged within a 1 MiB prolog budget and
+refused with `PrologBudgetMessage` within a 40,000-byte one; that three entries each starting with 40,000 spaces pass
+`ThrowIfDtdWithin` within a 200,000-byte budget and are refused within a 100,000-byte one, although each prolog is
+within the per-entry bound; and that 1,000 entries of over 4,000 bytes each, with ordinary prologs, pass within a
+budget of 512 bytes per entry, so only the bytes read before an entry is decided are charged. Evidence for
+`DocDownOffice-OfficePackageGuard-LimitsPrologScan`.
+
+#### A relationship-only rewrite is bounded by the rewrite budget
+
+**Test**: `OfficePackageGuard_Prepare_RelationshipOnlyRewriteAroundBudget_RewritesAtBudgetRefusesAbove`
+
+Proves a document whose only needed change is removing a relationship to a missing part is rewritten, with its note,
+when the rewrite budget equals the package's length, and refused with an explanation naming the budget when the
+budget is one byte smaller. Evidence for `DocDownOffice-OfficePackageGuard-BoundsRelationshipRewrite`.
+
 #### The package buffer is reused rather than copied
 
 **Test**: `OfficePackageGuard_ReadAllBytes_ExposedReadOnlyStream_ReusesBufferElseCopies`

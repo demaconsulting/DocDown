@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO.Compression;
+using System.Text;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.Office.Tests.Excel.TestData;
 using DemaConsulting.DocDown.Office.Tests.PowerPoint.TestData;
@@ -308,6 +309,61 @@ public class OfficeContainmentTests
             result.Failure.Explanation,
             StringComparison.Ordinal);
         ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a document whose parts together hold more than the prolog budget of whitespace before
+    ///     their first elements is reported as unreadable with an explanation naming that budget.
+    /// </summary>
+    /// <remarks>
+    ///     The pull-request review's shape of unbounded work: each part's padding stays within the 1 MiB
+    ///     per-part bound, so only a budget across all parts bounds the decompression the DTD check does.
+    ///     130 parts of almost 1 MiB each is just over the 128 MiB budget.
+    /// </remarks>
+    [Fact]
+    public async Task OfficeContainment_PackageWithManyLongPrologs_IsUnreadableWithExplanation()
+    {
+        // Arrange: a clean document with 130 entries that each start with almost 1 MiB of whitespace
+        var package = DocumentWithLongPrologEntries(130, (1024 * 1024) - 16);
+
+        // Act: extract it
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(temp, "long-prologs.docx", package);
+
+        // Assert: unreadable, with a plain explanation naming the prolog budget
+        Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
+        Assert.NotNull(result.Failure);
+        Assert.Contains(
+            "The document's parts hold more than 128 MiB of whitespace, comments, or declarations before their first "
+            + "elements in total",
+            result.Failure.Explanation,
+            StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Builds a clean document with extra entries whose content is whitespace followed by one element.
+    /// </summary>
+    /// <param name="entryCount">The number of extra entries.</param>
+    /// <param name="whitespace">The number of space characters before each entry's element.</param>
+    /// <returns>The document bytes.</returns>
+    private static byte[] DocumentWithLongPrologEntries(int entryCount, int whitespace)
+    {
+        var padding = Encoding.ASCII.GetBytes(new string(' ', whitespace));
+        using var output = new MemoryStream();
+        output.Write(DocxFixtures.CleanDocument());
+        using (var archive = new ZipArchive(output, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            for (var index = 0; index < entryCount; index++)
+            {
+                using var entry = archive.CreateEntry(
+                    $"padding/{index.ToString("x", CultureInfo.InvariantCulture)}.xml", CompressionLevel.Fastest).Open();
+                entry.Write(padding);
+                entry.Write("<r/>"u8);
+            }
+        }
+
+        return output.ToArray();
     }
 
     /// <summary>
