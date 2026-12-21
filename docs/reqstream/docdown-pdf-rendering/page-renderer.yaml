@@ -110,6 +110,7 @@ sections:
               - PageRenderer_DescribeFailure_ExceptionOfOtherType_ReturnsNull
               - PageRenderer_DescribeFailure_PdfUnsupportedFeature_UsesFixedPhrase
               - PageRenderer_DescribeFailure_PdfFormatFaultWithPlantedMessage_LeavesMessageOut
+              - PageRenderer_DescribeFailure_RenderLimitInsideInvalidData_UsesFixedPhrase
 
           - id: DocDownPdfRendering-PageRenderer-FitsSurfaceLimit
             title: >-

@@ -158,18 +158,20 @@ internal static class PageRenderer
     ///     knows their exception types. Each phrase is fixed DocDown wording chosen by the exception's
     ///     type (see <see cref="PageRenderingPipeline.DescribeByType"/>); no message is ever used, because
     ///     PDF messages name resources, fonts, and filters the document chose. CanvasNet.Pdf's
-    ///     render-limit and image-size exception types are not public, so they are recognized by their
-    ///     type names, which are fixed by CanvasNet's code. CanvasNet's shared image exceptions are
-    ///     described by the pipeline. Pure and thread-safe.
+    ///     render-limit exception is public and is matched by its type; CanvasNet.Pdf converts it to an
+    ///     <see cref="InvalidDataException"/> at its public boundary and keeps it as the inner exception,
+    ///     which the chain walk reaches. CanvasNet.Pdf's image-size exception type is not public, so it is
+    ///     recognized by its type name, which is fixed by CanvasNet's code. CanvasNet's shared image
+    ///     exceptions are described by the pipeline. Pure and thread-safe.
     /// </remarks>
     public static string? DescribeFailure(Exception exception) =>
         PageRenderingPipeline.DescribeByType(exception, static candidate => candidate switch
         {
             DemaConsulting.PdfKit.PdfUnsupportedFeatureException => "the renderer does not support an element on the page",
             DemaConsulting.PdfKit.PdfFormatException => "the renderer could not read the page's data",
+            DemaConsulting.CanvasNet.Pdf.PdfRenderLimitException => "the page exceeds the renderer's resource budget",
             _ => candidate.GetType().Name switch
             {
-                "PdfRenderLimitException" => "the page exceeds the renderer's resource budget",
                 "PdfImageTooLargeException" => "an image on the page exceeds the renderer's size limit",
                 _ => null
             }
