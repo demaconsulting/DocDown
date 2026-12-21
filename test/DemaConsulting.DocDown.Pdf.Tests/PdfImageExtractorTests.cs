@@ -1445,6 +1445,161 @@ public class PdfImageExtractorTests
     }
 
     /// <summary>
+    ///     Proves an image whose ICC-based color space names itself as its alternate is not decoded and not
+    ///     written, and the note states the fixed reason.
+    /// </summary>
+    /// <remarks>
+    ///     A decoder that followed the alternate without a bound would recurse until the stack is exhausted,
+    ///     ending the test process; the call returning at all is part of the evidence.
+    /// </remarks>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_SelfReferencingIccAlternate_NotesFixedReasonWithoutDecoding()
+    {
+        // Arrange: a document whose one image's ICC-based space is its own alternate
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(ColorSpaceCyclePdf.SelfReferencingIccAlternateImage(), sink);
+
+        // Assert: found, not written, and noted with the fixed cycle reason
+        Assert.Equal(1, result.Found);
+        Assert.Equal(0, result.Written);
+        Assert.Empty(sink.Images);
+        var note = SingleNoteMessage(sink);
+        Assert.Contains("could not be decoded", note, StringComparison.Ordinal);
+        Assert.Contains("(a color space that refers to itself): 1", note, StringComparison.Ordinal);
+        Assert.Contains("page 1 image 1", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves an image whose indexed color space names itself as its base is not decoded and not
+    ///     written, and the note states the fixed reason.
+    /// </summary>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_SelfReferencingIndexedBase_NotesFixedReasonWithoutDecoding()
+    {
+        // Arrange: a document whose one image's indexed space is its own base
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(ColorSpaceCyclePdf.SelfReferencingIndexedBaseImage(), sink);
+
+        // Assert: found, not written, and noted with the fixed cycle reason
+        Assert.Equal(1, result.Found);
+        Assert.Equal(0, result.Written);
+        Assert.Empty(sink.Images);
+        var note = SingleNoteMessage(sink);
+        Assert.Contains("(a color space that refers to itself): 1", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves an image whose color spaces nest one level beyond the limit is not decoded and not
+    ///     written, and the note states the fixed depth reason.
+    /// </summary>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_ColorSpacesBeyondNestingLimit_NotesDepthReason()
+    {
+        // Arrange: a document whose one image's color space is a chain of nine indexed spaces
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(ColorSpaceCyclePdf.DeeplyNestedColorSpaceImage(), sink);
+
+        // Assert: not written, and noted with the fixed depth reason
+        Assert.Equal(0, result.Written);
+        var note = SingleNoteMessage(sink);
+        Assert.Contains("(color spaces nested more than 8 levels deep): 1", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves an ordinary nested color space, indexed over ICC-based over DeviceRGB, is not refused by
+    ///     the color-space check and is written.
+    /// </summary>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_IndexedOverIccBased_IsDecoded()
+    {
+        // Arrange: a document whose one image uses a legal three-level color space
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(ColorSpaceCyclePdf.IndexedOverIccImage(), sink);
+
+        // Assert: written, and no note about its color space
+        Assert.Equal(1, result.Written);
+        Assert.Single(sink.Images);
+        Assert.DoesNotContain(sink.Notes, note => note.Message.Contains("color space", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     Proves an image whose soft mask's color space names itself as its base is not decoded and not
+    ///     written, and the note states the fixed cycle reason, although the image's own space is DeviceGray.
+    /// </summary>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_SelfReferencingSoftMaskColorSpace_NotesFixedReasonWithoutDecoding()
+    {
+        // Arrange: a document whose one image has a soft mask in a self-referencing indexed space
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(ColorSpaceCyclePdf.CycleInContext(ColorSpaceCycleContext.ImageSoftMask), sink);
+
+        // Assert: found, not written, and noted with the fixed cycle reason
+        Assert.Equal(1, result.Found);
+        Assert.Equal(0, result.Written);
+        Assert.Empty(sink.Images);
+        var note = SingleNoteMessage(sink);
+        Assert.Contains("(a color space that refers to itself): 1", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves an image whose soft mask uses a fifteen-link chain is not decoded and not written, and the
+    ///     note states the fixed depth reason, although its own color space, checked first, is the chain's
+    ///     last eight links and so within the limit.
+    /// </summary>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_SoftMaskChainSpanningCheckedTail_NotesDepthReason()
+    {
+        // Arrange: a document whose one image's own space is within the limit and whose soft mask's is not
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(ColorSpaceCyclePdf.SoftMaskSpanningChainImage(), sink);
+
+        // Assert: not written, and noted with the fixed depth reason
+        Assert.Equal(1, result.Found);
+        Assert.Equal(0, result.Written);
+        var note = SingleNoteMessage(sink);
+        Assert.Contains("(color spaces nested more than 8 levels deep): 1", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves an image whose acyclic, three-step DeviceN color space fans out over 1,024 DeviceN colorants,
+    ///     each listing the same 1,024 colorants again, is not decoded and not written once checking it would
+    ///     pass the guard's work limit, and the note states the fixed reason; the same shape 32 wide is not
+    ///     refused for it.
+    /// </summary>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_ColorantFanOutBeyondWorkLimit_NotesFixedReasonWithoutDecoding()
+    {
+        // Arrange: a narrow and a wide colorant fan-out
+        var narrowSink = new RecordingSink();
+        var wideSink = new RecordingSink();
+
+        // Act: extract the images of each
+        await ExtractAsync(ColorSpaceCyclePdf.ColorantFanOutImage(32), narrowSink);
+        var result = await ExtractAsync(ColorSpaceCyclePdf.ColorantFanOutImage(1_024), wideSink);
+
+        // Assert: the wide one found, not written, and noted with the fixed work-limit reason; the narrow one not so refused
+        Assert.Equal(1, result.Found);
+        Assert.Equal(0, result.Written);
+        Assert.Empty(wideSink.Images);
+        Assert.Contains("(more color-space resources than DocDown checks safely): 1", SingleNoteMessage(wideSink), StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            narrowSink.Notes,
+            note => note.Message.Contains("color-space resources", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     ///     Returns the single note message recorded by the sink.
     /// </summary>
     /// <param name="sink">The sink whose notes are inspected.</param>

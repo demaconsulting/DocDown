@@ -55,16 +55,18 @@ by default for a picture that carries an SVG. The second runs the full engine ov
 Office-shaped SVG picture, an SVG-only picture, and a native chart appended, and finds each slide's graphic on its page
 image. Evidence for `DocDown-OTS-CanvasNetPptx`.
 
-#### An unsupported slide construct is refused with a distinct exception type
+#### An element it cannot draw is left out, reported with a distinct exception type, and the slide still renders
 
-**Tests**: `SlideRenderer_DescribeFailure_UnsupportedFeature_UsesFixedPhrase`,
-`DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteStatesFixedReason`
+**Tests**: `SlideRenderer_Render_UnsupportedPresetGeometry_RendersSlideAndReportsOmission`,
+`DocDownPowerPointRendering_Extract_UnsupportedSlideContent_RendersSlideAndNotesOmission`
 
 Both render a real slide carrying a `smileyFace` preset geometry, which CanvasNet.Pptx does not draw. The first
-proves the exception it throws is a `PptxUnsupportedFeatureException`, recognized by its type and described as
-`the renderer does not support an element on the slide (PptxUnsupportedFeatureException)`; the second proves that
-fixed reason, and neither the quoted preset name nor the feature token, becomes the reason in the slide's note through
-the full engine. Evidence for `DocDown-OTS-CanvasNetPptx-UnsupportedFeatureToken`.
+proves `Render` returns the slide image and reports the element through `OnElementSkipped` with a
+`PptxUnsupportedFeatureException`, recognized by its type and described as `the renderer does not support an element
+on the slide (PptxUnsupportedFeatureException)`; the second proves, through the full engine, that every slide image
+is written and that fixed reason, and neither the quoted preset name nor the feature token, becomes the reason in the
+slide's omission note. Evidence for `DocDown-OTS-CanvasNetPptx-SkipsUnsupportedElements` and
+`DocDown-OTS-CanvasNetPptx-UnsupportedFeatureToken`.
 
 #### The slide size is reported and rendered at exactly the size a DPI implies
 

@@ -57,6 +57,7 @@ sections:
           - DocDown-OTS-CanvasNetPptx
           - DocDown-OTS-CanvasNet
           - DocDown-OTS-SystemNumericsTensors
+          - DocDown-OTS-FileScope
         tests:
           - DocDownPowerPointRendering_Render_ProbePresentation_ProducesValidPngPages
           - DocDownPowerPointRendering_Render_Variant_ProducesValidPngPages
@@ -78,6 +79,7 @@ sections:
           - DocDown-OTS-CanvasNetSvg
           - DocDown-OTS-CanvasNetCharts
           - DocDown-OTS-SystemNumericsTensors
+          - DocDown-OTS-FileScope
         tests:
           - DocDownPowerPointRendering_Render_SvgAndChartSlides_RendersGraphicsAndExtractsContent
 
@@ -131,8 +133,10 @@ sections:
           remaining slides, and still complete normally.
         tags: [system]
         justification: |
-          Rendering can fail on one slide — an unsupported slide feature or an out-of-memory at a
-          high DPI — while the rest succeed. Recording the factual note that the attempted slide
+          Rendering can fail on one slide — a damaged slide part, group shapes nested beyond the
+          rasterizer's bound, or an out-of-memory at a high DPI — while the rest succeed. (A single
+          element the rasterizer cannot draw no longer costs the slide; see
+          DocDownPowerPointRendering-OmittedElementsReportedAsNote.) Recording the factual note that the attempted slide
           could not be rasterized keeps the run alive and keeps the report aligned with DocDown's
           reduced output model: report what was attempted and what was produced, without adding an
           acceptability judgment. A note without a reason leaves a reader unable to tell an
@@ -146,9 +150,30 @@ sections:
           - DocDownPowerPointRendering-SlideRenderer-DescribesFailures
         tests:
           - PowerPointPageRenderingExtractor_ExtractAsync_TwoSlidesFailForOneReason_ReportsOneNote
-          - DocDownPowerPointRendering_Extract_UnsupportedSlideContent_NoteStatesFixedReason
+          - DocDownPowerPointRendering_Extract_DeeplyNestedGroupSlide_IsProducedWithRasterNote
           - PowerPointPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut
           - PowerPointPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes
+
+      - id: DocDownPowerPointRendering-OmittedElementsReportedAsNote
+        title: >-
+          The system shall still render a slide on which the rasterizer cannot draw some elements, and
+          report the left-out elements as plain notes, one note per reason for at most five reasons and
+          one closing note for the rest, each naming the slides (at most 20, then the number of further
+          slides), the number of elements left out, and a fixed reason chosen by the kind of failure,
+          never any name, message, token, or code the element or failure carries.
+        tags: [system]
+        justification: |
+          A deck often carries one shape or picture the rasterizer cannot draw (an unsupported preset
+          geometry, a damaged image). Losing the whole slide image for it would hide everything else the
+          slide shows, so the slide is rendered without that element. The image is then incomplete, and
+          DocDown reports what it could not produce rather than omitting it silently, so each left-out
+          element is counted in a note with its reason. The bounds and the fixed reasons follow the
+          failure notes, for the same reasons: a short summary and no channel for planted deck text.
+        children:
+          - DocDownPowerPointRendering-PowerPointPageRenderingExtractor-NotesOmittedElements
+          - DocDownPowerPointRendering-SlideRenderer-ReportsOmittedElements
+        tests:
+          - DocDownPowerPointRendering_Extract_UnsupportedSlideContent_RendersSlideAndNotesOmission
 
       - id: DocDownPowerPointRendering-NestedGroupsContained
         title: >-

@@ -20,7 +20,10 @@ In `DemaConsulting.DocDown.Pdf.Rendering`:
   box clipped to the media box, converted to pixels as `pixels = points * dpi / 72`
 - `PdfDocument.GetPageInfo(int pageIndex)` — the page's displayed (rotation-adjusted, crop-box clipped)
   width and height in points, read before rendering so the DPI can be lowered for a page whose image would
-  exceed the surface limit, and so a page with zero width or height is refused rather than rendered
+  exceed the surface limit. For a page whose media box is missing, invalid, empty, or implausibly large it reports
+  US Letter, and for a crop box that is empty or does not overlap the media box it reports the media box; `Render`
+  uses the same size, so a page whose boxes declare no area as written is rendered as PDF readers show it. `Render`
+  also fits a page over the surface limit by itself, a backstop to DocDown's own whole-DPI fit
 
 The page count comes from `PdfKit.Core` rather than from `PdfDocument.PageCount`, because `CanvasNet.Pdf` refuses a
 document with no usable page (its stable `pdf-no-pages` code), whereas a valid zero-page document is an ordinary input
@@ -100,9 +103,9 @@ types fails the build if any `CanvasNet.Pdf` type reaches the public surface, so
 seam without those types entering its own compilation.
 
 **Native assets.** None. Unlike the native-carrying package this one replaces, `CanvasNet.Pdf` and its dependencies —
-`CanvasNet`, `PdfKit.Core`, and `System.Numerics.Tensors` — are fully managed. `DemaConsulting.DocDown.Pdf.Rendering`'s
-published output contains no `runtimes/` folder and no `.dll`, `.so`, or `.dylib` native binary, and the package
-declares no `<RuntimeIdentifier>`. The inspection of the shipped tool package
+`CanvasNet`, `PdfKit.Core`, `System.Numerics.Tensors`, and `DemaConsulting.FileScope` — are fully managed.
+`DemaConsulting.DocDown.Pdf.Rendering`'s published output contains no `runtimes/` folder and no `.dll`, `.so`, or
+`.dylib` native binary, and the package declares no `<RuntimeIdentifier>`. The inspection of the shipped tool package
 (`DocDownTool_Package_CarriesNoNativeAssets`), which carries `CanvasNet.Pdf` and its dependencies, checks it carries
 nothing under `runtimes/`.
 

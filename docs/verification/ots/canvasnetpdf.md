@@ -137,9 +137,10 @@ Evidence for `DocDown-OTS-CanvasNetPdf`.
 #### A page's displayed size is reported and rendered at exactly the size a DPI implies
 
 **Tests**: `PageRenderer_Render_PageWiderThanSurfaceLimit_RendersAtReducedDpi`,
-`PageRenderer_Render_ZeroWidthPage_ThrowsUnrenderablePage`
+`PageRenderer_Render_EmptyMediaBox_RendersAtUsLetterSize`,
+`PageRenderer_Render_EmptyCropBox_RendersAtMediaBoxSize`
 
 The first proves `PdfDocument.GetPageInfo` reports a 14,400-by-600-point page so that the fitted DPI is 40, and
 that `Render` at 40 DPI produces exactly 8,000 by 333 pixels, the size `points × dpi / 72` implies. The second
-proves a page with a zero-width media box is reported with zero width, so DocDown refuses it before rendering.
-Evidence for `DocDown-OTS-CanvasNetPdf-PageSize`.
+proves a page with a zero-width media box is sized as US Letter, 612 by 792 pixels at 72 DPI, and the third that an
+empty or non-overlapping crop box falls back to the media box. Evidence for `DocDown-OTS-CanvasNetPdf-PageSize`.

@@ -368,7 +368,8 @@ says what it refused and why:
 - **A link to a part that is missing.** A damaged or hand-edited file can declare a link, inside the package, to a
   part that was never written, such as a data connection or an image. DocDown skips that one item and reads the
   rest, with a note such as "1 relationship in the package points to a part that is missing, so that item was
-  skipped."
+  skipped." Removing the link means copying the whole package, so a document larger than 1 GiB that needs a link
+  removed is `Unreadable` instead, with an explanation naming the limit.
 - **A DTD (document type declaration).** A DTD can define entities that make a reader open other files or expand
   text without limit, so DocDown refuses, on purpose, for safety, every Word, Excel, PowerPoint, or Visio document
   in which any XML entry of the package carries one: any part, whether or not DocDown reads it, the list of content
@@ -384,9 +385,15 @@ says what it refused and why:
   outcome is `Unreadable` and the explanation names the limit. When another part is larger than 256 MiB, such as
   a comments part or a chart, DocDown reads the rest of the document and adds a note such as "1 comments part was
   not read because its XML decompresses to more than 256 MiB, beyond what DocDown reads safely." Real parts are far
-  smaller: a slide or chart is kilobytes, and a large worksheet tens of megabytes. A Word, Excel, PowerPoint, or
-  Visio package that lists more than 100,000 entries is also `Unreadable`, with an explanation naming the limit; real
-  packages list tens to a few thousand.
+  smaller: a slide or chart is kilobytes, and a large worksheet tens of megabytes.
+- **A package built to make reading it costly.** Before it reads any part, DocDown checks the package's own list of
+  entries (its central directory) and the start of every part. A Word, Excel, PowerPoint, or Visio document is
+  `Unreadable`, with an explanation naming the limit, when its package declares more than 100,000 entries (real
+  packages hold tens to a few thousand); when its list of entries is larger than 64 MiB, or the package's records
+  place that list where it does not fit, so its size cannot be confirmed; or when reaching the first elements of all
+  its parts together takes more than 128 MiB of reading, as when many parts each start with a long run of padding,
+  because DocDown cannot then confirm that the document carries no DTD. Ordinary Office files are far within these
+  limits.
 
 ## Installing the packages
 
@@ -713,16 +720,23 @@ A few things are worth knowing:
   is rendered at the largest DPI that fits instead of failing. The summary's inventory counts such
   pages as `pages rendered at reduced resolution`, naming them and the DPI used; this is not a note,
   because the page was still rendered.
-- **Notes stay factual.** If a page cannot be rasterized, extraction still produces the layout and
-  records a short note naming the page and the reason, such as `Page 4 could not be rasterized: the page has
-  zero width or height.` Pages that fail for the same reason share one note, which names at most
-  20 pages and then says how many more; at most five reasons get notes of their own, and the pages of any further
-  reasons share one closing note. The reason is a fixed phrase DocDown chooses by the kind of failure, followed by the
-  failure's type name when the renderer itself failed, such as `the renderer could not read the page's data
-  (InvalidDataException)`. The renderer's message, feature token, or code is never included, so no text or name from
-  the document is repeated in a note.
+- **Notes stay factual.** If a page cannot be rasterized, extraction still produces the layout and records a short note
+  naming the page and the reason, such as
+  `Page 4 could not be rasterized: the renderer could not read the page's data (InvalidDataException).` Pages that fail
+  for the same reason share one note, which names at most 20 pages and then says how many more; at most five reasons get
+  notes of their own, and the pages of any further reasons share one closing note. The reason is a fixed phrase DocDown
+  chooses by the kind of failure, followed by the failure's type name when the renderer itself failed, such as
+  `the renderer could not read the page's data (InvalidDataException)`. The renderer's message, feature token, or code
+  is never included, so no text or name from the document is repeated in a note. A page whose color spaces refer to
+  themselves, or nest more than eight levels deep, is not rendered at all, as a safeguard against crafted files; its
+  note reads `Page 1 could not be rasterized: the page has a color space that refers to itself.` (or `… has color
+  spaces nested more than 8 levels deep.`), and the other pages are still rendered. A page whose color-space
+  resources are too many to check within a fixed bound is refused the same way (`… has more color-space resources
+  than DocDown checks safely.`); real pages are far below it.
 - **A page image shows the visible page.** A rendered page covers the page's crop box (the area a
-  PDF viewer shows), limited to its media box, so printer's marks or bleed outside it are not drawn.
+  PDF viewer shows), limited to its media box, so printer's marks or bleed outside it are not drawn. A page whose
+  media box is missing or empty is rendered at US Letter size, and a page whose crop box is empty or lies outside its
+  media box at its media box, as PDF viewers show them.
 - **Fully managed, like the rest of the library.** `DemaConsulting.DocDown.Pdf.Rendering` depends on the
   `DemaConsulting.PdfKit.Core` and `DemaConsulting.CanvasNet.Pdf`/`DemaConsulting.CanvasNet` packages,
   which carry no native assets,
@@ -765,6 +779,10 @@ Other facts about how the pages were read are counts on the Contains line rather
   the image-decoding failure: the encoding (a standard PDF filter such as `DCTDecode` by name, any other as
   `an unrecognized filter`), the reason in DocDown's own words (such as `unsupported image feature`), and each image by
   its page and number (`page 1 image 1`). A filter, color space, or other name the document chose is never repeated.
+  An image whose color spaces refer to themselves, or nest more than eight levels deep, is never decoded, as a
+  safeguard against crafted files; it is listed in the same note with the reason `a color space that refers to
+  itself` or `color spaces nested more than 8 levels deep`, or `more color-space resources than DocDown checks
+  safely` when its color spaces are too many to check within a fixed bound.
 - **An image is too large to decode.** An embedded image of any width or height is decoded as long as
   its pixel count fits the decode budget. Without a dimension limit the budget is the image-decoding
   library's default of 67,108,864 pixels, a guard against a document that declares an
@@ -1108,12 +1126,17 @@ A few things are worth knowing:
   `slides rendered at reduced resolution`.
 - **Notes stay factual.** If a slide cannot be rasterized, extraction still produces the layout and
   records a short note naming the slide and the reason, such as `Slides 4 and 7 could not be
-  rasterized: the renderer does not support an element on the slide (PptxUnsupportedFeatureException).` Slides that
+  rasterized: the renderer could not read the slide's data (InvalidDataException).` Slides that
   fail for the same reason share one note, which names at most 20 slides and then says how many more; at most five
   reasons get notes of their own, and the slides of any further reasons share one closing note. The reason is a fixed
   phrase DocDown chooses by the kind of failure; the renderer's message, feature token, or code is never included, so
   no text or name from the deck is repeated in a note. A failed slide count is recorded the same way and leaves the
   managed content untouched.
+- **A slide with an element the renderer cannot draw is still rendered.** The renderer leaves that one element (for
+  example an unsupported shape or a damaged picture) out and draws the rest of the slide, and DocDown writes the slide
+  image and records a note so the image is not taken as complete, such as `Slides 1, 4, and 5 were rasterized with 3
+  elements left out: the renderer does not support an element on the slide (PptxUnsupportedFeatureException).` These
+  notes are grouped and bounded the same way, with the same fixed reasons.
 - **Fully managed, like the rest of the library.** `DemaConsulting.DocDown.PowerPoint.Rendering` depends on the
   `DemaConsulting.CanvasNet.Pptx`/`DemaConsulting.CanvasNet`/`DemaConsulting.CanvasNet.Charts`
   and `DemaConsulting.CanvasNet.Svg`

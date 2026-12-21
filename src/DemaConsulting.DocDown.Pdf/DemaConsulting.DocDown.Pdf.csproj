@@ -68,7 +68,7 @@
          export of a PNG-compatible image's stored data into a PNG file), and
          DemaConsulting.PdfKit.Layout supplies the word, block, reading-order, and tagged-heading
          analysis the text extractor renders from. Both are pinned to an exact version because
-         PdfKit is pre-1.0 and its public API may change on any pre-release; a floating reference
+         PdfKit is pre-1.0 and a minor version may change its public API; a floating reference
          would let a restore silently substitute an incompatible API. Both are 100% managed with no
          native assets and no dependency beyond PdfKit.Core, which is what keeps this package
          runtime-identifier agnostic. DemaConsulting.PdfKit.CJK adds the predefined Chinese,
@@ -77,9 +77,9 @@
          (its only dependency) and registered explicitly by PdfDocumentExtractor rather than left
          to discovery by reflection. See docs/design/ots/pdfkitcore.md,
          docs/design/ots/pdfkitlayout.md, and docs/design/ots/pdfkitcjk.md. -->
-    <PackageReference Include="DemaConsulting.PdfKit.Core" Version="0.1.0-beta.12" />
-    <PackageReference Include="DemaConsulting.PdfKit.Layout" Version="0.1.0-beta.12" />
-    <PackageReference Include="DemaConsulting.PdfKit.CJK" Version="0.1.0-beta.12" />
+    <PackageReference Include="DemaConsulting.PdfKit.Core" Version="0.1.0" />
+    <PackageReference Include="DemaConsulting.PdfKit.Layout" Version="0.1.0" />
+    <PackageReference Include="DemaConsulting.PdfKit.CJK" Version="0.1.0" />
     <!-- DemaConsulting.CanvasNet.Pdf supplies PdfImageDecoder, which turns one embedded image
          that PdfKit lists into a PNG (or passes a JPEG through unchanged); DemaConsulting.CanvasNet
          is its pixel and codec foundation. Both are fully managed with no native assets. They are
@@ -88,30 +88,33 @@
          incompatible API. The pin is also the same exact version as the rendering packages'
          CanvasNet references, because DemaConsulting.DocDown.Tool references this package together
          with all three rendering packages and two different exact pins for the same package would
-         fail restore with NU1107. The PdfKit.Core version pinned above satisfies the minimum
-         PdfKit.Core version CanvasNet.Pdf itself depends on, and none of the PdfKit members
-         CanvasNet.Pdf uses differ between the two, so a restore sees a single version. See
+         fail restore with NU1107. The PdfKit.Core version pinned above equals the PdfKit.Core
+         version CanvasNet.Pdf itself depends on, so a restore sees a single version. CanvasNet
+         also brings System.Numerics.Tensors and DemaConsulting.FileScope; DocDown hands CanvasNet
+         only in-memory bytes, so no DocDown path opens a file through FileScope. See
          docs/design/ots/canvasnetpdf.md and docs/design/ots/canvasnet.md. -->
-    <PackageReference Include="DemaConsulting.CanvasNet.Pdf" Version="0.3.0-beta.6" />
-    <PackageReference Include="DemaConsulting.CanvasNet" Version="0.3.0-beta.6" />
+    <PackageReference Include="DemaConsulting.CanvasNet.Pdf" Version="0.3.0-beta.7" />
+    <PackageReference Include="DemaConsulting.CanvasNet" Version="0.3.0-beta.7" />
   </ItemGroup>
 
   <!-- Reviewed license conclusions of the third-party packages this package ships. Only packages in this project's
        restore graph are listed: a conclusion for an absent package is SBM3047, which TreatWarningsAsErrors turns
        into a failed pack. -->
-  <ItemGroup Label="Reviewed license conclusions (license register 2026-12-18)">
+  <ItemGroup Label="Reviewed license conclusions (license register 2026-12-20)">
     <SbomMarkConclude Include="DemaConsulting.CanvasNet" Version="[0.3.0-beta.5, 0.4.0-0)" Declared="MIT"
                       License="MIT AND OFL-1.1-RFN AND OFL-1.1-no-RFN" Reason="nuspec MIT expression; bundled Liberation fonts under OFL-1.1 with the Reserved Font Name Liberation (licenses/LiberationFonts-OFL.txt) and Noto fonts under OFL-1.1 without a Reserved Font Name (licenses/NotoFonts-OFL.txt), as the package's own embedded SBOM concludes reviewed 2026-12-18" />
     <SbomMarkConclude Include="DemaConsulting.CanvasNet.Pdf" Version="[0.3.0-beta.5, 0.4.0-0)" Declared="MIT"
                       License="MIT" Reason="nuspec MIT expression; no third-party data in the package reviewed 2026-12-18" />
+    <SbomMarkConclude Include="DemaConsulting.FileScope" Version="[0.2.0, 0.3.0-0)" Declared="MIT"
+                      License="MIT" Reason="nuspec MIT expression; no third-party data and no runtime dependencies in the package; matches the conclusion in the CanvasNet embedded SBOM reviewed 2026-12-20" />
     <SbomMarkConclude Include="DemaConsulting.PdfKit.CJK" Version="[0.1.0-beta.11, 0.2.0-0)" Declared="MIT"
                       License="MIT AND BSD-3-Clause" Reason="nuspec MIT expression; embedded Adobe CMap and ToUnicode mapping data under BSD-3-Clause (licenses/thirdparty/adobe-cmap-resources/LICENSE.md and licenses/thirdparty/adobe-mapping-resources-pdf/LICENSE.txt) reviewed 2026-12-18" />
     <SbomMarkConclude Include="DemaConsulting.PdfKit.Core" Version="[0.1.0-beta.11, 0.2.0-0)" Declared="MIT"
                       License="MIT AND BSD-3-Clause AND APAFML" Reason="nuspec MIT expression; embedded Adobe Glyph List under BSD-3-Clause; embedded Adobe core-14 AFM font metrics under the Adobe notice (licenses/thirdparty/adobe-core14-afm/MustRead.html), which is the SPDX APAFML text reviewed 2026-12-18" />
     <SbomMarkConclude Include="DemaConsulting.PdfKit.Layout" Version="[0.1.0-beta.11, 0.2.0-0)" Declared="MIT"
                       License="MIT" Reason="nuspec MIT expression; no third-party data in the package reviewed 2026-12-18" />
-    <SbomMarkConclude Include="System.Numerics.Tensors" Version="[10.0.0, 11.0.0-0)" Declared="MIT"
-                      License="MIT AND BSD-3-Clause" Reason="nuspec MIT expression; the vectorized math of TensorPrimitives (for example Exp and Cosh) is based on amd/aocl-libm-ose code under BSD-3-Clause, whose notice the package ships in THIRD-PARTY-NOTICES.TXT; matches the conclusion in the CanvasNet embedded SBOM; reviewed 2026-12-18" />
+    <SbomMarkConclude Include="System.Numerics.Tensors" Version="[11.0.0, 12.0.0-0)" Declared="MIT"
+                      License="MIT AND BSD-3-Clause" Reason="nuspec MIT expression; the vectorized math of TensorPrimitives (for example Exp and Cosh) is based on amd/aocl-libm-ose code under BSD-3-Clause, whose notice the package ships in THIRD-PARTY-NOTICES.TXT; matches the conclusion in the CanvasNet embedded SBOM; reviewed 2026-12-20" />
   </ItemGroup>
 
   <!-- Build Tool Dependencies -->
@@ -139,6 +142,14 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
+  </ItemGroup>
+
+  <!-- The color-space guard shared with DemaConsulting.DocDown.Pdf.Rendering: it checks that an image's or a
+       page's color spaces end within a bounded number of steps before either package hands them to CanvasNet.
+       It is compiled into both assemblies as an internal type (a linked source file), so neither publishes it
+       as API and no InternalsVisibleTo is needed between the production assemblies. -->
+  <ItemGroup>
+    <Compile Include="..\Shared\Pdf\PdfColorSpaceGuard.cs" Link="Shared\PdfColorSpaceGuard.cs" />
   </ItemGroup>
 
   <ItemGroup>

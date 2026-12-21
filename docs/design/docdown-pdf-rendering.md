@@ -70,7 +70,8 @@ supplies the third layer — the facts only a rasterizer knows.
 
 Rendering is always available, so this package never reports a selection-time unavailability. If
 rendering begins and specific pages cannot be rasterized, this package reports one short factual note per
-reason — for example `Pages 3 and 5 could not be rasterized: the page has zero width or height.` —
+reason — for example `Pages 3 and 5 could not be rasterized: the renderer could not read the page's data
+(InvalidDataException).` —
 because it attempted that step and could not complete it, and a reader needs to know why the image is
 missing. The reason is a fixed phrase DocDown wrote, chosen by the kind of fault, followed by the fault's type name
 when the renderer itself failed (for example `the renderer failed (InvalidOperationException)`); no message, token,
@@ -81,7 +82,10 @@ rendered.` and keeps the delegated content, and if no page is selected it report
 requested and a renderer was available, but no pages were produced.` itself. The notes stay limited to
 those extraction facts themselves. A page rendered below the requested DPI, so that its image fits the
 8,192-pixel limit, is not a failure: it is a deliberate reduction, so it is counted in the inventory as
-`pages rendered at reduced resolution`, with a detail naming the pages and the DPIs, rather than noted.
+`pages rendered at reduced resolution`, with a detail naming the pages and the DPIs, rather than noted. A page whose
+boxes declare no area as written — a missing, invalid, or empty media box, or a crop box that is empty or does not
+overlap the media box — is not a failure either: CanvasNet.Pdf sizes it as PDF readers show it (US Letter for an
+unusable media box, the media box for an unusable crop box), so it is rendered with no note.
 
 ## External Interfaces
 
@@ -125,10 +129,12 @@ machine-enforced by a reflection test over the package's exported types.
 - **PdfKit.Core** (OTS) — the managed PDF parser `PageRenderer` opens each document with before wrapping it
   for CanvasNet.Pdf, and the source of the page count, so a valid zero-page document counts zero rather
   than failing. It is also the parser of the delegated `DemaConsulting.DocDown.Pdf` extraction. Confined to
-  `PageRenderer` and absent from the public API. CanvasNet.Pdf is built against an earlier PdfKit.Core than the one
-  this package pins; the pinned release changes no member CanvasNet.Pdf calls, and the page-rendering tests are the
+  `PageRenderer` and absent from the public API. This package pins the same PdfKit.Core version CanvasNet.Pdf is
+  built against, so a restore sees one version, and the page-rendering tests are the
   evidence that the two work together. See *PdfKit.Core* under the OTS integration design.
 - **System.Numerics.Tensors** (OTS, transitive) — shipped through CanvasNet. See *System.Numerics.Tensors*.
+- **FileScope** (OTS, transitive) — shipped through CanvasNet, whose opening of linked files is built on it. This
+  package hands CanvasNet only in-memory bytes, so it never causes a file access through it. See *FileScope*.
 
 ## Risk Control Measures
 
@@ -153,8 +159,14 @@ machine-enforced by a reflection test over the package's exported types.
   page's displayed size and lowers the DPI for that page alone to the largest whole value that fits
   (`PageRenderingPipeline.FitDpi`), inside the same document open, so no page is parsed twice. Because
   `inches × floor(8192 / inches) ≤ 8192`, the rounded image size never exceeds the limit. Each such page
-  is counted in the inventory, not noted, and a page with zero width or height is refused with the
-  reason `the page has zero width or height` instead of reaching the rasterizer.
+  is counted in the inventory, not noted. CanvasNet.Pdf's own `Render(page, dpi)` also shrinks a page over the
+  limit, but to an exact pixel size at a fractional DPI; DocDown keeps its own fit first because the PowerPoint and
+  Visio renderers, which share the pipeline, still need it, and because a whole DPI lets the inventory state exactly
+  the resolution each reduced page carries. CanvasNet.Pdf's fit remains as a backstop. The pipeline's refusal of a
+  page with no area is likewise kept as a defensive backstop, but a PDF page no longer reaches it: CanvasNet.Pdf
+  reports US Letter for an unusable media box and the media box for an unusable crop box, so every PDF page has an
+  area. Pages are thus handled consistently: DocDown renders at the size the renderer reports and refuses only a
+  page that still reports no area (which, of the three renderers, only a Visio page can).
 - **No document text in a failure reason.** CanvasNet.Pdf quotes or names document-derived values in its
   messages (a quoted value, or a resource, font, filter, or color space name), its feature tokens and codes can repeat
   them too, and notes are read by a model through `summary.txt`. Plain lower-case words a document planted look
@@ -203,12 +215,11 @@ machine-enforced by a reflection test over the package's exported types.
 
 ## Design Constraints
 
-- **CanvasNet.Pdf replaces the previously used PDFtoImage (PDFium/SkiaSharp) backend.** CanvasNet.Pdf
-  is fully managed. Its dependencies are CanvasNet and PdfKit.Core, both fully managed, and through
-  CanvasNet the managed `System.Numerics.Tensors`; the shipped tool package is inspected to confirm
-  none carries a native binary. Adopting it removes the per-runtime-identifier native asset, the
-  publish-matrix and single-file-extraction concerns, and the process-wide rasterization lock that a
-  native rasterizer required.
+- **CanvasNet.Pdf replaces the previously used PDFtoImage (PDFium/SkiaSharp) backend.** CanvasNet.Pdf is fully managed.
+  Its dependencies are CanvasNet and PdfKit.Core, both fully managed, and through CanvasNet the managed
+  `System.Numerics.Tensors` and `DemaConsulting.FileScope`; the shipped tool package is inspected to confirm none
+  carries a native binary. Adopting it removes the per-runtime-identifier native asset, the publish-matrix and
+  single-file-extraction concerns, and the process-wide rasterization lock that a native rasterizer required.
 - **No `<RuntimeIdentifier>` in the library project, and nothing RID-specific to resolve.** The
   package is RID-agnostic end to end: a framework-dependent reference and a self-contained
   single-file publish behave the same way on every supported platform, because there is no

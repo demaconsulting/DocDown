@@ -49,7 +49,10 @@ The same file holds three small types the render seam shares:
   `fit = floor(maxPixels / max(width, height))`, throws when `fit < 1`, and returns `min(requestedDpi,
   fit)`. The renderers size an image as `round(inches × dpi)`, and `inches × floor(maxPixels / inches)
   ≤ maxPixels`, so the result never exceeds the limit. `maxPixels` is CanvasNet's `Surface.MaxDimension`,
-  passed in by the renderer.
+  passed in by the renderer. The fit is kept even though CanvasNet.Pdf now fits an oversized PDF page by itself: the
+  PowerPoint and Visio renderers still refuse an image over the limit, and a whole DPI is what the
+  reduced-resolution inventory states. The zero-size refusal is defensive for PDF, whose rasterizer always reports an
+  area (US Letter or the media box as fallbacks); a Visio page can still declare none.
 
 The pipeline's own limits are constants of the linked file:
 
@@ -134,6 +137,15 @@ words a document planted in a message look exactly like the renderer's own wordi
 can be trusted. The reason is therefore built only from a phrase DocDown wrote for the exception's type and the type's
 name, which the renderer's code fixes; nothing a document chose can change either. No render fault reaches the caller
 as an exception.
+
+A renderer may also return, in `RenderedPage.Omissions`, one fixed reason per element it left out of a page it still
+rendered (only the PowerPoint renderer does; the PDF and Visio renderers return none). The page is written, and after
+the failure notes the pipeline (`ReportOmissions`) groups those reasons the same way: one note per reason,
+`{Pages} was rasterized with 1 element left out: {reason}.` or `{Pages} were rasterized with {n} elements left out:
+{reason}.`, ordered by the first page each names, for at most five reasons, and one closing note,
+`{Pages} were rasterized with {n} elements left out for {m} more reasons.`, for any further reason, with the same page
+list rule. The reasons come from the renderer and, like the failure reasons, are fixed phrases and type names only. A
+note rather than an inventory count, because the image is incomplete and a reader must not take it as the whole page.
 
 The reduced pages are reported once, after the loop, as the inventory feature
 `new ContentFeature("pages rendered at reduced resolution", n, "page rendered at reduced resolution")` with the

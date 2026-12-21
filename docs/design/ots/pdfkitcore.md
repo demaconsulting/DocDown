@@ -96,6 +96,14 @@ typed annotations, a raw-letter text extractor, and a document writer used to ge
   refusal with an `export.*` code (soft mask, stencil or color-key mask a PNG cannot express, non-default decode
   array, unsupported color space or bit depth, data that needs decoding, and damaged data:
   `PdfErrorCodes.ExportCorruptData` and `PdfErrorCodes.ExportLengthMismatch`), sends the image to the decoder instead
+- The object model, for DocDown's own color-space check before an image or a page is handed to CanvasNet:
+  `PdfPageImage.Dictionary`, `RawColorSpace`, `SoftMask`, and `Resources`; `PdfDocument.Pages`, `PdfPage.Resources`
+  and `Dictionary`; `PdfDocument.Resolve` (the document as `IPdfObjectResolver`); and `PdfDictionary.Get`,
+  `PdfArray`, `PdfStream.Dictionary`, `PdfName.Value`, and `PdfReference.Id`. DocDown walks the color-space chain
+  itself, with its own on-path set and step limit, so it relies only on PdfKit returning the stored values with their
+  references intact and resolving a reference on request — never on PdfKit following the chain. PdfKit's typed
+  `PdfPageImage.ColorSpace` already stops a self-containing chain, but no public reader of an arbitrary page color
+  space exists, so the object model is what both checks read
 - `PdfTextExtractor.Extract(PdfPage, PdfTextExtractionOptions?, CancellationToken)` — used only by the self-test to
   count the letters of the probe document's first page
 - The exceptions `PdfException` (with its stable `Code`), `PdfFormatException`, `PdfPasswordException`, and
@@ -118,9 +126,8 @@ sequence per extraction: a document is opened from a buffered byte array, read, 
 retained between calls, and no process-level state.
 
 **Version pinning.** The package reference is pinned to an exact version (see the project file) rather than a floating
-minimum, because PdfKit is pre-1.0 and its public API may change on any pre-release. The pinned version satisfies the
-minimum version `CanvasNet.Pdf` itself depends on, and the PdfKit members `CanvasNet.Pdf` references are identical in
-the pinned release (checked whenever the pin moves), so a restore sees one version.
+minimum, because PdfKit is pre-1.0 and a minor version may change its public API. The pinned version is the version
+`CanvasNet.Pdf` itself depends on (checked whenever either pin moves), so a restore sees one version.
 
 **Lossless image export.** `TryExportFile` never throws for malformed data; it either returns a file whose
 compressed data is byte-identical to the stream, or refuses with a stable reason. For a PNG export it validates the

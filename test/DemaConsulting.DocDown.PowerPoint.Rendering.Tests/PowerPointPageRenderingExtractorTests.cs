@@ -286,6 +286,84 @@ public class PowerPointPageRenderingExtractorTests
     }
 
     /// <summary>
+    ///     Proves slides the renderer drew with elements left out are written, and the omissions become
+    ///     one note per reason naming the slides and counting the elements.
+    /// </summary>
+    /// <remarks>
+    ///     Slide 1 leaves out two elements for one reason and slide 2 one element for that reason and one
+    ///     for another, so the first note counts three elements over two slides and the second one element
+    ///     on one slide.
+    /// </remarks>
+    [Fact]
+    public async Task PowerPointPageRenderingExtractor_ExtractAsync_SlidesWithOmissions_NotesOnePerReason()
+    {
+        // Arrange: a rendering function that reports omissions alongside the real slide images
+        const string Unsupported = "the renderer does not support an element on the slide (PptxUnsupportedFeatureException)";
+        const string Unreadable = "the renderer could not read an element's data (InvalidDataException)";
+        using var temp = new TempScratch();
+        var engine = new DocDownBuilder()
+            .AddExtractor(() => new PowerPointPageRenderingExtractor((bytes, index, dpi) =>
+                SlideRenderer.Render(bytes, index, dpi) with
+                {
+                    Omissions = index == 0 ? [Unsupported, Unsupported] : [Unreadable, Unsupported]
+                }))
+            .Build();
+        var input = WriteFixture(temp, "probe.pptx", PptxRenderingFixtures.Probe());
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, RenderOptions(), Ct);
+
+        // Assert: both slides written, and one note per reason in order of the first slide each names
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        Assert.Equal(2, result.PagePaths.Count);
+        Assert.Equal(
+            [
+                $"Slides 1 and 2 were rasterized with 3 elements left out: {Unsupported}.",
+                $"Slide 2 was rasterized with 1 element left out: {Unreadable}."
+            ],
+            result.Notes.Select(note => note.Message).ToList());
+    }
+
+    /// <summary>
+    ///     Proves at most five omission reasons get notes of their own, and the slides of every further
+    ///     reason are named in one closing note that counts those reasons and their elements.
+    /// </summary>
+    [Fact]
+    public async Task PowerPointPageRenderingExtractor_ExtractAsync_ManyOmissionReasons_BoundsTheNotes()
+    {
+        // Arrange: seven slides, each leaving out one element for a reason of its own
+        using var temp = new TempScratch();
+        var probe = PptxRenderingFixtures.Probe();
+        var engine = new DocDownBuilder()
+            .AddExtractor(() => new PowerPointPageRenderingExtractor(
+                (bytes, index, dpi) => SlideRenderer.Render(bytes, 0, dpi) with
+                {
+                    Omissions = [string.Create(System.Globalization.CultureInfo.InvariantCulture, $"reason {index + 1}")]
+                },
+                _ => 7))
+            .Build();
+        var input = WriteFixture(temp, "probe.pptx", probe);
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act
+        var result = await engine.ExtractAsync(input, scratch, RenderOptions(), Ct);
+
+        // Assert: seven slides written, five notes with their reasons, then one for the two further reasons
+        Assert.Equal(7, result.PagePaths.Count);
+        Assert.Equal(
+            [
+                "Slide 1 was rasterized with 1 element left out: reason 1.",
+                "Slide 2 was rasterized with 1 element left out: reason 2.",
+                "Slide 3 was rasterized with 1 element left out: reason 3.",
+                "Slide 4 was rasterized with 1 element left out: reason 4.",
+                "Slide 5 was rasterized with 1 element left out: reason 5.",
+                "Slides 6 and 7 were rasterized with 2 elements left out for 2 more reasons."
+            ],
+            result.Notes.Select(note => note.Message).ToList());
+    }
+
+    /// <summary>
     ///     Proves this backend records its own "no pages were produced" note when the requested
     ///     page range selects no slide, without relying on Core.
     /// </summary>

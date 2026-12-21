@@ -9,26 +9,22 @@ self-validation CLI flags (where the tool provides a `--validate` or equivalent 
 and pipeline-evidence-based verification (where a passing CI pipeline run, having produced and
 validated the expected output at each stage, constitutes proof that the tool executed correctly).
 
-**PdfKit, the CanvasNet family, the Open XML SDK, TestResults, and HelpCards are verified differently,
-and deliberately so.** None is a pipeline stage. PdfKit.Core, PdfKit.Layout, and PdfKit.CJK are runtime libraries on the
-critical path of every `DemaConsulting.DocDown.Pdf` extraction, so their evidence is transitive from the extraction
-test suite. CanvasNet.Pdf, CanvasNet.Pptx, CanvasNet.Vsdx, and CanvasNet are on the critical path of every rendered
-page (and CanvasNet.Pdf and CanvasNet of every decoded embedded image), so their evidence is transitive from the Pdf
-extraction and the Pdf, PowerPoint, and Visio rendering test suites, each of which names the exact tests that
-exercise them; CanvasNet.Charts, CanvasNet.Svg, and System.Numerics.Tensors are never called and are evidenced by
-the end-to-end tests of the packages that ship them. The
-Open XML SDK is on the critical path of every Word, Excel and PowerPoint extraction, so its evidence is
-transitive from those extraction tests, which name the
-exact tests that exercise it. `System.IO.Packaging` is referenced and called directly by
-`DemaConsulting.DocDown.Office` to open an OPC container — it is how the Visio backend reads a `.vsdx` without the
-SDK at all — so its evidence comes from the Visio package-reader tests as well as the Word suite.
-TestResults is the library
-`DemaConsulting.DocDown.Tool` uses to serialize its `--validate` results, so its evidence is transitive from the
-tool's own serialization tests. HelpCards serves the tool's built-in `help` command, so its evidence
-comes from the tool's help tests, which run the real package against the shipped cards. A dedicated
-OTS test project is required only where no other evidence
-is available, which is not the case for any of them; the reasoning is set out in full in each item's
-verification document.
+**PdfKit, the CanvasNet family, the Open XML SDK, TestResults, and HelpCards are verified differently, and deliberately
+so.** None is a pipeline stage. PdfKit.Core, PdfKit.Layout, and PdfKit.CJK are runtime libraries on the critical path of
+every `DemaConsulting.DocDown.Pdf` extraction, so their evidence is transitive from the extraction test suite.
+CanvasNet.Pdf, CanvasNet.Pptx, CanvasNet.Vsdx, and CanvasNet are on the critical path of every rendered page (and
+CanvasNet.Pdf and CanvasNet of every decoded embedded image), so their evidence is transitive from the Pdf extraction
+and the Pdf, PowerPoint, and Visio rendering test suites, each of which names the exact tests that exercise them;
+CanvasNet.Charts, CanvasNet.Svg, System.Numerics.Tensors, and FileScope are never called and are evidenced by the
+end-to-end tests of the packages that ship them. The Open XML SDK is on the critical path of every Word, Excel and
+PowerPoint extraction, so its evidence is transitive from those extraction tests, which name the exact tests that
+exercise it. `System.IO.Packaging` is referenced and called directly by `DemaConsulting.DocDown.Office` to open an OPC
+container — it is how the Visio backend reads a `.vsdx` without the SDK at all — so its evidence comes from the Visio
+package-reader tests as well as the Word suite. TestResults is the library `DemaConsulting.DocDown.Tool` uses to
+serialize its `--validate` results, so its evidence is transitive from the tool's own serialization tests. HelpCards
+serves the tool's built-in `help` command, so its evidence comes from the tool's help tests, which run the real package
+against the shipped cards. A dedicated OTS test project is required only where no other evidence is available, which is
+not the case for any of them; the reasoning is set out in full in each item's verification document.
 
 Each runtime item's verification document (`docs/verification/ots/{ots-name}.md`) and each tool's
 verification document (`docs/verification/ots/tools/{tool-name}.md`) records the detailed approach and named
@@ -52,6 +48,7 @@ logs and crash artifacts of the scheduled fuzz workflow) is supplementary eviden
 | CanvasNet.Pptx | Transitive: PowerPoint rendering tests, with graphics slides; tool package inspection |
 | CanvasNet.Svg | Transitive: PowerPoint tests of SVG-only and SVG-with-fallback pictures; tool package inspection |
 | CanvasNet.Vsdx | Transitive: Visio rendering tests; tool package inspection |
+| FileScope | Transitive: CanvasNet decode and render tests; tool package inspection |
 | HelpCards | Integration evidence from the DemaConsulting.DocDown.Tool help tests |
 | Open XML SDK | Transitive evidence from the Word, Excel and PowerPoint test suites |
 | PdfKit.CJK | Transitive: Pdf CJK text-extraction tests; tool package inspection |

@@ -2,6 +2,7 @@ using DemaConsulting.CanvasNet.Codecs;
 using DemaConsulting.DocDown.Pdf.Rendering;
 using DemaConsulting.DocDown.Pdf.Rendering.Tests.TestData;
 using DemaConsulting.DocDown.Rendering.Shared;
+using DemaConsulting.DocDown.TestSupport;
 
 namespace DemaConsulting.DocDown.Pdf.Rendering.Tests;
 
@@ -102,20 +103,324 @@ public class PageRendererTests
     }
 
     /// <summary>
-    ///     Proves a page with zero width fails with DocDown's own unrenderable-page reason rather than
-    ///     a rasterizer fault.
+    ///     Proves a page drawing an image whose ICC-based color space names itself as its alternate is
+    ///     refused with DocDown's fixed reason before it reaches the rasterizer.
     /// </summary>
+    /// <remarks>A walk without a bound would end the test process; the call returning at all is part of the evidence.</remarks>
     [Fact]
-    public void PageRenderer_Render_ZeroWidthPage_ThrowsUnrenderablePage()
+    public void PageRenderer_Render_SelfReferencingIccAlternate_ThrowsUnrenderablePage()
     {
-        // Arrange: a document whose first page has a zero-width media box
-        var pdf = RenderingFixtures.ZeroWidthPage();
+        // Arrange: a page whose one image's ICC-based space is its own alternate
+        var pdf = ColorSpaceCyclePdf.SelfReferencingIccAlternateImage();
 
         // Act
-        var exception = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(pdf, 0, 150));
+        var exception = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(pdf, 0, 72));
 
-        // Assert: the fixed zero-size reason
-        Assert.Equal("has zero width or height", exception.Predicate);
+        // Assert: the fixed cycle reason
+        Assert.Equal("has a color space that refers to itself", exception.Predicate);
+    }
+
+    /// <summary>
+    ///     Proves a page drawing an image whose indexed color space names itself as its base is refused
+    ///     with DocDown's fixed reason.
+    /// </summary>
+    [Fact]
+    public void PageRenderer_Render_SelfReferencingIndexedBase_ThrowsUnrenderablePage()
+    {
+        // Arrange: a page whose one image's indexed space is its own base
+        var pdf = ColorSpaceCyclePdf.SelfReferencingIndexedBaseImage();
+
+        // Act
+        var exception = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(pdf, 0, 72));
+
+        // Assert: the fixed cycle reason
+        Assert.Equal("has a color space that refers to itself", exception.Predicate);
+    }
+
+    /// <summary>
+    ///     Proves a page that fills in a named, self-referencing color space (no image involved) is refused
+    ///     with DocDown's fixed reason, for both an ICC-based and an indexed cycle.
+    /// </summary>
+    /// <remarks>The shape of the file that once made the rasterizer exhaust the stack: <c>/CS0 cs 1 sc … f</c>.</remarks>
+    [Fact]
+    public void PageRenderer_Render_PageColorSpaceCycle_ThrowsUnrenderablePage()
+    {
+        // Arrange: two pages that fill in a self-referencing named color space
+        var icc = ColorSpaceCyclePdf.PageColorSpaceSelfReferencingIcc();
+        var indexed = ColorSpaceCyclePdf.PageColorSpaceSelfReferencingIndexed();
+
+        // Act
+        var iccException = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(icc, 0, 72));
+        var indexedException = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(indexed, 0, 72));
+
+        // Assert: the fixed cycle reason for both
+        Assert.Equal("has a color space that refers to itself", iccException.Predicate);
+        Assert.Equal("has a color space that refers to itself", indexedException.Predicate);
+    }
+
+    /// <summary>
+    ///     Proves a page drawing an image whose color spaces nest one level beyond the limit is refused with
+    ///     DocDown's fixed depth reason.
+    /// </summary>
+    [Fact]
+    public void PageRenderer_Render_ColorSpacesBeyondNestingLimit_ThrowsUnrenderablePage()
+    {
+        // Arrange: a page whose one image's color space is a chain of nine indexed spaces
+        var pdf = ColorSpaceCyclePdf.DeeplyNestedColorSpaceImage();
+
+        // Act
+        var exception = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(pdf, 0, 72));
+
+        // Assert: the fixed depth reason
+        Assert.Equal("has color spaces nested more than 8 levels deep", exception.Predicate);
+    }
+
+    /// <summary>
+    ///     Proves a page drawing an image with an ordinary nested color space is rendered, not refused.
+    /// </summary>
+    [Fact]
+    public void PageRenderer_Render_IndexedOverIccBased_RendersPage()
+    {
+        // Arrange: a page whose one image uses a legal three-level color space
+        var pdf = ColorSpaceCyclePdf.IndexedOverIccImage();
+
+        // Act
+        var rendered = PageRenderer.Render(pdf, 0, 72);
+
+        // Assert: a US Letter page image
+        Assert.Equal((612, 792), Png.ReadDimensions(rendered.Png));
+    }
+
+    /// <summary>
+    ///     Proves a self-referencing color space is found and refused with the fixed cycle reason in each
+    ///     context the page can reach a color space through.
+    /// </summary>
+    /// <param name="context">Where the page reaches the cyclic space.</param>
+    /// <remarks>A walk without a bound would end the test process; each call returning at all is part of the evidence.</remarks>
+    [Theory]
+    [InlineData(ColorSpaceCycleContext.FormResources)]
+    [InlineData(ColorSpaceCycleContext.FormGroup)]
+    [InlineData(ColorSpaceCycleContext.TilingPatternResources)]
+    [InlineData(ColorSpaceCycleContext.PatternUnderlyingSpace)]
+    [InlineData(ColorSpaceCycleContext.ShadingPattern)]
+    [InlineData(ColorSpaceCycleContext.Shading)]
+    [InlineData(ColorSpaceCycleContext.SoftMaskGroup)]
+    [InlineData(ColorSpaceCycleContext.Type3FontResources)]
+    [InlineData(ColorSpaceCycleContext.PageGroup)]
+    [InlineData(ColorSpaceCycleContext.ImageSoftMask)]
+    public void PageRenderer_Render_CycleInEachContext_ThrowsUnrenderablePage(ColorSpaceCycleContext context)
+    {
+        // Arrange: a page that reaches a self-referencing indexed space only through the given context
+        var pdf = ColorSpaceCyclePdf.CycleInContext(context);
+
+        // Act
+        var exception = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(pdf, 0, 72));
+
+        // Assert: the fixed cycle reason
+        Assert.Equal("has a color space that refers to itself", exception.Predicate);
+    }
+
+    /// <summary>
+    ///     Proves color-space names that refer to one another in a loop are refused as a color space that
+    ///     refers to itself, not as nesting too deep.
+    /// </summary>
+    [Fact]
+    public void PageRenderer_Render_NameLoop_ThrowsUnrenderablePageAsCycle()
+    {
+        // Arrange: a page whose /ColorSpace resources are << /A /B /B /A >> and whose content selects /A
+        var pdf = ColorSpaceCyclePdf.NameLoopPage();
+
+        // Act
+        var exception = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(pdf, 0, 72));
+
+        // Assert: the fixed cycle reason
+        Assert.Equal("has a color space that refers to itself", exception.Predicate);
+    }
+
+    /// <summary>
+    ///     Proves a color-space chain longer than the limit is refused with the fixed depth reason even when
+    ///     its tail is reached first, for a chain of 20 links and one of 50,000.
+    /// </summary>
+    /// <param name="links">The number of links in the chain.</param>
+    /// <remarks>
+    ///     Each name in the fixture reaches at most seven links below what was already walked, so only a check
+    ///     that measures the whole chain through what it remembers refuses it.
+    /// </remarks>
+    [Theory]
+    [InlineData(20)]
+    [InlineData(50_000)]
+    public void PageRenderer_Render_ChainBeyondLimitReachedTailFirst_ThrowsUnrenderablePage(int links)
+    {
+        // Arrange: a page whose resources name the chain's tail before the links above it
+        var pdf = ColorSpaceCyclePdf.TailFirstChainPage(links);
+
+        // Act
+        var exception = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(pdf, 0, 72));
+
+        // Assert: the fixed depth reason
+        Assert.Equal("has color spaces nested more than 8 levels deep", exception.Predicate);
+    }
+
+    /// <summary>
+    ///     Proves an image whose soft mask uses a fifteen-link chain is refused with the fixed depth reason
+    ///     although the image's own color space, checked first, is the chain's last eight links.
+    /// </summary>
+    [Fact]
+    public void PageRenderer_Render_SoftMaskChainSpanningCheckedTail_ThrowsUnrenderablePage()
+    {
+        // Arrange: a page drawing the image whose own space is within the limit and whose soft mask's is not
+        var pdf = ColorSpaceCyclePdf.SoftMaskSpanningChainImage();
+
+        // Act
+        var exception = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(pdf, 0, 72));
+
+        // Assert: the fixed depth reason
+        Assert.Equal("has color spaces nested more than 8 levels deep", exception.Predicate);
+    }
+
+    /// <summary>
+    ///     Proves a page whose resources name a legal five-step color-space chain is rendered, not refused.
+    /// </summary>
+    [Fact]
+    public void PageRenderer_Render_FiveStepChain_RendersPage()
+    {
+        // Arrange: a page naming pattern over DeviceN over separation over ICC-based over CalRGB
+        var pdf = ColorSpaceCyclePdf.FiveStepChainPage();
+
+        // Act
+        var rendered = PageRenderer.Render(pdf, 0, 72);
+
+        // Assert: a US Letter page image
+        Assert.Equal((612, 792), Png.ReadDimensions(rendered.Png));
+    }
+
+    /// <summary>
+    ///     Proves a page whose form resources name one another in a loop through indirect references is
+    ///     checked to an end, and decided the same way on every check: rendered when its color spaces are
+    ///     ordinary, refused with the fixed cycle reason when the loop also holds a self-referencing space.
+    /// </summary>
+    /// <remarks>A check that revisited the loop without end would never return; each call returning is part of the evidence.</remarks>
+    [Fact]
+    public void PageRenderer_Render_CyclicFormResourceGraph_EndsAndDecidesDeterministically()
+    {
+        // Arrange: form A's resources name form B, whose resources name form A, without and with a cyclic space
+        var ordinary = ColorSpaceCyclePdf.CyclicFormResourcesPage(colorSpaceCycle: false);
+        var cyclic = ColorSpaceCyclePdf.CyclicFormResourcesPage(colorSpaceCycle: true);
+
+        // Act: check each twice
+        var first = PageRenderer.Render(ordinary, 0, 72);
+        var second = PageRenderer.Render(ordinary, 0, 72);
+        var firstException = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(cyclic, 0, 72));
+        var secondException = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(cyclic, 0, 72));
+
+        // Assert: the ordinary page rendered both times, the cyclic one refused both times with the cycle reason
+        Assert.Equal((612, 792), Png.ReadDimensions(first.Png));
+        Assert.Equal((612, 792), Png.ReadDimensions(second.Png));
+        Assert.Equal("has a color space that refers to itself", firstException.Predicate);
+        Assert.Equal("has a color space that refers to itself", secondException.Predicate);
+    }
+
+    /// <summary>
+    ///     Proves an image drawn from two resource contexts is checked in each: drawn first from the page,
+    ///     where its <c>/CS0</c> is DeviceGray, and then from a form, where <c>/CS0</c> refers to itself, the
+    ///     page is refused with the fixed cycle reason.
+    /// </summary>
+    [Fact]
+    public void PageRenderer_Render_SharedImageCycleInSecondContext_ThrowsUnrenderablePage()
+    {
+        // Arrange: one image named from the page and from a form whose /CS0 is self-referencing
+        var pdf = ColorSpaceCyclePdf.SharedImageCycleInSecondContextPage();
+
+        // Act
+        var exception = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(pdf, 0, 72));
+
+        // Assert: the fixed cycle reason
+        Assert.Equal("has a color space that refers to itself", exception.Predicate);
+    }
+
+    /// <summary>
+    ///     Proves an image already checked in one resource context is checked again in a second one whose
+    ///     names resolve differently: its <c>/CS0</c> reaches a nine-step chain only through the form, so the
+    ///     page is refused with the fixed depth reason.
+    /// </summary>
+    /// <remarks>
+    ///     The form's <c>/CS0</c> on its own takes eight steps and is within the limit; only walking the image
+    ///     again in the form's context finds the ninth step, so a check that walked each image once per page
+    ///     would render this page.
+    /// </remarks>
+    [Fact]
+    public void PageRenderer_Render_SharedImageDeepChainInSecondContext_ThrowsUnrenderablePage()
+    {
+        // Arrange: one image named from the page and from a form whose /CS0 is an eight-link chain
+        var pdf = ColorSpaceCyclePdf.SharedImageDeepChainInSecondContextPage();
+
+        // Act
+        var exception = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(pdf, 0, 72));
+
+        // Assert: the fixed depth reason
+        Assert.Equal("has color spaces nested more than 8 levels deep", exception.Predicate);
+    }
+
+    /// <summary>
+    ///     Proves a page whose acyclic resource graph fans out beyond the guard's work limit (1,000 forms each
+    ///     naming the same 1,000 images from a resource context of its own) is refused with the fixed reason,
+    ///     while the same shape at 20 by 20 is rendered.
+    /// </summary>
+    /// <remarks>The check fails closed at <c>PdfColorSpaceGuard.MaxNodesVisited</c> rather than walking a million image visits on.</remarks>
+    [Fact]
+    public void PageRenderer_Render_ResourceFanOutBeyondWorkLimit_ThrowsUnrenderablePage()
+    {
+        // Arrange: a small and a huge fan-out of forms over shared images
+        var small = ColorSpaceCyclePdf.ResourceFanOutPage(20, 20);
+        var huge = ColorSpaceCyclePdf.ResourceFanOutPage(1_000, 1_000);
+
+        // Act
+        var rendered = PageRenderer.Render(small, 0, 72);
+        var exception = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(huge, 0, 72));
+
+        // Assert: the small fan-out rendered; the huge one refused with the fixed work-limit reason
+        Assert.Equal((612, 792), Png.ReadDimensions(rendered.Png));
+        Assert.Equal("has more color-space resources than DocDown checks safely", exception.Predicate);
+    }
+
+    /// <summary>
+    ///     Proves a page whose media box has no width is rendered at US Letter size, as PDF readers show
+    ///     it, rather than refused.
+    /// </summary>
+    /// <remarks>At 72 DPI one point is one pixel, so the image is exactly 612 by 792 pixels.</remarks>
+    [Fact]
+    public void PageRenderer_Render_EmptyMediaBox_RendersAtUsLetterSize()
+    {
+        // Arrange: a document whose first page has a zero-width media box
+        var pdf = RenderingFixtures.EmptyPageBoxes();
+
+        // Act
+        var rendered = PageRenderer.Render(pdf, 0, 72);
+
+        // Assert: a US Letter image at the requested DPI
+        Assert.Equal(72, rendered.Dpi);
+        var (width, height) = Png.ReadDimensions(rendered.Png);
+        Assert.Equal(RenderingFixtures.UsLetterWidth, width);
+        Assert.Equal(RenderingFixtures.UsLetterHeight, height);
+    }
+
+    /// <summary>
+    ///     Proves a page whose crop box is empty, or does not overlap its media box, is rendered at its
+    ///     media box size rather than refused.
+    /// </summary>
+    [Fact]
+    public void PageRenderer_Render_EmptyCropBox_RendersAtMediaBoxSize()
+    {
+        // Arrange: pages 2 and 3 have an empty and a disjoint crop box over a 600-by-800-point media box
+        var pdf = RenderingFixtures.EmptyPageBoxes();
+
+        // Act
+        var emptyCrop = Png.ReadDimensions(PageRenderer.Render(pdf, 1, 72).Png);
+        var disjointCrop = Png.ReadDimensions(PageRenderer.Render(pdf, 2, 72).Png);
+
+        // Assert: both are the media box size
+        Assert.Equal((RenderingFixtures.FallbackMediaWidth, RenderingFixtures.FallbackMediaHeight), emptyCrop);
+        Assert.Equal((RenderingFixtures.FallbackMediaWidth, RenderingFixtures.FallbackMediaHeight), disjointCrop);
     }
 
     /// <summary>

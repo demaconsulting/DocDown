@@ -296,9 +296,9 @@ public static class PptxRenderingFixtures
     /// <returns>The bytes of the three-slide presentation.</returns>
     /// <remarks>
     ///     The appended slide (slide 3) carries a caption and a <c>smileyFace</c> preset shape, one of
-    ///     the preset geometries CanvasNet.Pptx refuses with its stable <c>pptx-preset-geometry</c>
-    ///     token, so slide 3 cannot be rasterized while slides 1 and 2 still can. Pure apart from the
-    ///     allocations.
+    ///     the preset geometries CanvasNet.Pptx does not draw (its <c>pptx-preset-geometry</c> feature),
+    ///     so the rasterizer leaves that shape out of slide 3 and reports it, while still drawing the rest
+    ///     of the slide. Pure apart from the allocations.
     /// </remarks>
     public static byte[] ProbeWithUnsupportedPresetGeometry()
     {

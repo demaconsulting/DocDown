@@ -238,7 +238,10 @@ internal sealed class PageRenderingPipeline
     ///     than aborting the whole extraction. Cancellation propagates; every other fault is caught
     ///     per page and grouped by its reason, and after the loop one note per reason names the pages
     ///     that failed for it, so a deck where one unsupported feature fails every slide yields one
-    ///     note rather than one per slide. A page the renderer had to render below the requested DPI
+    ///     note rather than one per slide. A page the renderer drew with some elements left out (see
+    ///     <see cref="RenderedPage.Omissions"/>) is written, and the omissions are grouped by reason into
+    ///     notes the same way, so an incomplete image is never presented as complete. A page the
+    ///     renderer had to render below the requested DPI
     ///     to fit the image size limit is a deliberate reduction, not a failure, so it is counted in
     ///     the inventory rather than noted. When no page was selected to render,
     ///     the outcome is recorded here rather than inferred by Core, because Core cannot tell this
@@ -283,6 +286,9 @@ internal sealed class PageRenderingPipeline
         // The pages that failed, grouped by the reason each failed for
         var failures = new Dictionary<string, SortedSet<int>>(StringComparer.Ordinal);
 
+        // The elements the renderer left out of pages it still rendered, grouped by reason
+        var omissions = new Dictionary<string, OmittedElements>(StringComparer.Ordinal);
+
         // The pages rendered below the requested DPI, and the lowest DPI any of them was rendered at
         var reduced = new SortedSet<int>();
         var lowestDpi = options.PageRenderDpi;
@@ -321,11 +327,25 @@ internal sealed class PageRenderingPipeline
                 lowestDpi = Math.Min(lowestDpi, rendered.Dpi);
             }
 
+            // Group the elements the renderer left out of this page by their reason
+            foreach (var reason in rendered.Omissions ?? [])
+            {
+                if (!omissions.TryGetValue(reason, out var omitted))
+                {
+                    omitted = new OmittedElements();
+                    omissions.Add(reason, omitted);
+                }
+
+                omitted.Pages.Add(pageNumber);
+                omitted.Count++;
+            }
+
             using var pageStream = new MemoryStream(rendered.Png, writable: false);
             await sink.AddPageAsync(pageNumber, pageStream, cancellationToken).ConfigureAwait(false);
         }
 
         ReportPageFailures(sink, failures);
+        ReportOmissions(sink, omissions);
         ReportReducedResolution(sink, reduced, options.PageRenderDpi, lowestDpi);
     }
 
@@ -546,6 +566,62 @@ internal sealed class PageRenderingPipeline
     }
 
     /// <summary>
+    ///     Reports the elements the renderer left out of rendered pages as plain notes, one per reason,
+    ///     for at most <see cref="MaxDistinctReasons"/> reasons.
+    /// </summary>
+    /// <param name="sink">The sink to report through.</param>
+    /// <param name="omissions">The omitted elements grouped by reason; may be empty.</param>
+    /// <remarks>
+    ///     Each note states the extraction fact that these pages were rasterized with some elements left
+    ///     out, how many, and the renderer's fixed reason, such as <c>Slides 1, 4, and 5 were rasterized
+    ///     with 3 elements left out: the renderer does not support an element on the slide
+    ///     (PptxUnsupportedFeatureException).</c> The page images are written, so the note is what tells a
+    ///     reader an image is incomplete. Notes follow the same order and bounds as the failure notes
+    ///     (<see cref="ReportPageFailures"/>): ordered by the first page each names, at most
+    ///     <see cref="MaxDistinctReasons"/> reasons, and the pages of every further reason named in one
+    ///     closing note that counts those reasons and their elements. Side effect: records on the sink.
+    /// </remarks>
+    private void ReportOmissions(IExtractionSink sink, Dictionary<string, OmittedElements> omissions)
+    {
+        var ordered = omissions.OrderBy(omission => omission.Value.Pages.Min).ToList();
+        foreach (var (reason, omitted) in ordered.Take(MaxDistinctReasons))
+        {
+            sink.ReportNote(new ExtractionNote(
+                $"{DescribeOmittedUnits(omitted.Pages)} with {DescribeElements(omitted.Count)} left out: {reason}."));
+        }
+
+        // The pages of every further reason share one note that counts those reasons and their elements
+        var more = ordered.Count - MaxDistinctReasons;
+        if (more > 0)
+        {
+            var further = ordered.Skip(MaxDistinctReasons).ToList();
+            var pages = new SortedSet<int>(further.SelectMany(omission => omission.Value.Pages));
+            var count = further.Sum(omission => omission.Value.Count);
+            var reasons = more == 1 ? "1 more reason" : string.Format(CultureInfo.InvariantCulture, "{0} more reasons", more);
+            sink.ReportNote(new ExtractionNote(
+                $"{DescribeOmittedUnits(pages)} with {DescribeElements(count)} left out for {reasons}."));
+        }
+    }
+
+    /// <summary>
+    ///     States the pages that were rasterized with elements left out, with the verb agreeing in number.
+    /// </summary>
+    /// <param name="pages">The 1-based page numbers in ascending order; must not be empty.</param>
+    /// <returns>A phrase such as <c>Slide 3 was rasterized</c> or <c>Slides 1 and 2 were rasterized</c>.</returns>
+    /// <remarks>Uses the bounded page list of <see cref="DescribeUnits"/>. Pure.</remarks>
+    private string DescribeOmittedUnits(SortedSet<int> pages) =>
+        $"{DescribeUnits(pages, sentenceStart: true)} {(pages.Count == 1 ? "was" : "were")} rasterized";
+
+    /// <summary>
+    ///     States a count of elements with the noun agreeing in number.
+    /// </summary>
+    /// <param name="count">The number of elements; at least 1.</param>
+    /// <returns><c>1 element</c> or, for example, <c>21 elements</c>.</returns>
+    /// <remarks>Uses the invariant culture so notes do not vary by machine locale. Pure.</remarks>
+    private static string DescribeElements(int count) =>
+        count == 1 ? "1 element" : string.Format(CultureInfo.InvariantCulture, "{0} elements", count);
+
+    /// <summary>
     ///     Reports the pages rendered below the requested DPI as one inventory count.
     /// </summary>
     /// <param name="sink">The sink to report through.</param>
@@ -638,22 +714,46 @@ internal sealed class PageRenderingPipeline
     private static bool IsValidPng(byte[] bytes) =>
         bytes.Length > 8 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47
         && bytes[4] == 0x0D && bytes[5] == 0x0A && bytes[6] == 0x1A && bytes[7] == 0x0A;
+
+    /// <summary>
+    ///     The elements left out for one reason: the pages they were on and how many there were.
+    /// </summary>
+    /// <remarks>
+    ///     A page can leave out several elements for one reason, so the count is kept apart from the
+    ///     page set. Mutable, and used only within one <see cref="RenderPagesAsync"/> call.
+    /// </remarks>
+    private sealed class OmittedElements
+    {
+        /// <summary>Gets the 1-based numbers of the pages the elements were left out of.</summary>
+        public SortedSet<int> Pages { get; } = [];
+
+        /// <summary>Gets or sets the number of elements left out.</summary>
+        public int Count { get; set; }
+    }
 }
 
 /// <summary>
-///     One rendered page: its PNG bytes and the DPI it was actually rendered at.
+///     One rendered page: its PNG bytes, the DPI it was actually rendered at, and the elements the
+///     renderer left out of it.
 /// </summary>
 /// <param name="Png">The PNG-encoded page image.</param>
 /// <param name="Dpi">
 ///     The DPI the page was rendered at: the requested DPI, or a lower one when the page would
 ///     otherwise exceed the renderer's image size limit.
 /// </param>
+/// <param name="Omissions">
+///     One fixed, DocDown-authored reason per element the renderer could not draw and left out while
+///     still rendering the rest of the page, or <see langword="null"/> (or empty) when nothing was left
+///     out. Reasons must never carry text the document controls.
+/// </param>
 /// <remarks>
 ///     A renderer returns the DPI with the image because only it knows the page's size and so whether
-///     it had to lower the DPI; the pipeline compares the two to count reduced-resolution pages.
-///     Immutable; the byte array is owned by the caller once returned.
+///     it had to lower the DPI; the pipeline compares the two to count reduced-resolution pages. It
+///     returns the omissions for the same reason: only the renderer sees the elements it skipped, and
+///     the pipeline turns them into notes so an incomplete image is never presented as complete.
+///     Immutable; the byte array and list are owned by the caller once returned.
 /// </remarks>
-internal readonly record struct RenderedPage(byte[] Png, int Dpi);
+internal readonly record struct RenderedPage(byte[] Png, int Dpi, IReadOnlyList<string>? Omissions = null);
 
 /// <summary>
 ///     Signals that DocDown itself found a page unrenderable before asking the rasterizer, with a

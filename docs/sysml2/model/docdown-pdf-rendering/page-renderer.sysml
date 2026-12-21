@@ -6,7 +6,7 @@ package DocDownPdfRendering_PageRenderer {
         doc /* Opens the PDF with PdfKit.Core and rasterizes one page to PNG through CanvasNet.Pdf, a fully-managed PDF rasterizer; reports the page count from PdfKit.Core. */
 
         metadata info : SoftwareInfo {
-            sourceFiles = ("src/DemaConsulting.DocDown.Pdf.Rendering/PageRenderer.cs");
+            sourceFiles = ("src/DemaConsulting.DocDown.Pdf.Rendering/PageRenderer.cs", "src/Shared/Pdf/PdfColorSpaceGuard.cs");
             testFiles = ("test/DemaConsulting.DocDown.Pdf.Rendering.Tests/PageRendererTests.cs");
             designFiles = ("docs/design/docdown-pdf-rendering/page-renderer.md");
             verificationFiles = ("docs/verification/docdown-pdf-rendering/page-renderer.md");
@@ -23,4 +23,6 @@ package DocDownPdfRendering_PageRenderer {
     dependency PageRenderer to PdfKitCore;
     // Used indirectly through CanvasNet's pixel processing
     dependency PageRenderer to SystemNumericsTensors;
+    // Shipped through CanvasNet, whose linked-file access is built on it; never invoked on this unit's path
+    dependency PageRenderer to FileScope;
 }

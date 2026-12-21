@@ -121,7 +121,7 @@ words:
   # Increment 3 (DemaConsulting.DocDown.Pdf) technical terms: PDF stream-filter names, the JPEG
   # color model the image decoder does not yet support (YCCK), the PdfKit and CanvasNet OTS item
   # file tokens (the PDF parser, layout analysis, and CJK CMap add-on, CanvasNet.Svg, and the System.Numerics.Tensors
-  # package CanvasNet brings), British 'Neighbour' (quoted in Word design prose), and the
+  # and FileScope packages CanvasNet brings), British 'Neighbour' (quoted in Word design prose), and the
   # solution-file extension.
   # PDF glyph names the fidelity fixtures map codes to (a combining acute accent and a superscript two), and
   # PdfKit's Dehyphenate block-text option.
@@ -129,6 +129,7 @@ words:
   - canvasnetsvg
   - CCITT
   - Dehyphenate
+  - filescope
   - Flate
   - JBIG
   - Neighbour
@@ -331,6 +332,10 @@ words:
   - luma
   - unclipped
   - bilevel
+  # Office package guard (OfficePackageGuard): prologs, the plural of the XML term prolog (everything before an
+  # entry's first element), as in the MaxPackagePrologBytes budget across all of a package's prologs. A genuine
+  # XML term, not a misspelling.
+  - prologs
 # Ignore the raster and PDF payloads the PDF test fixtures build documents from. These are
 # generated binary data expressed as text so the repository stays free of committed binaries:
 # base64 image bytes, and PDF object syntax appended after a '\n' escape (which a spell checker

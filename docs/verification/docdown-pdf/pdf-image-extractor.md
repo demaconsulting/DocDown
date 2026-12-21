@@ -437,6 +437,32 @@ the description, with source `description`; and that an image no figure describe
 link text with no naming hint and no description. Evidence for
 `DocDownPdf-PdfImageExtractor-DescribesImagesFromFigureText` and `DocDown-OTS-PdfKitCore-ImageDrawLocation`.
 
+#### An image whose color spaces refer to themselves or nest too deeply is never decoded
+
+**Tests**: `PdfImageExtractor_Extract_SelfReferencingIccAlternate_NotesFixedReasonWithoutDecoding`,
+`PdfImageExtractor_Extract_SelfReferencingIndexedBase_NotesFixedReasonWithoutDecoding`,
+`PdfImageExtractor_Extract_ColorSpacesBeyondNestingLimit_NotesDepthReason`,
+`PdfImageExtractor_Extract_IndexedOverIccBased_IsDecoded`,
+`PdfImageExtractor_Extract_SelfReferencingSoftMaskColorSpace_NotesFixedReasonWithoutDecoding`,
+`PdfImageExtractor_Extract_SoftMaskChainSpanningCheckedTail_NotesDepthReason`,
+`PdfImageExtractor_Extract_ColorantFanOutBeyondWorkLimit_NotesFixedReasonWithoutDecoding`
+
+The fixtures are assembled byte by byte (`ColorSpaceCyclePdf` in the shared test support), because PDF writers refuse
+these shapes. Prove that an image whose ICC-based space names itself as its alternate, and one whose indexed space
+names itself as its base, are found, not written, and noted with `(a color space that refers to itself): 1` and the
+image's page and ordinal; that an image whose color space is a chain of nine indexed spaces is noted with `(color
+spaces nested more than 8 levels deep): 1`; and that a legal indexed space over an ICC-based space over DeviceRGB is
+written with no color-space note. Prove too that a DeviceGray image whose soft mask's color space is a
+self-referencing indexed space is found, not written, and noted with the cycle reason; and that an image whose own
+color space is the last eight links of a fifteen-link indexed chain, within the limit and checked first, and whose
+soft mask uses the whole chain is noted with the depth reason, so a chain is measured in full however its parts were
+first reached. Prove that an image whose three-step DeviceN color space names 1,024 DeviceN colorants, each sharing a
+colorants dictionary that names one separation space 1,024 times, is found, not written, and noted with `(more
+color-space resources than DocDown checks safely): 1`, while the same shape 32 wide is not refused for it. Each
+extraction returning at all shows no walk exhausted the stack. Evidence for
+`DocDownPdf-PdfImageExtractor-RefusesCyclicColorSpaces` and the OTS requirement
+`DocDown-OTS-PdfKitCore-ColorSpaceModel`.
+
 #### A null sink is rejected
 
 **Test**: `PdfImageExtractor_Extract_NullSink_ThrowsArgumentNullException`

@@ -1,0 +1,39 @@
+---
+# DemaConsulting.FileScope OTS Software Requirements
+#
+# Requirements for DemaConsulting.FileScope, the confined file-access library CanvasNet depends on. CanvasNet
+# builds the opening of files that a document links to (for example an SVG's linked images) on it. No DocDown
+# project references it directly and no type from it is named anywhere in DocDown's own code: DocDown hands
+# CanvasNet only in-memory document bytes and sets no file resolver or file-access policy, so no DocDown path
+# causes a file access through it. It ships transitively with every package that references CanvasNet. Its
+# evidence is therefore the DocDown tests that exercise CanvasNet - image decoding and page and slide
+# rasterization, which load the CanvasNet assembly and so need this dependency resolved - together with the
+# inspection of the shipped tool package, which carries this assembly.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: FileScope Requirements
+        requirements:
+          - id: DocDown-OTS-FileScope
+            title: >-
+              FileScope shall resolve as a fully managed transitive dependency of CanvasNet, with no native asset,
+              so that CanvasNet's image decoding and rasterization run.
+            justification: |
+              CanvasNet depends on FileScope for its confined opening of linked files, so it ships with
+              DemaConsulting.DocDown.Pdf and the three rendering packages. DocDown never calls it and never asks
+              CanvasNet to open a file, so what DocDown relies on is only that the dependency resolves and loads
+              wherever CanvasNet does: the decoding and rendering tests named here run CanvasNet with it resolved
+              and check the pixels and dimensions CanvasNet produces. The tool package inspection checks the
+              shipped package really carries this assembly in each framework folder and carries no native asset.
+            tags: [ots]
+            tests:
+              - PdfImageExtractor_AddImage_FlateImage_SetsDecodedToPngTransformHint
+              - PdfImageExtractor_AddImage_JpxImage_SetsDecodedToPngTransformHint
+              - PageRenderer_Render_CropBoxPartlyOutsideMediaBox_SizesToVisibleArea
+              - DocDownPdfRendering_Render_GeneratedPdf_ProducesValidPngPages
+              - SlideRenderer_Render_SvgOnlyPicture_DrawsTheSvgGraphic
+              - SlideRenderer_Render_ChartSlide_DrawsColumnsFromCachedData
+              - DocDownPowerPointRendering_Render_ProbePresentation_ProducesValidPngPages
+              - DocDownVisioRendering_Render_ProbeDrawing_ProducesValidPngPages
+              - DocDownTool_Package_CarriesNoNativeAssets

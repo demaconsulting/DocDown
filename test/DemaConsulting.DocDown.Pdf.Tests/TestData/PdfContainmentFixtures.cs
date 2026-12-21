@@ -1,4 +1,5 @@
 using DemaConsulting.PdfKit;
+using DemaConsulting.PdfKit.Objects;
 
 namespace DemaConsulting.DocDown.Pdf.Tests.TestData;
 
@@ -136,6 +137,41 @@ public static class PdfContainmentFixtures
             Invisible(content, ClippedInvisibleLine, 60, 500);
             content.RestoreState();
         });
+
+    /// <summary>
+    ///     Builds the scanned page with an OCR layer of <see cref="PdfFidelityFixtures.WithOcrLayer"/>, with
+    ///     the scan image's color space replaced by an ICC-based space whose alternate is itself.
+    /// </summary>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     PDF writers do not produce a self-referencing color space, so the built document is reopened,
+    ///     the image dictionary's <c>/ColorSpace</c> pointed at a new <c>[/ICCBased s]</c> array whose
+    ///     profile stream <c>s</c> names that array as its <c>/Alternate</c>, and the document saved again.
+    ///     The scan cannot be judged without following that chain, so it must not qualify as a scan.
+    /// </remarks>
+    public static byte[] WithOcrLayerOverSelfReferencingColorSpaceImage()
+    {
+        using var document = PdfDocument.Open(PdfFidelityFixtures.WithOcrLayer());
+        var externalObjects = document.Pages[0].Resources.Get<PdfDictionary>("XObject", document)!;
+        var imageReference = (PdfReference)externalObjects.Values.First();
+        var image = document.Resolve<PdfStream>(imageReference)!;
+
+        // The ICC-based array refers to its profile, and the profile names the array as its alternate
+        var iccBased = new PdfArray([PdfName.Of("ICCBased")]);
+        var iccBasedReference = document.AddObject(iccBased);
+        var profile = PdfStream.Create(new byte[4], null, new PdfDictionary
+        {
+            ["N"] = new PdfInteger(3),
+            ["Alternate"] = iccBasedReference
+        });
+        iccBased.Add(document.AddObject(profile));
+        document.SetObject(iccBasedReference.Id, iccBased);
+
+        // Point the scan image at the cycle
+        image.Dictionary["ColorSpace"] = iccBasedReference;
+        document.SetObject(imageReference.Id, image);
+        return document.ToArray();
+    }
 
     /// <summary>
     ///     Builds a one-page tagged PDF with a captioned table and a list, each of which hides one

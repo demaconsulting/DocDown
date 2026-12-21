@@ -203,6 +203,8 @@ The following runtime OTS items, shipped with the packages, are also covered:
   with; referenced by DemaConsulting.DocDown.PowerPoint.Rendering so the dependency resolves
 - **CanvasNet.Vsdx** — fully managed Visio rasterization API, the runtime dependency of
   DemaConsulting.DocDown.Visio.Rendering used to rasterize pages; it carries no native assets
+- **FileScope** — confined file-access library CanvasNet opens linked files with, shipped transitively
+  with every package that references CanvasNet; DocDown never causes a file access through it
 - **HelpCards** — built-in help library, a runtime dependency of DemaConsulting.DocDown.Tool that serves
   `docdown help` from help cards embedded in the tool assembly
 - **Open XML SDK** — managed Open XML reader/writer, a runtime dependency of DemaConsulting.DocDown.Office
@@ -471,6 +473,9 @@ DemaConsulting.DocDown.Visio.Rendering/
 
 Shared/PageRendering/
 ├── PageRenderingPipeline.cs         — Linked source: the internal delegate-then-rasterize pipeline compiled into each rendering backend
+
+Shared/Pdf/
+├── PdfColorSpaceGuard.cs            — Linked source: the internal color-space cycle and depth check compiled into the Pdf and Pdf.Rendering backends
 
 DemaConsulting.DocDown.Tool/
 ├── Program.cs                       — Unit: entry point, priority dispatch, banner/help, extraction and reporting

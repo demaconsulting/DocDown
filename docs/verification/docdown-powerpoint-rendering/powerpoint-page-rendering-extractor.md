@@ -114,6 +114,26 @@ its own. Proves exactly five notes in slide order, with the reasons
 Evidence for
 `DocDownPowerPointRendering-PowerPointPageRenderingExtractor-ReportsSlideFailuresAsNotes`.
 
+#### Elements left out of rendered slides become one note per reason
+
+**Test**: `PowerPointPageRenderingExtractor_ExtractAsync_SlidesWithOmissions_NotesOnePerReason`
+
+Injects a rasterization function that returns the real slide images with omissions: two for an unsupported element
+on slide 1, and one unreadable and one unsupported element on slide 2. Proves both slides are written and exactly two
+notes are recorded, in order of the first slide each names: `Slides 1 and 2 were rasterized with 3 elements left out:
+the renderer does not support an element on the slide (PptxUnsupportedFeatureException).` and `Slide 2 was rasterized
+with 1 element left out: the renderer could not read an element's data (InvalidDataException).` Evidence for
+`DocDownPowerPointRendering-PowerPointPageRenderingExtractor-NotesOmittedElements`.
+
+#### Many omission reasons are capped at five notes and one closing note
+
+**Test**: `PowerPointPageRenderingExtractor_ExtractAsync_ManyOmissionReasons_BoundsTheNotes`
+
+Injects a seven-slide count and one omission with a reason of its own on each slide. Proves all seven slides are
+written, five notes name slides 1 to 5 with their reasons, and one closing note reads `Slides 6 and 7 were rasterized
+with 2 elements left out for 2 more reasons.` Evidence for
+`DocDownPowerPointRendering-PowerPointPageRenderingExtractor-NotesOmittedElements`.
+
 #### A slide-count fault is reported without losing delegated content
 
 **Test**: `PowerPointPageRenderingExtractor_ExtractAsync_SlideCountFaults_ReportsNoteAndKeepsDelegatedContent`

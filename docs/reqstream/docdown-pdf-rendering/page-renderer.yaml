@@ -43,6 +43,7 @@ sections:
               - DocDown-OTS-CanvasNet
               - DocDown-OTS-PdfKitCore
               - DocDown-OTS-SystemNumericsTensors
+              - DocDown-OTS-FileScope
             tests:
               - PageRenderer_Render_SinglePage_ReturnsValidPng
 
@@ -113,17 +114,73 @@ sections:
           - id: DocDownPdfRendering-PageRenderer-FitsSurfaceLimit
             title: >-
               PageRenderer shall render a page whose image at the requested DPI would exceed the
-              rasterizer's surface limit at the largest whole DPI that fits, report the DPI it rendered
-              at, and refuse a page with zero width or height with a fixed reason instead of rendering it.
+              rasterizer's surface limit at the largest whole DPI that fits, and report the DPI it rendered
+              at.
             justification: |
               Only this unit opens the page and knows its displayed size, so it is where the DPI is fitted
               to the surface limit, within the same document open, so no page is parsed twice. Reporting
-              the DPI used lets the caller count reduced-resolution pages, and refusing a page with no
-              area gives the caller a reason a reader understands instead of a surface-size fault.
+              the DPI used lets the caller count reduced-resolution pages; fitting to a whole DPI here,
+              rather than leaving the rasterizer to shrink the page itself, keeps that DPI exact.
             children:
               - DocDown-OTS-CanvasNet-SurfaceLimit
               - DocDown-OTS-CanvasNetPdf-PageSize
             tests:
               - PageRenderer_Render_PageWiderThanSurfaceLimit_RendersAtReducedDpi
               - PageRenderer_Render_PageWithinSurfaceLimit_KeepsRequestedDpi
-              - PageRenderer_Render_ZeroWidthPage_ThrowsUnrenderablePage
+
+          - id: DocDownPdfRendering-PageRenderer-RefusesCyclicColorSpaces
+            title: >-
+              PageRenderer shall refuse, before the rasterizer sees it, a page any of whose color spaces
+              (named in its resources, or used by its images, forms, patterns, shadings, soft-mask groups,
+              Type 3 fonts, or page group) refers to itself or takes more than eight steps to resolve, or
+              whose check would visit more than 1,000,000 nodes, with the reason `has a color space that
+              refers to itself`, `has color spaces nested more than 8 levels deep`, or `has more
+              color-space resources than DocDown checks safely`, shall check every image, form, pattern,
+              and soft mask in each resource context it is reused from, shall end the check of a resource
+              graph whose forms name one another in a loop, and shall render a page whose color spaces end
+              within the limits.
+            justification: |
+              This unit is the package's only rasterization seam, so it is where a page is handed to the
+              rasterizer and where the check belongs. A page whose fill color space is self-referencing,
+              with no image at all, is the shape of the real file that once exhausted the stack, so the
+              page's resources are walked as well as its images, in every context listed. A chain is measured
+              in full however its parts were first reached, so walking a short tail of a long chain first
+              cannot make the whole chain pass, and names that refer to one another in a loop are a cycle.
+              A color-space name resolves through the resources it is used from, so a stream reused from
+              a second resource dictionary can reach a different chain there and is checked again; resolving
+              a reference again can yield a new object, so resource dictionaries are recognized by object
+              identity, or a loop of forms would be walked without end. Checking per context multiplies the
+              work by the number of contexts, so a bound on the nodes visited keeps a crafted fan-out from
+              costing unbounded time, and a page that needs more is refused rather than handed on unchecked;
+              real pages visit a few thousand nodes. The fixed predicates become the pipeline's per-page note.
+            children:
+              - DocDown-OTS-PdfKitCore-ColorSpaceModel
+            tests:
+              - PageRenderer_Render_SelfReferencingIccAlternate_ThrowsUnrenderablePage
+              - PageRenderer_Render_SelfReferencingIndexedBase_ThrowsUnrenderablePage
+              - PageRenderer_Render_PageColorSpaceCycle_ThrowsUnrenderablePage
+              - PageRenderer_Render_ColorSpacesBeyondNestingLimit_ThrowsUnrenderablePage
+              - PageRenderer_Render_IndexedOverIccBased_RendersPage
+              - PageRenderer_Render_CycleInEachContext_ThrowsUnrenderablePage
+              - PageRenderer_Render_NameLoop_ThrowsUnrenderablePageAsCycle
+              - PageRenderer_Render_ChainBeyondLimitReachedTailFirst_ThrowsUnrenderablePage
+              - PageRenderer_Render_SoftMaskChainSpanningCheckedTail_ThrowsUnrenderablePage
+              - PageRenderer_Render_FiveStepChain_RendersPage
+              - PageRenderer_Render_CyclicFormResourceGraph_EndsAndDecidesDeterministically
+              - PageRenderer_Render_SharedImageCycleInSecondContext_ThrowsUnrenderablePage
+              - PageRenderer_Render_SharedImageDeepChainInSecondContext_ThrowsUnrenderablePage
+              - PageRenderer_Render_ResourceFanOutBeyondWorkLimit_ThrowsUnrenderablePage
+
+          - id: DocDownPdfRendering-PageRenderer-RendersEmptyPageBoxesAtFallbackSize
+            title: >-
+              PageRenderer shall render a page whose media box is missing, invalid, or empty at US Letter
+              size, and a page whose crop box is empty or does not overlap its media box at its media box.
+            justification: |
+              This unit is the package's only rasterization seam, so it is where the size a page is
+              rendered at is decided. Rendering such a page as PDF readers show it keeps its content
+              visible instead of refusing a page that has content.
+            children:
+              - DocDown-OTS-CanvasNetPdf-PageSize
+            tests:
+              - PageRenderer_Render_EmptyMediaBox_RendersAtUsLetterSize
+              - PageRenderer_Render_EmptyCropBox_RendersAtMediaBoxSize

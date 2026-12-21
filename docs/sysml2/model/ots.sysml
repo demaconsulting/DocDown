@@ -123,6 +123,16 @@ package OtsDependencies {
         }
     }
 
+    part def FileScope {
+        doc /* OTS: DemaConsulting.FileScope. */
+
+        metadata info : SoftwareInfo {
+            designFiles = ("docs/design/ots/filescope.md");
+            verificationFiles = ("docs/verification/ots/filescope.md");
+            requirementFiles = ("docs/reqstream/ots/filescope.yaml");
+        }
+    }
+
     part def HelpCards {
         doc /* OTS: DemaConsulting.HelpCards. */
 

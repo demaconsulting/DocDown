@@ -857,6 +857,15 @@ stream (confirmed readable by PdfKit's analysis reporting it as annotation text 
 kind is read), that the body text reaches the markdown and the appearance text does not. This is a
 supporting scenario for the design's `AnnotationAppearances = None` choice, with no linked requirement.
 
+#### A scan image whose color space refers to itself never qualifies
+
+**Test**: `PdfTextExtractor_Extract_CoverImageWithSelfReferencingColorSpace_DoesNotQualify`
+
+Proves that the OCR-layer page whose page-sized image is pointed at an ICC-based space that names itself as its
+alternate keeps no OCR text: the page is not counted as an OCR page, the invisible lines are left out, and they are
+counted as drawn invisibly. The image is not handed to the decoder. Evidence for
+`DocDownPdf-PdfTextExtractor-CoverCheckSkipsCyclicColorSpaces`.
+
 #### A null page list is rejected
 
 **Test**: `PdfTextExtractor_Extract_NullPages_ThrowsArgumentNullException`

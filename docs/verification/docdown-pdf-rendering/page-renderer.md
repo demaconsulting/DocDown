@@ -17,7 +17,7 @@ expected since each call opens its own document with no shared mutable state in 
 ### Test Environment
 
 - **Framework**: xUnit v3 under the .NET SDK, targeting net10.0 and net11.0
-- **Rasterizer**: PdfKit.Core, CanvasNet.Pdf, CanvasNet, and System.Numerics.Tensors are fully managed
+- **Rasterizer**: PdfKit.Core, CanvasNet.Pdf, CanvasNet, System.Numerics.Tensors, and FileScope are fully managed
   and carry no runtime-identifier-specific asset, so the render scenarios exercise the real parser and
   rasterizer on every host
 - **Filesystem**: none; documents are generated in memory and rendered to in-memory PNG bytes
@@ -109,14 +109,66 @@ and that a PdfKit `PdfFormatException` whose message is the planted instruction
 `the renderer could not read the page's data (PdfFormatException)`. Evidence for
 `DocDownPdfRendering-PageRenderer-DescribesFailures`.
 
-#### A page is fitted to the surface limit, or refused when it has no area
+#### A page whose color spaces refer to themselves or nest too deeply is refused before rasterizing
+
+**Tests**: `PageRenderer_Render_SelfReferencingIccAlternate_ThrowsUnrenderablePage`,
+`PageRenderer_Render_SelfReferencingIndexedBase_ThrowsUnrenderablePage`,
+`PageRenderer_Render_PageColorSpaceCycle_ThrowsUnrenderablePage`,
+`PageRenderer_Render_ColorSpacesBeyondNestingLimit_ThrowsUnrenderablePage`,
+`PageRenderer_Render_IndexedOverIccBased_RendersPage`,
+`PageRenderer_Render_CycleInEachContext_ThrowsUnrenderablePage`,
+`PageRenderer_Render_NameLoop_ThrowsUnrenderablePageAsCycle`,
+`PageRenderer_Render_ChainBeyondLimitReachedTailFirst_ThrowsUnrenderablePage`,
+`PageRenderer_Render_SoftMaskChainSpanningCheckedTail_ThrowsUnrenderablePage`,
+`PageRenderer_Render_FiveStepChain_RendersPage`,
+`PageRenderer_Render_CyclicFormResourceGraph_EndsAndDecidesDeterministically`,
+`PageRenderer_Render_SharedImageCycleInSecondContext_ThrowsUnrenderablePage`,
+`PageRenderer_Render_SharedImageDeepChainInSecondContext_ThrowsUnrenderablePage`,
+`PageRenderer_Render_ResourceFanOutBeyondWorkLimit_ThrowsUnrenderablePage`
+
+Prove that a page drawing an image with a self-referencing ICC alternate, a page drawing an image with a
+self-referencing indexed base, and pages that fill in a named self-referencing ICC-based or indexed space with no
+image (the `/CS0 cs 1 sc … f` shape of the file that once exhausted a rasterizer's stack) each throw
+`UnrenderablePageException` with the predicate `has a color space that refers to itself`; that a page drawing an
+image whose color space is a chain of nine indexed spaces throws with `has color spaces nested more than 8 levels
+deep`; and that a page drawing a legal indexed-over-ICC-based image renders at US Letter size. Prove too that a
+self-referencing indexed space reached only through each context the requirement lists — a form's own resources, a
+form's group, a tiling pattern's resources, a pattern space's underlying space, a shading pattern's shading, a
+`/Shading` resource painted with `sh`, a graphics state's soft-mask group, a Type 3 font's resources, the page's own
+group, and a drawn image's soft mask — is refused with `has a color space that refers to itself`; that names
+referring to one another in a loop (`/A /B /B /A`) are refused with that cycle predicate, not the depth one; that
+indexed chains of 20 and of 50,000 links, whose resources name every seventh link from the tail before the head so
+the tail is walked first, and an image whose own space is the last eight links of a fifteen-link chain and whose soft
+mask uses the whole chain, are refused with the depth predicate; and that a page naming a legal five-step chain
+(pattern over DeviceN over separation over ICC-based over CalRGB) renders. Prove that a page whose form A's resources
+name form B and form B's resources name form A again, through indirect references, is checked to an end and decided
+the same way on two checks: rendered when its color spaces are ordinary, refused with the cycle predicate when form
+B's resources also name a self-referencing space. Prove that an image drawn first from the page, where its `/CS0` is
+DeviceGray, and then from a form whose `/CS0` is self-referencing is refused with the cycle predicate, and that the
+same image is refused with the depth predicate when the form's `/CS0` is an eight-link chain (within the limit on its
+own, nine steps through the image's name), which only a check that walks the image again in the form's context finds.
+Prove that 1,000 forms each naming the same 1,000 images from a resource context of their own are refused with `has
+more color-space resources than DocDown checks safely` once the check reaches its work limit, while the same shape at
+20 by 20 renders. Evidence for
+`DocDownPdfRendering-PageRenderer-RefusesCyclicColorSpaces` and the OTS requirement
+`DocDown-OTS-PdfKitCore-ColorSpaceModel`.
+
+#### A page is fitted to the surface limit
 
 **Tests**: `PageRenderer_Render_PageWiderThanSurfaceLimit_RendersAtReducedDpi`,
-`PageRenderer_Render_PageWithinSurfaceLimit_KeepsRequestedDpi`,
-`PageRenderer_Render_ZeroWidthPage_ThrowsUnrenderablePage`
+`PageRenderer_Render_PageWithinSurfaceLimit_KeepsRequestedDpi`
 
 Prove a 14,400-by-600-point page requested at 150 DPI is rendered at 40 DPI, 8,000 by 333 pixels, and
-reports 40 as its DPI; that an A4 page at 150 DPI reports 150; and that a page with a zero-width media box
-throws `UnrenderablePageException` with the predicate `has zero width or height` rather than reaching the
-rasterizer. Evidence for `DocDownPdfRendering-PageRenderer-FitsSurfaceLimit` and the OTS requirements
-`DocDown-OTS-CanvasNet-SurfaceLimit` and `DocDown-OTS-CanvasNetPdf-PageSize`.
+reports 40 as its DPI; and that an A4 page at 150 DPI reports 150. Evidence for
+`DocDownPdfRendering-PageRenderer-FitsSurfaceLimit` and the OTS requirements `DocDown-OTS-CanvasNet-SurfaceLimit`
+and `DocDown-OTS-CanvasNetPdf-PageSize`.
+
+#### A page whose boxes declare no area is rendered at its fallback size
+
+**Tests**: `PageRenderer_Render_EmptyMediaBox_RendersAtUsLetterSize`,
+`PageRenderer_Render_EmptyCropBox_RendersAtMediaBoxSize`
+
+Prove, at 72 DPI, that a page with a zero-width media box renders at US Letter, 612 by 792 pixels, reporting 72 as
+its DPI; and that a page with an empty crop box and a page whose crop box lies outside its 600-by-800-point media box
+both render at 600 by 800 pixels. Evidence for `DocDownPdfRendering-PageRenderer-RendersEmptyPageBoxesAtFallbackSize`
+and the OTS requirement `DocDown-OTS-CanvasNetPdf-PageSize`.

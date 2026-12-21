@@ -5,8 +5,8 @@
 # page-rendering package from the perspective of a host that registers it, without
 # specifying implementation details. Each decomposes into unit requirements linked
 # below via children, and is proven by system-level tests. The OTS requirements for
-# the rasterization stack (CanvasNet.Pdf, CanvasNet, PdfKit.Core, and
-# System.Numerics.Tensors) are linked as children so the package's dependence on them
+# the rasterization stack (CanvasNet.Pdf, CanvasNet, PdfKit.Core, System.Numerics.Tensors,
+# and FileScope) are linked as children so the package's dependence on them
 # is traced rather than assumed.
 #
 # SUPERSEDED REQUIREMENT: DocDownPdfRendering-RenderedPagesCapability
@@ -43,6 +43,14 @@
 # DocDownPdfRendering-ConcurrentRendersDoNotInterfere because this unit now opens an
 # independent document per call with no shared mutable state, so there is nothing
 # for a process-wide lock to protect.
+#
+# SUPERSEDED REQUIREMENT: DocDownPdfRendering-ZeroSizePageReportedAsNote
+# required a page with zero width or height to be reported as a page that could not
+# be rasterized. It is superseded (not satisfied) by
+# DocDownPdfRendering-EmptyPageBoxesRenderedAtFallbackSize because the rasterizer now
+# sizes a page whose boxes declare no area as PDF readers show it (US Letter for an
+# unusable media box, the media box for an unusable crop box), so such a page has
+# content to draw and is rendered rather than reported.
 
 sections:
   - title: DocDownPdfRendering Requirements
@@ -96,6 +104,7 @@ sections:
           - DocDown-OTS-CanvasNet
           - DocDown-OTS-PdfKitCore
           - DocDown-OTS-SystemNumericsTensors
+          - DocDown-OTS-FileScope
         tests:
           - DocDownPdfRendering_Render_GeneratedPdf_ProducesValidPngPages
           - PdfPageRenderingExtractor_ExtractAsync_RenderRequested_WritesPagePngs
@@ -138,6 +147,24 @@ sections:
           - DocDownPdfRendering-PdfPageRenderingExtractor-ReportsUnconditionalAvailability
         tests:
           - PdfPageRenderingExtractor_ProbeAvailability_AnyEnvironment_ReportsUnconditionallyAvailable
+
+      - id: DocDownPdfRendering-CyclicColorSpacesContained
+        title: >-
+          The system shall not rasterize a page any of whose color spaces refers to itself or nests more
+          than eight levels deep, or whose color spaces cannot be checked within a fixed bound on work,
+          shall report it as a page that could not be rasterized with a fixed reason for each case, and
+          shall still render the other pages and complete normally.
+        tags: [system, security]
+        justification: |
+          The rasterizer resolves every color space a page's content uses (fill and stroke spaces,
+          images, shadings, patterns, groups), and a crafted chain that never ends can make that walk
+          exhaust the stack and end the host process, as a real document once did. Checking the page's
+          color spaces first is a cheap defense that does not depend on how the rasterizer bounds its
+          own walk; the per-page note keeps the cost to that page alone.
+        children:
+          - DocDownPdfRendering-PageRenderer-RefusesCyclicColorSpaces
+        tests:
+          - DocDownPdfRendering_Extract_SelfReferencingColorSpaces_NotesPagesAndRendersTheRest
 
       - id: DocDownPdfRendering-PerPageFailureReportedAsNote
         title: >-
@@ -230,7 +257,8 @@ sections:
         tags: [system]
         justification: |
           A poster-sized page, or an ordinary page at the top of the documented DPI range, would
-          otherwise fail to render at all, losing the image a multimodal reader needs. Lowering the
+          otherwise fail to render at all, losing the image a multimodal reader needs, or be shrunk by
+          the rasterizer to an arbitrary fractional DPI that the inventory could not state. Lowering the
           DPI for that page alone keeps a readable image. The reduction is a deliberate choice, not
           something that failed, so under the notes-versus-inventory contract it is counted in the
           inventory, where a reader still learns that those pages carry less detail than requested.
@@ -244,21 +272,23 @@ sections:
           - DocDownPdfRendering_Extract_OversizedPage_RendersWithinSurfaceLimitAndCountsIt
           - DocDownPdfRendering_Extract_PageAtMaximumDpi_RendersAtReducedResolution
 
-      - id: DocDownPdfRendering-ZeroSizePageReportedAsNote
+      - id: DocDownPdfRendering-EmptyPageBoxesRenderedAtFallbackSize
         title: >-
-          The system shall report a page with zero width or height as a page that could not be
-          rasterized, giving that as the reason, and continue with the remaining pages.
+          The system shall render a page whose media box is missing, invalid, or empty at US Letter
+          size, and a page whose crop box is empty or does not overlap its media box at its media box,
+          without a note.
         tags: [system]
         justification: |
-          A page with no area has nothing to draw at any resolution. Without a check the rasterizer
-          fails with a message about surface dimensions that does not tell a reader the page itself is
-          empty; stating the cause plainly lets the reader know no image is missing content.
+          Such a page declares no visible area as written, yet PDF readers show it: at US Letter for an
+          unusable media box, and at the media box for an unusable crop box. Rendering it the same way
+          gives a reader the image every other reader would show, instead of reporting a page as empty
+          that has content. The page is rendered as readers show it, so nothing is missing and no note is
+          needed.
         children:
-          - DocDownPdfRendering-PdfPageRenderingExtractor-ChoosesFittingDpi
-          - DocDownPdfRendering-PageRenderer-FitsSurfaceLimit
+          - DocDownPdfRendering-PageRenderer-RendersEmptyPageBoxesAtFallbackSize
           - DocDown-OTS-CanvasNetPdf-PageSize
         tests:
-          - DocDownPdfRendering_Extract_ZeroWidthPage_NotesZeroSizeReason
+          - DocDownPdfRendering_Extract_EmptyPageBoxes_RendersFallbackSizesWithoutNote
 
       - id: DocDownPdfRendering-RendersVisiblePageArea
         title: >-

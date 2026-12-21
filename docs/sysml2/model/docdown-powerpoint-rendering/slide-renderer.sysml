@@ -23,6 +23,8 @@ package DocDownPowerPointRendering_SlideRenderer {
     dependency SlideRenderer to CanvasNetSvg;
     // Used indirectly through CanvasNet's pixel processing
     dependency SlideRenderer to SystemNumericsTensors;
+    // Shipped through CanvasNet, whose linked-file access is built on it; never invoked on this unit's path
+    dependency SlideRenderer to FileScope;
 
     // Encodes the rendered surface to PNG bytes with CanvasNet's PngCodec
     dependency SlideRenderer to CanvasNet;

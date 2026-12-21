@@ -21,4 +21,6 @@ package DocDownVisioRendering_PageRenderer {
     dependency PageRenderer to CanvasNet;
     // Used indirectly through CanvasNet's pixel processing
     dependency PageRenderer to SystemNumericsTensors;
+    // Shipped through CanvasNet, whose linked-file access is built on it; never invoked on this unit's path
+    dependency PageRenderer to FileScope;
 }

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using DemaConsulting.DocDown.Core;
+using DemaConsulting.DocDown.Pdf.Shared;
 using DemaConsulting.PdfKit;
 using DemaConsulting.PdfKit.Layout;
 using DemaConsulting.PdfKit.Objects;
@@ -1894,7 +1895,9 @@ internal static class PdfTextExtractor
         ///     <para>
         ///         An image that cannot be decoded (an unsupported filter or color space, damaged data, or
         ///         more pixels than the decoder or a surface allows) shows a reader nothing DocDown can
-        ///         judge, so it never qualifies: a scan whose OCR layer is lost that way is the safe
+        ///         judge, so it never qualifies; neither does an image whose color spaces refer to themselves
+        ///         or nest beyond <see cref="PdfColorSpaceGuard.MaxColorSpaceNesting"/> steps, which is not
+        ///         handed to the decoder at all (see <see cref="PdfColorSpaceGuard"/>): a scan whose OCR layer is lost that way is the safe
         ///         failure. Pure apart from decoding.
         ///     </para>
         /// </remarks>
@@ -1902,6 +1905,13 @@ internal static class PdfTextExtractor
         {
             // One pixel budget for both paths, checked from the dictionary before anything is decompressed
             if ((long)image.Width * image.Height > CoverMaxPixels)
+            {
+                return false;
+            }
+
+            // An image whose color spaces refer to themselves or nest too deeply is never handed to the
+            // decoder, so it shows nothing DocDown can judge (the image extractor notes it)
+            if (PdfColorSpaceGuard.Inspect(image, document) != ColorSpaceFinding.None)
             {
                 return false;
             }

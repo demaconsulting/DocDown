@@ -842,6 +842,30 @@ public class PdfTextExtractorTests
     }
 
     /// <summary>
+    ///     Proves a page-sized image whose color space refers to itself never qualifies as a scan, so the
+    ///     invisible text over it is left out rather than kept as an OCR layer.
+    /// </summary>
+    /// <remarks>
+    ///     The image cannot be judged without following its color space, which the color-space check
+    ///     refuses before the decoder sees it; the extraction returning at all is part of the evidence.
+    /// </remarks>
+    [Fact]
+    public void PdfTextExtractor_Extract_CoverImageWithSelfReferencingColorSpace_DoesNotQualify()
+    {
+        // Arrange: the OCR-layer page with its scan image pointed at a self-referencing ICC-based space
+        using var document = PdfFixtures.Open(PdfContainmentFixtures.WithOcrLayerOverSelfReferencingColorSpaceImage());
+        var sink = new RecordingSink();
+
+        // Act: render the page
+        var result = Render(document, document.Pages, null, [], sink);
+
+        // Assert: the page is not an OCR page and the invisible lines are omitted
+        Assert.Null(Feature(result, "pages with OCR-layer text"));
+        Assert.DoesNotContain(PdfFidelityFixtures.OcrLayerLine, result.Markdown, StringComparison.Ordinal);
+        Assert.StartsWith("drawn invisibly:", Feature(result, "hidden characters omitted")?.Detail, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Proves invisible text hidden for a second reason on a scanned page is still left out,
     ///     while the page's OCR layer is kept.
     /// </summary>

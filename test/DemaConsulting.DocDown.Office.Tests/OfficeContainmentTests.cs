@@ -1,5 +1,7 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using System.IO.Compression;
+using System.Text;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.Office.Tests.Excel.TestData;
 using DemaConsulting.DocDown.Office.Tests.PowerPoint.TestData;
@@ -304,10 +306,104 @@ public class OfficeContainmentTests
         Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
         Assert.NotNull(result.Failure);
         Assert.Contains(
-            "The document's package lists more than 100,000 entries, beyond what DocDown reads safely",
+            "The document's package declares more than 100,000 entries, beyond what DocDown reads safely",
             result.Failure.Explanation,
             StringComparison.Ordinal);
         ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a document whose end-of-central-directory record declares fewer entries than its package
+    ///     holds is reported as unreadable, without an exception escaping the extraction.
+    /// </summary>
+    /// <remarks>
+    ///     The Zip reader refuses to list more entries than declared, so neither the guard's scan nor the
+    ///     package reader ever reaches the entries past the declared count; the extraction turns that into
+    ///     its ordinary unreadable result.
+    /// </remarks>
+    [Fact]
+    public async Task OfficeContainment_PackageDeclaringFewerEntriesThanItHolds_IsUnreadable()
+    {
+        // Arrange: a clean document whose record declares a single entry
+        var package = DocumentDeclaringEntryCount(1);
+
+        // Act: extract it
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(temp, "understated-count.docx", package);
+
+        // Assert: unreadable, with a failure explanation, and the output layout still present
+        Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
+        Assert.NotNull(result.Failure);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a document whose parts together hold more than the prolog budget of whitespace before
+    ///     their first elements is reported as unreadable with an explanation naming that budget.
+    /// </summary>
+    /// <remarks>
+    ///     The pull-request review's shape of unbounded work: each part's padding stays within the 1 MiB
+    ///     per-part bound, so only a budget across all parts bounds the decompression the DTD check does.
+    ///     130 parts of almost 1 MiB each is just over the 128 MiB budget.
+    /// </remarks>
+    [Fact]
+    public async Task OfficeContainment_PackageWithManyLongPrologs_IsUnreadableWithExplanation()
+    {
+        // Arrange: a clean document with 130 entries that each start with almost 1 MiB of whitespace
+        var package = DocumentWithLongPrologEntries(130, (1024 * 1024) - 16);
+
+        // Act: extract it
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(temp, "long-prologs.docx", package);
+
+        // Assert: unreadable, with a plain explanation naming the prolog budget
+        Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
+        Assert.NotNull(result.Failure);
+        Assert.Contains(
+            "Reaching the first elements of the document's parts takes more than 128 MiB of reading in total",
+            result.Failure.Explanation,
+            StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Builds a clean document with extra entries whose content is whitespace followed by one element.
+    /// </summary>
+    /// <param name="entryCount">The number of extra entries.</param>
+    /// <param name="whitespace">The number of space characters before each entry's element.</param>
+    /// <returns>The document bytes.</returns>
+    private static byte[] DocumentWithLongPrologEntries(int entryCount, int whitespace)
+    {
+        var padding = Encoding.ASCII.GetBytes(new string(' ', whitespace));
+        using var output = new MemoryStream();
+        output.Write(DocxFixtures.CleanDocument());
+        using (var archive = new ZipArchive(output, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            for (var index = 0; index < entryCount; index++)
+            {
+                using var entry = archive.CreateEntry(
+                    $"padding/{index.ToString("x", CultureInfo.InvariantCulture)}.xml", CompressionLevel.Fastest).Open();
+                entry.Write(padding);
+                entry.Write("<r/>"u8);
+            }
+        }
+
+        return output.ToArray();
+    }
+
+    /// <summary>
+    ///     Builds a clean document whose end-of-central-directory record declares the given entry count.
+    /// </summary>
+    /// <param name="declared">The entry count to declare, on this disk and in total.</param>
+    /// <returns>The document bytes; its entries and directory are unchanged.</returns>
+    private static byte[] DocumentDeclaringEntryCount(ushort declared)
+    {
+        var package = DocxFixtures.CleanDocument().ToArray();
+        var record = package.Length - 22;
+        Assert.Equal(0x06054b50u, BinaryPrimitives.ReadUInt32LittleEndian(package.AsSpan(record)));
+        BinaryPrimitives.WriteUInt16LittleEndian(package.AsSpan(record + 8), declared);
+        BinaryPrimitives.WriteUInt16LittleEndian(package.AsSpan(record + 10), declared);
+        return package;
     }
 
     /// <summary>

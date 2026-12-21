@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using System.Globalization;
 using DemaConsulting.DocDown.Core;
+using DemaConsulting.DocDown.Pdf.Shared;
 using DemaConsulting.PdfKit;
 using PdfImageDecodeOptions = DemaConsulting.CanvasNet.Pdf.PdfImageDecodeOptions;
 using PdfImageDecoder = DemaConsulting.CanvasNet.Pdf.PdfImageDecoder;
@@ -75,6 +76,22 @@ internal static class PdfImageExtractor
 
     /// <summary>The reason stated when the decoder gave no usable reason code.</summary>
     private const string NoReasonGiven = "no reason given";
+
+    /// <summary>The reason stated for an image refused because a color space it uses refers to itself.</summary>
+    /// <remarks>Fixed DocDown wording; see <see cref="PdfColorSpaceGuard"/>.</remarks>
+    internal const string CyclicColorSpaceReason = "a color space that refers to itself";
+
+    /// <summary>The reason stated for an image refused because its color spaces nest beyond the limit.</summary>
+    /// <remarks>Fixed DocDown wording built from <see cref="PdfColorSpaceGuard.MaxColorSpaceNesting"/>.</remarks>
+    internal static readonly string DeepColorSpaceReason = string.Format(
+        CultureInfo.InvariantCulture, "color spaces nested more than {0} levels deep", PdfColorSpaceGuard.MaxColorSpaceNesting);
+
+    /// <summary>The reason stated for an image refused because checking its color spaces would visit too many nodes.</summary>
+    /// <remarks>
+    ///     Fixed DocDown wording for <see cref="ColorSpaceFinding.TooComplex"/>; see
+    ///     <see cref="PdfColorSpaceGuard.MaxNodesVisited"/>.
+    /// </remarks>
+    internal const string ComplexColorSpaceReason = "more color-space resources than DocDown checks safely";
 
     /// <summary>The longest decoder reason code repeated in a note when DocDown has no phrase for it.</summary>
     /// <remarks>The decoder's codes are short identifiers such as <c>unsupported-color-space</c>.</remarks>
@@ -366,6 +383,13 @@ internal static class PdfImageExtractor
         PdfDocument document, PdfPageImage image, PdfImageDecodeOptions decodeOptions, ExtractionOptions options,
         string reference, ImageAccounting accounting, CancellationToken cancellationToken)
     {
+        // An image whose color spaces refer to themselves or nest too deeply is never handed on
+        if (ColorSpaceRefusal(document, image) is { } refusal)
+        {
+            accounting.RecordUndecodable(EncodingOf(image), refusal, reference);
+            return null;
+        }
+
         // A PNG that carries the stored data unchanged is lossless, so it is preferred to a decode
         if (TryExportPng(image, decodeOptions, cancellationToken) is { } exported)
         {
@@ -397,6 +421,31 @@ internal static class PdfImageExtractor
         accounting.RecordUndecodable(EncodingOf(image), ReasonOf(result, decodeOptions), reference);
         return null;
     }
+
+    /// <summary>
+    ///     Checks an image's color spaces before it is exported or decoded, and gives the fixed reason when it is refused.
+    /// </summary>
+    /// <param name="document">The open document the image was listed from, which resolves its objects.</param>
+    /// <param name="image">The image to check.</param>
+    /// <returns>
+    ///     <see cref="CyclicColorSpaceReason"/>, <see cref="DeepColorSpaceReason"/>, or
+    ///     <see cref="ComplexColorSpaceReason"/> when the image must not be handed on; otherwise <see langword="null"/>.
+    /// </returns>
+    /// <remarks>
+    ///     DocDown's own defense in depth in front of the decoder and the exporter: a color space that refers
+    ///     to itself, or nests beyond <see cref="PdfColorSpaceGuard.MaxColorSpaceNesting"/> steps, could drive a
+    ///     dependency's walk until the process's stack is exhausted, which no handler can catch, and one whose
+    ///     check would visit more than <see cref="PdfColorSpaceGuard.MaxNodesVisited"/> nodes cannot be shown free
+    ///     of either. Such an image is not decoded and not written, and the accounting states the fixed reason. Read-only.
+    /// </remarks>
+    private static string? ColorSpaceRefusal(PdfDocument document, PdfPageImage image) =>
+        PdfColorSpaceGuard.Inspect(image, document) switch
+        {
+            ColorSpaceFinding.Cycle => CyclicColorSpaceReason,
+            ColorSpaceFinding.TooDeep => DeepColorSpaceReason,
+            ColorSpaceFinding.TooComplex => ComplexColorSpaceReason,
+            _ => null
+        };
 
     /// <summary>
     ///     Tries to make a lossless PNG file from an image's stored data without decoding any pixel.

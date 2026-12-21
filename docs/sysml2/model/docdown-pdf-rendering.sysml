@@ -36,5 +36,6 @@ package DocDownPdfRendering {
         part canvasNetPdf : CanvasNetPdf;
         part pdfKitCore : PdfKitCore;
         part systemNumericsTensors : SystemNumericsTensors;
+        part fileScope : FileScope;
     }
 }

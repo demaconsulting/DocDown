@@ -309,6 +309,19 @@ drawing path, so the dot inside a form is matched like one drawn directly. The g
 PNG, a 1-bit image, and a JPEG drawn opaque and without a clip, are reported with no mask, full opacity, and no
 irregular clip, so their OCR text is kept. Evidence for `DocDown-OTS-PdfKitCore-ImagePaintState`.
 
+#### The object model exposes stored color spaces and resolves references
+
+**Tests**: `PdfImageExtractor_Extract_SelfReferencingIccAlternate_NotesFixedReasonWithoutDecoding`,
+`PdfImageExtractor_Extract_IndexedOverIccBased_IsDecoded`,
+`PageRenderer_Render_PageColorSpaceCycle_ThrowsUnrenderablePage`,
+`PageRenderer_Render_IndexedOverIccBased_RendersPage`
+
+DocDown's color-space check reads only PdfKit.Core's object model. The self-referencing fixtures are recognized as
+cycles only if the image dictionary and the page resources return the stored color-space values with their
+references intact and the document resolves those references on request; the legal fixtures are passed only if the
+walk reaches the chain's end. Both hold, for an image and for a page's named color space. Evidence for
+`DocDown-OTS-PdfKitCore-ColorSpaceModel`.
+
 #### Text normalization
 
 **Tests**: `PdfTextExtractor_Extract_OverlongGlyphWithLigatureAndHyphen_CleansRebuiltText`,

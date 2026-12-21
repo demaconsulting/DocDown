@@ -43,6 +43,23 @@ sections:
               - PdfImageExtractor_Extract_UndecodableEncoding_ReportsPlainNoteAndWritesNothingForIt
               - PdfImageExtractor_Extract_InlineImage_ListsAndDecodesToPng
 
+          - id: DocDown-OTS-PdfKitCore-ColorSpaceModel
+            title: >-
+              PdfKit.Core shall expose, through its object model, each listed image's stored color space,
+              soft mask, and resources, each page's resources and dictionary, and the resolution of
+              indirect references, without itself following a color-space chain.
+            justification: |
+              DocDown checks that an image's or a page's color spaces end within a bounded number of steps
+              before handing them to CanvasNet. That check walks the color-space definitions itself, so it
+              needs the stored values (with their references intact, to recognize a definition met again),
+              the resources names resolve through, and a resolver for references.
+            tags: [ots]
+            tests:
+              - PdfImageExtractor_Extract_SelfReferencingIccAlternate_NotesFixedReasonWithoutDecoding
+              - PdfImageExtractor_Extract_IndexedOverIccBased_IsDecoded
+              - PageRenderer_Render_PageColorSpaceCycle_ThrowsUnrenderablePage
+              - PageRenderer_Render_IndexedOverIccBased_RendersPage
+
           - id: DocDown-OTS-PdfKitCore-ImageExport
             title: >-
               PdfKit.Core shall make a complete PNG file from an image whose Flate data uses a PNG

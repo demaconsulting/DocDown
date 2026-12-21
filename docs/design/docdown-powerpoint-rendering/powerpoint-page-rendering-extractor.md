@@ -56,36 +56,35 @@ all three page-rendering assemblies as `internal` types; see *PdfPageRenderingEx
 
 ### Error Handling
 
-If the delegated managed extraction reports `Unreadable`, this unit returns `Unreadable` unchanged
-and does not attempt slide rendering. A slide-count fault is caught separately: the sink already has
-the delegated content, so it is reported as the single note
-`Slides could not be counted, so no slide images were rendered.` and the extraction still returns
-`Produced`. When the slide count succeeds but selects zero slides to render — an empty presentation,
-or a page range matching nothing — this unit reports that outcome itself, as the single note "Page
-rendering was requested and a renderer was available, but no pages were produced.", rather than
-relying on Core to infer it: Core cannot tell this unit's own explanation apart from an unrelated
-note the delegated managed backend may already have recorded during its earlier content phase, so
-this unit records the note from its own selected-slide count instead. During rendering, cancellation
-propagates; every other per-slide rasterization fault —
-`InvalidDataException`, `ArgumentOutOfRangeException`, `OutOfMemoryException`, and a final
-catch-all covering any other exception CanvasNet.Pptx throws (including its own
-`PptxUnsupportedFeatureException`, caught generically rather than named here so this unit does not
-need its own reference to that CanvasNet.Pptx type) — is caught in place and grouped by its reason, and
-the run continues. After the loop the pipeline reports one note per reason,
-`{Slides} could not be rasterized: {reason}.`, naming at most 20 slides and then the number of further
-slides, for at most five reasons, and one closing note, `{Slides} could not be rasterized for {n} more reasons.`, for
-the slides of any further reason. The reason is a fixed DocDown-authored phrase: `the slide {predicate}` for a slide
-DocDown found unrenderable; otherwise, followed by the fault's type name, `SlideRenderer.DescribeFailure`'s phrase for a
-CanvasNet.Pptx or CanvasNet.Charts exception type, the pipeline's shared phrase for the types every renderer meets
-(such as `the renderer could not read the slide's data (InvalidDataException)`), or
+If the delegated managed extraction reports `Unreadable`, this unit returns `Unreadable` unchanged and does not attempt
+slide rendering. A slide-count fault is caught separately: the sink already has the delegated content, so it is reported
+as the single note `Slides could not be counted, so no slide images were rendered.` and the extraction still returns
+`Produced`. When the slide count succeeds but selects zero slides to render — an empty presentation, or a page range
+matching nothing — this unit reports that outcome itself, as the single note "Page rendering was requested and a
+renderer was available, but no pages were produced.", rather than relying on Core to infer it: Core cannot tell this
+unit's own explanation apart from an unrelated note the delegated managed backend may already have recorded during its
+earlier content phase, so this unit records the note from its own selected-slide count instead. During rendering,
+cancellation propagates; every other per-slide rasterization fault — `InvalidDataException`,
+`ArgumentOutOfRangeException`, `OutOfMemoryException`, and a final catch-all covering any other exception CanvasNet.Pptx
+throws (including its own `PptxUnsupportedFeatureException` when it costs the whole slide, caught generically rather
+than named here so this unit does not need its own reference to that CanvasNet.Pptx type) — is caught in place and
+grouped by its reason, and the run continues. After the loop the pipeline reports one note per reason,
+`{Slides} could not be rasterized: {reason}.`, naming at most 20 slides and then the number of further slides, for at
+most five reasons, and one closing note, `{Slides} could not be rasterized for {n} more reasons.`, for the slides of any
+further reason. The reason is a fixed DocDown-authored phrase: `the slide {predicate}` for a slide DocDown found
+unrenderable; otherwise, followed by the fault's type name, `SlideRenderer.DescribeFailure`'s phrase for a
+CanvasNet.Pptx or CanvasNet.Charts exception type, the pipeline's shared phrase for the types every renderer meets (such
+as `the renderer could not read the slide's data (InvalidDataException)`), or
 `the renderer failed ({ExceptionTypeName})`; no message, token, or code the fault carries is ever included (see
 *PdfPageRenderingExtractor Design* for the shared order and phrases). No render fault reaches the caller as an
-exception. Slides whose `RenderedPage.Dpi` is
+exception. A slide `SlideRenderer` drew with elements left out is written as usual, and its `RenderedPage.Omissions` are
+grouped by reason after the loop into notes such as
+`Slides 1, 4, and 5 were rasterized with 3 elements left out: the renderer does not support an element on the slide (PptxUnsupportedFeatureException).`,
+under the same bounds as the failure notes (see *PdfPageRenderingExtractor Design*). Slides whose `RenderedPage.Dpi` is
 below the requested DPI are written as usual and reported once, after the loop, as the inventory count
 `slides rendered at reduced resolution` with the detail
-`{slides}; lowered from {requested} dpi to fit the 8,192-pixel image limit, down to {lowest} dpi` — an
-inventory count rather than a note, because a reduced resolution is a deliberate choice that still produced
-the slide.
+`{slides}; lowered from {requested} dpi to fit the 8,192-pixel image limit, down to {lowest} dpi` — an inventory count
+rather than a note, because a reduced resolution is a deliberate choice that still produced the slide.
 
 ### Dependencies
 

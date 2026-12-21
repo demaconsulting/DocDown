@@ -17,8 +17,8 @@ opens its own document with no shared mutable state in this unit.
 ### Test Environment
 
 - **Framework**: xUnit v3 under the .NET SDK, targeting net10.0 and net11.0
-- **Rasterizer**: CanvasNet.Pptx, CanvasNet.Charts, CanvasNet.Svg, CanvasNet, and
-  System.Numerics.Tensors are fully managed and carry no runtime-identifier-specific asset, so the
+- **Rasterizer**: CanvasNet.Pptx, CanvasNet.Charts, CanvasNet.Svg, CanvasNet,
+  System.Numerics.Tensors, and FileScope are fully managed and carry no runtime-identifier-specific asset, so the
   render scenarios exercise the real rasterizer on every host
 - **Filesystem**: none; the embedded `probe.pptx` resource is loaded into memory, with graphics slides
   appended in memory for the graphics scenarios, and rendered to in-memory PNG bytes
@@ -115,12 +115,26 @@ carried into the rasterization call. Evidence for
 **Tests**: `SlideRenderer_DescribeFailure_UnsupportedFeature_UsesFixedPhrase`,
 `SlideRenderer_DescribeFailure_ExceptionOfOtherType_ReturnsNull`
 
-Prove that the exception CanvasNet.Pptx actually throws for a real slide carrying an unsupported preset
-geometry is described as `the renderer does not support an element on the slide (PptxUnsupportedFeatureException)`,
-with neither the quoted preset name its message carries nor its feature token; and that an `InvalidDataException`
-gets no description, so the pipeline's shared and generic reasons apply. Evidence for
-`DocDownPowerPointRendering-SlideRenderer-DescribesFailures` and the
-CanvasNet.Pptx OTS requirement `DocDown-OTS-CanvasNetPptx-UnsupportedFeatureToken`.
+Prove that a `PptxUnsupportedFeatureException` whose message quotes a preset name is described as `the renderer
+does not support an element on the slide (PptxUnsupportedFeatureException)`, without the quoted name; and that an
+`InvalidDataException` gets no description, so the pipeline's shared and generic reasons apply. CanvasNet.Pptx now
+leaves an unsupported element out instead of throwing for it, so the exception is constructed directly. Evidence for
+`DocDownPowerPointRendering-SlideRenderer-DescribesFailures`.
+
+#### An element the rasterizer leaves out is reported by a fixed reason, and the slide still renders
+
+**Tests**: `SlideRenderer_Render_UnsupportedPresetGeometry_RendersSlideAndReportsOmission`,
+`SlideRenderer_Render_FullyDrawnSlide_ReportsNoOmission`,
+`SlideRenderer_DescribeOmission_InvalidData_UsesFixedPhrase`,
+`SlideRenderer_DescribeOmission_OtherType_UsesGenericPhrase`
+
+Prove that a real slide carrying an unsupported preset geometry renders to a valid PNG and reports exactly one
+omission, `the renderer does not support an element on the slide (PptxUnsupportedFeatureException)`, with neither the
+preset name nor the feature code; that a slide whose every element is drawn reports none; and that the reason for an
+element left out for malformed data is `the renderer could not read an element's data (InvalidDataException)` and for
+any other type `the renderer could not draw an element ({ExceptionTypeName})`, never the message. Evidence for
+`DocDownPowerPointRendering-SlideRenderer-ReportsOmittedElements` and the CanvasNet.Pptx OTS requirements
+`DocDown-OTS-CanvasNetPptx-SkipsUnsupportedElements` and `DocDown-OTS-CanvasNetPptx-UnsupportedFeatureToken`.
 
 #### A slide beyond the surface limit is rendered at the largest DPI that fits
 
