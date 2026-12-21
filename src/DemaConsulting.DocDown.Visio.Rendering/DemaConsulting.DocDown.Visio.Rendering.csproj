@@ -55,12 +55,12 @@
          api/ folder is build output: it is git-ignored and excluded from LintMark and TextLint. -->
     <ApiMarkPackDocs>true</ApiMarkPackDocs>
     <!-- ApiMarkOutputDir is left at ApiMark's default, $(MSBuildProjectDirectory)\api, unless a
-         harness supplies ApiMarkOutputRoot. The packaging tests run 'dotnet pack' on this project
-         concurrently from several processes; because the generator writes into the project
-         directory, they would race on the same api/ files exactly as they once raced on the shared
-         obj/Release nuspec. Passing -p:ApiMarkOutputRoot=(unique folder) gives each pack its own
-         tree, and the per-project subfolder keeps a referenced project's reference out of this
-         project's package. Ordinary builds set nothing and keep the default location. -->
+         caller supplies ApiMarkOutputRoot. Nothing in this repository sets it, so ordinary and CI
+         builds keep the default location. The override dates from packaging tests that ran
+         'dotnet pack' concurrently and raced on the shared api/ files; those tests were replaced by
+         FileAssert checks of the CI-built packages. If a caller ever sets the property, the
+         per-project subfolder keeps each project's pages apart, because the property flows into
+         referenced projects and ApiMark deletes the previous run's pages it does not rewrite. -->
     <ApiMarkOutputDir Condition="'$(ApiMarkOutputRoot)' != ''">$(ApiMarkOutputRoot)\$(MSBuildProjectName)\api</ApiMarkOutputDir>
 
     <!-- SBOM Configuration: SbomMark embeds a CycloneDX 1.6 and an SPDX 2.3 SBOM in the package on 'dotnet pack';

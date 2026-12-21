@@ -112,22 +112,22 @@ first framework in `TargetFrameworks` only (`net10.0`), and the pack hook contri
 single `api/` folder regardless of framework, so a multi-targeted package carries exactly one
 copy of the reference rather than one per framework.
 
-**Concurrent packs — a measured consequence, not an anticipated one.** Writing generated output
-into the project directory makes `api/` a *shared* path, and this repository's packaging tests
-run `dotnet pack` on the same real project from several processes at once. Adding ApiMark made
-five of them fail with `The process cannot access the file '…\api\api.md' because it is being
-used by another process` — the same class of cross-process collision the suite had already
-solved for the generated `obj/Release/<id>.nuspec`. It was found by running the tests, not by
-reading the targets.
+**Concurrent packs — a measured consequence, since retired.** Writing generated output into the
+project directory makes `api/` a *shared* path. When ApiMark was adopted, this repository's
+packaging tests ran `dotnet pack` on the same real project from several processes at once, and
+five of them failed with `The process cannot access the file '…\api\api.md' because it is being
+used by another process` — the same class of cross-process collision those tests had already met
+on the generated `obj/Release/<id>.nuspec`. It was found by running the tests, not by reading the
+targets. Those packaging tests no longer exist: they were replaced by FileAssert checks of the
+packages the CI pipeline builds, so nothing in this repository packs concurrently.
 
-The fix follows the existing precedent. Each packable library accepts an optional
-`ApiMarkOutputRoot` property and composes `$(ApiMarkOutputRoot)\$(MSBuildProjectName)\api` from
-it; when the property is unset — which is every ordinary build and every CI build — ApiMark's
-own `$(MSBuildProjectDirectory)\api` default applies unchanged. `NuGetPackHelper` passes
-`-p:ApiMarkOutputRoot=<unique folder>` per invocation. The per-project subfolder is
-load-bearing: an MSBuild global property flows into referenced projects, and ApiMark treats its
-output directory as its own — it deletes the pages of its previous run there that the current run
-does not rewrite — so in a single shared folder one project's run would delete another project's
-pages, and a package could carry another project's pages or miss its own. The CI pipeline is unaffected —
-it builds once and packs with `--no-build`, so generation runs exactly once per project and
-nothing races.
+**Optional output override.** The packable libraries other than `Office` still accept an optional
+`ApiMarkOutputRoot` property and compose `$(ApiMarkOutputRoot)\$(MSBuildProjectName)\api` from
+it. Nothing in this repository currently sets the property, so ApiMark's own
+`$(MSBuildProjectDirectory)\api` default applies to every ordinary build and every CI build. If a
+caller ever sets it, the per-project subfolder is load-bearing: an MSBuild global property flows
+into referenced projects, and ApiMark treats its output directory as its own — it deletes the
+pages of its previous run there that the current run does not rewrite — so in a single shared
+folder one project's run would delete another project's pages, and a package could carry another
+project's pages or miss its own. The CI pipeline does not race either way — it builds once and
+packs with `--no-build`, so generation runs exactly once per project.
