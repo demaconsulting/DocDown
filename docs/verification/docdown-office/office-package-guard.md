@@ -297,8 +297,9 @@ the declared, budgeted size. Evidence for `DocDownOffice-OfficePackageGuard-Boun
 
 Proves a container of exactly 100,000 entries, all empty but the last, which declares a DTD, is refused by `Prepare`
 with the DTD explanation, so the scan reads past every empty entry to the last; and that a container of 100,001 such
-entries is refused by `Prepare` ("The document's package lists more than 100,000 entries, beyond what DocDown reads
-safely, so the document cannot be read.") and by `ThrowIfDtd` (the same for a drawing) before the DTD could be found.
+entries is refused by `Prepare` ("The document's package declares more than 100,000 entries, beyond what DocDown
+reads safely, so the document cannot be read.") and by `ThrowIfDtd` (the same for a drawing) before the DTD could be
+found.
 This is the boundary value on both sides. Evidence for `DocDownOffice-OfficePackageGuard-LimitsEntryCount`.
 
 #### A Zip64 record declaring too many entries is refused before the directory is listed
@@ -311,12 +312,47 @@ and sets the classic record's counts to 0xFFFF so a reader defers to the Zip64 r
 leave the container to the package reader without a refusal, so only the declared count can refuse it. Evidence for
 `DocDownOffice-OfficePackageGuard-LimitsEntryCount`.
 
-#### A declared central directory over the cap is refused, and one at the cap is scanned
+#### A central directory over the cap is refused, and one at the cap is scanned
 
 **Test**: `OfficePackageGuard_Prepare_CentralDirectoryBeyondCap_RefusesBeforeListing`
 
-Proves a one-entry container passes the DTD check with the cap set to its declared central-directory size and is
-refused by `Prepare` with the cap one byte below, with the explanation naming the cap. Evidence for
+Proves a one-entry container passes the DTD check with the cap set to its central-directory size and is refused by
+`Prepare` with the cap one byte below, with the explanation naming the cap ("The document's package has a list of
+entries (its central directory) larger than ..."). Evidence for
+`DocDownOffice-OfficePackageGuard-LimitsCentralDirectorySize`.
+
+#### A wrongly declared central-directory size cannot pass the cap
+
+**Tests**: `OfficePackageGuard_ThrowIfDtd_CentralDirectorySizeUnderstated_ThrowsCentralDirectoryRefusal`,
+`OfficePackageGuard_ThrowIfDtd_CentralDirectorySizeOverstated_ThrowsMisplacedDirectoryRefusal`,
+`OfficePackageGuard_Prepare_HonestSmallCentralDirectory_HandsPackageOnUnchanged`
+
+Prove that a three-entry container whose real directory exceeds a 50-byte cap, with its declared size set to 10, is
+refused with the central-directory explanation naming the 50-byte cap, because the extent is measured from the
+layout; that the same container declaring 0xFFFFFFF0 bytes, or its own length plus one, is refused with "The
+drawing's package declares a list of entries (its central directory) that does not fit before the record that ends
+it, ..." rather than exempted as damage; and that a clean document, whose small directory is declared honestly, is
+handed on unchanged with no note under the production limits. Evidence for
+`DocDownOffice-OfficePackageGuard-LimitsCentralDirectorySize`.
+
+#### The end records are read at their edges and fail closed
+
+**Tests**: `OfficePackageGuard_ThrowIfDtd_RecordBehindLongestComment_IsStillChecked`,
+`OfficePackageGuard_ThrowIfDtd_Zip64LocatorBadSignatureOrOutOfRange_IgnoresZip64Record`,
+`OfficePackageGuard_ThrowIfDtd_SaturatedZip64Declarations_FailClosed`,
+`OfficePackageGuard_ThrowIfDtd_SaturatedClassicSizeWithZip64Record_DefersToZip64`,
+`OfficePackageGuard_ThrowIfDtd_EntryCountUnderstated_ZipReaderRefusesToList`
+
+Prove that an end-of-central-directory record behind a 65,535-byte comment, the far edge of the search window, is
+still found, so a directory over a 50-byte cap is refused; that a Zip64 record declaring 100,001 entries refuses its
+container through a good locator, but is ignored through a locator whose signature is wrong or whose record position
+is out of range (the classic record then declares the real count and the container passes); that a Zip64 record
+declaring 2^64 − 1 entries is refused by the entry count and one declaring a directory of 2^64 − 1 bytes is refused
+as not fitting, so saturated values fail closed; that a classic size field of 0xFFFFFFFF deferring to an honest Zip64
+record is not taken for a size; and that a container of three entries, the last declaring a DTD, whose record
+declares only one entry raises no refusal of the guard's own while .NET's `ZipArchive` throws
+`InvalidDataException` on listing it, pinning the runtime behavior the guard depends on to bound an understated count.
+Evidence for `DocDownOffice-OfficePackageGuard-LimitsEntryCount` and
 `DocDownOffice-OfficePackageGuard-LimitsCentralDirectorySize`.
 
 #### The prolog budget bounds the scan across entries, and charges ordinary entries only their first read

@@ -192,6 +192,109 @@ public class PageRendererTests
     }
 
     /// <summary>
+    ///     Proves a self-referencing color space is found and refused with the fixed cycle reason in each
+    ///     context the page can reach a color space through.
+    /// </summary>
+    /// <param name="context">Where the page reaches the cyclic space.</param>
+    /// <remarks>A walk without a bound would end the test process; each call returning at all is part of the evidence.</remarks>
+    [Theory]
+    [InlineData(ColorSpaceCycleContext.FormResources)]
+    [InlineData(ColorSpaceCycleContext.FormGroup)]
+    [InlineData(ColorSpaceCycleContext.TilingPatternResources)]
+    [InlineData(ColorSpaceCycleContext.PatternUnderlyingSpace)]
+    [InlineData(ColorSpaceCycleContext.ShadingPattern)]
+    [InlineData(ColorSpaceCycleContext.Shading)]
+    [InlineData(ColorSpaceCycleContext.SoftMaskGroup)]
+    [InlineData(ColorSpaceCycleContext.Type3FontResources)]
+    [InlineData(ColorSpaceCycleContext.PageGroup)]
+    [InlineData(ColorSpaceCycleContext.ImageSoftMask)]
+    public void PageRenderer_Render_CycleInEachContext_ThrowsUnrenderablePage(ColorSpaceCycleContext context)
+    {
+        // Arrange: a page that reaches a self-referencing indexed space only through the given context
+        var pdf = ColorSpaceCyclePdf.CycleInContext(context);
+
+        // Act
+        var exception = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(pdf, 0, 72));
+
+        // Assert: the fixed cycle reason
+        Assert.Equal("has a color space that refers to itself", exception.Predicate);
+    }
+
+    /// <summary>
+    ///     Proves color-space names that refer to one another in a loop are refused as a color space that
+    ///     refers to itself, not as nesting too deep.
+    /// </summary>
+    [Fact]
+    public void PageRenderer_Render_NameLoop_ThrowsUnrenderablePageAsCycle()
+    {
+        // Arrange: a page whose /ColorSpace resources are << /A /B /B /A >> and whose content selects /A
+        var pdf = ColorSpaceCyclePdf.NameLoopPage();
+
+        // Act
+        var exception = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(pdf, 0, 72));
+
+        // Assert: the fixed cycle reason
+        Assert.Equal("has a color space that refers to itself", exception.Predicate);
+    }
+
+    /// <summary>
+    ///     Proves a color-space chain longer than the limit is refused with the fixed depth reason even when
+    ///     its tail is reached first, for a chain of 20 links and one of 50,000.
+    /// </summary>
+    /// <param name="links">The number of links in the chain.</param>
+    /// <remarks>
+    ///     Each name in the fixture reaches at most seven links below what was already walked, so only a check
+    ///     that measures the whole chain through what it remembers refuses it.
+    /// </remarks>
+    [Theory]
+    [InlineData(20)]
+    [InlineData(50_000)]
+    public void PageRenderer_Render_ChainBeyondLimitReachedTailFirst_ThrowsUnrenderablePage(int links)
+    {
+        // Arrange: a page whose resources name the chain's tail before the links above it
+        var pdf = ColorSpaceCyclePdf.TailFirstChainPage(links);
+
+        // Act
+        var exception = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(pdf, 0, 72));
+
+        // Assert: the fixed depth reason
+        Assert.Equal("has color spaces nested more than 8 levels deep", exception.Predicate);
+    }
+
+    /// <summary>
+    ///     Proves an image whose soft mask uses a fifteen-link chain is refused with the fixed depth reason
+    ///     although the image's own color space, checked first, is the chain's last eight links.
+    /// </summary>
+    [Fact]
+    public void PageRenderer_Render_SoftMaskChainSpanningCheckedTail_ThrowsUnrenderablePage()
+    {
+        // Arrange: a page drawing the image whose own space is within the limit and whose soft mask's is not
+        var pdf = ColorSpaceCyclePdf.SoftMaskSpanningChainImage();
+
+        // Act
+        var exception = Assert.Throws<UnrenderablePageException>(() => PageRenderer.Render(pdf, 0, 72));
+
+        // Assert: the fixed depth reason
+        Assert.Equal("has color spaces nested more than 8 levels deep", exception.Predicate);
+    }
+
+    /// <summary>
+    ///     Proves a page whose resources name a legal five-step color-space chain is rendered, not refused.
+    /// </summary>
+    [Fact]
+    public void PageRenderer_Render_FiveStepChain_RendersPage()
+    {
+        // Arrange: a page naming pattern over DeviceN over separation over ICC-based over CalRGB
+        var pdf = ColorSpaceCyclePdf.FiveStepChainPage();
+
+        // Act
+        var rendered = PageRenderer.Render(pdf, 0, 72);
+
+        // Assert: a US Letter page image
+        Assert.Equal((612, 792), Png.ReadDimensions(rendered.Png));
+    }
+
+    /// <summary>
     ///     Proves a page whose media box has no width is rendered at US Letter size, as PDF readers show
     ///     it, rather than refused.
     /// </summary>

@@ -1531,6 +1531,48 @@ public class PdfImageExtractorTests
     }
 
     /// <summary>
+    ///     Proves an image whose soft mask's color space names itself as its base is not decoded and not
+    ///     written, and the note states the fixed cycle reason, although the image's own space is DeviceGray.
+    /// </summary>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_SelfReferencingSoftMaskColorSpace_NotesFixedReasonWithoutDecoding()
+    {
+        // Arrange: a document whose one image has a soft mask in a self-referencing indexed space
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(ColorSpaceCyclePdf.CycleInContext(ColorSpaceCycleContext.ImageSoftMask), sink);
+
+        // Assert: found, not written, and noted with the fixed cycle reason
+        Assert.Equal(1, result.Found);
+        Assert.Equal(0, result.Written);
+        Assert.Empty(sink.Images);
+        var note = SingleNoteMessage(sink);
+        Assert.Contains("(a color space that refers to itself): 1", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves an image whose soft mask uses a fifteen-link chain is not decoded and not written, and the
+    ///     note states the fixed depth reason, although its own color space, checked first, is the chain's
+    ///     last eight links and so within the limit.
+    /// </summary>
+    [Fact]
+    public async Task PdfImageExtractor_Extract_SoftMaskChainSpanningCheckedTail_NotesDepthReason()
+    {
+        // Arrange: a document whose one image's own space is within the limit and whose soft mask's is not
+        var sink = new RecordingSink();
+
+        // Act: extract its images
+        var result = await ExtractAsync(ColorSpaceCyclePdf.SoftMaskSpanningChainImage(), sink);
+
+        // Assert: not written, and noted with the fixed depth reason
+        Assert.Equal(1, result.Found);
+        Assert.Equal(0, result.Written);
+        var note = SingleNoteMessage(sink);
+        Assert.Contains("(color spaces nested more than 8 levels deep): 1", note, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     Returns the single note message recorded by the sink.
     /// </summary>
     /// <param name="sink">The sink whose notes are inspected.</param>

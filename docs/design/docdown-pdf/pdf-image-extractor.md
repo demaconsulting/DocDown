@@ -220,12 +220,19 @@ walks the image's stored `/ColorSpace` (its dictionary value, so a reference kee
 `RawColorSpace`) and its soft mask's `/ColorSpace`, resolving names through `PdfPageImage.Resources`:
 
 - a device name (`DeviceGray`, `DeviceRGB`, `DeviceCMYK`, their inline abbreviations) or `Pattern` ends the chain;
-  any other name is looked up in the resources' `/ColorSpace` dictionary and counts as one step;
+  any other name is looked up in the resources' `/ColorSpace` dictionary and counts as one step. A name is kept on
+  the current path (identified by its resource dictionary and its text) while what it names is walked, so names that
+  refer to one another in a loop are reported as `Cycle`, not as too deep;
 - an array is a definition: if it is already on the current path (identified by its object identity when stored as
   a reference, else by instance) the result is `Cycle`; if the step count exceeds `MaxColorSpaceNesting` (8, the same
   bound PdfKit's own color-space reader uses; real documents nest at most a few levels) the result is `TooDeep`;
-  otherwise the values its family refers to are walked one step deeper;
-- a definition found to end is remembered per resource context, so a sub-space shared by many images is walked once;
+  otherwise the values its family refers to are walked one step deeper. The on-path checks come before the step
+  limit, so a loop is always reported as a cycle;
+- a definition found to end is remembered per resource context together with its height, the number of steps its
+  longest chain takes counting itself, so a sub-space shared by many images is walked once. A remembered definition
+  met again at step `n` is accepted only when `n + height - 1` is within the limit, otherwise the result is `TooDeep`;
+  so a chain longer than the limit is refused even when a shorter tail of it was walked first (for example an image
+  whose own color space is the last eight links of a fifteen-link chain and whose soft mask uses the whole chain);
 - an object that cannot be read ends the chain (the decoder reports damage itself); only `ObjectDisposedException`
   and cancellation propagate.
 

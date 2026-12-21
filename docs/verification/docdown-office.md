@@ -183,16 +183,24 @@ that the worksheet's cell still reaches the content, and that no filler comment 
 **Test**: `OfficeContainment_PackageWithTooManyEntries_IsUnreadableWithExplanation`
 
 Extracts a clean document whose package lists 100,001 Zip entries, the extra ones empty, and proves it is unreadable
-with the explanation "The document's package lists more than 100,000 entries, beyond what DocDown reads safely, ..."
-and the output layout still written. This exercises the production entry limit, not a test override. Evidence for
-`DocDownOffice-DecompressedSizeBounded`.
+with the explanation "The document's package declares more than 100,000 entries, beyond what DocDown reads safely,
+..." and the output layout still written. This exercises the production entry limit, not a test override. Evidence
+for `DocDownOffice-DecompressedSizeBounded`.
 
-### A package whose parts hold too much padding before their first elements is refused
+### A package declaring fewer entries than it holds is unreadable
+
+**Test**: `OfficeContainment_PackageDeclaringFewerEntriesThanItHolds_IsUnreadable`
+
+Extracts a clean document whose end-of-central-directory record declares a single entry, and proves the extraction
+returns the ordinary unreadable result with a failure explanation, no exception escaping it, and the output layout
+still written: the Zip reader refuses to list more entries than declared, so no entry past the declared count is
+ever read. Evidence for `DocDownOffice-DecompressedSizeBounded`.
+
+### A package whose parts need too much reading before their first elements is refused
 
 **Test**: `OfficeContainment_PackageWithManyLongPrologs_IsUnreadableWithExplanation`
 
 Extracts a clean document with 130 extra entries that each start with almost 1 MiB of whitespace, each within the
-per-entry prolog bound, and proves it is unreadable with the explanation "The document's parts hold more than 128 MiB
-of whitespace, comments, or declarations before their first elements in total, ..." and the output layout still
-written. This exercises the production prolog budget, not a test override. Evidence for
-`DocDownOffice-DecompressedSizeBounded`.
+per-entry prolog bound, and proves it is unreadable with the explanation "Reaching the first elements of the document's
+parts takes more than 128 MiB of reading in total, ..." and the output layout still written. This exercises the
+production prolog budget, not a test override. Evidence for `DocDownOffice-DecompressedSizeBounded`.

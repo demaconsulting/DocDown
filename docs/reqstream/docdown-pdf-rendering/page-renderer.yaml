@@ -139,8 +139,10 @@ sections:
               This unit is the package's only rasterization seam, so it is where a page is handed to the
               rasterizer and where the check belongs. A page whose fill color space is self-referencing,
               with no image at all, is the shape of the real file that once exhausted the stack, so the
-              page's resources are walked as well as its images. The fixed predicates become the
-              pipeline's per-page note.
+              page's resources are walked as well as its images, in every context listed. A chain is measured
+              in full however its parts were first reached, so walking a short tail of a long chain first
+              cannot make the whole chain pass, and names that refer to one another in a loop are a cycle.
+              The fixed predicates become the pipeline's per-page note.
             children:
               - DocDown-OTS-PdfKitCore-ColorSpaceModel
             tests:
@@ -149,6 +151,11 @@ sections:
               - PageRenderer_Render_PageColorSpaceCycle_ThrowsUnrenderablePage
               - PageRenderer_Render_ColorSpacesBeyondNestingLimit_ThrowsUnrenderablePage
               - PageRenderer_Render_IndexedOverIccBased_RendersPage
+              - PageRenderer_Render_CycleInEachContext_ThrowsUnrenderablePage
+              - PageRenderer_Render_NameLoop_ThrowsUnrenderablePageAsCycle
+              - PageRenderer_Render_ChainBeyondLimitReachedTailFirst_ThrowsUnrenderablePage
+              - PageRenderer_Render_SoftMaskChainSpanningCheckedTail_ThrowsUnrenderablePage
+              - PageRenderer_Render_FiveStepChain_RendersPage
 
           - id: DocDownPdfRendering-PageRenderer-RendersEmptyPageBoxesAtFallbackSize
             title: >-

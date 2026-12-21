@@ -699,10 +699,10 @@ public class OfficePackageGuardTests
         // Assert: at the budget the DTD is found; over it the entry count refuses the package first
         Assert.Equal(OfficePackageGuard.DtdRefusalMessage("document"), atBudgetException.Message);
         Assert.Equal(
-            "The document's package lists more than 100,000 entries, beyond what DocDown reads safely, so the document cannot be read.",
+            "The document's package declares more than 100,000 entries, beyond what DocDown reads safely, so the document cannot be read.",
             overBudgetException.Message);
         Assert.Equal(
-            "The drawing's package lists more than 100,000 entries, beyond what DocDown reads safely, so the drawing cannot be read.",
+            "The drawing's package declares more than 100,000 entries, beyond what DocDown reads safely, so the drawing cannot be read.",
             visioException.Message);
     }
 
@@ -758,7 +758,7 @@ public class OfficePackageGuardTests
         Assert.Same(package, prepared.Buffer);
         Assert.Equal(OfficePackageGuard.PrologBudgetMessage("document", 40_000), exception.Message);
         Assert.StartsWith(
-            "The document's parts hold more than 40,000 bytes of whitespace, comments, or declarations",
+            "Reaching the first elements of the document's parts takes more than 40,000 bytes of reading in total",
             exception.Message,
             StringComparison.Ordinal);
     }
@@ -827,10 +827,10 @@ public class OfficePackageGuardTests
 
         // Assert: both are refused with the entry-count explanation
         Assert.Equal(
-            "The document's package lists more than 100,000 entries, beyond what DocDown reads safely, so the document cannot be read.",
+            "The document's package declares more than 100,000 entries, beyond what DocDown reads safely, so the document cannot be read.",
             exception.Message);
         Assert.Equal(
-            "The drawing's package lists more than 100,000 entries, beyond what DocDown reads safely, so the drawing cannot be read.",
+            "The drawing's package declares more than 100,000 entries, beyond what DocDown reads safely, so the drawing cannot be read.",
             visioException.Message);
     }
 
@@ -853,10 +853,207 @@ public class OfficePackageGuardTests
 
         // Assert: below the cap it is refused with an explanation naming the cap
         Assert.Equal(
-            "The document's package declares a list of entries (its central directory) larger than "
+            "The document's package has a list of entries (its central directory) larger than "
             + $"{(directoryBytes - 1).ToString("N0", CultureInfo.InvariantCulture)} bytes, beyond what DocDown reads "
             + "safely, so the document cannot be read.",
             exception.Message);
+    }
+
+    /// <summary>
+    ///     Proves a container whose central directory is larger than the cap is refused even when its
+    ///     end-of-central-directory record understates the directory's size to fit within the cap.
+    /// </summary>
+    /// <remarks>
+    ///     The Zip reader ignores the declared size and reads the directory from its offset, so only the
+    ///     extent measured from the layout (the record's position less the directory's offset) bounds it.
+    /// </remarks>
+    [Fact]
+    public void OfficePackageGuard_ThrowIfDtd_CentralDirectorySizeUnderstated_ThrowsCentralDirectoryRefusal()
+    {
+        // Arrange: a three-entry container whose real directory exceeds a 50-byte cap, declaring a size of 10
+        var honest = ZipWithEntries(3, "<r/>"u8.ToArray());
+        Assert.True(DeclaredDirectoryBytes(honest) > 50);
+        var understated = WithDeclaredDirectorySize(honest, 10);
+        var limits = new OfficePackageGuard.ScanLimits(OfficePackageGuard.MaxPackagePrologBytes, 50);
+
+        // Act: check it within the 50-byte cap
+        var exception = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.ThrowIfDtdWithin(understated, "drawing", limits));
+
+        // Assert: refused with the central-directory explanation naming the cap
+        Assert.Equal(
+            "The drawing's package has a list of entries (its central directory) larger than 50 bytes, beyond what "
+            + "DocDown reads safely, so the drawing cannot be read.",
+            exception.Message);
+    }
+
+    /// <summary>
+    ///     Proves a container whose end-of-central-directory record overstates the directory's size, past the
+    ///     record itself or past the whole package, is refused rather than exempted as damage.
+    /// </summary>
+    /// <remarks>
+    ///     A declared size larger than the package was once left to the Zip reader, which ignores it and reads
+    ///     the directory normally, so such a file escaped the cap. Both an overstatement within 32 bits
+    ///     (0xFFFFFFF0) and one just past the package are refused, within the production cap.
+    /// </remarks>
+    [Fact]
+    public void OfficePackageGuard_ThrowIfDtd_CentralDirectorySizeOverstated_ThrowsMisplacedDirectoryRefusal()
+    {
+        // Arrange: a three-entry container declaring a directory of 0xFFFFFFF0 bytes, and one of its length plus one
+        var honest = ZipWithEntries(3, "<r/>"u8.ToArray());
+        var huge = WithDeclaredDirectorySize(honest, 0xFFFFFFF0);
+        var pastPackage = WithDeclaredDirectorySize(honest, (uint)honest.Length + 1);
+
+        // Act: check each with the production limits
+        var hugeException = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.ThrowIfDtd(huge, "drawing"));
+        var pastException = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.ThrowIfDtd(pastPackage, "drawing"));
+
+        // Assert: both refused with the explanation that the directory does not fit where the record places it
+        const string Expected = "The drawing's package declares a list of entries (its central directory) that does not "
+            + "fit before the record that ends it, so DocDown cannot confirm safely how large that list is and does not "
+            + "read this drawing.";
+        Assert.Equal(Expected, hugeException.Message);
+        Assert.Equal(Expected, pastException.Message);
+    }
+
+    /// <summary>
+    ///     Proves an ordinary document, whose small central directory is declared honestly, passes the
+    ///     central-directory checks with the production limits and is handed on unchanged.
+    /// </summary>
+    [Fact]
+    public void OfficePackageGuard_Prepare_HonestSmallCentralDirectory_HandsPackageOnUnchanged()
+    {
+        // Arrange: a clean document as an Office writer produces it
+        var package = DocxFixtures.CleanDocument();
+
+        // Act: prepare it with the production limits
+        var prepared = Prepare(package, OfficePackageGuard.ScanLimits.Default);
+
+        // Assert: handed on as it is, with no note
+        Assert.Same(package, prepared.Buffer);
+        Assert.Empty(prepared.Notes);
+    }
+
+    /// <summary>
+    ///     Proves the end-of-central-directory record is found behind the longest comment it can carry,
+    ///     65,535 bytes, so its declarations are still checked there.
+    /// </summary>
+    [Fact]
+    public void OfficePackageGuard_ThrowIfDtd_RecordBehindLongestComment_IsStillChecked()
+    {
+        // Arrange: a three-entry container whose directory exceeds a 50-byte cap, with a 65,535-byte comment
+        var package = WithComment(ZipWithEntries(3, "<r/>"u8.ToArray()), ushort.MaxValue);
+        var limits = new OfficePackageGuard.ScanLimits(OfficePackageGuard.MaxPackagePrologBytes, 50);
+
+        // Act: check it within the 50-byte cap
+        var exception = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.ThrowIfDtdWithin(package, "drawing", limits));
+
+        // Assert: the record was found at the far edge of the search window, so the cap refused it
+        Assert.StartsWith(
+            "The drawing's package has a list of entries (its central directory) larger than 50 bytes",
+            exception.Message,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a Zip64 record is read only through a Zip64 locator with the right signature that points at it
+    ///     inside the package: the same record declaring 100,001 entries refuses the container through a good
+    ///     locator and is ignored through a locator with a wrong signature or an out-of-range position.
+    /// </summary>
+    /// <remarks>
+    ///     The classic record declares the real count, so an ignored Zip64 record leaves an ordinary container;
+    ///     the Zip reader ignores such a locator in the same way.
+    /// </remarks>
+    [Fact]
+    public void OfficePackageGuard_ThrowIfDtd_Zip64LocatorBadSignatureOrOutOfRange_IgnoresZip64Record()
+    {
+        // Arrange: a one-entry container with a Zip64 record declaring 100,001 entries, the classic counts honest
+        var good = WithZip64Record(ZipWithEntry("part.xml", "<r/>"u8.ToArray()), 100_001, null, saturateClassicCounts: false, saturateClassicSize: false);
+        var badSignature = good.ToArray();
+        BinaryPrimitives.WriteUInt32LittleEndian(badSignature.AsSpan(Zip64LocatorOffset(badSignature)), 0x07064b51);
+        var outOfRange = good.ToArray();
+        BinaryPrimitives.WriteUInt64LittleEndian(outOfRange.AsSpan(Zip64LocatorOffset(outOfRange) + 8), ulong.MaxValue);
+
+        // Act: check each for a DTD
+        var goodException = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.ThrowIfDtd(good, "drawing"));
+        var badSignatureException = Record.Exception(() => OfficePackageGuard.ThrowIfDtd(badSignature, "drawing"));
+        var outOfRangeException = Record.Exception(() => OfficePackageGuard.ThrowIfDtd(outOfRange, "drawing"));
+
+        // Assert: only the good locator's record refuses the container
+        Assert.StartsWith("The drawing's package declares more than 100,000 entries", goodException.Message, StringComparison.Ordinal);
+        Assert.Null(badSignatureException);
+        Assert.Null(outOfRangeException);
+    }
+
+    /// <summary>
+    ///     Proves saturated 64-bit declarations fail closed: a Zip64 record declaring 2^64 − 1 entries is refused
+    ///     by the entry count, and one declaring a directory of 2^64 − 1 bytes is refused as not fitting.
+    /// </summary>
+    [Fact]
+    public void OfficePackageGuard_ThrowIfDtd_SaturatedZip64Declarations_FailClosed()
+    {
+        // Arrange: one-entry containers whose Zip64 record declares the largest count, and the largest size
+        var zip = ZipWithEntry("part.xml", "<r/>"u8.ToArray());
+        var maxCount = WithZip64Record(zip, ulong.MaxValue);
+        var maxSize = WithZip64Record(zip, 1, ulong.MaxValue, saturateClassicCounts: true, saturateClassicSize: true);
+
+        // Act: check each for a DTD
+        var countException = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.ThrowIfDtd(maxCount, "drawing"));
+        var sizeException = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.ThrowIfDtd(maxSize, "drawing"));
+
+        // Assert: the count refuses the first, and the layout the second
+        Assert.StartsWith("The drawing's package declares more than 100,000 entries", countException.Message, StringComparison.Ordinal);
+        Assert.StartsWith(
+            "The drawing's package declares a list of entries (its central directory) that does not fit",
+            sizeException.Message,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Proves a classic record whose size field holds 0xFFFFFFFF, deferring to an honest Zip64 record as
+    ///     the Zip specification requires, is not taken for a size and the container passes.
+    /// </summary>
+    [Fact]
+    public void OfficePackageGuard_ThrowIfDtd_SaturatedClassicSizeWithZip64Record_DefersToZip64()
+    {
+        // Arrange: a one-entry container whose classic counts and size defer to an honest Zip64 record
+        var zip = ZipWithEntry("part.xml", "<r/>"u8.ToArray());
+        var package = WithZip64Record(zip, 1, null, saturateClassicCounts: true, saturateClassicSize: true);
+
+        // Act: check it for a DTD
+        var exception = Record.Exception(() => OfficePackageGuard.ThrowIfDtd(package, "drawing"));
+
+        // Assert: not refused
+        Assert.Null(exception);
+    }
+
+    /// <summary>
+    ///     Proves a container that declares fewer entries than its directory holds cannot make the scan list
+    ///     the rest: the Zip reader refuses to list it, so the guard finds nothing to scan and the package
+    ///     reader cannot open it either, and nothing in it, a DTD included, is ever read.
+    /// </summary>
+    /// <remarks>
+    ///     The guard depends on .NET's <see cref="ZipArchive"/> throwing as soon as it has listed one entry more
+    ///     than declared; this test pins that dependence. The last entry declares a DTD, which a scan of every
+    ///     listed entry would refuse.
+    /// </remarks>
+    [Fact]
+    public void OfficePackageGuard_ThrowIfDtd_EntryCountUnderstated_ZipReaderRefusesToList()
+    {
+        // Arrange: a container of two empty entries and a DTD entry, declaring only one entry
+        var package = WithDeclaredEntryCount(ZipWithEmptyEntriesThenDtd(3), 1);
+
+        // Act: check it for a DTD, and list it as the package reader would
+        var guardException = Record.Exception(() => OfficePackageGuard.ThrowIfDtd(package, "drawing"));
+        var listingException = Record.Exception(() =>
+        {
+            using var stream = new MemoryStream(package, writable: false);
+            using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+            _ = archive.Entries.Count;
+        });
+
+        // Assert: the guard raised nothing of its own, and the Zip reader refuses to list the container
+        Assert.Null(guardException);
+        Assert.IsType<InvalidDataException>(listingException);
     }
 
     /// <summary>
@@ -1086,10 +1283,25 @@ public class OfficePackageGuardTests
     ///     The Zip64 record repeats the classic record's directory size and offset, so only its entry count
     ///     disagrees with the directory; the classic record's 0xFFFF counts tell a reader to use the Zip64 one.
     /// </remarks>
-    private static byte[] WithZip64Record(byte[] zip, ulong totalEntries)
+    private static byte[] WithZip64Record(byte[] zip, ulong totalEntries) =>
+        WithZip64Record(zip, totalEntries, null, saturateClassicCounts: true, saturateClassicSize: false);
+
+    /// <summary>
+    ///     Copies a Zip container with a Zip64 end-of-central-directory record and locator inserted before its
+    ///     classic record, declaring the given total entry count and, optionally, directory size.
+    /// </summary>
+    /// <param name="zip">The container bytes, written without a comment or Zip64 record.</param>
+    /// <param name="totalEntries">The total entry count the Zip64 record declares.</param>
+    /// <param name="directorySize">The directory size the Zip64 record declares, or null to repeat the classic record's.</param>
+    /// <param name="saturateClassicCounts">Whether to set the classic record's entry counts to 0xFFFF, deferring to the Zip64 record.</param>
+    /// <param name="saturateClassicSize">Whether to set the classic record's directory size to 0xFFFFFFFF, deferring likewise.</param>
+    /// <returns>The new container bytes.</returns>
+    /// <remarks>The Zip64 record repeats the classic record's directory offset; the directory itself is unchanged.</remarks>
+    private static byte[] WithZip64Record(
+        byte[] zip, ulong totalEntries, ulong? directorySize, bool saturateClassicCounts, bool saturateClassicSize)
     {
         var record = EndOfCentralDirectoryOffset(zip);
-        var directorySize = BinaryPrimitives.ReadUInt32LittleEndian(zip.AsSpan(record + 12));
+        var classicSize = BinaryPrimitives.ReadUInt32LittleEndian(zip.AsSpan(record + 12));
         var directoryOffset = BinaryPrimitives.ReadUInt32LittleEndian(zip.AsSpan(record + 16));
 
         // The Zip64 end-of-central-directory record (56 bytes) and its locator (20 bytes)
@@ -1100,17 +1312,80 @@ public class OfficePackageGuardTests
         BinaryPrimitives.WriteUInt16LittleEndian(zip64.AsSpan(14), 45);
         BinaryPrimitives.WriteUInt64LittleEndian(zip64.AsSpan(24), totalEntries);
         BinaryPrimitives.WriteUInt64LittleEndian(zip64.AsSpan(32), totalEntries);
-        BinaryPrimitives.WriteUInt64LittleEndian(zip64.AsSpan(40), directorySize);
+        BinaryPrimitives.WriteUInt64LittleEndian(zip64.AsSpan(40), directorySize ?? classicSize);
         BinaryPrimitives.WriteUInt64LittleEndian(zip64.AsSpan(48), directoryOffset);
         BinaryPrimitives.WriteUInt32LittleEndian(zip64.AsSpan(56), 0x07064b50);
         BinaryPrimitives.WriteUInt64LittleEndian(zip64.AsSpan(64), (ulong)record);
         BinaryPrimitives.WriteUInt32LittleEndian(zip64.AsSpan(72), 1);
 
-        // The classic record, its entry counts deferring to the Zip64 record
+        // The classic record, its fields deferring to the Zip64 record where asked
         var classic = zip.AsSpan(record).ToArray();
-        BinaryPrimitives.WriteUInt16LittleEndian(classic.AsSpan(8), 0xFFFF);
-        BinaryPrimitives.WriteUInt16LittleEndian(classic.AsSpan(10), 0xFFFF);
+        if (saturateClassicCounts)
+        {
+            BinaryPrimitives.WriteUInt16LittleEndian(classic.AsSpan(8), 0xFFFF);
+            BinaryPrimitives.WriteUInt16LittleEndian(classic.AsSpan(10), 0xFFFF);
+        }
+
+        if (saturateClassicSize)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(classic.AsSpan(12), 0xFFFFFFFF);
+        }
+
         return [.. zip.AsSpan(0, record), .. zip64, .. classic];
+    }
+
+    /// <summary>
+    ///     Finds the Zip64 locator of a container built by <see cref="WithZip64Record(byte[], ulong, ulong?, bool, bool)"/>.
+    /// </summary>
+    /// <param name="zip">The container bytes, with no comment.</param>
+    /// <returns>The locator's offset: just before the classic record.</returns>
+    private static int Zip64LocatorOffset(byte[] zip)
+    {
+        var locator = EndOfCentralDirectoryOffset(zip) - 20;
+        Assert.Equal(0x07064b50u, BinaryPrimitives.ReadUInt32LittleEndian(zip.AsSpan(locator)));
+        return locator;
+    }
+
+    /// <summary>
+    ///     Copies a Zip container with the central-directory size its end-of-central-directory record declares replaced.
+    /// </summary>
+    /// <param name="zip">The container bytes, written without a comment or Zip64 record.</param>
+    /// <param name="size">The size to declare.</param>
+    /// <returns>The new container bytes; the directory itself is unchanged.</returns>
+    private static byte[] WithDeclaredDirectorySize(byte[] zip, uint size)
+    {
+        var copy = zip.ToArray();
+        BinaryPrimitives.WriteUInt32LittleEndian(copy.AsSpan(EndOfCentralDirectoryOffset(copy) + 12), size);
+        return copy;
+    }
+
+    /// <summary>
+    ///     Copies a Zip container with both entry counts its end-of-central-directory record declares replaced.
+    /// </summary>
+    /// <param name="zip">The container bytes, written without a comment or Zip64 record.</param>
+    /// <param name="count">The count to declare, on this disk and in total.</param>
+    /// <returns>The new container bytes; the directory itself is unchanged.</returns>
+    private static byte[] WithDeclaredEntryCount(byte[] zip, ushort count)
+    {
+        var copy = zip.ToArray();
+        var record = EndOfCentralDirectoryOffset(copy);
+        BinaryPrimitives.WriteUInt16LittleEndian(copy.AsSpan(record + 8), count);
+        BinaryPrimitives.WriteUInt16LittleEndian(copy.AsSpan(record + 10), count);
+        return copy;
+    }
+
+    /// <summary>
+    ///     Copies a Zip container with a comment of the given length appended to its end-of-central-directory record.
+    /// </summary>
+    /// <param name="zip">The container bytes, written without a comment.</param>
+    /// <param name="length">The comment's length in bytes, at most 65,535.</param>
+    /// <returns>The new container bytes.</returns>
+    /// <remarks>The comment is all <c>a</c>, so it holds no record signature.</remarks>
+    private static byte[] WithComment(byte[] zip, int length)
+    {
+        var copy = zip.ToArray();
+        BinaryPrimitives.WriteUInt16LittleEndian(copy.AsSpan(EndOfCentralDirectoryOffset(copy) + 20), checked((ushort)length));
+        return [.. copy, .. Enumerable.Repeat((byte)'a', length)];
     }
 
     /// <summary>

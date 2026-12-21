@@ -6,7 +6,8 @@
 project references it directly and no DocDown code names any of its types: it is used only inside `CanvasNet` and
 shipped transitively with every DocDown package that references `CanvasNet` — `DemaConsulting.DocDown.Pdf`,
 `DemaConsulting.DocDown.Pdf.Rendering`, `DemaConsulting.DocDown.PowerPoint.Rendering`, and
-`DemaConsulting.DocDown.Visio.Rendering`. It is recorded as its own OTS item because it is part of what those packages
+`DemaConsulting.DocDown.Visio.Rendering` — and with the `DemaConsulting.DocDown.Tool` package, which bundles those
+libraries and their dependencies. It is recorded as its own OTS item because it is part of what those packages
 deliver to consumers. Its license, MIT (see *Licensing*), is the same as this repository's.
 
 ### Features Used

@@ -115,14 +115,28 @@ and that a PdfKit `PdfFormatException` whose message is the planted instruction
 `PageRenderer_Render_SelfReferencingIndexedBase_ThrowsUnrenderablePage`,
 `PageRenderer_Render_PageColorSpaceCycle_ThrowsUnrenderablePage`,
 `PageRenderer_Render_ColorSpacesBeyondNestingLimit_ThrowsUnrenderablePage`,
-`PageRenderer_Render_IndexedOverIccBased_RendersPage`
+`PageRenderer_Render_IndexedOverIccBased_RendersPage`,
+`PageRenderer_Render_CycleInEachContext_ThrowsUnrenderablePage`,
+`PageRenderer_Render_NameLoop_ThrowsUnrenderablePageAsCycle`,
+`PageRenderer_Render_ChainBeyondLimitReachedTailFirst_ThrowsUnrenderablePage`,
+`PageRenderer_Render_SoftMaskChainSpanningCheckedTail_ThrowsUnrenderablePage`,
+`PageRenderer_Render_FiveStepChain_RendersPage`
 
 Prove that a page drawing an image with a self-referencing ICC alternate, a page drawing an image with a
 self-referencing indexed base, and pages that fill in a named self-referencing ICC-based or indexed space with no
 image (the `/CS0 cs 1 sc … f` shape of the file that once exhausted a rasterizer's stack) each throw
 `UnrenderablePageException` with the predicate `has a color space that refers to itself`; that a page drawing an
 image whose color space is a chain of nine indexed spaces throws with `has color spaces nested more than 8 levels
-deep`; and that a page drawing a legal indexed-over-ICC-based image renders at US Letter size. Evidence for
+deep`; and that a page drawing a legal indexed-over-ICC-based image renders at US Letter size. Prove too that a
+self-referencing indexed space reached only through each context the requirement lists — a form's own resources, a
+form's group, a tiling pattern's resources, a pattern space's underlying space, a shading pattern's shading, a
+`/Shading` resource painted with `sh`, a graphics state's soft-mask group, a Type 3 font's resources, the page's own
+group, and a drawn image's soft mask — is refused with `has a color space that refers to itself`; that names
+referring to one another in a loop (`/A /B /B /A`) are refused with that cycle predicate, not the depth one; that
+indexed chains of 20 and of 50,000 links, whose resources name every seventh link from the tail before the head so
+the tail is walked first, and an image whose own space is the last eight links of a fifteen-link chain and whose soft
+mask uses the whole chain, are refused with the depth predicate; and that a page naming a legal five-step chain
+(pattern over DeviceN over separation over ICC-based over CalRGB) renders. Evidence for
 `DocDownPdfRendering-PageRenderer-RefusesCyclicColorSpaces` and the OTS requirement
 `DocDown-OTS-PdfKitCore-ColorSpaceModel`.
 

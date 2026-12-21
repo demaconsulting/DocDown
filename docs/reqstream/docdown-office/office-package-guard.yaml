@@ -183,25 +183,42 @@ sections:
               is refused. Listing the entries reads the whole central directory into memory, so the
               count is taken first from the records that declare it, where a crafted Zip64 record can
               declare any number; the larger declared count is trusted, so the check fails closed, and the
-              listed count is checked again before any entry is opened.
+              listed count is checked again before any entry is opened. A count that understates the
+              entries is bounded by the Zip reader itself, which refuses to list more entries than
+              declared, so such a package is unreadable rather than listed in full.
             tests:
               - OfficePackageGuard_Prepare_EntriesAroundEntryBudget_ScansAtBudgetRefusesAbove
               - OfficePackageGuard_Prepare_Zip64RecordDeclaringTooManyEntries_RefusesBeforeListing
+              - OfficePackageGuard_ThrowIfDtd_RecordBehindLongestComment_IsStillChecked
+              - OfficePackageGuard_ThrowIfDtd_Zip64LocatorBadSignatureOrOutOfRange_IgnoresZip64Record
+              - OfficePackageGuard_ThrowIfDtd_SaturatedZip64Declarations_FailClosed
+              - OfficePackageGuard_ThrowIfDtd_EntryCountUnderstated_ZipReaderRefusesToList
 
           - id: DocDownOffice-OfficePackageGuard-LimitsCentralDirectorySize
             title: >-
               OfficePackageGuard shall refuse, with a plain explanation and before listing its entries, a
-              package whose end-of-central-directory records declare a central directory larger than
-              64 MiB (and no larger than the package itself), for the Word, Excel, PowerPoint, and Visio
-              readers alike.
+              package whose central directory, measured from the directory offset its
+              end-of-central-directory records declare to the end record that follows the directory, is
+              larger than 64 MiB, or whose declared directory offset and size do not fit before that end
+              record, whatever size it declares, for the Word, Excel, PowerPoint, and Visio readers alike,
+              and shall read a package whose directory is declared honestly and within the limit.
             justification: |
               Listing a container's entries reads its whole central directory into memory, one record per
               entry; a directory crafted with enormous names or extra fields costs that memory even within
               the entry count. 100,000 entries with ordinary names take a few megabytes, so 64 MiB leaves
-              room for long names. A declared size larger than the package is damage the Zip reader reports
-              itself.
+              room for long names. The Zip reader ignores the declared size and reads records from the
+              declared offset for as long as they follow one another, so a declared size can be understated
+              to pass a cap or overstated past the package without changing what is read; the extent is
+              therefore measured from the layout, and a declared size that does not fit the layout is
+              refused rather than believed.
             tests:
               - OfficePackageGuard_Prepare_CentralDirectoryBeyondCap_RefusesBeforeListing
+              - OfficePackageGuard_ThrowIfDtd_CentralDirectorySizeUnderstated_ThrowsCentralDirectoryRefusal
+              - OfficePackageGuard_ThrowIfDtd_CentralDirectorySizeOverstated_ThrowsMisplacedDirectoryRefusal
+              - OfficePackageGuard_Prepare_HonestSmallCentralDirectory_HandsPackageOnUnchanged
+              - OfficePackageGuard_ThrowIfDtd_RecordBehindLongestComment_IsStillChecked
+              - OfficePackageGuard_ThrowIfDtd_SaturatedZip64Declarations_FailClosed
+              - OfficePackageGuard_ThrowIfDtd_SaturatedClassicSizeWithZip64Record_DefersToZip64
 
           - id: DocDownOffice-OfficePackageGuard-LimitsPrologScan
             title: >-

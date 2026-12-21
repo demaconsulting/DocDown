@@ -331,8 +331,9 @@ sections:
               The exporter and the decoder both resolve an image's color space; a chain that never ends
               can make such a walk exhaust the stack. This unit is where an image is handed to them, so it
               checks the chain first and states a fixed reason in the existing note, which no document
-              text can change. Ordinary nesting (an indexed space over an ICC-based space over DeviceRGB)
-              must not be refused.
+              text can change. The soft mask's chain is measured in full even when the image's own chain,
+              checked first, is its tail. Ordinary nesting (an indexed space over an ICC-based space over
+              DeviceRGB) must not be refused.
             children:
               - DocDown-OTS-PdfKitCore-ColorSpaceModel
             tests:
@@ -340,6 +341,8 @@ sections:
               - PdfImageExtractor_Extract_SelfReferencingIndexedBase_NotesFixedReasonWithoutDecoding
               - PdfImageExtractor_Extract_ColorSpacesBeyondNestingLimit_NotesDepthReason
               - PdfImageExtractor_Extract_IndexedOverIccBased_IsDecoded
+              - PdfImageExtractor_Extract_SelfReferencingSoftMaskColorSpace_NotesFixedReasonWithoutDecoding
+              - PdfImageExtractor_Extract_SoftMaskChainSpanningCheckedTail_NotesDepthReason
 
           - id: DocDownPdf-PdfImageExtractor-HonorsSuppression
             title: PdfImageExtractor shall attempt no image extraction when embedded images are disabled.

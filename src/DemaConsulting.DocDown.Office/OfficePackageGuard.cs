@@ -16,7 +16,8 @@ namespace DemaConsulting.DocDown.Office;
 ///     <para>
 ///         The first pass reads the Zip container directly, entry by entry, before
 ///         <c>System.IO.Packaging</c> or the Open XML SDK parses any of it, after refusing a container
-///         that lists more than <see cref="MaxPackageEntries"/> entries. An entry is XML when its
+///         that declares more than <see cref="MaxPackageEntries"/> entries or whose central directory,
+///         measured from the layout, is larger than <see cref="MaxCentralDirectoryBytes"/>. An entry is XML when its
 ///         content says so (after an optional byte order mark and whitespace it starts with
 ///         <c>&lt;</c>), whatever its name or content type, so the content types entry, every
 ///         relationship entry, the document properties, and parts no reader loads are all covered.
@@ -225,20 +226,24 @@ internal static class OfficePackageGuard
     /// </remarks>
     internal const long MaxPackagePrologBytes = 128L * 1024 * 1024;
 
-    /// <summary>The largest central directory, in bytes, a package may declare and still be read: 64 MiB.</summary>
+    /// <summary>The largest central directory, in bytes, a package may hold and still be read: 64 MiB.</summary>
     /// <remarks>
     ///     <para>
     ///         Listing a Zip container's entries reads its whole central directory into memory, one record
-    ///         per entry, before any count can be checked on the list. The count and the size the
-    ///         end-of-central-directory records declare are therefore checked first, from those records
-    ///         alone. A central directory record is 46 bytes plus the entry's name and extra fields, so
+    ///         per entry, before any count can be checked on the list. The count and the size of the
+    ///         directory are therefore checked first, from the end-of-central-directory records alone. A
+    ///         central directory record is 46 bytes plus the entry's name and extra fields, so
     ///         <see cref="MaxPackageEntries"/> entries with ordinary names take a few megabytes; 64 MiB
     ///         leaves room for long names while refusing a directory crafted to be read into memory for
     ///         nothing.
     ///     </para>
     ///     <para>
-    ///         A declared size larger than the package itself is not checked against this cap: it is
-    ///         damage, which the Zip reader reports itself.
+    ///         The size field those records declare is not what bounds the read: the Zip reader ignores it
+    ///         and reads records from the directory's offset for as long as they follow one another. The
+    ///         size checked against this cap is therefore taken from the layout, as the distance from the
+    ///         directory's offset to the end record that follows the directory, and a package whose
+    ///         declared offset and size do not fit before that record is refused as well, whatever size it
+    ///         declares (see <see cref="TryReadDeclaredDirectory"/>).
     ///     </para>
     /// </remarks>
     internal const long MaxCentralDirectoryBytes = 64L * 1024 * 1024;
@@ -272,6 +277,27 @@ internal static class OfficePackageGuard
 
     /// <summary>The longest comment an end-of-central-directory record can carry, which bounds the backward search for it.</summary>
     private const int MaxZipCommentLength = ushort.MaxValue;
+
+    /// <summary>The offset, in the end-of-central-directory record, of its 16-bit total entry count (Zip specification 4.3.16).</summary>
+    private const int EndOfCentralDirectoryEntryCountOffset = 10;
+
+    /// <summary>The offset, in the end-of-central-directory record, of its 32-bit central-directory size (Zip specification 4.3.16).</summary>
+    private const int EndOfCentralDirectorySizeOffset = 12;
+
+    /// <summary>The offset, in the end-of-central-directory record, of its 32-bit central-directory offset (Zip specification 4.3.16).</summary>
+    private const int EndOfCentralDirectoryStartOffset = 16;
+
+    /// <summary>The offset, in the Zip64 locator, of the 64-bit position of the Zip64 record (Zip specification 4.3.15).</summary>
+    private const int Zip64LocatorRecordPositionOffset = 8;
+
+    /// <summary>The offset, in the Zip64 end-of-central-directory record, of its 64-bit total entry count (Zip specification 4.3.14).</summary>
+    private const int Zip64EntryCountOffset = 32;
+
+    /// <summary>The offset, in the Zip64 end-of-central-directory record, of its 64-bit central-directory size (Zip specification 4.3.14).</summary>
+    private const int Zip64SizeOffset = 40;
+
+    /// <summary>The offset, in the Zip64 end-of-central-directory record, of its 64-bit central-directory offset (Zip specification 4.3.14).</summary>
+    private const int Zip64StartOffset = 48;
 
     /// <summary>
     ///     The capacity, in bytes, a set-aside rewrite's buffer starts at before it grows: 64 KiB, or the
@@ -482,8 +508,11 @@ internal static class OfficePackageGuard
     /// <exception cref="InvalidDataException">
     ///     Thrown when any XML entry declares a DTD (the message is <see cref="DtdRefusalMessage"/>), when
     ///     an entry's first element does not begin within <see cref="MaxPrologBytes"/> (the message is
-    ///     <see cref="UndecidedPrologMessage"/>), when the container lists more than
-    ///     <see cref="MaxPackageEntries"/> entries, when the package's XML exceeds
+    ///     <see cref="UndecidedPrologMessage"/>), when the container declares or lists more than
+    ///     <see cref="MaxPackageEntries"/> entries, when its central directory, measured from the layout, is
+    ///     larger than <see cref="MaxCentralDirectoryBytes"/> or does not fit before the record that follows
+    ///     it, when the prologs of its entries together run past <see cref="MaxPackagePrologBytes"/> (the
+    ///     message is <see cref="PrologBudgetMessage"/>), when the package's XML exceeds
     ///     <see cref="MaxPackageXmlBytes"/>, when the main part, a worksheet, the content types entry, or a
     ///     relationship entry exceeds <see cref="MaxPartXmlBytes"/>, when the main part nests deeper than
     ///     <see cref="MaxElementDepth"/>, when an oversized secondary part's root element cannot be read
@@ -593,8 +622,9 @@ internal static class OfficePackageGuard
     ///     As for <see cref="Prepare(byte[], string)"/>, against the supplied caps; also when the prologs of the
     ///     package's entries use up <see cref="ScanLimits.PrologBudgetBytes"/> (the message is
     ///     <see cref="PrologBudgetMessage"/>), when the end-of-central-directory records declare more than
-    ///     <see cref="MaxPackageEntries"/> entries or a central directory larger than
-    ///     <see cref="ScanLimits.CentralDirectoryCapBytes"/>, and when a rewrite that only removes dangling
+    ///     <see cref="MaxPackageEntries"/> entries, a central directory whose extent from the layout is larger
+    ///     than <see cref="ScanLimits.CentralDirectoryCapBytes"/>, or a central directory that does not fit
+    ///     before the record that follows it, and when a rewrite that only removes dangling
     ///     relationships would copy a package larger than <paramref name="maxRewriteBytes"/>.
     /// </exception>
     /// <remarks>
@@ -706,7 +736,8 @@ internal static class OfficePackageGuard
     ///     within <see cref="MaxPrologBytes"/>, or with <see cref="PrologBudgetMessage"/> when the prologs of all
     ///     its entries together run past <see cref="MaxPackagePrologBytes"/>; also when the container lists, or
     ///     its end-of-central-directory records declare, more than <see cref="MaxPackageEntries"/> entries, or
-    ///     declare a central directory larger than <see cref="MaxCentralDirectoryBytes"/>.
+    ///     when its central directory, measured from the layout, is larger than
+    ///     <see cref="MaxCentralDirectoryBytes"/> or does not fit before the record that follows it.
     /// </exception>
     /// <remarks>
     ///     For a reader that needs the DTD refusal without the rest of <see cref="Prepare(byte[], string)"/>:
@@ -727,8 +758,8 @@ internal static class OfficePackageGuard
     /// <exception cref="ArgumentOutOfRangeException">Thrown when either limit is less than 1.</exception>
     /// <exception cref="InvalidDataException">
     ///     As for <see cref="ThrowIfDtd(byte[], string)"/>; also with <see cref="PrologBudgetMessage"/> when the
-    ///     prologs use up <see cref="ScanLimits.PrologBudgetBytes"/>, and when the declared central
-    ///     directory exceeds <see cref="ScanLimits.CentralDirectoryCapBytes"/>.
+    ///     prologs use up <see cref="ScanLimits.PrologBudgetBytes"/>, and when the central directory, measured
+    ///     from the layout, exceeds <see cref="ScanLimits.CentralDirectoryCapBytes"/>.
     /// </exception>
     /// <remarks>Exists so unit tests can prove the scan limits with small packages. Pure.</remarks>
     internal static void ThrowIfDtdWithin(byte[] package, string documentNoun, ScanLimits limits)
@@ -821,15 +852,19 @@ internal static class OfficePackageGuard
     /// </param>
     /// <param name="maxPackagePrologBytes">The prolog budget, named in the explanation; at least 1.</param>
     /// <returns>
-    ///     A sentence such as "The {noun}'s parts hold more than 128 MiB of whitespace, comments, or
-    ///     declarations before their first elements in total, so DocDown cannot confirm safely that it
-    ///     declares no DTD and does not read this {noun}."
+    ///     A sentence such as "Reaching the first elements of the {noun}'s parts takes more than 128 MiB of
+    ///     reading in total, so DocDown cannot confirm safely that it declares no DTD and does not read this
+    ///     {noun}."
     /// </returns>
-    /// <remarks>Names no part, because part names are text the document controls. Pure.</remarks>
+    /// <remarks>
+    ///     Says what was charged, the bytes read before each part was decided, rather than calling it all
+    ///     padding: the first read of every part counts in full even when the part is decided within it.
+    ///     Names no part, because part names are text the document controls. Pure.
+    /// </remarks>
     internal static string PrologBudgetMessage(string documentNoun, long maxPackagePrologBytes) =>
-        $"The {documentNoun}'s parts hold more than {FormatBytes(maxPackagePrologBytes)} of whitespace, comments, or "
-        + $"declarations before their first elements in total, so DocDown cannot confirm safely that it declares no DTD "
-        + $"and does not read this {documentNoun}.";
+        $"Reaching the first elements of the {documentNoun}'s parts takes more than {FormatBytes(maxPackagePrologBytes)} "
+        + $"of reading in total, so DocDown cannot confirm safely that it declares no DTD and does not read this "
+        + $"{documentNoun}.";
 
     /// <summary>
     ///     Measures whether an XML stream nests its elements deeper than <see cref="MaxElementDepth"/>.
@@ -908,7 +943,7 @@ internal static class OfficePackageGuard
     ///     Whether to read each XML entry to its end (or one byte past the cap) to count its size, or to
     ///     stop at its first element, which is all a DTD check needs.
     /// </param>
-    /// <param name="limits">The prolog budget across all entries and the cap on the declared central directory.</param>
+    /// <param name="limits">The prolog budget across all entries and the cap on the central directory's extent.</param>
     /// <returns>
     ///     What the scan found, with the normalized name of every entry that is XML by its content and
     ///     the name of every entry keyed by its normalized form; empty when the bytes are not a readable
@@ -919,9 +954,14 @@ internal static class OfficePackageGuard
     ///     <see cref="MaxPrologBytes"/>, and at the first entry still undecided once the prologs read so far
     ///     have used up the prolog budget, all of which fail closed. Before the entries are even listed, the
     ///     end-of-central-directory records are read (see <see cref="TryReadDeclaredDirectory"/>): a
-    ///     container declaring more than <see cref="MaxPackageEntries"/> entries, or a central directory
-    ///     larger than the cap, is refused without the directory being read into memory; the count of the
-    ///     listed entries is checked again as a backstop before any entry is opened. An entry with
+    ///     container declaring more than <see cref="MaxPackageEntries"/> entries, a central directory whose
+    ///     extent, measured from the layout, is larger than the cap, or a declared directory that does not fit
+    ///     before the record that follows it, is refused without the directory being read into memory. A
+    ///     container that declares fewer entries than its directory holds is bounded by the Zip reader
+    ///     itself: .NET's <see cref="ZipArchive"/> stops listing and throws as soon as it has read one entry
+    ///     more than declared, so it never lists more than the declared count plus one, and the scan leaves
+    ///     the container to the package reader, which fails on it the same way. The count of the listed
+    ///     entries is checked again as a backstop before any entry is opened. An entry with
     ///     neither compressed nor decompressed bytes is skipped without being opened, because there is
     ///     nothing in it for any reader to parse. One pair of scratch buffers, rented once, serves every
     ///     entry, so the scan's allocations do not grow with the number of entries. An entry that cannot
@@ -939,14 +979,19 @@ internal static class OfficePackageGuard
         var prologBudget = limits.PrologBudgetBytes;
 
         // What the end-of-central-directory records declare refuses the package before the directory is listed
-        if (TryReadDeclaredDirectory(package, out var declaredEntries, out var declaredDirectoryBytes))
+        if (TryReadDeclaredDirectory(package, out var declaredEntries, out var directoryBytes, out var layoutConsistent))
         {
             if (declaredEntries > MaxPackageEntries)
             {
                 return new EntryScan(EntryScanFinding.TooManyEntries, oversized, xmlEntries, entryNames);
             }
 
-            if (declaredDirectoryBytes > limits.CentralDirectoryCapBytes && declaredDirectoryBytes <= package.LongLength)
+            if (!layoutConsistent)
+            {
+                return new EntryScan(EntryScanFinding.CentralDirectoryMisplaced, oversized, xmlEntries, entryNames);
+            }
+
+            if (directoryBytes > limits.CentralDirectoryCapBytes)
             {
                 return new EntryScan(EntryScanFinding.CentralDirectoryOversized, oversized, xmlEntries, entryNames);
             }
@@ -1044,8 +1089,9 @@ internal static class OfficePackageGuard
     /// <exception cref="InvalidDataException">
     ///     Thrown when a DTD was found, an entry's prolog was undecided at <see cref="MaxPrologBytes"/>,
     ///     the prologs used up the prolog budget, the package is oversized, a structure entry is, the
-    ///     container lists or declares more than <see cref="MaxPackageEntries"/> entries, or it declares a
-    ///     central directory beyond the cap.
+    ///     container lists or declares more than <see cref="MaxPackageEntries"/> entries, its central directory,
+    ///     measured from the layout, is beyond the cap, or its declared directory does not fit before the
+    ///     record that follows it.
     /// </exception>
     /// <remarks>Each scan records at most one finding, and a DTD is recorded the moment it is met, so its explanation is given whenever one was found. Pure.</remarks>
     private static void ThrowIfScanRefuses(
@@ -1067,16 +1113,21 @@ internal static class OfficePackageGuard
                     + $"{FormatBytes(maxPartXmlBytes)} of XML, beyond what DocDown reads safely, so the {documentNoun} cannot be read.");
             case EntryScanFinding.TooManyEntries:
                 throw new InvalidDataException(
-                    $"The {documentNoun}'s package lists more than "
+                    $"The {documentNoun}'s package declares more than "
                     + $"{MaxPackageEntries.ToString("N0", CultureInfo.InvariantCulture)} entries, beyond what DocDown reads "
                     + $"safely, so the {documentNoun} cannot be read.");
             case EntryScanFinding.PrologBudgetExhausted:
                 throw new InvalidDataException(PrologBudgetMessage(documentNoun, limits.PrologBudgetBytes));
             case EntryScanFinding.CentralDirectoryOversized:
                 throw new InvalidDataException(
-                    $"The {documentNoun}'s package declares a list of entries (its central directory) larger than "
+                    $"The {documentNoun}'s package has a list of entries (its central directory) larger than "
                     + $"{FormatBytes(limits.CentralDirectoryCapBytes)}, beyond what DocDown reads safely, so the "
                     + $"{documentNoun} cannot be read.");
+            case EntryScanFinding.CentralDirectoryMisplaced:
+                throw new InvalidDataException(
+                    $"The {documentNoun}'s package declares a list of entries (its central directory) that does not fit "
+                    + $"before the record that ends it, so DocDown cannot confirm safely how large that list is and does "
+                    + $"not read this {documentNoun}.");
             default:
                 return;
         }
@@ -1882,12 +1933,19 @@ internal static class OfficePackageGuard
         + "cannot be read.";
 
     /// <summary>
-    ///     Reads the entry count and central-directory size a Zip container declares, from its
-    ///     end-of-central-directory record and, when present, its Zip64 record, without listing any entry.
+    ///     Reads the entry count a Zip container declares and measures its central directory from the layout,
+    ///     from its end-of-central-directory record and, when present, its Zip64 record, without listing any entry.
     /// </summary>
     /// <param name="package">The package bytes.</param>
     /// <param name="entryCount">The larger of the declared total entry counts; 0 when none was found.</param>
-    /// <param name="directoryBytes">The larger of the declared central-directory sizes; 0 when none was found.</param>
+    /// <param name="directoryBytes">
+    ///     The central directory's extent: the largest distance from a declared directory offset to the end
+    ///     record that follows the directory; 0 when no record was found or the layout is not consistent.
+    /// </param>
+    /// <param name="layoutConsistent">
+    ///     <see langword="false"/> when a declared directory offset, or that offset plus the declared size,
+    ///     lies past the end record that follows the directory; otherwise <see langword="true"/>.
+    /// </param>
     /// <returns>
     ///     <see langword="true"/> when an end-of-central-directory record was found; otherwise
     ///     <see langword="false"/>, leaving the container to the Zip reader, which reports the fault itself.
@@ -1895,22 +1953,37 @@ internal static class OfficePackageGuard
     /// <remarks>
     ///     <para>
     ///         Listing a container's entries reads its whole central directory into memory, so the count and
-    ///         size are read first from the records that declare them. The end-of-central-directory record is
+    ///         size are decided first from the records at the end. The end-of-central-directory record is
     ///         found as the Zip reader finds it, by searching backward from the end for its signature over at
     ///         most its length plus the longest comment it can carry. When a Zip64 locator immediately
-    ///         precedes it and points at a Zip64 record inside the package, that record's count and size are
-    ///         read too.
+    ///         precedes it and points at a Zip64 record inside the package, that record is read too, and it
+    ///         is the end record that follows the directory; otherwise the classic record is.
     ///     </para>
     ///     <para>
-    ///         Where the two records disagree, the larger value of each is kept, so a crafted container cannot
-    ///         make the check pass with one record while the reader trusts the other: the check fails closed.
-    ///         Pure and thread-safe.
+    ///         The declared size is not trusted: the Zip reader ignores it and reads directory records from
+    ///         the declared offset for as long as they follow one another. The directory's extent is
+    ///         therefore measured from the layout, as the following record's position less the declared
+    ///         offset, and the declared size serves only to check the layout: an offset, or an offset plus
+    ///         size, past that record means the records do not describe where the directory is, and the
+    ///         layout is reported inconsistent, so a size understated to pass the cap or overstated past the
+    ///         package is refused rather than believed. Records the reader could still take from past the
+    ///         following record lie within the trailing records and comment, at most
+    ///         <see cref="MaxZipCommentLength"/> plus the records' fixed lengths, which the cap's margin
+    ///         absorbs.
+    ///     </para>
+    ///     <para>
+    ///         Where the two records disagree, the larger count is kept and both offsets are measured, so a
+    ///         crafted container cannot make the check pass with one record while the reader trusts the
+    ///         other: the check fails closed. When a Zip64 record is present, a classic field holding its
+    ///         largest value (0xFFFF or 0xFFFFFFFF) defers to the Zip64 field, as section 4.4.1.4 of the
+    ///         Zip specification requires, so it is not taken as an offset or a size. Pure and thread-safe.
     ///     </para>
     /// </remarks>
-    private static bool TryReadDeclaredDirectory(byte[] package, out long entryCount, out long directoryBytes)
+    private static bool TryReadDeclaredDirectory(byte[] package, out long entryCount, out long directoryBytes, out bool layoutConsistent)
     {
         entryCount = 0;
         directoryBytes = 0;
+        layoutConsistent = true;
         var bytes = package.AsSpan();
 
         // Find the end-of-central-directory record, searching backward from the last position it can start at
@@ -1930,26 +2003,77 @@ internal static class OfficePackageGuard
             return false;
         }
 
-        // Its 16-bit total entry count and 32-bit directory size
-        entryCount = BinaryPrimitives.ReadUInt16LittleEndian(bytes[(record + 10)..]);
-        directoryBytes = BinaryPrimitives.ReadUInt32LittleEndian(bytes[(record + 12)..]);
+        // Its 16-bit total entry count and 32-bit directory size and offset
+        var classicCount = BinaryPrimitives.ReadUInt16LittleEndian(bytes[(record + EndOfCentralDirectoryEntryCountOffset)..]);
+        var classicSize = BinaryPrimitives.ReadUInt32LittleEndian(bytes[(record + EndOfCentralDirectorySizeOffset)..]);
+        var classicStart = BinaryPrimitives.ReadUInt32LittleEndian(bytes[(record + EndOfCentralDirectoryStartOffset)..]);
+        entryCount = classicCount;
 
         // A Zip64 locator immediately before it points at the Zip64 record, whose 64-bit values may be larger
-        var locator = record - Zip64LocatorLength;
-        if (locator >= 0 && BinaryPrimitives.ReadUInt32LittleEndian(bytes[locator..]) == Zip64LocatorSignature)
+        var zip64 = FindZip64Record(bytes, record);
+        var following = zip64 ?? record;
+        var candidates = new List<(ulong Start, ulong Size)>(2);
+        if (zip64 is { } zip64Record)
         {
-            var offset = BinaryPrimitives.ReadUInt64LittleEndian(bytes[(locator + 8)..]);
-            if (locator >= Zip64EndOfCentralDirectoryLength
-                && offset <= (ulong)(locator - Zip64EndOfCentralDirectoryLength)
-                && BinaryPrimitives.ReadUInt32LittleEndian(bytes[(int)offset..]) == Zip64EndOfCentralDirectorySignature)
+            var zip64Count = BinaryPrimitives.ReadUInt64LittleEndian(bytes[(zip64Record + Zip64EntryCountOffset)..]);
+            var zip64Size = BinaryPrimitives.ReadUInt64LittleEndian(bytes[(zip64Record + Zip64SizeOffset)..]);
+            var zip64Start = BinaryPrimitives.ReadUInt64LittleEndian(bytes[(zip64Record + Zip64StartOffset)..]);
+            entryCount = Math.Max(entryCount, Saturate(zip64Count));
+            candidates.Add((zip64Start, zip64Size));
+
+            // A saturated classic field defers to the Zip64 one, so the classic pair takes the Zip64 value there
+            candidates.Add((
+                classicStart == uint.MaxValue ? zip64Start : classicStart,
+                classicSize == uint.MaxValue ? zip64Size : classicSize));
+        }
+        else
+        {
+            candidates.Add((classicStart, classicSize));
+        }
+
+        // Measure the directory from each declared offset to the record that follows it
+        foreach (var (start, size) in candidates)
+        {
+            if (start > (ulong)following || size > (ulong)following - start)
             {
-                var zip64 = (int)offset;
-                entryCount = Math.Max(entryCount, Saturate(BinaryPrimitives.ReadUInt64LittleEndian(bytes[(zip64 + 32)..])));
-                directoryBytes = Math.Max(directoryBytes, Saturate(BinaryPrimitives.ReadUInt64LittleEndian(bytes[(zip64 + 40)..])));
+                layoutConsistent = false;
+                directoryBytes = 0;
+                return true;
             }
+
+            directoryBytes = Math.Max(directoryBytes, following - (long)start);
         }
 
         return true;
+    }
+
+    /// <summary>
+    ///     Finds the Zip64 end-of-central-directory record a container's Zip64 locator points at.
+    /// </summary>
+    /// <param name="bytes">The package bytes.</param>
+    /// <param name="record">The position of the end-of-central-directory record.</param>
+    /// <returns>
+    ///     The Zip64 record's position, when a locator immediately precedes the end-of-central-directory record
+    ///     and points at a Zip64 record signature that ends before the locator; otherwise <see langword="null"/>.
+    /// </returns>
+    /// <remarks>
+    ///     A locator with a wrong signature, or pointing outside the package or at anything but a Zip64 record,
+    ///     is ignored, as the Zip reader ignores it, and the classic record alone describes the directory. Pure.
+    /// </remarks>
+    private static int? FindZip64Record(ReadOnlySpan<byte> bytes, int record)
+    {
+        var locator = record - Zip64LocatorLength;
+        if (locator < 0 || BinaryPrimitives.ReadUInt32LittleEndian(bytes[locator..]) != Zip64LocatorSignature)
+        {
+            return null;
+        }
+
+        var offset = BinaryPrimitives.ReadUInt64LittleEndian(bytes[(locator + Zip64LocatorRecordPositionOffset)..]);
+        return locator >= Zip64EndOfCentralDirectoryLength
+            && offset <= (ulong)(locator - Zip64EndOfCentralDirectoryLength)
+            && BinaryPrimitives.ReadUInt32LittleEndian(bytes[(int)offset..]) == Zip64EndOfCentralDirectorySignature
+                ? (int)offset
+                : null;
     }
 
     /// <summary>
@@ -2263,7 +2387,7 @@ internal static class OfficePackageGuard
     ///     The limits of the entry scan that bound its work across the whole package rather than per entry.
     /// </summary>
     /// <param name="PrologBudgetBytes">The most prolog bytes the scan reads across all entries; at least 1.</param>
-    /// <param name="CentralDirectoryCapBytes">The largest central directory a package may declare; at least 1.</param>
+    /// <param name="CentralDirectoryCapBytes">The largest central directory, measured from the layout, a package may hold; at least 1.</param>
     /// <remarks>
     ///     Grouped so the production limits (<see cref="Default"/>) travel as one value and unit tests can
     ///     prove each limit with a small package. Immutable.
@@ -2301,8 +2425,11 @@ internal static class OfficePackageGuard
         /// <summary>The prologs of the package's entries together used up the prolog budget before an entry was decided.</summary>
         PrologBudgetExhausted,
 
-        /// <summary>The end-of-central-directory records declare a central directory beyond the cap.</summary>
-        CentralDirectoryOversized
+        /// <summary>The central directory, measured from its offset to the end record that follows it, is beyond the cap.</summary>
+        CentralDirectoryOversized,
+
+        /// <summary>The declared central-directory offset and size do not fit before the end record that follows the directory.</summary>
+        CentralDirectoryMisplaced
     }
 
     /// <summary>

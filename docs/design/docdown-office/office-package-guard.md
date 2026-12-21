@@ -78,10 +78,11 @@ in one place; the Visio reader shares its DTD refusal.
   any entry is opened. Ordinary documents list tens of entries and very large workbooks or presentations a few
   thousand to some tens of thousands; 100,000 is above the 65,535 entries a Zip container can list without the
   Zip64 extension, so no package an ordinary Zip writer produces is refused.
-- **`MaxCentralDirectoryBytes = 64 MiB`** — the largest central directory a package may declare. A central
-  directory record is 46 bytes plus the entry's name and extra fields, so 100,000 entries with ordinary names take a
-  few megabytes; the cap refuses a directory crafted to be read into memory for nothing. A declared size larger than
-  the package itself is damage, left to the Zip reader.
+- **`MaxCentralDirectoryBytes = 64 MiB`** — the largest central directory a package may hold. A central directory
+  record is 46 bytes plus the entry's name and extra fields, so 100,000 entries with ordinary names take a few
+  megabytes; the cap refuses a directory crafted to be read into memory for nothing. The size checked is measured
+  from the layout (the record that follows the directory less the declared offset), not the declared size field,
+  which the Zip reader ignores; a declared offset and size that do not fit before that record are refused too.
 - **`MaxPackagePrologBytes = 128 MiB`** — the most decompressed bytes the first pass reads, across every entry, before
   each entry is decided. `MaxPrologBytes` bounds one entry, but 100,000 entries each padded to almost that bound would
   force tens of gigabytes of decompression; every byte read before an entry is decided is charged to this budget, and
@@ -128,14 +129,28 @@ in one place; the Visio reader shares its DTD refusal.
   production caps (an internal overload takes the caps, so unit tests can prove them with small packages):
   1. Reads the end-of-central-directory record (found as the Zip reader finds it, by a backward search for its signature
      over at most its 22 bytes plus a 65,535-byte comment) and, when a Zip64 locator immediately precedes it and points
-     inside the package, the Zip64 record, keeping the larger declared entry count and the larger declared directory
-     size (`TryReadDeclaredDirectory`), and refuses a container that declares more than `MaxPackageEntries` entries
-     ("The {noun}'s package lists more than 100,000 entries, beyond what DocDown reads safely, so the {noun} cannot be
-     read.") or a central directory over `MaxCentralDirectoryBytes` but within the package ("The {noun}'s package
-     declares a list of entries (its central directory) larger than 64 MiB, beyond what DocDown reads safely, so the
-     {noun} cannot be read."), before the directory is listed. It then lists the entries and refuses a container that
-     lists more than `MaxPackageEntries`, as a backstop, before any entry is opened. Then reads every entry of the Zip
-     container directly with `System.IO.Compression`, before anything parses one, so `[Content_Types].xml`, the
+     at a Zip64 record inside the package, the Zip64 record (`TryReadDeclaredDirectory`; the field offsets are named
+     constants citing sections 4.3.14 to 4.3.16 of the Zip specification). It keeps the larger declared entry count. It
+     does not trust the declared directory size, which the Zip reader ignores (the reader reads directory records from
+     the declared offset for as long as they follow one another): the directory's extent is measured from the layout, as
+     the position of the record that follows the directory (the Zip64 record when there is one, else the classic record)
+     less the declared offset, for each record's offset. When a Zip64 record is present, a classic field holding 0xFFFF
+     or 0xFFFFFFFF defers to the Zip64 field (Zip specification 4.4.1.4). It then refuses, before the directory is
+     listed, a container that declares more than `MaxPackageEntries` entries ("The {noun}'s package declares more than
+     100,000 entries, beyond what DocDown reads safely, so the {noun} cannot be read."); one whose declared offset, or
+     offset plus declared size, lies past the record that follows the directory, so a size understated to pass the cap
+     or overstated past the package is never believed ("The {noun}'s package declares a list of entries (its central
+     directory) that does not fit before the record that ends it, so DocDown cannot confirm safely how large that list
+     is and does not read this {noun}."); and one whose measured extent is over `MaxCentralDirectoryBytes` ("The
+     {noun}'s package has a list of entries (its central directory) larger than 64 MiB, beyond what DocDown reads
+     safely, so the {noun} cannot be read."). Directory records the reader could still take from past the following
+     record lie within the trailing records and the comment, at most about 64 KiB, which the cap's margin absorbs. It
+     then lists the entries and refuses a container that lists more than `MaxPackageEntries`, as a backstop, before any
+     entry is opened. A container that declares fewer entries than its directory holds is bounded by the Zip reader
+     itself: .NET's `ZipArchive` throws as soon as it has listed one entry more than declared, so it lists at most the
+     declared count plus one; the scan then leaves the container to the package reader, which fails on it the same way
+     and reports it unreadable. The guard depends on that behavior of `System.IO.Compression`. Then reads every entry of
+     the Zip container directly with `System.IO.Compression`, before anything parses one, so `[Content_Types].xml`, the
      relationship entries, the document properties, and parts no reader loads are all covered. An entry is XML when its
      content says so: after an optional UTF-8, UTF-16, or UTF-32 byte order mark (or the byte pattern of a UTF-16 or
      UTF-32 `<` without one) and whitespace, it starts with `<`. Its name and content type play no part. For each XML
@@ -151,9 +166,10 @@ in one place; the Visio reader shares its DTD refusal.
      that is not a readable Zip container is left to the SDK.
   2. Refuses, in this order, with `InvalidDataException`: a DTD in any XML entry, with `DtdRefusalMessage`, an
      entry undecided at `MaxPrologBytes`, with `UndecidedPrologMessage`, or the prolog budget used up, with
-     `PrologBudgetMessage` ("The {noun}'s parts hold more than 128 MiB of whitespace, comments, or declarations before
-     their first elements in total, so DocDown cannot confirm safely that it declares no DTD and does not read this
-     {noun}."), whichever the scan meets first; XML
+     `PrologBudgetMessage` ("Reaching the first elements of the {noun}'s parts takes more than 128 MiB of reading in
+     total, so DocDown cannot confirm safely that it declares no DTD and does not read this {noun}."; it names what was
+     charged, the bytes read before each part was decided, which includes each part's whole first read, not only
+     padding), whichever the scan meets first; XML
      entries that together exceed `MaxPackageXmlBytes` ("The {noun}'s XML decompresses to more than 1 GiB in
      total, beyond what DocDown reads safely, so the {noun} cannot be read."); and a content types or
      relationship entry over `MaxPartXmlBytes`, which cannot be set aside ("The {noun}'s package structure
@@ -256,8 +272,14 @@ the copy; and the input array is never modified.
 - **A container declaring or listing more than `MaxPackageEntries` entries** — `InvalidDataException` naming the
   limit, from the declared count before the central directory is listed, or from the listed count before any entry
   is opened.
-- **A declared central directory over `MaxCentralDirectoryBytes`** — `InvalidDataException` naming the cap, before
-  the directory is listed.
+- **A central directory over `MaxCentralDirectoryBytes`** (measured from the layout) — `InvalidDataException` naming
+  the cap, before the directory is listed.
+- **A declared central directory that does not fit before the record that follows it** — `InvalidDataException`
+  explaining that its size cannot be confirmed, before the directory is listed; a declared size is never believed
+  against the layout.
+- **A container declaring fewer entries than it holds** — not refused by the guard: .NET's `ZipArchive` throws once
+  it has listed one entry more than declared, so the scan leaves the container to the package reader, which fails on
+  it the same way, and Core reports the document unreadable.
 - **Prologs over `MaxPackagePrologBytes`** — `InvalidDataException` with `PrologBudgetMessage`: the entry still
   undecided cannot be shown to be free of a DTD within the budget.
 - **A relationship-only rewrite of a package over `MaxRewriteBytes`** — `InvalidDataException` naming the budget,

@@ -20,9 +20,11 @@ namespace DemaConsulting.DocDown.Pdf.Shared;
 ///     </para>
 ///     <para>
 ///         The walk follows PdfKit's object model — references, arrays, dictionaries, and resource
-///         names — with an on-path set (a definition met again on its own path is a cycle), a limit of
-///         <see cref="MaxColorSpaceNesting"/> steps, and a memo of definitions already found to end, so
-///         a sub-space shared by many images or resources is walked once per resource context. The
+///         names — with an on-path set of definitions and of names (one met again on its own path is
+///         a cycle), a limit of <see cref="MaxColorSpaceNesting"/> steps, and a memo of definitions
+///         already found to end, each with the number of steps below it, so a sub-space shared by
+///         many images or resources is walked once per resource context and a chain is measured in
+///         full however its parts were first reached. The
 ///         page walk visits each resource dictionary once, iteratively, so a chain of nested forms
 ///         cannot exhaust the stack either. Damaged objects are treated as ends of the chain: whatever
 ///         cannot be read cannot be followed, and the renderer reports such damage itself.
@@ -181,8 +183,14 @@ internal static class PdfColorSpaceGuard
         /// <summary>The definitions on the path currently being followed.</summary>
         private readonly HashSet<NodeKey> _onPath = [];
 
-        /// <summary>The definitions already found to end, per resource context.</summary>
-        private readonly HashSet<NodeKey> _verified = [];
+        /// <summary>The color-space names on the path currently being followed, each with the resources it is looked up in.</summary>
+        private readonly HashSet<NameKey> _namesOnPath = [];
+
+        /// <summary>
+        ///     The definitions already found to end, per resource context, each with its height: the number
+        ///     of steps its longest chain takes, counting itself.
+        /// </summary>
+        private readonly Dictionary<NodeKey, int> _verified = [];
 
         /// <summary>The image, form, and pattern streams already walked, so each is walked once.</summary>
         private readonly HashSet<NodeKey> _streams = [];
@@ -202,32 +210,90 @@ internal static class PdfColorSpaceGuard
         /// <returns>The finding for this chain.</returns>
         /// <remarks>
         ///     A device or pattern name ends the chain; any other name is looked up in the resources'
-        ///     <c>/ColorSpace</c> dictionary and counts as a step, so names that refer to one another in a
-        ///     loop are refused as too deep. An array is a definition: met again on its own path it is a
-        ///     cycle; otherwise its family decides which values it refers to.
+        ///     <c>/ColorSpace</c> dictionary and counts as a step. An array is a definition and counts as a
+        ///     step; its family decides which values it refers to. A name or definition met again on its
+        ///     own path is a cycle.
         /// </remarks>
-        public ColorSpaceFinding Visit(PdfObject? value, PdfDictionary? resources, int level)
+        public ColorSpaceFinding Visit(PdfObject? value, PdfDictionary? resources, int level) =>
+            Visit(value, resources, level, out _);
+
+        /// <summary>
+        ///     Follows one color-space value to its ends, reporting how many steps it takes below and including itself.
+        /// </summary>
+        /// <param name="value">The value as stored: a name, an array, or a reference to either; may be null.</param>
+        /// <param name="resources">The resources names are resolved through; may be null.</param>
+        /// <param name="level">The step this value is at, starting at 1.</param>
+        /// <param name="height">
+        ///     When the finding is <see cref="ColorSpaceFinding.None"/>, the number of steps the longest chain
+        ///     from this value takes, counting this value: 0 for a value that is not a step (a device or
+        ///     pattern name, a missing value), otherwise at least 1. Undefined for any other finding.
+        /// </param>
+        /// <returns>The finding for this chain.</returns>
+        /// <remarks>
+        ///     A device or pattern name ends the chain; any other name is looked up in the resources'
+        ///     <c>/ColorSpace</c> dictionary and counts as a step. A name met again on its own path (names
+        ///     that refer to one another in a loop) is a cycle, as is an array met again on its own path.
+        ///     The on-path checks come before the step limit, so a loop is always reported as a cycle.
+        /// </remarks>
+        private ColorSpaceFinding Visit(PdfObject? value, PdfDictionary? resources, int level, out int height)
         {
+            height = 0;
             switch (Resolve(value))
             {
                 case PdfName name when IsTerminalName(name.Value):
                     return ColorSpaceFinding.None;
 
                 case PdfName name:
-                    if (level > MaxColorSpaceNesting)
-                    {
-                        return ColorSpaceFinding.TooDeep;
-                    }
-
-                    var named = Read(() => resources?.Get<PdfDictionary>(ColorSpaceKey, _resolver)?.Get(name));
-                    return named is null ? ColorSpaceFinding.None : Visit(named, resources, level + 1);
+                    return VisitName(name, resources, level, out height);
 
                 case PdfArray array:
-                    return VisitDefinition(value!, array, resources, level);
+                    return VisitDefinition(value!, array, resources, level, out height);
 
                 default:
                     return ColorSpaceFinding.None;
             }
+        }
+
+        /// <summary>
+        ///     Follows a color-space name through the resources' <c>/ColorSpace</c> dictionary.
+        /// </summary>
+        /// <param name="name">The name, which is not a device or pattern name.</param>
+        /// <param name="resources">The resources the name is resolved through; may be null.</param>
+        /// <param name="level">The step this name is at.</param>
+        /// <param name="height">As for <see cref="Visit(PdfObject?, PdfDictionary?, int, out int)"/>.</param>
+        /// <returns>The finding for this name.</returns>
+        /// <remarks>
+        ///     A name is identified by the resource dictionary it is looked up in and its text, so the same
+        ///     name in another resource context is a different step. A name that names nothing ends the
+        ///     chain after one step.
+        /// </remarks>
+        private ColorSpaceFinding VisitName(PdfName name, PdfDictionary? resources, int level, out int height)
+        {
+            height = 0;
+            var key = new NameKey(resources, name.Value);
+            if (_namesOnPath.Contains(key))
+            {
+                return ColorSpaceFinding.Cycle;
+            }
+
+            if (level > MaxColorSpaceNesting)
+            {
+                return ColorSpaceFinding.TooDeep;
+            }
+
+            var named = Read(() => resources?.Get<PdfDictionary>(ColorSpaceKey, _resolver)?.Get(name));
+            if (named is null)
+            {
+                height = 1;
+                return ColorSpaceFinding.None;
+            }
+
+            // Follow what the name stands for, with the name on the path
+            _namesOnPath.Add(key);
+            var finding = Visit(named, resources, level + 1, out var below);
+            _namesOnPath.Remove(key);
+            height = below + 1;
+            return finding;
         }
 
         /// <summary>
@@ -294,14 +360,27 @@ internal static class PdfColorSpaceGuard
         /// <param name="array">The resolved array.</param>
         /// <param name="resources">The resources names are resolved through.</param>
         /// <param name="level">The step this definition is at.</param>
+        /// <param name="height">As for <see cref="Visit(PdfObject?, PdfDictionary?, int, out int)"/>.</param>
         /// <returns>The finding for this definition.</returns>
         /// <remarks>
-        ///     Checks the on-path set before the step limit, so a definition that refers to itself is
-        ///     always reported as a cycle. A definition found to end is remembered per resource context,
-        ///     because the names inside it resolve through those resources.
+        ///     <para>
+        ///         Checks the on-path set before the step limit, so a definition that refers to itself is
+        ///         always reported as a cycle.
+        ///     </para>
+        ///     <para>
+        ///         A definition found to end is remembered per resource context (the names inside it
+        ///         resolve through those resources) together with its height, the number of steps its
+        ///         longest chain takes counting itself. A remembered definition met again is accepted
+        ///         only when the step it is met at plus its height, less one, is within
+        ///         <see cref="MaxColorSpaceNesting"/>; otherwise the chain through it is too deep. A
+        ///         chain is therefore refused however its parts were first reached: walking the tail of
+        ///         a long chain first cannot make the whole chain pass. A remembered definition cannot
+        ///         lead back onto the current path, because its whole walk ended without meeting itself.
+        ///     </para>
         /// </remarks>
-        private ColorSpaceFinding VisitDefinition(PdfObject stored, PdfArray array, PdfDictionary? resources, int level)
+        private ColorSpaceFinding VisitDefinition(PdfObject stored, PdfArray array, PdfDictionary? resources, int level, out int height)
         {
+            height = 0;
             var key = NodeKey.Of(stored, array);
             if (_onPath.Contains(key))
             {
@@ -314,27 +393,32 @@ internal static class PdfColorSpaceGuard
             }
 
             var memoKey = key with { Context = resources };
-            if (_verified.Contains(memoKey))
+            if (_verified.TryGetValue(memoKey, out var remembered))
             {
-                return ColorSpaceFinding.None;
+                height = remembered;
+                return level + remembered - 1 > MaxColorSpaceNesting ? ColorSpaceFinding.TooDeep : ColorSpaceFinding.None;
             }
 
             // Follow every value this definition refers to, with it on the path
             _onPath.Add(key);
             var finding = ColorSpaceFinding.None;
+            var deepest = 0;
             foreach (var referred in Referred(array))
             {
-                finding = Visit(referred, resources, level + 1);
+                finding = Visit(referred, resources, level + 1, out var below);
                 if (finding != ColorSpaceFinding.None)
                 {
                     break;
                 }
+
+                deepest = Math.Max(deepest, below);
             }
 
             _onPath.Remove(key);
             if (finding == ColorSpaceFinding.None)
             {
-                _verified.Add(memoKey);
+                height = deepest + 1;
+                _verified[memoKey] = height;
             }
 
             return finding;
@@ -637,6 +721,26 @@ internal static class PdfColorSpaceGuard
             Id,
             Instance is null ? 0 : RuntimeHelpers.GetHashCode(Instance),
             Context is null ? 0 : RuntimeHelpers.GetHashCode(Context));
+    }
+
+    /// <summary>
+    ///     The identity of one color-space name on a path: the resource dictionary it is looked up in and its text.
+    /// </summary>
+    /// <param name="Resources">The resource dictionary, compared by reference; null when there are none.</param>
+    /// <param name="Name">The name, without its slash, compared by ordinal comparison.</param>
+    private readonly record struct NameKey(PdfDictionary? Resources, string Name)
+    {
+        /// <summary>Compares two identities: resources by reference, names by ordinal comparison.</summary>
+        /// <param name="other">The identity to compare with.</param>
+        /// <returns><see langword="true"/> when both are the same name in the same resource dictionary.</returns>
+        public bool Equals(NameKey other) =>
+            ReferenceEquals(Resources, other.Resources) && string.Equals(Name, other.Name, StringComparison.Ordinal);
+
+        /// <summary>Returns a hash code consistent with <see cref="Equals(NameKey)"/>.</summary>
+        /// <returns>The hash code.</returns>
+        public override int GetHashCode() => HashCode.Combine(
+            Resources is null ? 0 : RuntimeHelpers.GetHashCode(Resources),
+            StringComparer.Ordinal.GetHashCode(Name));
     }
 }
 

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
@@ -305,9 +306,34 @@ public class OfficeContainmentTests
         Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
         Assert.NotNull(result.Failure);
         Assert.Contains(
-            "The document's package lists more than 100,000 entries, beyond what DocDown reads safely",
+            "The document's package declares more than 100,000 entries, beyond what DocDown reads safely",
             result.Failure.Explanation,
             StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a document whose end-of-central-directory record declares fewer entries than its package
+    ///     holds is reported as unreadable, without an exception escaping the extraction.
+    /// </summary>
+    /// <remarks>
+    ///     The Zip reader refuses to list more entries than declared, so neither the guard's scan nor the
+    ///     package reader ever reaches the entries past the declared count; the extraction turns that into
+    ///     its ordinary unreadable result.
+    /// </remarks>
+    [Fact]
+    public async Task OfficeContainment_PackageDeclaringFewerEntriesThanItHolds_IsUnreadable()
+    {
+        // Arrange: a clean document whose record declares a single entry
+        var package = DocumentDeclaringEntryCount(1);
+
+        // Act: extract it
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(temp, "understated-count.docx", package);
+
+        // Assert: unreadable, with a failure explanation, and the output layout still present
+        Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
+        Assert.NotNull(result.Failure);
         ContractAssert.LayoutPresent(scratch);
     }
 
@@ -334,8 +360,7 @@ public class OfficeContainmentTests
         Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
         Assert.NotNull(result.Failure);
         Assert.Contains(
-            "The document's parts hold more than 128 MiB of whitespace, comments, or declarations before their first "
-            + "elements in total",
+            "Reaching the first elements of the document's parts takes more than 128 MiB of reading in total",
             result.Failure.Explanation,
             StringComparison.Ordinal);
         ContractAssert.LayoutPresent(scratch);
@@ -364,6 +389,21 @@ public class OfficeContainmentTests
         }
 
         return output.ToArray();
+    }
+
+    /// <summary>
+    ///     Builds a clean document whose end-of-central-directory record declares the given entry count.
+    /// </summary>
+    /// <param name="declared">The entry count to declare, on this disk and in total.</param>
+    /// <returns>The document bytes; its entries and directory are unchanged.</returns>
+    private static byte[] DocumentDeclaringEntryCount(ushort declared)
+    {
+        var package = DocxFixtures.CleanDocument().ToArray();
+        var record = package.Length - 22;
+        Assert.Equal(0x06054b50u, BinaryPrimitives.ReadUInt32LittleEndian(package.AsSpan(record)));
+        BinaryPrimitives.WriteUInt16LittleEndian(package.AsSpan(record + 8), declared);
+        BinaryPrimitives.WriteUInt16LittleEndian(package.AsSpan(record + 10), declared);
+        return package;
     }
 
     /// <summary>

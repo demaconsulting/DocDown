@@ -134,8 +134,10 @@ sections:
           content types entry, or a relationship entry exceeds 256 MiB, shall be reported as unreadable
           with a plain explanation, and any other such part shall be left unread with a note naming how
           many parts of which kind were skipped; a Word, Excel, PowerPoint, or Visio document whose
-          package lists or declares more than 100,000 Zip entries, declares a central directory larger
-          than 64 MiB, or whose parts together hold more than 128 MiB before their first elements shall
+          package lists or declares more than 100,000 Zip entries, has a central directory larger than
+          64 MiB (measured from its layout, not from the size it declares) or one whose declared offset
+          and size do not fit before the record that ends it, or whose parts together need more than
+          128 MiB read before their first elements shall
           be reported as unreadable with a plain explanation; and a rewrite that only removes dangling
           relationships shall not copy a package larger than 1 GiB.
         tags: [system, security]
@@ -151,7 +153,9 @@ sections:
           document controls out of the notes. A small file listing very many tiny entries stays under
           every byte cap yet costs work for each entry, so the number of entries is bounded too, far
           above what any real package lists, and checked from what the container declares before its
-          directory is read into memory. The DTD check reads each entry's prolog, so the prologs of all
+          directory is read into memory; a container that declares fewer entries than it holds is
+          refused by the Zip reader itself, so it is unreadable rather than listed in full. The DTD
+          check reads each entry's prolog, so the prologs of all
           entries together are bounded as well, or many entries each padded to the per-entry bound
           would force tens of gigabytes of decompression. Removing a dangling relationship copies the
           whole package, images included, so that copy is bounded by the same budget as any other
@@ -168,4 +172,5 @@ sections:
           - OfficeContainment_OversizedWorksheet_IsUnreadableWithExplanation
           - OfficeContainment_OversizedSecondaryPart_IsProducedWithNote
           - OfficeContainment_PackageWithTooManyEntries_IsUnreadableWithExplanation
+          - OfficeContainment_PackageDeclaringFewerEntriesThanItHolds_IsUnreadable
           - OfficeContainment_PackageWithManyLongPrologs_IsUnreadableWithExplanation

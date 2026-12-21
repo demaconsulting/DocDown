@@ -368,7 +368,8 @@ says what it refused and why:
 - **A link to a part that is missing.** A damaged or hand-edited file can declare a link, inside the package, to a
   part that was never written, such as a data connection or an image. DocDown skips that one item and reads the
   rest, with a note such as "1 relationship in the package points to a part that is missing, so that item was
-  skipped."
+  skipped." Removing the link means copying the whole package, so a document larger than 1 GiB that needs a link
+  removed is `Unreadable` instead, with an explanation naming the limit.
 - **A DTD (document type declaration).** A DTD can define entities that make a reader open other files or expand
   text without limit, so DocDown refuses, on purpose, for safety, every Word, Excel, PowerPoint, or Visio document
   in which any XML entry of the package carries one: any part, whether or not DocDown reads it, the list of content
@@ -384,9 +385,15 @@ says what it refused and why:
   outcome is `Unreadable` and the explanation names the limit. When another part is larger than 256 MiB, such as
   a comments part or a chart, DocDown reads the rest of the document and adds a note such as "1 comments part was
   not read because its XML decompresses to more than 256 MiB, beyond what DocDown reads safely." Real parts are far
-  smaller: a slide or chart is kilobytes, and a large worksheet tens of megabytes. A Word, Excel, PowerPoint, or
-  Visio package that lists more than 100,000 entries is also `Unreadable`, with an explanation naming the limit; real
-  packages list tens to a few thousand.
+  smaller: a slide or chart is kilobytes, and a large worksheet tens of megabytes.
+- **A package built to make reading it costly.** Before it reads any part, DocDown checks the package's own list of
+  entries (its central directory) and the start of every part. A Word, Excel, PowerPoint, or Visio document is
+  `Unreadable`, with an explanation naming the limit, when its package declares more than 100,000 entries (real
+  packages hold tens to a few thousand); when its list of entries is larger than 64 MiB, or the package's records
+  place that list where it does not fit, so its size cannot be confirmed; or when reaching the first elements of all
+  its parts together takes more than 128 MiB of reading, as when many parts each start with a long run of padding,
+  because DocDown cannot then confirm that the document carries no DTD. Ordinary Office files are far within these
+  limits.
 
 ## Installing the packages
 
