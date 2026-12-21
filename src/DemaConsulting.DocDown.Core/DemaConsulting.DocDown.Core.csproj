@@ -66,8 +66,8 @@
     <!-- ApiMark runs as an MSBuild task after Build; it contributes no runtime assets, so
          PrivateAssets="All" keeps it out of this package's dependency graph. The version is
          pinned exactly, as PdfKit and DocumentFormat.OpenXml are, for restore determinism. -->
-    <PackageReference Include="DemaConsulting.ApiMark.MSBuild" Version="0.6.2" PrivateAssets="All" />
-    <PackageReference Include="DemaConsulting.SbomMark.MSBuild" Version="0.1.6" PrivateAssets="all" />
+    <PackageReference Include="DemaConsulting.ApiMark.MSBuild" Version="0.7.0" PrivateAssets="All" />
+    <PackageReference Include="DemaConsulting.SbomMark.MSBuild" Version="0.2.0" PrivateAssets="all" />
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="11.0.101" PrivateAssets="All" />
   </ItemGroup>
 

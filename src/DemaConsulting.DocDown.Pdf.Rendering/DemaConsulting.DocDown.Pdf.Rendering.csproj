@@ -84,8 +84,8 @@
          rendering packages share the DemaConsulting.CanvasNet dependency, and two different exact
          pins for the same package would make DemaConsulting.DocDown.Tool (which references both
          rendering packages) unrestorable with an NU1107 version conflict. -->
-    <PackageReference Include="DemaConsulting.CanvasNet.Pdf" Version="0.3.0-beta.7" />
-    <PackageReference Include="DemaConsulting.CanvasNet" Version="0.3.0-beta.7" />
+    <PackageReference Include="DemaConsulting.CanvasNet.Pdf" Version="0.3.0" />
+    <PackageReference Include="DemaConsulting.CanvasNet" Version="0.3.0" />
     <!-- DemaConsulting.PdfKit.Core is the managed PDF parser the page renderer opens a document
          with before handing it to CanvasNet.Pdf, and that supplies the page count. It is pinned to
          the same exact version as DemaConsulting.DocDown.Pdf's PdfKit.Core reference, which
@@ -120,8 +120,8 @@
     <!-- ApiMark runs as an MSBuild task after Build; it contributes no runtime assets, so
          PrivateAssets="All" keeps it out of this package's dependency graph. The version is
          pinned exactly, as PdfKit and DocumentFormat.OpenXml are, for restore determinism. -->
-    <PackageReference Include="DemaConsulting.ApiMark.MSBuild" Version="0.6.2" PrivateAssets="All" />
-    <PackageReference Include="DemaConsulting.SbomMark.MSBuild" Version="0.1.6" PrivateAssets="all" />
+    <PackageReference Include="DemaConsulting.ApiMark.MSBuild" Version="0.7.0" PrivateAssets="All" />
+    <PackageReference Include="DemaConsulting.SbomMark.MSBuild" Version="0.2.0" PrivateAssets="all" />
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="11.0.101" PrivateAssets="All" />
   </ItemGroup>
 
