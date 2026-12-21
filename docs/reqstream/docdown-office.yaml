@@ -132,7 +132,9 @@ sections:
           total: a document whose package XML exceeds the total, or whose main part, a worksheet, the
           content types entry, or a relationship entry exceeds 256 MiB, shall be reported as unreadable
           with a plain explanation, and any other such part shall be left unread with a note naming how
-          many parts of which kind were skipped.
+          many parts of which kind were skipped; and a Word, Excel, PowerPoint, or Visio document whose
+          package lists more than 100,000 Zip entries shall be reported as unreadable with a plain
+          explanation.
         tags: [system, security]
         justification: |
           A Zip container compresses repeated XML about a thousandfold, so a file of a few hundred
@@ -143,11 +145,15 @@ sections:
           16,000,000-character text budget, so a part larger than that holds more than DocDown would
           extract from it, and real parts are far smaller. A worksheet is refused rather than skipped
           because its cells are the workbook's content. Naming skipped parts by kind keeps text the
-          document controls out of the notes.
+          document controls out of the notes. A small file listing very many tiny entries stays under
+          every byte cap yet costs work for each entry, so the number of entries is bounded too, far
+          above what any real package lists.
         children:
           - DocDownOffice-OfficePackageGuard-LimitsDecompressedSize
           - DocDownOffice-OfficePackageGuard-BoundsSetAsideRewrite
+          - DocDownOffice-OfficePackageGuard-LimitsEntryCount
           - DocDownExcel-DecompressedSizeContained
         tests:
           - OfficeContainment_OversizedWorksheet_IsUnreadableWithExplanation
           - OfficeContainment_OversizedSecondaryPart_IsProducedWithNote
+          - OfficeContainment_PackageWithTooManyEntries_IsUnreadableWithExplanation

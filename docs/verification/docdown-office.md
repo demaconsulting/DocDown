@@ -177,3 +177,12 @@ Extracts a workbook whose comments part decompresses to more than 256 MiB and pr
 comments part was not read because its XML decompresses to more than 256 MiB, beyond what DocDown reads safely.",
 that the worksheet's cell still reaches the content, and that no filler comment does. Evidence for
 `DocDownOffice-DecompressedSizeBounded`.
+
+### A package listing too many entries is refused
+
+**Test**: `OfficeContainment_PackageWithTooManyEntries_IsUnreadableWithExplanation`
+
+Extracts a clean document whose package lists 100,001 Zip entries, the extra ones empty, and proves it is unreadable
+with the explanation "The document's package lists more than 100,000 entries, beyond what DocDown reads safely, ..."
+and the output layout still written. This exercises the production entry limit, not a test override. Evidence for
+`DocDownOffice-DecompressedSizeBounded`.

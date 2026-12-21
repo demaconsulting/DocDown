@@ -445,8 +445,8 @@ sections:
           opaque, and drawn whole)
           covers at least 80 percent of its visible area, and its visible letters are fewer than 20 or at
           most 5 percent of its letters — keeping only text hidden solely by being drawn invisibly or by
-          lying under that page image, drawn after it, and shall count such pages and the characters kept
-          in the content inventory.
+          lying under that page image, drawn after it with nothing drawn over the text after it, and shall
+          count such pages and the characters kept in the content inventory.
         tags: [system]
         justification: |
           A scanned page whose producer ran OCR carries its recognized text as an invisible layer, or
@@ -462,13 +462,17 @@ sections:
           clipped or painted over where text lies: each lets something other than a scan hide the
           text, so the image must look like a genuine scan before its page keeps hidden text. Text
           under the page image is kept only when that image is what covers it: text covered by an
-          opaque fill, by a smaller picture, or by anything drawn over a page image painted before the
-          text is omitted,
-          as is text hidden for any other reason. Counting the kept pages and characters tells a reader
-          the text is only as accurate as the OCR.
+          opaque fill, by a smaller picture, by anything drawn over a page image painted before the
+          text, or by anything drawn over the text after the page image (however small, since a reader
+          sees that paint there rather than the scan) is omitted,
+          as is text hidden for any other reason. Judging whether an image is a scan decodes it, so each
+          image is judged once per document and the decoding is bounded in total, losing the OCR layer
+          the safe way beyond that. Counting the kept pages and characters tells a reader the text is
+          only as accurate as the OCR.
         children:
           - DocDownPdf-PdfTextExtractor-KeepsOcrLayerText
           - DocDownPdf-PdfTextExtractor-RequiresScanLikePageImage
+          - DocDownPdf-PdfTextExtractor-BoundsCoverDecoding
           - DocDownPdf-PdfDocumentExtractor-ReportsContentInventory
           - DocDown-OTS-PdfKitLayout-ContentKind
           - DocDown-OTS-PdfKitLayout-HiddenText
@@ -484,6 +488,7 @@ sections:
           - DocDownPdf_Extract_TextUnderFullPageImage_KeepsItAndCountsOcrPage
           - DocDownPdf_Extract_TextUnderOpaqueRectangle_IsQuotedInNoArtifact
           - DocDownPdf_Extract_TextUnderImageThatIsNotAScan_IsQuotedInNoArtifact
+          - DocDownPdf_Extract_TextUnderScanWithLaterPatch_IsQuotedInNoArtifact
 
       - id: DocDownPdf-ReplacementTextNotWritten
         title: >-

@@ -637,6 +637,16 @@ page images requested. Proves the outcome is Produced, the token appears in no f
 `summary.txt` counts more than zero `hidden characters omitted`, and no page is counted as OCR-layer text. Evidence for
 `DocDownPdf-OcrLayerTextKeptAndCounted` and `DocDown-OTS-PdfKitCore-ImagePaintState`.
 
+### Text under a scan with later paint over it is quoted nowhere
+
+**Test**: `DocDownPdf_Extract_TextUnderScanWithLaterPatch_IsQuotedInNoArtifact`
+
+The pull-request review's reproduction, end to end: three lines carrying the token `manatee`, then a genuine scan, then
+a small opaque white patch over each line's token, together within the scan's 0.01 percent visibility tolerance so the
+scan still qualifies. Extracted with page images requested, it proves the outcome is Produced, the token appears in no
+file content, file name, or note, `summary.txt` counts more than zero `hidden characters omitted`, and the page is still
+counted as OCR-layer text for the words no later paint overlaps. Evidence for `DocDownPdf-OcrLayerTextKeptAndCounted`.
+
 ### Parser issues become one aggregated note
 
 **Test**: `DocDownPdf_Extract_PageWithRepeatedContentIssue_ReportsOneAggregatedNote`

@@ -64,8 +64,11 @@ Per IEC 62304 §5.5.2, an `OfficePackageGuard` test run passes when:
   while one with a 100 KB comment before its root is still emptied and reported;
 - a set-aside rewrite whose kept entries decompress to exactly the rewrite budget empties the part and keeps a binary
   entry byte-for-byte, while one byte less of budget, or a binary entry declaring 2 GiB of zeros under the production
-  1 GiB budget, raises `InvalidDataException` with the rewrite-budget explanation, and a stored entry that understates
-  its size is refused with `InvalidDataException`; and
+  1 GiB budget, raises `InvalidDataException` with the rewrite-budget explanation; a stored entry that understates
+  its size is refused with the explanation that the part could not be set aside on every runtime, and a compressed
+  entry that understates its size is refused or contributes no more than its declared size to the rewrite;
+- a container of 100,000 entries is scanned in full, past its empty entries, to a DTD in its last entry, while one of
+  100,001 entries is refused by `Prepare` and `ThrowIfDtd` with the entry-limit explanation; and
 - `ReadAllBytes` returns the very array behind a read-only stream that exposes its whole buffer, and an equal copy
   for a hidden or writable stream.
 
@@ -265,17 +268,38 @@ under the production caps. The entry's declared size is over the budget, so the 
 it; only the outcome is asserted. This is the pull-request review's reproduction of unbounded rewrite work. Evidence
 for `DocDownOffice-OfficePackageGuard-BoundsSetAsideRewrite`.
 
-#### A declared size that lies does not escape the rewrite budget
+#### A declared size that lies is refused the same way on every runtime
 
 **Test**: `OfficePackageGuard_Prepare_SetAsideWithUnderstatedEntrySize_IsRefused`
 
 Proves a document with a header nested past the depth limit and a stored entry of 4 MiB whose local header and
-central directory both declare 1 KiB, so the declared sizes are within a 1 MiB budget, is still refused with
-`InvalidDataException`. On .NET 10, which reads the entry to its compressed length, the bytes actually decompressed
-are counted while streaming and the rewrite-budget explanation is given; on .NET 11, which detects the mismatch itself,
-the failed rewrite gives the explanation that the part could not be set aside. Both target frameworks run, so both
-paths are covered. This is the error path of the declared-size check. Evidence for
-`DocDownOffice-OfficePackageGuard-BoundsSetAsideRewrite`.
+central directory both declare 1 KiB, so the declared sizes are within a 1 MiB budget, is refused with
+`InvalidDataException` whose message is the explanation that the part could not be set aside and whose inner
+exception is an `InvalidDataException`. .NET runtimes differ in how they read such an entry (some read all 4 MiB,
+some stop at the declared 1 KiB, some fault), and an earlier form of this test that relied on the runtime's reading
+failed on a later .NET 10 patch; the guard now compares the entry's compressed size with its declared size from the
+container's own records before anything is decompressed, so the outcome is the same on every runtime. This is the
+error path of the declared-size check. Evidence for `DocDownOffice-OfficePackageGuard-BoundsSetAsideRewrite`.
+
+#### A compressed entry that understates its size never adds more than it declared
+
+**Test**: `OfficePackageGuard_Prepare_SetAsideWithUnderstatedCompressedEntry_NeverCopiesMoreThanDeclared`
+
+Proves a document with a header nested past the depth limit and a Deflate entry of 1 MiB of zeros, whose
+compressed data (about 1 KiB) is consistent with its declared 1 KiB, is either refused with the explanation that the
+part could not be set aside, or rewritten with no more than 1 KiB in that entry. Only the guard's own count of the
+decompressed bytes can catch such an entry; whichever way the runtime reads it, the rewrite never holds more than
+the declared, budgeted size. Evidence for `DocDownOffice-OfficePackageGuard-BoundsSetAsideRewrite`.
+
+#### The entry limit is inclusive, and a container over it is refused before any entry is read
+
+**Test**: `OfficePackageGuard_Prepare_EntriesAroundEntryBudget_ScansAtBudgetRefusesAbove`
+
+Proves a container of exactly 100,000 entries, all empty but the last, which declares a DTD, is refused by `Prepare`
+with the DTD explanation, so the scan reads past every empty entry to the last; and that a container of 100,001 such
+entries is refused by `Prepare` ("The document's package lists more than 100,000 entries, beyond what DocDown reads
+safely, so the document cannot be read.") and by `ThrowIfDtd` (the same for a drawing) before the DTD could be found.
+This is the boundary value on both sides. Evidence for `DocDownOffice-OfficePackageGuard-LimitsEntryCount`.
 
 #### The package buffer is reused rather than copied
 

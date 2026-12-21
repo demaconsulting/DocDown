@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.IO.Compression;
 using DemaConsulting.DocDown.Core;
 using DemaConsulting.DocDown.Office.Tests.Excel.TestData;
 using DemaConsulting.DocDown.Office.Tests.PowerPoint.TestData;
@@ -278,6 +280,54 @@ public class OfficeContainmentTests
         Assert.Contains("40 psi", allText, StringComparison.Ordinal);
         Assert.DoesNotContain("Oversized comment filler", allText, StringComparison.Ordinal);
         ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Proves a document whose package lists more than 100,000 Zip entries is reported as unreadable
+    ///     with an explanation naming the entry limit, before any entry is read.
+    /// </summary>
+    /// <remarks>
+    ///     The pull-request review's shape of unbounded work: a small file listing very many tiny entries
+    ///     stays under every byte cap, so only a count of entries bounds the work of reading it.
+    /// </remarks>
+    [Fact]
+    public async Task OfficeContainment_PackageWithTooManyEntries_IsUnreadableWithExplanation()
+    {
+        // Arrange: a clean document with enough empty entries added to list one more than the limit
+        var package = DocumentWithEntryCount(100_001);
+
+        // Act: extract it
+        using var temp = new TempScratch();
+        var (scratch, result) = await ExtractAsync(temp, "many-entries.docx", package);
+
+        // Assert: unreadable, with a plain explanation naming the entry limit
+        Assert.Equal(ExtractionOutcome.Unreadable, result.Outcome);
+        Assert.NotNull(result.Failure);
+        Assert.Contains(
+            "The document's package lists more than 100,000 entries, beyond what DocDown reads safely",
+            result.Failure.Explanation,
+            StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
+    ///     Builds a clean document whose package lists the given number of Zip entries, the extra ones empty.
+    /// </summary>
+    /// <param name="entryCount">The number of entries the package lists; at least the clean document's own.</param>
+    /// <returns>The document bytes.</returns>
+    private static byte[] DocumentWithEntryCount(int entryCount)
+    {
+        using var output = new MemoryStream();
+        output.Write(DocxFixtures.CleanDocument());
+        using (var archive = new ZipArchive(output, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            for (var index = archive.Entries.Count; index < entryCount; index++)
+            {
+                archive.CreateEntry($"filler/{index.ToString("x", CultureInfo.InvariantCulture)}", CompressionLevel.NoCompression);
+            }
+        }
+
+        return output.ToArray();
     }
 
     /// <summary>

@@ -294,7 +294,7 @@ internal static class PdfTextExtractor
     ///     The pixels of the largest surface CanvasNet can draw into, and the budget its PDF image decoder
     ///     applies by default, named here so the raw-sample path and the decoder path share one budget.
     ///     A 600 dpi scan of a Letter, A4, or Legal page has under 43 million pixels, well inside it. An
-    ///     image over it is never decoded and never qualifies (see <see cref="HasPageContent"/>).
+    ///     image over it is never decoded and never qualifies (see <see cref="CoverContentChecks.HasPageContent"/>).
     /// </remarks>
     internal const long CoverMaxPixels = 8192L * 8192;
 
@@ -310,7 +310,30 @@ internal static class PdfTextExtractor
     /// </remarks>
     internal const long CoverMaxSampleBytes = 64L * 1024 * 1024;
 
-    /// <summary>The decoder options a candidate page image is decoded with to judge its content (see <see cref="HasPageContent"/>).</summary>
+    /// <summary>
+    ///     The most pixels the cover check may decode, in all, for one document: 64 times
+    ///     <see cref="CoverMaxPixels"/>, 4,294,967,296 pixels.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         Each candidate page image is decoded at most once per document (an image drawn on many
+    ///         pages is judged once, by its object identity), but a document can still draw many
+    ///         different images each just within <see cref="CoverMaxPixels"/>, so the decoding is
+    ///         bounded in total too. Each decode is charged its image's pixels before it starts; once the
+    ///         budget cannot pay for an image, that image is not decoded and does not qualify, so the
+    ///         pages it is drawn on keep no OCR text and their hidden text is left out and counted as on
+    ///         any other page: the safe failure.
+    ///     </para>
+    ///     <para>
+    ///         The budget covers 64 decodes of the largest image the check admits, or more than 500 pages
+    ///         scanned at 300 dpi on Letter or A4 paper (about 8.7 million pixels a page), so real scanned
+    ///         documents keep their OCR text, while a crafted document cannot make the check decode
+    ///         without bound.
+    ///     </para>
+    /// </remarks>
+    internal const long CoverMaxDocumentDecodePixels = 64 * CoverMaxPixels;
+
+    /// <summary>The decoder options a candidate page image is decoded with to judge its content (see <see cref="CoverContentChecks.HasPageContent"/>).</summary>
     /// <remarks>
     ///     A JPEG that is faithful on its own is returned as itself and decoded once by CanvasNet's JPEG
     ///     codec, rather than decoded and re-encoded as a PNG first. Masks are left out, because an image
@@ -728,12 +751,43 @@ internal static class PdfTextExtractor
     /// </remarks>
     internal static PdfTextResult Extract(
         PdfDocument document, PdfLayoutDocument? layout, IReadOnlyList<PdfPage> pages, string? documentTitle,
-        IReadOnlyList<PdfExtractedImage> images, IExtractionSink sink, CancellationToken cancellationToken)
+        IReadOnlyList<PdfExtractedImage> images, IExtractionSink sink, CancellationToken cancellationToken) =>
+        Extract(document, layout, pages, documentTitle, images, sink, CoverMaxDocumentDecodePixels, cancellationToken);
+
+    /// <summary>
+    ///     Builds the markdown for the analyzed pages within a supplied budget of pixels the cover check
+    ///     may decode, and records the notes about what it left out.
+    /// </summary>
+    /// <param name="document">The open document the pages belong to. Must not be null.</param>
+    /// <param name="layout">The analyzed pages, or <see langword="null"/> when no page was selected.</param>
+    /// <param name="pages">The selected pages the layout was analyzed from. Must not be null.</param>
+    /// <param name="documentTitle">The document title to head the output with, or <see langword="null"/> when unknown.</param>
+    /// <param name="images">The images extracted from the same pages. Must not be null.</param>
+    /// <param name="sink">The sink the notes are recorded on. Must not be null.</param>
+    /// <param name="coverDecodePixelBudget">
+    ///     The most pixels the cover check may decode for the document; at least 0. The production path
+    ///     uses <see cref="CoverMaxDocumentDecodePixels"/>.
+    /// </param>
+    /// <param name="cancellationToken">A token to observe for cancellation; it is checked between pages.</param>
+    /// <returns>The rendered markdown together with the counts it emitted.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="document"/>, <paramref name="pages"/>, <paramref name="images"/>, or <paramref name="sink"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="coverDecodePixelBudget"/> is negative.</exception>
+    /// <remarks>
+    ///     As <see cref="Extract(PdfDocument, PdfLayoutDocument?, IReadOnlyList{PdfPage}, string?, IReadOnlyList{PdfExtractedImage}, IExtractionSink, CancellationToken)"/>;
+    ///     this overload exists so unit tests can prove the document's decode budget, and that an image
+    ///     drawn on many pages is judged once, with small images. One set of content checks
+    ///     (<see cref="CoverContentChecks"/>) serves every page of the document.
+    /// </remarks>
+    internal static PdfTextResult Extract(
+        PdfDocument document, PdfLayoutDocument? layout, IReadOnlyList<PdfPage> pages, string? documentTitle,
+        IReadOnlyList<PdfExtractedImage> images, IExtractionSink sink, long coverDecodePixelBudget,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(pages);
         ArgumentNullException.ThrowIfNull(images);
         ArgumentNullException.ThrowIfNull(sink);
+        ArgumentOutOfRangeException.ThrowIfNegative(coverDecodePixelBudget);
 
         var markdown = new StringBuilder();
 
@@ -753,6 +807,7 @@ internal static class PdfTextExtractor
         // text and the visible body style, which an inferred heading on an earlier page may need
         var sourcePages = pages.ToDictionary(page => page.Index);
         var readers = new List<PageTextReader>(layout.Pages.Count);
+        var contentChecks = new CoverContentChecks(coverDecodePixelBudget);
         foreach (var page in layout.Pages)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -762,7 +817,7 @@ internal static class PdfTextExtractor
             // lie over or under that text
             var cover = (page.ContentKind == PdfLayoutContentKind.OcrLayer || HasCoveredLetter(page))
                         && sourcePages.TryGetValue(page.PageIndex, out var sourcePage)
-                ? MeasureCover(document, sourcePage, cancellationToken)
+                ? MeasureCover(document, sourcePage, contentChecks, cancellationToken)
                 : PageCover.None;
             readers.Add(new PageTextReader(page, cover));
         }
@@ -1205,6 +1260,7 @@ internal static class PdfTextExtractor
     /// </summary>
     /// <param name="document">The open document the page belongs to, which resolves a candidate image's objects when its samples are decoded.</param>
     /// <param name="page">The page to measure.</param>
+    /// <param name="contentChecks">The document's content checks (<see cref="CoverContentChecks"/>), which judge each candidate image once within the document's decode budget.</param>
     /// <param name="cancellationToken">A token to observe for cancellation; it is passed into the content run and the image decoding.</param>
     /// <returns>
     ///     The share, from 0 to 1, of the displayed page (its crop box) the visible part of the largest
@@ -1242,7 +1298,8 @@ internal static class PdfTextExtractor
     ///         <see cref="PageTextReader"/>). Pure apart from reading and decoding the page.
     ///     </para>
     /// </remarks>
-    private static PageCover MeasureCover(PdfDocument document, PdfPage page, CancellationToken cancellationToken)
+    private static PageCover MeasureCover(
+        PdfDocument document, PdfPage page, CoverContentChecks contentChecks, CancellationToken cancellationToken)
     {
         var pageWidth = page.DisplayWidth;
         var pageHeight = page.DisplayHeight;
@@ -1253,7 +1310,8 @@ internal static class PdfTextExtractor
 
         var largest = 0.0;
         var covers = new List<CoverImage>();
-        foreach (var (image, paint) in CoverPaintRecorder.ListImages(page, cancellationToken))
+        var (images, marks) = CoverPaintRecorder.ListImages(page, cancellationToken);
+        foreach (var (image, paint) in images)
         {
             // A hidden image shows a reader nothing, so it is not a scan whatever its size
             if (image.IsHidden || image.DisplayBounds is not { } bounds || image.Location is not { Scope: not null } location)
@@ -1278,13 +1336,16 @@ internal static class PdfTextExtractor
             var visible = Math.Clamp(image.VisibleFraction, 0, 1) * bounds.Width * bounds.Height;
             var coverage = Math.Min(onPage, visible) / (pageWidth * pageHeight);
             if (coverage < OcrPageMinImageCoverage
-                || !IsScanLikeImage(document, image, paint, onPage, visible, cancellationToken))
+                || !IsScanLikeImage(document, image, paint, onPage, visible, contentChecks, cancellationToken))
             {
                 continue;
             }
 
+            // Keep the paint drawn after the image, which a letter under it must be clear of to be its OCR text
+            var path = location.GetPath();
+            var laterPaint = marks.Where(mark => IsDrawnAfter(mark.Path, path)).Select(mark => mark.Bounds).ToList();
             largest = Math.Max(largest, coverage);
-            covers.Add(new CoverImage(left, top, right, bottom, location.GetPath()));
+            covers.Add(new CoverImage(left, top, right, bottom, path, laterPaint));
         }
 
         return covers.Count == 0 ? PageCover.None : new PageCover(largest, covers);
@@ -1298,6 +1359,7 @@ internal static class PdfTextExtractor
     /// <param name="paint">How the image was painted (<see cref="CoverPaintRecorder"/>), or <see langword="null"/> when that is not known.</param>
     /// <param name="onPage">The area of the image's bounds on the displayed page, in square points.</param>
     /// <param name="visible">The area of the image a reader can see, in square points.</param>
+    /// <param name="contentChecks">The document's content checks, which judge the image's samples once within the document's decode budget.</param>
     /// <param name="cancellationToken">A token to observe for cancellation; it is passed into the decoding.</param>
     /// <returns><see langword="true"/> when the image meets every condition of a scan's page image; otherwise <see langword="false"/>.</returns>
     /// <remarks>
@@ -1328,7 +1390,7 @@ internal static class PdfTextExtractor
     ///             painted over where something else could hide text.
     ///         </description></item>
     ///         <item><description>
-    ///             Showing content: its decoded samples are not near-uniform (<see cref="HasPageContent"/>),
+    ///             Showing content: its decoded samples are not near-uniform (<see cref="CoverContentChecks.HasPageContent"/>),
     ///             so a blank white or colored image does not count. An image that cannot be decoded
     ///             does not qualify.
     ///         </description></item>
@@ -1340,7 +1402,7 @@ internal static class PdfTextExtractor
     /// </remarks>
     private static bool IsScanLikeImage(
         PdfDocument document, PdfPageImage image, CoverPaint? paint, double onPage, double visible,
-        CancellationToken cancellationToken)
+        CoverContentChecks contentChecks, CancellationToken cancellationToken)
     {
         // A raster image of a real page's resolution, not a stencil mask or a stretched dot
         if (image.IsImageMask || image.Width < CoverMinSourcePixels || image.Height < CoverMinSourcePixels)
@@ -1364,8 +1426,8 @@ internal static class PdfTextExtractor
             return false;
         }
 
-        // Showing a page's content rather than a flat color
-        return HasPageContent(document, image, cancellationToken);
+        // Showing a page's content rather than a flat color, judged once per image of the document
+        return contentChecks.ShowsPageContent(document, image, cancellationToken);
     }
 
     /// <summary>
@@ -1493,98 +1555,34 @@ internal static class PdfTextExtractor
         Math.Abs(from.X - to.X) <= CoverContainmentTolerance && Math.Abs(from.Y - to.Y) > CoverContainmentTolerance;
 
     /// <summary>
-    ///     Decides whether an image's decoded samples show a page's content rather than a near-uniform color.
+    ///     Decides whether one drawing operation comes after another in the page's content.
     /// </summary>
-    /// <param name="document">The open document the image belongs to.</param>
-    /// <param name="image">The image to decode.</param>
-    /// <param name="cancellationToken">A token to observe for cancellation; it is passed into the decoding.</param>
+    /// <param name="later">The path of the operation expected to come later (<see cref="PdfContentLocation.GetPath"/>).</param>
+    /// <param name="earlier">The path of the operation expected to come earlier.</param>
     /// <returns>
-    ///     <see langword="true"/> when the luma of the image, averaged over the cells of a grid of at
-    ///     most <see cref="CoverLumaGridSize"/> cells a side, has a standard deviation of at least
-    ///     <see cref="CoverMinLumaStandardDeviation"/> and at least <see cref="CoverMinFarFromModeShare"/>
-    ///     of the cells lie more than <see cref="CoverFarFromModeLevels"/> from the most common cell luma;
-    ///     <see langword="false"/> otherwise, and when the image cannot be decoded.
+    ///     <see langword="true"/> when the first index at which the paths differ is larger in
+    ///     <paramref name="later"/>; <see langword="false"/> when the paths are equal or one is a prefix
+    ///     of the other.
     /// </returns>
     /// <remarks>
-    ///     <para>
-    ///         The samples are what a reader sees, so they are decoded rather than judged from the
-    ///         image's dictionary: a tint transform, a palette, or a decode array can turn varied stored
-    ///         data into a flat color. 8-bit DeviceGray or DeviceRGB samples with no decode array are
-    ///         already the colors drawn once PdfKit undoes the general-purpose filters
-    ///         (<see cref="PdfPageImage.Decode"/>), so they are read directly; every other image is
-    ///         decoded by CanvasNet.Pdf (<see cref="PdfImageDecoder"/>), which returns a PNG or the
-    ///         image's own JPEG, and CanvasNet decodes that file to pixels.
-    ///     </para>
-    ///     <para>
-    ///         Both paths share one budget, checked from the image's dictionary before any data is
-    ///         decompressed: an image of more than <see cref="CoverMaxPixels"/> pixels, or whose raw
-    ///         samples would exceed <see cref="CoverMaxSampleBytes"/>, never qualifies, so a small,
-    ///         highly compressed stream cannot make the check inflate a huge image. Data that decodes to
-    ///         more than its dictionary declares is still stopped by PdfKit's own decode limit, which is
-    ///         the same number.
-    ///     </para>
-    ///     <para>
-    ///         An image that cannot be decoded (an unsupported filter or color space, damaged data, or
-    ///         more pixels than the decoder or a surface allows) shows a reader nothing DocDown can
-    ///         judge, so it never qualifies: a scan whose OCR layer is lost that way is the safe
-    ///         failure. Pure apart from decoding.
-    ///     </para>
+    ///     A path runs from the page's operation down to the operation inside the form that operation
+    ///     drew, so comparing the paths index by index orders operations as the page runs them. One
+    ///     path that is a prefix of the other names an operation and the content it runs itself (a
+    ///     form, or a Type 3 glyph's procedure), which is neither before nor after it, so it is not
+    ///     ordered and never counts as drawn after. Pure.
     /// </remarks>
-    private static bool HasPageContent(PdfDocument document, PdfPageImage image, CancellationToken cancellationToken)
+    private static bool IsDrawnAfter(int[] later, int[] earlier)
     {
-        // One pixel budget for both paths, checked from the dictionary before anything is decompressed
-        if ((long)image.Width * image.Height > CoverMaxPixels)
+        var length = Math.Min(later.Length, earlier.Length);
+        for (var index = 0; index < length; index++)
         {
-            return false;
-        }
-
-        // Raw 8-bit gray or RGB samples are the drawn colors once the general-purpose filters are undone
-        var family = image.ColorSpace?.Family;
-        if (image.BitsPerComponent == 8 && image.DecodeArray is null
-            && family is PdfColorSpaceFamily.DeviceGray or PdfColorSpaceFamily.DeviceRgb)
-        {
-            // The samples must fit the decode budget before any of them is inflated
-            var components = family == PdfColorSpaceFamily.DeviceRgb ? 3 : 1;
-            if ((long)image.Width * image.Height * components * image.BitsPerComponent / 8 > CoverMaxSampleBytes)
+            if (later[index] != earlier[index])
             {
-                return false;
-            }
-
-            PdfStreamDecodeResult raw;
-            try
-            {
-                raw = image.Decode();
-            }
-            catch (PdfException)
-            {
-                // Damaged or unsupported data shows nothing DocDown can judge
-                return false;
-            }
-
-            if (raw.IsComplete)
-            {
-                return LumaSpread.OfSamples(raw.Data.Span, image.Width, image.Height, components)?.IsPageContent ?? false;
+                return later[index] > earlier[index];
             }
         }
 
-        // Every other image is decoded by CanvasNet.Pdf to a PNG or its own JPEG, then to pixels
-        var result = PdfImageDecoder.Decode(document, image, CoverDecodeOptions, cancellationToken);
-        if (result.Data is not { Length: > 0 } data)
-        {
-            return false;
-        }
-
-        try
-        {
-            using var stream = new MemoryStream(data, writable: false);
-            using var surface = result.Status == PdfImageDecodeStatus.Passthrough ? JpegCodec.Load(stream) : PngCodec.Load(stream);
-            return LumaSpread.OfSurface(surface).IsPageContent;
-        }
-        catch (InvalidDataException)
-        {
-            // A file CanvasNet cannot read back shows nothing DocDown can judge
-            return false;
-        }
+        return false;
     }
 
     /// <summary>
@@ -1730,11 +1728,16 @@ internal static class PdfTextExtractor
     /// <param name="Right">The right edge of its bounds on the displayed page.</param>
     /// <param name="Bottom">The bottom edge of its bounds on the displayed page.</param>
     /// <param name="Path">The path of the operation that drew it (<see cref="PdfContentLocation.GetPath"/>).</param>
+    /// <param name="LaterPaint">
+    ///     The display bounds of every paint of the page drawn after it (<see cref="PaintMark"/>): filled
+    ///     or stroked paths, images, and shadings.
+    /// </param>
     /// <remarks>
     ///     The bounds are clipped to the displayed page, in display space (origin top-left, y downward),
     ///     the space of <see cref="PdfLetter.DisplayBounds"/>. The path is not copied and is never changed.
     /// </remarks>
-    private sealed record CoverImage(double Left, double Top, double Right, double Bottom, int[] Path)
+    private sealed record CoverImage(
+        double Left, double Top, double Right, double Bottom, int[] Path, IReadOnlyList<PdfDisplayRectangle> LaterPaint)
     {
         /// <summary>
         ///     Decides whether the image's bounds contain a letter's box.
@@ -1750,6 +1753,207 @@ internal static class PdfTextExtractor
             && box.Y >= Top - CoverContainmentTolerance
             && box.Right <= Right + CoverContainmentTolerance
             && box.Bottom <= Bottom + CoverContainmentTolerance;
+
+        /// <summary>
+        ///     Decides whether any paint drawn after the image overlaps a letter's box.
+        /// </summary>
+        /// <param name="box">The letter's bounds on the displayed page (<see cref="PdfLetter.DisplayBounds"/>).</param>
+        /// <returns>
+        ///     <see langword="true"/> when the bounds of a paint in <see cref="LaterPaint"/> and
+        ///     <paramref name="box"/> share any area, or the paint's bounds reach inside a box without area.
+        /// </returns>
+        /// <remarks>
+        ///     Where later paint lies over the letter, a reader sees that paint there and not the image,
+        ///     so the image alone no longer stands for the letter. Any overlap counts, whatever the paint's
+        ///     color or opacity, because only the letters the image alone covers are its OCR text. Pure.
+        /// </remarks>
+        public bool IsPaintedOver(PdfDisplayRectangle box) =>
+            LaterPaint.Any(paint =>
+                (paint.X < box.Right && paint.Right > box.X && paint.Y < box.Bottom && paint.Bottom > box.Y)
+                || (paint.X <= box.X && paint.Right >= box.Right && paint.Y <= box.Y && paint.Bottom >= box.Bottom));
+    }
+
+    /// <summary>
+    ///     One paint of a page, as <see cref="CoverPaintRecorder"/> records it: a filled or stroked path,
+    ///     an image, or a shading.
+    /// </summary>
+    /// <param name="Path">The path of the operation that drew it (<see cref="PdfContentLocation.GetPath"/>).</param>
+    /// <param name="Bounds">
+    ///     Its bounds on the displayed page, in display space: the path's bounds (a stroke's widened by its
+    ///     line width), the image's, or a shading's clip, each limited to the bounds of the clip in effect.
+    /// </param>
+    /// <remarks>Immutable; the path is not copied and is never changed.</remarks>
+    private sealed record PaintMark(int[] Path, PdfDisplayRectangle Bounds);
+
+    /// <summary>
+    ///     Judges candidate page images for content (<see cref="CoverContentChecks.HasPageContent"/>) for one document,
+    ///     each image once, within a budget of decoded pixels.
+    /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         A document can draw one large image on every page, so the result for an image is kept by
+    ///         its object identity (<see cref="PdfPageImage.ObjectId"/>) and every later page that draws
+    ///         it reuses the verdict without decoding it again; the decoded samples depend only on the
+    ///         image object, never on the page that draws it. An inline image has no object identity,
+    ///         so it is judged each time it is met.
+    ///     </para>
+    ///     <para>
+    ///         Every decode, cached or not, is charged its image's pixels before it starts. An image the
+    ///         remaining budget cannot pay for is not decoded and is judged to show no content, which
+    ///         fails closed: its page keeps no OCR text. That verdict is not cached, because it says
+    ///         nothing about the image. Not thread-safe; one instance per extraction.
+    ///     </para>
+    /// </remarks>
+    private sealed class CoverContentChecks
+    {
+        /// <summary>The verdict for each image already judged, by object identity.</summary>
+        private readonly Dictionary<PdfObjectId, bool> _verdicts = [];
+
+        /// <summary>The pixels the check may still decode.</summary>
+        private long _remainingPixels;
+
+        /// <summary>
+        ///     Initializes a new instance of the <see cref="CoverContentChecks"/> class.
+        /// </summary>
+        /// <param name="budgetPixels">The most pixels the checks may decode in all; at least 0.</param>
+        public CoverContentChecks(long budgetPixels) => _remainingPixels = budgetPixels;
+
+        /// <summary>
+        ///     Decides whether an image shows a page's content, reusing the verdict for an image already judged.
+        /// </summary>
+        /// <param name="document">The open document the image belongs to.</param>
+        /// <param name="image">The image to judge.</param>
+        /// <param name="cancellationToken">A token to observe for cancellation; it is passed into the decoding.</param>
+        /// <returns>
+        ///     The verdict of <see cref="CoverContentChecks.HasPageContent"/>, from the cache when the image was judged
+        ///     before; <see langword="false"/> without decoding when the image is over
+        ///     <see cref="CoverMaxPixels"/> or the remaining budget cannot pay for its pixels.
+        /// </returns>
+        /// <remarks>Side effect: charges the budget and records the verdict.</remarks>
+        public bool ShowsPageContent(PdfDocument document, PdfPageImage image, CancellationToken cancellationToken)
+        {
+            if (image.ObjectId is { } known && _verdicts.TryGetValue(known, out var verdict))
+            {
+                return verdict;
+            }
+
+            // An image over the per-image budget is refused from its dictionary, costing nothing
+            var pixels = (long)image.Width * image.Height;
+            if (pixels > CoverMaxPixels)
+            {
+                return false;
+            }
+
+            // The document's decode budget is spent: fail closed without decoding
+            if (pixels > _remainingPixels)
+            {
+                return false;
+            }
+
+            _remainingPixels -= pixels;
+            verdict = HasPageContent(document, image, cancellationToken);
+            if (image.ObjectId is { } id)
+            {
+                _verdicts[id] = verdict;
+            }
+
+            return verdict;
+        }
+
+        /// <summary>
+        ///     Decides whether an image's decoded samples show a page's content rather than a near-uniform color.
+        /// </summary>
+        /// <param name="document">The open document the image belongs to.</param>
+        /// <param name="image">The image to decode.</param>
+        /// <param name="cancellationToken">A token to observe for cancellation; it is passed into the decoding.</param>
+        /// <returns>
+        ///     <see langword="true"/> when the luma of the image, averaged over the cells of a grid of at
+        ///     most <see cref="CoverLumaGridSize"/> cells a side, has a standard deviation of at least
+        ///     <see cref="CoverMinLumaStandardDeviation"/> and at least <see cref="CoverMinFarFromModeShare"/>
+        ///     of the cells lie more than <see cref="CoverFarFromModeLevels"/> from the most common cell luma;
+        ///     <see langword="false"/> otherwise, and when the image cannot be decoded.
+        /// </returns>
+        /// <remarks>
+        ///     <para>
+        ///         The samples are what a reader sees, so they are decoded rather than judged from the
+        ///         image's dictionary: a tint transform, a palette, or a decode array can turn varied stored
+        ///         data into a flat color. 8-bit DeviceGray or DeviceRGB samples with no decode array are
+        ///         already the colors drawn once PdfKit undoes the general-purpose filters
+        ///         (<see cref="PdfPageImage.Decode"/>), so they are read directly; every other image is
+        ///         decoded by CanvasNet.Pdf (<see cref="PdfImageDecoder"/>), which returns a PNG or the
+        ///         image's own JPEG, and CanvasNet decodes that file to pixels.
+        ///     </para>
+        ///     <para>
+        ///         Both paths share one budget, checked from the image's dictionary before any data is
+        ///         decompressed: an image of more than <see cref="CoverMaxPixels"/> pixels, or whose raw
+        ///         samples would exceed <see cref="CoverMaxSampleBytes"/>, never qualifies, so a small,
+        ///         highly compressed stream cannot make the check inflate a huge image. Data that decodes to
+        ///         more than its dictionary declares is still stopped by PdfKit's own decode limit, which is
+        ///         the same number.
+        ///     </para>
+        ///     <para>
+        ///         An image that cannot be decoded (an unsupported filter or color space, damaged data, or
+        ///         more pixels than the decoder or a surface allows) shows a reader nothing DocDown can
+        ///         judge, so it never qualifies: a scan whose OCR layer is lost that way is the safe
+        ///         failure. Pure apart from decoding.
+        ///     </para>
+        /// </remarks>
+        private static bool HasPageContent(PdfDocument document, PdfPageImage image, CancellationToken cancellationToken)
+        {
+            // One pixel budget for both paths, checked from the dictionary before anything is decompressed
+            if ((long)image.Width * image.Height > CoverMaxPixels)
+            {
+                return false;
+            }
+
+            // Raw 8-bit gray or RGB samples are the drawn colors once the general-purpose filters are undone
+            var family = image.ColorSpace?.Family;
+            if (image.BitsPerComponent == 8 && image.DecodeArray is null
+                && family is PdfColorSpaceFamily.DeviceGray or PdfColorSpaceFamily.DeviceRgb)
+            {
+                // The samples must fit the decode budget before any of them is inflated
+                var components = family == PdfColorSpaceFamily.DeviceRgb ? 3 : 1;
+                if ((long)image.Width * image.Height * components * image.BitsPerComponent / 8 > CoverMaxSampleBytes)
+                {
+                    return false;
+                }
+
+                PdfStreamDecodeResult raw;
+                try
+                {
+                    raw = image.Decode();
+                }
+                catch (PdfException)
+                {
+                    // Damaged or unsupported data shows nothing DocDown can judge
+                    return false;
+                }
+
+                if (raw.IsComplete)
+                {
+                    return LumaSpread.OfSamples(raw.Data.Span, image.Width, image.Height, components)?.IsPageContent ?? false;
+                }
+            }
+
+            // Every other image is decoded by CanvasNet.Pdf to a PNG or its own JPEG, then to pixels
+            var result = PdfImageDecoder.Decode(document, image, CoverDecodeOptions, cancellationToken);
+            if (result.Data is not { Length: > 0 } data)
+            {
+                return false;
+            }
+
+            try
+            {
+                using var stream = new MemoryStream(data, writable: false);
+                using var surface = result.Status == PdfImageDecodeStatus.Passthrough ? JpegCodec.Load(stream) : PngCodec.Load(stream);
+                return LumaSpread.OfSurface(surface).IsPageContent;
+            }
+            catch (InvalidDataException)
+            {
+                // A file CanvasNet cannot read back shows nothing DocDown can judge
+                return false;
+            }
+        }
     }
 
     /// <summary>
@@ -1793,8 +1997,14 @@ internal static class PdfTextExtractor
         /// <summary>The PdfKit extractor every listened-to event is passed on to.</summary>
         private readonly PdfKitImageExtractor _extractor;
 
+        /// <summary>The page being run, which maps paint bounds to display space.</summary>
+        private readonly PdfPage _page;
+
         /// <summary>How each painted image was painted, in content order, with the path of its drawing operation.</summary>
         private readonly List<(int[] Path, CoverPaint Paint)> _paints = [];
+
+        /// <summary>Every visible paint of the page, in content order: filled or stroked paths, images, and shadings.</summary>
+        private readonly List<PaintMark> _marks = [];
 
         /// <summary>The clip shape saved by each stored save, innermost last.</summary>
         private readonly Stack<bool> _savedClips = new();
@@ -1813,20 +2023,26 @@ internal static class PdfTextExtractor
         /// </summary>
         /// <param name="page">The page whose images are listed.</param>
         /// <remarks>Creates the PdfKit extractor for the page; runs nothing.</remarks>
-        private CoverPaintRecorder(PdfPage page) => _extractor = new PdfKitImageExtractor(page);
+        private CoverPaintRecorder(PdfPage page)
+        {
+            _page = page;
+            _extractor = new PdfKitImageExtractor(page);
+        }
 
         /// <summary>
-        ///     Lists a page's drawn images, each with how it was painted.
+        ///     Lists a page's drawn images, each with how it was painted, and every visible paint of the page.
         /// </summary>
         /// <param name="page">The page to list.</param>
         /// <param name="cancellationToken">A token to observe for cancellation; it is passed into the content run.</param>
         /// <returns>
         ///     Each image PdfKit lists, in content order, with how it was painted, or with
         ///     <see langword="null"/> when its paint could not be matched to it by its drawing location
-        ///     (which then makes it fail every check that needs the paint).
+        ///     (which then makes it fail every check that needs the paint); and every paint of the page
+        ///     (<see cref="PaintMark"/>), in content order, the images among them.
         /// </returns>
         /// <remarks>Runs the page's content once with a default interpreter. Pure apart from reading the page.</remarks>
-        public static IEnumerable<(PdfPageImage Image, CoverPaint? Paint)> ListImages(PdfPage page, CancellationToken cancellationToken)
+        public static (IReadOnlyList<(PdfPageImage Image, CoverPaint? Paint)> Images, IReadOnlyList<PaintMark> Marks) ListImages(
+            PdfPage page, CancellationToken cancellationToken)
         {
             var recorder = new CoverPaintRecorder(page);
             new PdfContentInterpreter(recorder).Run(page, null, cancellationToken);
@@ -1844,7 +2060,7 @@ internal static class PdfTextExtractor
                 listed.Add((image, paint));
             }
 
-            return listed;
+            return (listed, recorder._marks);
         }
 
         /// <inheritdoc/>
@@ -1905,24 +2121,116 @@ internal static class PdfTextExtractor
         }
 
         /// <inheritdoc/>
-        /// <remarks>Passes the event on, then records how the image was painted.</remarks>
+        /// <remarks>Passes the event on, then records how the image was painted and where it paints.</remarks>
         public override void PaintImage(in PdfImageEvent e)
         {
             _extractor.PaintImage(in e);
-            _paints.Add((e.Location.GetPath(), new CoverPaint(_translucentScope || IsTranslucent(e.State), _irregularClip)));
+            var path = e.Location.GetPath();
+            _paints.Add((path, new CoverPaint(_translucentScope || IsTranslucent(e.State), _irregularClip)));
+            if (!e.IsOptionalContentHidden && !e.IsClippedOut)
+            {
+                RecordMark(path, e.Bounds, e.State);
+            }
         }
 
         /// <inheritdoc/>
-        /// <remarks>Passes the event on: a later fill can cover an image, which the extractor tracks.</remarks>
-        public override void PaintPath(in PdfPathEvent e) => _extractor.PaintPath(in e);
+        /// <remarks>
+        ///     Passes the event on: a later fill can cover an image, which the extractor tracks. Then
+        ///     records where a filled or stroked path paints, a stroke widened by its line width.
+        /// </remarks>
+        public override void PaintPath(in PdfPathEvent e)
+        {
+            _extractor.PaintPath(in e);
+            if (e.IsOptionalContentHidden || (!e.IsFilled && !e.IsStroked) || e.Path.GetBounds() is not { } bounds)
+            {
+                return;
+            }
+
+            if (e.IsStroked)
+            {
+                // The line's full width in page space, at least a point, on every side: wider than the stroke reaches
+                var transform = e.State.Transform;
+                var scale = Math.Max(Math.Sqrt((transform.A * transform.A) + (transform.B * transform.B)),
+                    Math.Sqrt((transform.C * transform.C) + (transform.D * transform.D)));
+                var reach = Math.Max(e.State.LineWidth * scale, 1);
+                bounds = new PdfRectangle(bounds.Left - reach, bounds.Bottom - reach, bounds.Right + reach, bounds.Top + reach);
+            }
+
+            RecordMark(e.Location.GetPath(), bounds, e.State);
+        }
 
         /// <inheritdoc/>
-        /// <remarks>Passes the event on: the extractor tracks a shading as paint.</remarks>
-        public override void PaintShading(in PdfShadingEvent e) => _extractor.PaintShading(in e);
+        /// <remarks>
+        ///     Passes the event on: the extractor tracks a shading as paint. Then records where it
+        ///     paints: its clip's bounds, or the whole page when no clip bounds are known.
+        /// </remarks>
+        public override void PaintShading(in PdfShadingEvent e)
+        {
+            _extractor.PaintShading(in e);
+            if (!e.IsOptionalContentHidden)
+            {
+                RecordMark(e.Location.GetPath(), null, e.State);
+            }
+        }
 
         /// <inheritdoc/>
         /// <remarks>Passes the issue on, so the extractor sees every defect it would see on its own.</remarks>
         public override void ReportIssue(PdfContentIssue issue) => _extractor.ReportIssue(issue);
+
+        /// <summary>
+        ///     Records where one paint of the page lies on the displayed page.
+        /// </summary>
+        /// <param name="path">The path of the drawing operation (<see cref="PdfContentLocation.GetPath"/>).</param>
+        /// <param name="bounds">The paint's bounds in page space, or <see langword="null"/> for paint that fills its whole clip (a shading).</param>
+        /// <param name="state">The graphics state it was painted in, whose clip bounds limit it.</param>
+        /// <remarks>
+        ///     The bounds are limited to the clip's bounds when those are known, and mapped to display space
+        ///     (<see cref="PdfPage.ToDisplay(PdfQuadrilateral)"/>), the space of <see cref="PdfLetter.DisplayBounds"/>.
+        ///     Paint whose bounds cannot be mapped is recorded over the whole displayed page, so a fault
+        ///     can only take text away, never let it through. Side effect: adds to the recorded paints.
+        /// </remarks>
+        private void RecordMark(int[] path, PdfRectangle? bounds, PdfGraphicsState state)
+        {
+            var area = (bounds, state.ClipBounds) switch
+            {
+                ({ } paint, { } clip) => Intersect(paint, clip),
+                ({ } paint, null) => paint,
+                (null, { } clip) => clip,
+                _ => (PdfRectangle?)null
+            };
+
+            var whole = new PdfDisplayRectangle(0, 0, Math.Max(_page.DisplayWidth, 0), Math.Max(_page.DisplayHeight, 0));
+            if (bounds is not null && area is null)
+            {
+                // Paint wholly outside its clip shows nothing
+                return;
+            }
+
+            try
+            {
+                _marks.Add(new PaintMark(path, area is { } rectangle ? _page.ToDisplay(rectangle) : whole));
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                _marks.Add(new PaintMark(path, whole));
+            }
+        }
+
+        /// <summary>
+        ///     Intersects two page-space rectangles.
+        /// </summary>
+        /// <param name="first">The first rectangle.</param>
+        /// <param name="second">The second rectangle.</param>
+        /// <returns>Their intersection, or <see langword="null"/> when they do not overlap.</returns>
+        /// <remarks>Pure.</remarks>
+        private static PdfRectangle? Intersect(PdfRectangle first, PdfRectangle second)
+        {
+            var left = Math.Max(first.Left, second.Left);
+            var bottom = Math.Max(first.Bottom, second.Bottom);
+            var right = Math.Min(first.Right, second.Right);
+            var top = Math.Min(first.Top, second.Top);
+            return left <= right && bottom <= top ? new PdfRectangle(left, bottom, right, top) : null;
+        }
 
         /// <summary>
         ///     Decides whether a graphics state draws translucently.
@@ -2402,44 +2710,13 @@ internal static class PdfTextExtractor
 
                 var path = letter.Location.GetPath();
                 var box = letter.DisplayBounds;
-                if (covers.Any(cover => cover.Contains(box) && IsDrawnAfter(cover.Path, path)))
+                if (covers.Any(cover => cover.Contains(box) && IsDrawnAfter(cover.Path, path) && !cover.IsPaintedOver(box)))
                 {
                     covered.Add(letter);
                 }
             }
 
             return covered;
-        }
-
-        /// <summary>
-        ///     Decides whether one drawing operation comes after another in the page's content.
-        /// </summary>
-        /// <param name="later">The path of the operation expected to come later (<see cref="PdfContentLocation.GetPath"/>).</param>
-        /// <param name="earlier">The path of the operation expected to come earlier.</param>
-        /// <returns>
-        ///     <see langword="true"/> when the first index at which the paths differ is larger in
-        ///     <paramref name="later"/>; <see langword="false"/> when the paths are equal or one is a prefix
-        ///     of the other.
-        /// </returns>
-        /// <remarks>
-        ///     A path runs from the page's operation down to the operation inside the form that operation
-        ///     drew, so comparing the paths index by index orders operations as the page runs them. One
-        ///     path that is a prefix of the other names an operation and the content it runs itself (a
-        ///     form, or a Type 3 glyph's procedure), which is neither before nor after it, so it is not
-        ///     ordered and never counts as drawn after. Pure.
-        /// </remarks>
-        private static bool IsDrawnAfter(int[] later, int[] earlier)
-        {
-            var length = Math.Min(later.Length, earlier.Length);
-            for (var index = 0; index < length; index++)
-            {
-                if (later[index] != earlier[index])
-                {
-                    return later[index] > earlier[index];
-                }
-            }
-
-            return false;
         }
 
         /// <summary>
@@ -3351,7 +3628,7 @@ internal static class PdfTextExtractor
     /// <summary>
     ///     The counts gathered while the document's pages are rendered.
     /// </summary>
-    /// <remarks>Not thread-safe; lives for one call of <see cref="Extract"/>.</remarks>
+    /// <remarks>Not thread-safe; lives for one call of <see cref="Extract(PdfDocument, PdfLayoutDocument?, IReadOnlyList{PdfPage}, string?, IReadOnlyList{PdfExtractedImage}, IExtractionSink, long, CancellationToken)"/>.</remarks>
     private sealed class DocumentTally
     {
         /// <summary>Gets or sets the number of headings written.</summary>

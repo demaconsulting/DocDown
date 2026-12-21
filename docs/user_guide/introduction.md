@@ -384,7 +384,9 @@ says what it refused and why:
   outcome is `Unreadable` and the explanation names the limit. When another part is larger than 256 MiB, such as
   a comments part or a chart, DocDown reads the rest of the document and adds a note such as "1 comments part was
   not read because its XML decompresses to more than 256 MiB, beyond what DocDown reads safely." Real parts are far
-  smaller: a slide or chart is kilobytes, and a large worksheet tens of megabytes.
+  smaller: a slide or chart is kilobytes, and a large worksheet tens of megabytes. A Word, Excel, PowerPoint, or
+  Visio package that lists more than 100,000 entries is also `Unreadable`, with an explanation naming the limit; real
+  packages list tens to a few thousand.
 
 ## Installing the packages
 
@@ -603,11 +605,13 @@ out. Leaving it out is a choice, not a failure, so it is counted in the content 
   counted as `pages with OCR-layer text`, with the number of characters kept. Invisible text on any other page, such
   as invisible instructions beside a visible paragraph, is left out and counted like any other hidden text, and so is
   text covered by anything other than the page image (an opaque box, a small picture, a page-sized image that is not a
-  genuine scan, or something drawn over a page image that was painted first), counted as
-  `covered by something drawn over it`. Fully transparent text over a
+  genuine scan, something drawn over a page image that was painted first, or something drawn over the text after the
+  page image, however small), counted as `covered by something drawn over it`. Fully transparent text over a
   picture is also left out, counted as `fully transparent`, even when it is a scan's OCR text. A genuine scan whose
   page image fails one of these checks (a nearly blank scan, a tiny one, or one DocDown cannot decode) loses its OCR
-  text the same way: it is left out and counted as hidden, never kept by mistake.
+  text the same way: it is left out and counted as hidden, never kept by mistake. Checking a page image decodes it,
+  so each image is checked once per document, and the decoding for one document is limited to about 4.3 billion
+  pixels (more than 500 pages scanned at 300 dpi); pages beyond that lose their OCR text the same safe way.
 - **Page decorations** — running headers and footers, page numbers, margin text, and other page
   furniture the PDF marks or repeats on page after page, counted as `page decoration blocks omitted`.
 - **Annotation appearances and form-field values** — not extracted yet. Text that exists only in how

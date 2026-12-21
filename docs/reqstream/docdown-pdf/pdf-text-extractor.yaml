@@ -263,8 +263,9 @@ sections:
               most 5 percent of its letters, and that PdfKit classifies as an OCR layer or at least half of
               whose letters lie under such an image; only a word each of whose letters is hidden solely by
               the invisible rendering mode or lies under such an image (hidden only by being covered, alone
-              or with the invisible rendering mode, by an image that contains it and is drawn after it) is
-              kept, and the page and the characters kept are counted for the content inventory.
+              or with the invisible rendering mode, by an image that contains it and is drawn after it, with
+              no paint drawn after that image overlapping it) is kept, and the page and the characters kept
+              are counted for the content inventory.
             justification: |
               A scanned page's OCR layer is its only text, so omitting it would lose the page. PdfKit's
               classification alone needs only that most letters be invisible, which a planted
@@ -277,7 +278,10 @@ sections:
               image stands in for the classification. PdfKit does not say what covers a glyph, and an image
               covers a letter exactly when it contains the letter and is drawn after it, so those two facts
               tie a covered letter to the page image; a letter covered by a fill, a small picture, or paint
-              drawn over an earlier page image is still left out.
+              drawn over an earlier page image is still left out. A qualifying image drawn after a letter
+              does not prove it is the only paint over that letter: a small opaque patch drawn over the text
+              after the scan can stay within the image's visibility tolerance, so the image still qualifies,
+              yet the patch is what a reader sees there, so a letter any later paint overlaps is left out.
               A glyph DocDown leaves out itself (sheared flat, drawn over the glyph before it, of
               undetermined visibility, or with text longer than the glyph) is not text a reader reads,
               so counting it as visible would let crafted glyphs take a genuine scan's OCR text away.
@@ -307,6 +311,7 @@ sections:
               - PdfTextExtractor_Extract_TextUnderOpaqueRectangle_OmitsIt
               - PdfTextExtractor_Extract_TextUnderRectangleOverEarlierPageImage_OmitsIt
               - PdfTextExtractor_Extract_VisibleTextBesideTextUnderPageImage_OmitsHiddenText
+              - PdfTextExtractor_Extract_TextUnderScanWithLaterPatch_OmitsPatchedWords
 
           - id: DocDownPdf-PdfTextExtractor-RequiresScanLikePageImage
             title: >-
@@ -353,6 +358,26 @@ sections:
               - PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTextAndCountsIt
               - PdfTextExtractor_Extract_TextUnderFullPageImage_KeepsItAsOcrLayerAndCountsIt
               - PdfTextExtractor_Extract_InvisibleTextOverTransparentPageImage_OmitsIt
+
+          - id: DocDownPdf-PdfTextExtractor-BoundsCoverDecoding
+            title: >-
+              PdfTextExtractor shall judge the content of each candidate page image object at most once per
+              document, reusing the verdict on every page that draws it, and shall decode no more than
+              4,294,967,296 pixels in all to judge one document's candidate page images; an image the
+              remaining budget cannot pay for shall not be decoded and shall not qualify as a scan's page
+              image, so the hidden text of its pages is left out and counted.
+            justification: |
+              A document can draw one image of up to 8,192 by 8,192 pixels on every page, or many such
+              images, so judging each page's image afresh would multiply the decoding without any single
+              image exceeding its own budget. An image's decoded samples depend only on the image object, so
+              reusing the verdict is exact. The total budget is 64 decodes of the largest admissible image,
+              or more than 500 pages scanned at 300 dpi on Letter or A4 paper, so real scanned documents keep
+              their OCR text; beyond it, losing the OCR layer is the safe failure, and the hidden text is
+              counted as on any other page.
+            tests:
+              - PdfTextExtractor_Extract_PagesSharingOneScanImage_DecodesItOnce
+              - PdfTextExtractor_Extract_CoverDecodeBudgetSpent_LaterPagesKeepNoOcrText
+
           - id: DocDownPdf-PdfTextExtractor-WritesDrawnGlyphText
             title: >-
               PdfTextExtractor shall build the text of paragraphs, headings, table cells, table captions,

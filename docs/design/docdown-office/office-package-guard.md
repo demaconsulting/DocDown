@@ -70,6 +70,13 @@ in one place; the Visio reader shares its DTD refusal.
   first element or a DTD) fails closed: it refuses the package. It is neither taken for non-XML, which would let it
   escape both size caps and the depth measurement, nor read further for a DTD, which would make the bound
   meaningless.
+- **`MaxPackageEntries = 100,000`** — the most Zip entries a package may list and still be read. Every entry
+  costs the scan some work however small it is (a central directory record, a name, a stream to open), so without
+  a bound a small file listing millions of tiny entries could drive unbounded work while staying under every byte
+  cap. The count is read from the central directory before any entry is opened. Ordinary documents list tens of
+  entries and very large workbooks or presentations a few thousand to some tens of thousands; 100,000 is above the
+  65,535 entries a Zip container can list without the Zip64 extension, so no package an ordinary Zip writer
+  produces is refused.
 - **`MaxRootProbeBytes = MaxPrologBytes + 64 KiB`** — the most decompressed bytes read from an oversized secondary
   part to find the name of its root element. The first pass has already refused any entry whose first element
   does not begin within `MaxPrologBytes`, so the 64 KiB leave room for a root start tag's namespace declarations.
@@ -105,16 +112,20 @@ in one place; the Visio reader shares its DTD refusal.
   the package is alive while it is read; the guard never writes to it. A writable stream is always copied.
 - **`static PreparedPackage Prepare(byte[] package, string documentNoun)`** — the whole decision, with the
   production caps (an internal overload takes the caps, so unit tests can prove them with small packages):
-  1. Reads every entry of the Zip container directly with `System.IO.Compression`, before anything parses
-     one, so `[Content_Types].xml`, the relationship entries, the document properties, and parts no reader
-     loads are all covered. An entry is XML when its content says so: after an optional UTF-8, UTF-16, or
-     UTF-32 byte order mark (or the byte pattern of a UTF-16 or UTF-32 `<` without one) and whitespace, it
-     starts with `<`. Its name and content type play no part. For each XML entry the prolog is read as
-     characters, skipping the XML declaration, processing instructions, comments, and whitespace, up to the
-     first element; a `<!DOCTYPE` met on the way is a DTD. No XML parser runs, so no DTD is ever processed.
-     The prolog is read for at most `MaxPrologBytes`; an entry still undecided there is recorded as undecided.
-     The rest of an XML entry is then counted, stopping one byte past `MaxPartXmlBytes`. A bytes array that is not
-     a readable Zip container is left to the SDK.
+  1. Refuses a container that lists more than `MaxPackageEntries` entries ("The {noun}'s package lists more than 100,000
+     entries, beyond what DocDown reads safely, so the {noun} cannot be read."), from the central directory before any
+     entry is opened. Then reads every entry of the Zip container directly with `System.IO.Compression`, before anything
+     parses one, so `[Content_Types].xml`, the relationship entries, the document properties, and parts no reader loads
+     are all covered. An entry is XML when its content says so: after an optional UTF-8, UTF-16, or UTF-32 byte order
+     mark (or the byte pattern of a UTF-16 or UTF-32 `<` without one) and whitespace, it starts with `<`. Its name and
+     content type play no part. For each XML entry the prolog is read as characters, skipping the XML declaration,
+     processing instructions, comments, and whitespace, up to the first element; a `<!DOCTYPE` met on the way is a DTD.
+     No XML parser runs, so no DTD is ever processed. The prolog is read for at most `MaxPrologBytes`; an entry still
+     undecided there is recorded as undecided. The rest of an XML entry is then counted, stopping one byte past
+     `MaxPartXmlBytes`. An entry with neither compressed nor decompressed bytes is skipped without being opened, since
+     it holds nothing to parse, and one pair of scratch buffers, rented once from the shared array pool, serves every
+     entry, so the scan's allocations do not grow with the number of entries. A bytes array that is not a readable Zip
+     container is left to the SDK.
   2. Refuses, in this order, with `InvalidDataException`: a DTD in any XML entry, with `DtdRefusalMessage`, or an
      entry undecided at `MaxPrologBytes`, with `UndecidedPrologMessage`, whichever the scan meets first; XML
      entries that together exceed `MaxPackageXmlBytes` ("The {noun}'s XML decompresses to more than 1 GiB in
@@ -151,11 +162,21 @@ in one place; the Visio reader shares its DTD refusal.
      entries included, is decompressed and compressed again (at `CompressionLevel.Fastest`, since the copy only
      lives in memory for the SDK), so the work is bounded by `MaxRewriteBytes` twice: the sizes the kept entries
      declare are summed before anything is written, and the bytes actually decompressed are counted while
-     streaming, because a declared size can lie (.NET 10 reads a stored entry to its compressed length whatever size it
-     declares). Either over the budget refuses the package ("The {noun} has a part DocDown must set aside, but the
-     rest of the {noun} decompresses to more than 1 GiB, beyond what DocDown rewrites safely, so the {noun}
-     cannot be read."). The copy is written into one growing `MemoryStream`, sized up front to the original's length,
-     and each dangling relationship is then deleted through `System.IO.Packaging` in that same stream, in place.
+     streaming, because a declared size can lie. Either over the budget refuses the package ("The {noun} has a part
+     DocDown must set aside, but the rest of the {noun} decompresses to more than 1 GiB, beyond what DocDown
+     rewrites safely, so the {noun} cannot be read."). How a runtime reads an entry whose declared size is false
+     differs between .NET versions (some read a stored entry to its compressed length, some stop at the declared
+     size, some fault), so the guard relies on none of them: before anything is written, a kept entry whose
+     compressed size exceeds its declared size by more than a thousandth of it plus 1 KiB, more than Deflate's
+     worst-case expansion of any honest entry, fails the rewrite; while streaming, the guard counts each kept
+     entry's decompressed bytes itself and fails the rewrite as soon as they pass the size the entry declares. A
+     failed rewrite refuses the package (see Error Handling). A runtime that stops at the declared size hands on
+     no more than was declared and budgeted. The copy is written into one growing `MemoryStream` that starts at
+     64 KiB (or the original's length, when smaller) and grows only as kept entries, each counted against the
+     budget before it is written, are copied into it, so a rewrite refused for its budget, or one that replaces a
+     large part with an empty one, never holds a buffer as large as the original; a rewrite that only removes
+     dangling relationships copies the original whole, so its buffer starts at the original's length. Each
+     dangling relationship is then deleted through `System.IO.Packaging` in that same stream, in place.
      The stream's own buffer (`GetBuffer()`) and length are handed on, never a `ToArray()` copy, and the guard
      keeps no reference to the original once the copy is written, so apart from the caller's array one copy of
      the package is alive. Not rewriting at all, by giving the SDK a part-filtering `Package` or stream that
@@ -171,7 +192,7 @@ in one place; the Visio reader shares its DTD refusal.
 - **`static void ThrowIfDtd(byte[] package, string documentNoun)`** — the DTD refusal alone, for the Visio
   reader: runs step 1's scan without counting sizes and throws `InvalidDataException` with `DtdRefusalMessage`
   for a DTD, or with `UndecidedPrologMessage` for an entry undecided at `MaxPrologBytes`, so the Visio path fails
-  closed exactly as `Prepare` does.
+  closed exactly as `Prepare` does; a container over `MaxPackageEntries` is refused the same way.
 - **`static bool ContainsDtd(byte[] package)`** — step 1's DTD check on its own: whether any Zip entry is XML by
   its content and declares a DTD before its first element. It reads each entry only as far as its first element
   (at most `MaxPrologBytes` of prolog); an undecided entry is not reported by it, but `ThrowIfDtd` and `Prepare`
@@ -199,6 +220,8 @@ the copy; and the input array is never modified.
 - **A DTD in any XML entry** — `InvalidDataException` with `DtdRefusalMessage`, decided before anything parses
   the package. Core reports it as an unreadable document with the message as its explanation. No other failure
   carries this message.
+- **A container listing more than `MaxPackageEntries` entries** — `InvalidDataException` naming the limit, before
+  any entry is opened.
 - **An entry undecided at `MaxPrologBytes`** — `InvalidDataException` with `UndecidedPrologMessage`: the entry
   cannot be shown to be free of a DTD within the bound, so it fails closed rather than being guessed at.
 - **XML over the package cap, or a structure entry, the main part, or a worksheet over the per-part cap** —
@@ -207,7 +230,9 @@ the copy; and the input array is never modified.
 - **A set-aside rewrite over `MaxRewriteBytes`** — `InvalidDataException` naming the budget, whether the kept
   entries' declared sizes or the bytes actually decompressed exceed it. No part of the copy reaches the SDK.
 - **A set-aside part that cannot be set aside** — when writing the copy fails, `InvalidDataException` naming the
-  depth limit (or, when no part was too deep, the size cap) with the fault as its inner exception. A set-aside
+  depth limit (or, when no part was too deep, the size cap) with the fault as its inner exception. A kept entry
+  whose compressed data is larger than its declared size allows, or that decompresses to more than it declares,
+  fails the copy this way on every runtime. A set-aside
   part never reaches the SDK.
 - **Dangling relationships that cannot be removed** — when writing the copy fails and nothing is set aside, the
   original bytes are handed on with no notes, so the SDK reports the missing part exactly as it did before.

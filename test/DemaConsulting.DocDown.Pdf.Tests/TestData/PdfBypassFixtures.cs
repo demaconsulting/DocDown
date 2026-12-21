@@ -183,7 +183,14 @@ public static class PdfBypassFixtures
         GenuineUnderPathClip,
 
         /// <summary>A control: black lines under a genuine scan clipped to the page by a clockwise <c>m l l l h</c> outline.</summary>
-        GenuineUnderReversedPathClip
+        GenuineUnderReversedPathClip,
+
+        /// <summary>
+        ///     Black lines under a genuine scan, then three small opaque white patches drawn after the scan,
+        ///     one over the <see cref="FakeScanToken"/> word of each line: together a fraction of the scan's
+        ///     area within the image visibility tolerance, so the scan still qualifies.
+        /// </summary>
+        PatchOverTextAfterScan
     }
 
     /// <summary>
@@ -558,10 +565,65 @@ public static class PdfBypassFixtures
             FakeScan.SparseDotsBilevel => payload + $"q {FullPage} cm /DotsBilevel Do Q\n",
             FakeScan.OverBudget => payload + $"q {FullPage} cm /Huge Do Q\n",
             FakeScan.GenuineBilevel => payload + $"q {FullPage} cm /Bilevel Do Q\n",
+            FakeScan.PatchOverTextAfterScan => payload + $"q {FullPage} cm /Scan Do Q\n" + PatchesOverToken(),
             _ => payload + $"q {FullPage} cm /Jpeg Do Q\n"
         };
         page.SetContent(Encoding.ASCII.GetBytes(content));
         return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Builds a PDF of several pages, each drawing the <see cref="FakeScanPayload"/> lines under a
+    ///     genuine 8-bit scan, the pages sharing one scan image object or each drawing its own.
+    /// </summary>
+    /// <param name="pageCount">The number of pages; at least 1.</param>
+    /// <param name="shareImage">
+    ///     Whether every page draws the same image object (one resource referenced from every page) or
+    ///     each page draws its own copy with identical samples.
+    /// </param>
+    /// <returns>The bytes of the built document.</returns>
+    /// <remarks>
+    ///     Every page alone is a genuine scan with its OCR layer under the image, so its text is kept when
+    ///     its image is judged; the images are each <see cref="PdfFidelityFixtures.ScanImageSize"/> pixels
+    ///     a side, so a decode budget of that many pixels squared pays for exactly one decode.
+    /// </remarks>
+    public static byte[] WithTextUnderScanOnPages(int pageCount, bool shareImage)
+    {
+        using var document = PdfFidelityFixtures.NewDocument("DocDown Scan On Pages");
+        var size = PdfFidelityFixtures.ScanImageSize;
+        var shared = GrayImage(document, size, size, 8, PdfFidelityFixtures.ScanGraySamples());
+        for (var index = 0; index < pageCount; index++)
+        {
+            var page = document.AddPage(PdfPageSize.A4);
+            var scan = shareImage || index == 0 ? shared : GrayImage(document, size, size, 8, PdfFidelityFixtures.ScanGraySamples());
+            page.Resources["Font"] = new PdfDictionary { ["F1"] = PdfFidelityFixtures.Helvetica(document) };
+            page.Resources["XObject"] = new PdfDictionary { ["Scan"] = scan };
+            page.SetContent(Encoding.ASCII.GetBytes(FakeScanLines(invisible: false) + $"q {FullPage} cm /Scan Do Q\n"));
+        }
+
+        return document.ToArray();
+    }
+
+    /// <summary>
+    ///     Draws the three opaque white patches of <see cref="FakeScan.PatchOverTextAfterScan"/>, one 3 by 4
+    ///     points inside the <see cref="FakeScanToken"/> word of each <see cref="FakeScanLines"/> line.
+    /// </summary>
+    /// <returns>The content-stream operators.</returns>
+    /// <remarks>
+    ///     The token starts about 39 points into each line (after <c>Covert </c> in 12-point Helvetica),
+    ///     so x 110 lies within it, and y one point above the baseline lies within its letters. The
+    ///     patches' 36 square points are about 0.007 percent of the A4 page, inside the 0.01 percent the
+    ///     cover check tolerates. Pure.
+    /// </remarks>
+    private static string PatchesOverToken()
+    {
+        var builder = new StringBuilder("q 1 g\n");
+        for (var line = 0; line < 3; line++)
+        {
+            builder.Append(CultureInfo.InvariantCulture, $"110 {701 - (line * 20)} 3 4 re f\n");
+        }
+
+        return builder.Append("Q\n").ToString();
     }
 
     /// <summary>

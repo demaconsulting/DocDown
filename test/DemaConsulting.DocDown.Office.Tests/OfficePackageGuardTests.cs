@@ -595,16 +595,15 @@ public class OfficePackageGuardTests
     }
 
     /// <summary>
-    ///     Proves the rewrite budget is enforced on the bytes actually decompressed, not only on the
-    ///     sizes the entries declare: a stored entry that declares 1 KiB but holds 4 MiB refuses the
-    ///     document under a 1 MiB budget.
+    ///     Proves the rewrite refuses a kept entry whose declared size is false, the same way on every
+    ///     runtime: a stored entry that declares 1 KiB but holds 4 MiB refuses the document, with the
+    ///     explanation that the part could not be set aside, even under a budget its declared size fits.
     /// </summary>
     /// <remarks>
-    ///     The runtimes differ in how they read the understated entry: .NET 10 reads it to its
-    ///     compressed length, all 4 MiB, so the streaming count refuses the document with the
-    ///     rewrite-budget explanation; .NET 11 detects the mismatch itself and faults, so the failed
-    ///     rewrite refuses the document with the explanation that the part could not be set aside. Both
-    ///     target frameworks run, so both paths are covered; either way the document is refused.
+    ///     .NET runtimes differ in how they read such an entry (some read all 4 MiB, some stop at the
+    ///     declared 1 KiB, some fault), so the guard does not rely on them: a stored entry's compressed
+    ///     data is its content, and its 4 MiB of compressed data is more than any honest entry declaring
+    ///     1 KiB could take, so the rewrite fails before anything is decompressed, on every runtime.
     /// </remarks>
     [Fact]
     public void OfficePackageGuard_Prepare_SetAsideWithUnderstatedEntrySize_IsRefused()
@@ -623,21 +622,88 @@ public class OfficePackageGuardTests
         var exception = Assert.Throws<InvalidDataException>(
             () => OfficePackageGuard.Prepare(package, "document", long.MaxValue, long.MaxValue, budget));
 
-        // Assert: the document is refused, by the streaming count or by the runtime's own size check
-        if (exception.InnerException is null)
+        // Assert: the false declaration fails the rewrite itself, so the document is refused as not set aside
+        Assert.StartsWith(
+            "The document nests its XML more than 256 levels deep in a part DocDown could not set aside",
+            exception.Message,
+            StringComparison.Ordinal);
+        Assert.IsType<InvalidDataException>(exception.InnerException);
+    }
+
+    /// <summary>
+    ///     Proves a compressed kept entry that declares less than it decompresses to never puts more than
+    ///     its declared size into the rewrite: the document is refused, or the rewritten entry holds no
+    ///     more than it declared.
+    /// </summary>
+    /// <remarks>
+    ///     The entry's compressed data is small enough to be consistent with its declared 1 KiB, so only
+    ///     the streaming count can catch it. Which outcome is seen depends on how the runtime reads it: a
+    ///     runtime that hands on every decompressed byte is caught by the guard's own count past the
+    ///     declared size, one that faults fails the rewrite, and one that stops at the declared size hands
+    ///     on no more than was declared and budgeted. Every outcome keeps the rewrite within the sizes
+    ///     the budget was checked against.
+    /// </remarks>
+    [Fact]
+    public void OfficePackageGuard_Prepare_SetAsideWithUnderstatedCompressedEntry_NeverCopiesMoreThanDeclared()
+    {
+        // Arrange: a document with a too-deep header and a Deflate entry of 1 MiB of zeros declaring 1 KiB
+        const int declared = 1024;
+        var package = WithEntry(
+            DocxFixtures.DocumentWithHeaderDepth(OfficePackageGuard.MaxElementDepth + 1),
+            "word/media/liar.bin",
+            output => output.Write(new byte[1024 * 1024]),
+            CompressionLevel.SmallestSize);
+        DeclareEntryLength(package, "word/media/liar.bin", declared);
+
+        // Act: prepare it with the production caps
+        PreparedPackage? prepared = null;
+        var exception = Record.Exception(() => prepared = OfficePackageGuard.Prepare(package, "document"));
+
+        // Assert: refused as not set aside, or rewritten with no more than the declared bytes in that entry
+        if (exception is not null)
         {
-            Assert.StartsWith(
-                "The document has a part DocDown must set aside, but the rest of the document decompresses to more than 1 MiB",
-                exception.Message,
-                StringComparison.Ordinal);
-        }
-        else
-        {
+            var refusal = Assert.IsType<InvalidDataException>(exception);
             Assert.StartsWith(
                 "The document nests its XML more than 256 levels deep in a part DocDown could not set aside",
-                exception.Message,
+                refusal.Message,
                 StringComparison.Ordinal);
+            return;
         }
+
+        Assert.NotNull(prepared);
+        Assert.True(ReadEntryUpTo(BytesOf(prepared), "word/media/liar.bin", declared + 1).Length <= declared);
+    }
+
+    /// <summary>
+    ///     Proves a container listing exactly <see cref="OfficePackageGuard.MaxPackageEntries"/> entries is
+    ///     scanned in full, past its empty entries, and one listing a single entry more is refused with a
+    ///     plain explanation before any entry is opened, by both the full guard and the DTD check alone.
+    /// </summary>
+    /// <remarks>
+    ///     The entries are empty except the last, which declares a DTD: at the limit the scan reaches it
+    ///     (so the empty entries are skipped, not taken as the end), and over the limit the count refuses
+    ///     the container before the DTD could be found.
+    /// </remarks>
+    [Fact]
+    public void OfficePackageGuard_Prepare_EntriesAroundEntryBudget_ScansAtBudgetRefusesAbove()
+    {
+        // Arrange: containers of empty entries ending in a DTD entry, at and one over the entry budget
+        var atBudget = ZipWithEmptyEntriesThenDtd(OfficePackageGuard.MaxPackageEntries);
+        var overBudget = ZipWithEmptyEntriesThenDtd(OfficePackageGuard.MaxPackageEntries + 1);
+
+        // Act: prepare each, and check the larger for a DTD alone
+        var atBudgetException = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.Prepare(atBudget, "document"));
+        var overBudgetException = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.Prepare(overBudget, "document"));
+        var visioException = Assert.Throws<InvalidDataException>(() => OfficePackageGuard.ThrowIfDtd(overBudget, "drawing"));
+
+        // Assert: at the budget the DTD is found; over it the entry count refuses the package first
+        Assert.Equal(OfficePackageGuard.DtdRefusalMessage("document"), atBudgetException.Message);
+        Assert.Equal(
+            "The document's package lists more than 100,000 entries, beyond what DocDown reads safely, so the document cannot be read.",
+            overBudgetException.Message);
+        Assert.Equal(
+            "The drawing's package lists more than 100,000 entries, beyond what DocDown reads safely, so the drawing cannot be read.",
+            visioException.Message);
     }
 
     /// <summary>
@@ -764,6 +830,44 @@ public class OfficePackageGuardTests
         using var content = new MemoryStream();
         reader.CopyTo(content);
         return content.ToArray();
+    }
+
+    /// <summary>
+    ///     Reads at most a given number of decompressed bytes of one Zip entry.
+    /// </summary>
+    /// <param name="package">The package bytes.</param>
+    /// <param name="name">The entry's name.</param>
+    /// <param name="limit">The most bytes to read.</param>
+    /// <returns>The entry's first bytes, no more than <paramref name="limit"/>.</returns>
+    private static byte[] ReadEntryUpTo(byte[] package, string name, int limit)
+    {
+        using var archive = new ZipArchive(new MemoryStream(package, writable: false), ZipArchiveMode.Read);
+        using var reader = archive.GetEntry(name)!.Open();
+        var buffer = new byte[limit];
+        var read = reader.ReadAtLeast(buffer, limit, throwOnEndOfStream: false);
+        return buffer[..read];
+    }
+
+    /// <summary>
+    ///     Builds a Zip container of empty entries followed by one entry that declares a DTD.
+    /// </summary>
+    /// <param name="entryCount">The number of entries in all, the DTD entry included; at least 1.</param>
+    /// <returns>The container bytes.</returns>
+    private static byte[] ZipWithEmptyEntriesThenDtd(int entryCount)
+    {
+        using var output = new MemoryStream();
+        using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            for (var index = 0; index < entryCount - 1; index++)
+            {
+                archive.CreateEntry(index.ToString("x", CultureInfo.InvariantCulture), CompressionLevel.NoCompression);
+            }
+
+            using var entry = archive.CreateEntry("last.xml").Open();
+            entry.Write(Encoding.UTF8.GetBytes("<?xml version=\"1.0\"?><!DOCTYPE r [<!ENTITY e \"x\">]><r>&e;</r>"));
+        }
+
+        return output.ToArray();
     }
 
     /// <summary>

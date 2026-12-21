@@ -1940,6 +1940,38 @@ public class DocDownPdfTests
     }
 
     /// <summary>
+    ///     Proves a word under a genuine scan that a small opaque patch drawn after the scan lies over is
+    ///     quoted in no artifact and counted as hidden, while the page still keeps the rest of its OCR text.
+    /// </summary>
+    /// <remarks>
+    ///     The pull-request review's reproduction, end to end with page images requested: text, then a
+    ///     genuine scan, then a patch over each line's token, small enough that the scan still qualifies.
+    /// </remarks>
+    [Fact]
+    public async Task DocDownPdf_Extract_TextUnderScanWithLaterPatch_IsQuotedInNoArtifact()
+    {
+        // Arrange: the lines under a genuine scan, then a small opaque patch over each line's token
+        using var temp = new TempScratch();
+        var engine = BuildEngine();
+        var input = WriteFixture(
+            temp, "patched-scan.pdf", PdfBypassFixtures.WithTextUnderFakeScan(PdfBypassFixtures.FakeScan.PatchOverTextAfterScan));
+        var scratch = Path.Join(temp.Path, "out");
+
+        // Act: extract the document, page images requested too
+        var result = await engine.ExtractAsync(input, scratch, new ExtractionOptions { RenderPages = true }, Ct);
+
+        // Assert: the token appears in no file, file name, or note
+        Assert.Equal(ExtractionOutcome.Produced, result.Outcome);
+        await AssertQuotedNowhereAsync(scratch, result, PdfBypassFixtures.FakeScanToken);
+
+        // Assert: the patched words are counted as hidden, and the page still keeps its other OCR text
+        var summary = Normalize(await File.ReadAllTextAsync(Path.Join(scratch, "summary.txt"), Ct));
+        Assert.Matches(@"[1-9]\d* hidden characters omitted \(", summary);
+        Assert.Contains("OCR-layer text", summary, StringComparison.Ordinal);
+        ContractAssert.LayoutPresent(scratch);
+    }
+
+    /// <summary>
     ///     Proves 500 identical parser warnings on one page become one note with a count.
     /// </summary>
     [Fact]

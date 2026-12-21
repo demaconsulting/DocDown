@@ -48,7 +48,11 @@ that carries fewer than 20 visible
 letters or at most 5 percent visible letters, the page counted in the `pages with OCR-layer text` count with the
 characters kept, and any word hidden for a further reason still left out; when text drawn under such a page image is
 kept on the same conditions, with at least half of the page's letters under the image, while text covered by a small
-picture, an opaque fill, or a fill over an earlier page image, or beside a visible paragraph, is left out; when text
+picture, an opaque fill, or a fill over an earlier page image, or beside a visible paragraph, is left out, and a word
+under a genuine scan that a small opaque patch drawn after the scan overlaps is left out while the rest of the page's
+OCR text is kept; when an image drawn on five pages is judged once, so every page keeps its OCR text under a decode
+budget for one decode, while three pages drawing their own images under that budget keep only the first page's OCR
+text and count the rest as hidden; when text
 over or under a page-sized image that does not look like a genuine scan (a 1×1 image stretched over the page, also in
 a form or beside a visible decoy, a blank image, a soft-masked or nearly transparent image over a fill, or an image
 clipped to a strip or around a hole over a fill) is left out and counted, while text under a 1-bit or JPEG scan that
@@ -478,6 +482,38 @@ genuine scanned-page tests (`PdfTextExtractor_Extract_OcrLayerPage_KeepsLayerTex
 their text under the scan-like rule, and each earlier attacker test (a small, clipped, transparent, off-page, or
 painted-over image, or a fill over an earlier page image) now tests its own condition against an image that would
 otherwise qualify; none of those tests changed.
+
+#### Text under a scan with later paint over it is left out
+
+**Test**: `PdfTextExtractor_Extract_TextUnderScanWithLaterPatch_OmitsPatchedWords`
+
+The pull-request review's reproduction, the `PatchOverTextAfterScan` row of the same fixture: the three payload lines,
+then the genuine 8-bit scan, then three 3-by-4-point opaque white patches, one inside each line's token word. The
+patches hide about 0.007 percent of the page, inside the cover check's 0.01 percent visibility tolerance, so the scan
+still qualifies; the test proves the token and the whole payload line appear nowhere in the markdown, that the
+line's other words ("Covert", "directive") are still written, that hidden characters are counted, and that the page
+is counted once under `pages with OCR-layer text`. The kept words prove the page still qualifies, so the token's
+absence is the later-paint check's doing. Evidence for `DocDownPdf-PdfTextExtractor-KeepsOcrLayerText`.
+
+#### An image drawn on many pages is decoded once
+
+**Test**: `PdfTextExtractor_Extract_PagesSharingOneScanImage_DecodesItOnce`
+
+Renders five pages, each drawing the payload lines under the same scan image object, through the unit's internal
+overload with a cover-check decode budget of exactly the image's 4,096 pixels, enough for one decode. The test proves
+every page writes its three lines, every page is counted under `pages with OCR-layer text`, and nothing is counted as
+hidden: a second decode could not have been paid for, so the later pages reused the first page's verdict. Evidence for
+`DocDownPdf-PdfTextExtractor-BoundsCoverDecoding`.
+
+#### A spent decode budget fails closed for later pages
+
+**Test**: `PdfTextExtractor_Extract_CoverDecodeBudgetSpent_LaterPagesKeepNoOcrText`
+
+Renders three pages, each drawing the payload lines under its own copy of the scan image, first with a decode budget
+for one decode and then with the production budget (`CoverMaxDocumentDecodePixels`). Under the limited budget only the
+first page writes its lines and is counted as an OCR page, and the rest of the text is counted as hidden; under the
+production budget all three pages keep their OCR text and nothing is counted as hidden. This is the error path of the
+document's decode budget, with its control. Evidence for `DocDownPdf-PdfTextExtractor-BoundsCoverDecoding`.
 
 #### Replacement text is never written, only the glyphs a page draws
 

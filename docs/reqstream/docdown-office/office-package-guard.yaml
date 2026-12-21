@@ -138,22 +138,47 @@ sections:
               OfficePackageGuard shall, when it rewrites a package to set a part aside, refuse the
               package with a plain explanation, before writing anything, when the Zip entries it keeps,
               binary entries included, declare more than 1 GiB of decompressed bytes together, and while
-              streaming, when they turn out to decompress to more than 1 GiB, and shall otherwise hand
-              the reader the buffer the rewritten copy was written into, without copying it.
+              streaming, when they turn out to decompress to more than 1 GiB; shall refuse it, on every
+              .NET runtime alike, when a kept entry's compressed data is larger than any honest entry of
+              its declared size could take or the entry decompresses to more than it declares; shall hold
+              no buffer larger than what the rewrite has written; and shall otherwise hand the reader the
+              buffer the rewritten copy was written into, without copying it.
             justification: |
               Setting a part aside copies the package with every other entry decompressed and
               compressed again, images and embedded files as well as XML, so a small package with one
               deep part and one highly compressible binary entry could otherwise force gigabytes of
               decompression and compression and a copy as large in memory. Summing the declared sizes
               refuses such a package before any work; counting the bytes actually decompressed holds
-              even when a declared size lies, as a stored entry's can. 1 GiB is the package budget
-              already applied to the XML DocDown lets the SDK hold, keeps the in-memory copy well
-              within what one array can hold, and is far above the media of a real document. Handing
-              on the written buffer itself, rather than a trimmed copy, keeps one copy of the rewrite
-              alive instead of two.
+              even when a declared size lies, as a stored entry's can. .NET runtimes differ in how they
+              read an entry whose declared size is false (reading on, stopping at the declared size, or
+              faulting), so the refusal must not depend on the runtime: the compressed size and the
+              declared size are both in the container's own records, and the guard counts the bytes
+              itself. 1 GiB is the package budget already applied to the XML DocDown lets the SDK hold,
+              keeps the in-memory copy well within what one array can hold, and is far above the media
+              of a real document. Growing the copy's buffer only with what is written means a rewrite
+              refused for its budget, or one that replaces a large part with an empty one, never holds
+              a buffer as large as the original. Handing on the written buffer itself, rather than a
+              trimmed copy, keeps one copy of the rewrite alive instead of two.
             children:
               - DocDown-OTS-SystemIoPackaging-PartRewrite
             tests:
               - OfficePackageGuard_Prepare_SetAsideAroundRewriteBudget_RewritesAtBudgetRefusesAbove
               - OfficePackageGuard_Prepare_DeepPartWithHugeCompressibleBinaryEntry_ThrowsRewriteBudgetRefusal
               - OfficePackageGuard_Prepare_SetAsideWithUnderstatedEntrySize_IsRefused
+              - OfficePackageGuard_Prepare_SetAsideWithUnderstatedCompressedEntry_NeverCopiesMoreThanDeclared
+
+          - id: DocDownOffice-OfficePackageGuard-LimitsEntryCount
+            title: >-
+              OfficePackageGuard shall refuse a package that lists more than 100,000 Zip entries with a
+              plain explanation, before opening any of its entries, for the Word, Excel, PowerPoint, and
+              Visio readers alike, and shall read a package that lists no more than that in full.
+            justification: |
+              Every entry costs the guard some work however small it is, so a small file listing millions
+              of tiny entries could otherwise drive unbounded work and memory while staying under every
+              byte cap. Real packages list tens of entries, and very large workbooks or presentations a
+              few thousand to some tens of thousands; 100,000 is above the 65,535 entries a Zip container
+              can list at all without the Zip64 extension, so no package an ordinary Zip writer produces
+              is refused. Deciding from the central directory, before any entry is opened, keeps the
+              refusal itself cheap.
+            tests:
+              - OfficePackageGuard_Prepare_EntriesAroundEntryBudget_ScansAtBudgetRefusesAbove

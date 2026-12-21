@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.IO.Compression;
 using System.IO.Packaging;
@@ -13,7 +14,8 @@ namespace DemaConsulting.DocDown.Office;
 /// <remarks>
 ///     <para>
 ///         The first pass reads the Zip container directly, entry by entry, before
-///         <c>System.IO.Packaging</c> or the Open XML SDK parses any of it. An entry is XML when its
+///         <c>System.IO.Packaging</c> or the Open XML SDK parses any of it, after refusing a container
+///         that lists more than <see cref="MaxPackageEntries"/> entries. An entry is XML when its
 ///         content says so (after an optional byte order mark and whitespace it starts with
 ///         <c>&lt;</c>), whatever its name or content type, so the content types entry, every
 ///         relationship entry, the document properties, and parts no reader loads are all covered.
@@ -55,7 +57,8 @@ namespace DemaConsulting.DocDown.Office;
 ///     </para>
 ///     <para>
 ///         The Visio reader, which uses neither the SDK nor a recursive loader, needs only the DTD
-///         refusal, and calls <see cref="ThrowIfDtd"/> for it. A package that needs no change is
+///         refusal (with the entry-count bound and the prolog bound that keep it safe), and calls
+///         <see cref="ThrowIfDtd"/> for it. A package that needs no change is
 ///         returned byte-for-byte, so ordinary documents read exactly as before. A package this unit
 ///         cannot open or measure is also returned unchanged, so the SDK reports its own error as it
 ///         always has. Stateless and thread-safe.
@@ -178,6 +181,51 @@ internal static class OfficePackageGuard
     /// </remarks>
     internal const int MaxRootProbeBytes = MaxPrologBytes + (64 * 1024);
 
+    /// <summary>The most Zip entries a package may list and still be read: 100,000.</summary>
+    /// <remarks>
+    ///     <para>
+    ///         Every entry costs the scan a little work however small it is (a central directory record
+    ///         to read, a name to normalize, a stream to open), so without a bound a small file listing
+    ///         millions of tiny entries could drive unbounded work and memory while staying under every
+    ///         byte cap. The count is checked from the central directory before any entry is opened, and
+    ///         a package over it is refused.
+    ///     </para>
+    ///     <para>
+    ///         Real packages list far fewer: an ordinary document has tens of entries, and a workbook
+    ///         with thousands of sheets, or a presentation with thousands of slides and their media, a
+    ///         few thousand to some tens of thousands once every relationship entry is counted. 100,000
+    ///         is above the 65,535 entries a Zip container can list at all without the Zip64 extension,
+    ///         so no package an ordinary Zip writer produces is refused, while the work a crafted one can
+    ///         force stays bounded.
+    ///     </para>
+    /// </remarks>
+    internal const int MaxPackageEntries = 100_000;
+
+    /// <summary>
+    ///     The capacity, in bytes, a set-aside rewrite's buffer starts at before it grows: 64 KiB, or the
+    ///     original package's length when that is smaller.
+    /// </summary>
+    /// <remarks>
+    ///     The rewrite's buffer grows only as entries are written into it, and every kept entry's bytes
+    ///     are counted against the rewrite budget (<see cref="MaxRewriteBytes"/>) before they are written,
+    ///     so a rewrite refused for its budget, or one that replaces a large part with an empty one, never
+    ///     holds a buffer as large as the original package. 64 KiB holds a small document's copy outright.
+    /// </remarks>
+    private const int InitialRewriteCapacity = 64 * 1024;
+
+    /// <summary>
+    ///     The fixed allowance, in bytes, by which a kept entry's compressed data may exceed the
+    ///     decompressed size it declares before the declaration is taken to be false.
+    /// </summary>
+    /// <remarks>
+    ///     A stored entry's compressed data is exactly its content, and Deflate (and Deflate64) expand
+    ///     incompressible data by about 5 bytes in every 16 to 64 KiB block plus a few bytes in all, so
+    ///     an honest entry's compressed size never exceeds its declared size by more than a thousandth
+    ///     of it plus this allowance (see <see cref="IsDeclaredLengthPlausible"/>). The allowance is many
+    ///     times the fixed overhead of any method .NET reads.
+    /// </remarks>
+    private const long CompressionOverheadAllowance = 1024;
+
 #pragma warning disable S5332 // Relationship types are fixed identifiers defined by ECMA-376, never fetched over the network
     /// <summary>The transitional package relationship type that marks the main part of a document.</summary>
     private const string TransitionalOfficeDocumentRelationship =
@@ -198,7 +246,7 @@ internal static class OfficePackageGuard
     private const string ContentTypesEntry = "[Content_Types].xml";
 
     /// <summary>The number of bytes read from an entry at a time.</summary>
-    /// <remarks>Large enough that counting a part's size costs little per call, small enough to allocate per entry.</remarks>
+    /// <remarks>Large enough that counting a part's size costs little per call; the scan rents one buffer of it for all its entries.</remarks>
     private const int ReadBufferLength = 16 * 1024;
 
     /// <summary>
@@ -246,6 +294,14 @@ internal static class OfficePackageGuard
 
     /// <summary>Big-endian UTF-32, decoding invalid bytes to a replacement character.</summary>
     private static readonly Encoding Utf32BigEndian = new UTF32Encoding(bigEndian: true, byteOrderMark: false, throwOnInvalidCharacters: false);
+
+    /// <summary>
+    ///     The most characters any encoding the scan detects can decode from one read of
+    ///     <see cref="ReadBufferLength"/> bytes, which sizes the scan's one character buffer.
+    /// </summary>
+    private static readonly int MaxCharactersPerRead =
+        new[] { Utf8, Utf16LittleEndian, Utf16BigEndian, Utf32LittleEndian, Utf32BigEndian }
+            .Max(encoding => encoding.GetMaxCharCount(ReadBufferLength));
 
     /// <summary>
     ///     What the first characters of an entry say it is.
@@ -348,7 +404,8 @@ internal static class OfficePackageGuard
     /// <exception cref="InvalidDataException">
     ///     Thrown when any XML entry declares a DTD (the message is <see cref="DtdRefusalMessage"/>), when
     ///     an entry's first element does not begin within <see cref="MaxPrologBytes"/> (the message is
-    ///     <see cref="UndecidedPrologMessage"/>), when the package's XML exceeds
+    ///     <see cref="UndecidedPrologMessage"/>), when the container lists more than
+    ///     <see cref="MaxPackageEntries"/> entries, when the package's XML exceeds
     ///     <see cref="MaxPackageXmlBytes"/>, when the main part, a worksheet, the content types entry, or a
     ///     relationship entry exceeds <see cref="MaxPartXmlBytes"/>, when the main part nests deeper than
     ///     <see cref="MaxElementDepth"/>, when an oversized secondary part's root element cannot be read
@@ -403,8 +460,10 @@ internal static class OfficePackageGuard
     /// <exception cref="InvalidDataException">As for <see cref="Prepare(byte[], string)"/>, against the supplied caps.</exception>
     /// <remarks>
     ///     <para>
-    ///         The decisions are made in a fixed order, all before anything else parses the package: a
-    ///         DTD in any XML entry first, so the DTD explanation is given exactly when a DTD was found
+    ///         The decisions are made in a fixed order, all before anything else parses the package: the
+    ///         number of entries first, from the central directory before any entry is opened (see
+    ///         <see cref="MaxPackageEntries"/>); then a
+    ///         DTD in any XML entry, so the DTD explanation is given exactly when a DTD was found
     ///         and never for another fault (an entry whose prolog runs past <see cref="MaxPrologBytes"/>
     ///         is refused at the same point, because it cannot be shown to be free of one); then the
     ///         size caps; then nesting depth and dangling relationships. A relationship to a part the
@@ -413,7 +472,12 @@ internal static class OfficePackageGuard
     ///         access, so one dangling item would otherwise cost the entire document.
     ///     </para>
     ///     <para>
-    ///         A rewrite is written into one growing buffer, sized up front to the original's length, and that
+    ///         A rewrite that sets a part aside is written into one growing buffer that starts at
+    ///         <see cref="InitialRewriteCapacity"/> and grows only as kept entries, each counted against
+    ///         <paramref name="maxRewriteBytes"/> before it is written, are copied into it, so it never
+    ///         holds more than the budget allows and a large part replaced by an empty one costs no buffer
+    ///         of its size; a rewrite that only removes dangling relationships starts at the original's
+    ///         length, because it copies the original whole. That
     ///         buffer itself, with the length written, is handed on without a trimmed copy; removing
     ///         dangling relationships edits the same buffer in place. The guard keeps no reference to the
     ///         original once the rewrite is written, so apart from the caller's own array only the
@@ -450,9 +514,11 @@ internal static class OfficePackageGuard
             return new PreparedPackage(package, package.Length, []);
         }
 
-        // Empty each set-aside part, then remove each dangling relationship, all in one growing buffer
-        // sized for a copy about as large as the original, so the rewrite holds one package copy at a time
-        using var working = new MemoryStream(package.Length);
+        // Empty each set-aside part, then remove each dangling relationship, all in one growing buffer; a
+        // set-aside rewrite starts small and grows only with the bytes its budget admits, while a rewrite
+        // that only removes relationships copies the original whole, so it starts at the original's size
+        var capacity = survey.SetAsideParts.Count > 0 ? Math.Min(package.Length, InitialRewriteCapacity) : package.Length;
+        using var working = new MemoryStream(capacity);
         var withinBudget = true;
         try
         {
@@ -520,7 +586,8 @@ internal static class OfficePackageGuard
     /// <exception cref="InvalidDataException">
     ///     Thrown, with <see cref="DtdRefusalMessage"/> as its message, when an XML entry declares a DTD,
     ///     or with <see cref="UndecidedPrologMessage"/> when an entry's first element does not begin
-    ///     within <see cref="MaxPrologBytes"/>.
+    ///     within <see cref="MaxPrologBytes"/>; also when the container lists more than
+    ///     <see cref="MaxPackageEntries"/> entries.
     /// </exception>
     /// <remarks>
     ///     For a reader that needs the DTD refusal without the rest of <see cref="Prepare(byte[], string)"/>:
@@ -690,9 +757,13 @@ internal static class OfficePackageGuard
     /// </returns>
     /// <remarks>
     ///     Stops at the first DTD, and at the first entry still undecided after
-    ///     <see cref="MaxPrologBytes"/>, which fails closed. An entry that cannot be decompressed
-    ///     contributes what was read before the fault: the package reader meets the same fault at the
-    ///     same point, before it could parse anything further. Pure apart from allocation.
+    ///     <see cref="MaxPrologBytes"/>, which fails closed. A container listing more than
+    ///     <see cref="MaxPackageEntries"/> entries is refused before any entry is opened. An entry with
+    ///     neither compressed nor decompressed bytes is skipped without being opened, because there is
+    ///     nothing in it for any reader to parse. One pair of scratch buffers, rented once, serves every
+    ///     entry, so the scan's allocations do not grow with the number of entries. An entry that cannot
+    ///     be decompressed contributes what was read before the fault: the package reader meets the same
+    ///     fault at the same point, before it could parse anything further. Pure apart from allocation.
     /// </remarks>
     private static EntryScan ScanEntries(byte[] package, long maxPartXmlBytes, long maxPackageXmlBytes, bool measureSizes)
     {
@@ -702,14 +773,31 @@ internal static class OfficePackageGuard
         var structureOversized = false;
         long total = 0;
 
+        // One pair of scratch buffers serves every entry of the scan, so many entries cost no allocation each
+        var buffer = ArrayPool<byte>.Shared.Rent(ReadBufferLength);
+        var characters = ArrayPool<char>.Shared.Rent(MaxCharactersPerRead);
         try
         {
             using var stream = new MemoryStream(package, writable: false);
             using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+
+            // An absurd number of entries refuses the package before any of them is opened
+            if (archive.Entries.Count > MaxPackageEntries)
+            {
+                return new EntryScan(EntryScanFinding.TooManyEntries, oversized, xmlEntries, entryNames);
+            }
+
             foreach (var entry in archive.Entries)
             {
                 entryNames.TryAdd(NormalizePartName(entry.FullName), entry.FullName);
-                var (kind, bytes) = InspectEntry(entry, maxPartXmlBytes, measureSizes);
+
+                // An entry with no data at all, compressed or not, holds nothing to read in any runtime
+                if (entry.Length == 0 && entry.CompressedLength == 0)
+                {
+                    continue;
+                }
+
+                var (kind, bytes) = InspectEntry(entry, maxPartXmlBytes, measureSizes, buffer, characters);
                 switch (kind)
                 {
                     case EntryKind.XmlWithDtd:
@@ -754,6 +842,11 @@ internal static class OfficePackageGuard
         {
             return new EntryScan(EntryScanFinding.None, new HashSet<string>(), new HashSet<string>(), new Dictionary<string, string>());
         }
+        finally
+        {
+            ArrayPool<char>.Shared.Return(characters);
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
 
         return new EntryScan(
             structureOversized ? EntryScanFinding.StructureOversized : EntryScanFinding.None, oversized, xmlEntries, entryNames);
@@ -768,7 +861,8 @@ internal static class OfficePackageGuard
     /// <param name="maxPackageXmlBytes">The package cap, for the message.</param>
     /// <exception cref="InvalidDataException">
     ///     Thrown when a DTD was found, an entry's prolog was undecided at <see cref="MaxPrologBytes"/>,
-    ///     the package is oversized, or a structure entry is.
+    ///     the package is oversized, a structure entry is, or the container lists more than
+    ///     <see cref="MaxPackageEntries"/> entries.
     /// </exception>
     /// <remarks>Each scan records at most one finding, and a DTD is recorded the moment it is met, so its explanation is given whenever one was found. Pure.</remarks>
     private static void ThrowIfScanRefuses(EntryScan scan, string documentNoun, long maxPartXmlBytes, long maxPackageXmlBytes)
@@ -787,6 +881,11 @@ internal static class OfficePackageGuard
                 throw new InvalidDataException(
                     $"The {documentNoun}'s package structure (its content types or relationships) decompresses to more than "
                     + $"{FormatBytes(maxPartXmlBytes)} of XML, beyond what DocDown reads safely, so the {documentNoun} cannot be read.");
+            case EntryScanFinding.TooManyEntries:
+                throw new InvalidDataException(
+                    $"The {documentNoun}'s package lists more than "
+                    + $"{MaxPackageEntries.ToString("N0", CultureInfo.InvariantCulture)} entries, beyond what DocDown reads "
+                    + $"safely, so the {documentNoun} cannot be read.");
             default:
                 return;
         }
@@ -836,6 +935,8 @@ internal static class OfficePackageGuard
     /// <param name="entry">The entry to read.</param>
     /// <param name="maxPartXmlBytes">The per-entry cap; reading stops one byte past it.</param>
     /// <param name="measureSize">Whether to read an XML entry on to its end, or the cap, to count its size.</param>
+    /// <param name="buffer">The scan's scratch buffer for decompressed bytes; at least <see cref="ReadBufferLength"/> long.</param>
+    /// <param name="characters">The scan's scratch buffer for decoded characters; at least <see cref="MaxCharactersPerRead"/> long.</param>
     /// <returns>
     ///     What the entry is, and the decompressed bytes read from it: its full size when it is XML,
     ///     <paramref name="measureSize"/> is set, and it is within the cap; more than the cap when it is
@@ -847,26 +948,28 @@ internal static class OfficePackageGuard
     ///     bound is exact. An entry still undecided there is reported as undecided rather than guessed at,
     ///     so the caller can fail closed. An entry that faults while decompressing is reported as far as
     ///     it was read: an XML verdict reached before the fault stands, otherwise the entry is not XML.
-    ///     Side effect: decompresses the entry.
+    ///     The scratch buffers belong to the caller and are reused from entry to entry; only the first
+    ///     <see cref="ReadBufferLength"/> bytes of <paramref name="buffer"/> are used, so a larger rented
+    ///     array reads no more at a time. Side effect: decompresses the entry and overwrites the buffers.
     /// </remarks>
-    private static (EntryKind Kind, long Bytes) InspectEntry(ZipArchiveEntry entry, long maxPartXmlBytes, bool measureSize)
+    private static (EntryKind Kind, long Bytes) InspectEntry(
+        ZipArchiveEntry entry, long maxPartXmlBytes, bool measureSize, byte[] buffer, char[] characters)
     {
         var scanner = new PrologScanner();
         long bytes = 0;
         try
         {
             using var stream = entry.Open();
-            var buffer = new byte[ReadBufferLength];
+            var block = buffer.AsMemory(0, ReadBufferLength);
 
             // Decide the encoding from the first bytes, as an XML parser does, then read the prolog as characters
-            var read = stream.ReadAtLeast(buffer, 4, throwOnEndOfStream: false);
+            var read = stream.ReadAtLeast(block.Span, 4, throwOnEndOfStream: false);
             bytes = read;
             var (encoding, preamble) = DetectEncoding(buffer.AsSpan(0, read));
             var decoder = encoding.GetDecoder();
-            var characters = new char[encoding.GetMaxCharCount(buffer.Length)];
             var decided = Feed(scanner, decoder, buffer, preamble, read - preamble, characters);
             while (!decided && bytes < MaxPrologBytes
-                && (read = stream.Read(buffer, 0, (int)Math.Min(buffer.Length, MaxPrologBytes - bytes))) > 0)
+                && (read = stream.Read(buffer, 0, (int)Math.Min(ReadBufferLength, MaxPrologBytes - bytes))) > 0)
             {
                 bytes += read;
                 decided = Feed(scanner, decoder, buffer, 0, read, characters);
@@ -885,7 +988,7 @@ internal static class OfficePackageGuard
             }
 
             // Count the rest of an XML entry, stopping one byte past the cap
-            while (bytes <= maxPartXmlBytes && (read = stream.Read(buffer)) > 0)
+            while (bytes <= maxPartXmlBytes && (read = stream.Read(block.Span)) > 0)
             {
                 bytes += read;
             }
@@ -1274,6 +1377,10 @@ internal static class OfficePackageGuard
     ///     <paramref name="maxRewriteBytes"/>, in which case <paramref name="output"/> holds no usable copy.
     /// </returns>
     /// <exception cref="InvalidOperationException">Thrown when a set-aside part's Zip entry is not known.</exception>
+    /// <exception cref="InvalidDataException">
+    ///     Thrown when a kept entry's compressed data is larger than its declared size allows, or it
+    ///     decompresses to more than it declares.
+    /// </exception>
     /// <remarks>
     ///     <para>
     ///         The copy is written entry by entry at the Zip level, streaming every kept entry from the
@@ -1286,10 +1393,15 @@ internal static class OfficePackageGuard
     ///         files) included, so the rewrite's cost follows the decompressed size of what it keeps,
     ///         which a small, highly compressible entry can make enormous. The budget therefore bounds
     ///         it twice: the sizes the entries declare are summed before anything is written, and the
-    ///         bytes actually decompressed are counted while streaming, because a declared size can lie
-    ///         (.NET 10 reads a stored entry to its compressed length whatever size it declares). Entries are
+    ///         bytes actually decompressed are counted while streaming, because a declared size can lie.
+    ///         How a runtime reads an entry whose declared size is false differs between .NET versions,
+    ///         so the guard does not rely on it: an entry whose compressed data is larger than its
+    ///         declared size allows (<see cref="IsDeclaredLengthPlausible"/>) fails the rewrite before
+    ///         anything is written, and an entry whose bytes counted while streaming pass its declared
+    ///         size fails it as soon as they do; a failed rewrite refuses the package. Entries are
     ///         compressed again at <see cref="CompressionLevel.Fastest"/>: the copy lives only in memory
-    ///         for the SDK to read, so speed matters more than its size.
+    ///         for the SDK to read, so speed matters more than its size. One scratch buffer, rented once,
+    ///         serves every entry.
     ///     </para>
     ///     <para>
     ///         The empty root keeps the original root's prefix, local name, and namespace, so the SDK
@@ -1310,49 +1422,98 @@ internal static class OfficePackageGuard
 
         using var source = new ZipArchive(new MemoryStream(package, writable: false), ZipArchiveMode.Read);
 
-        // Refuse up front when the kept entries already declare more than the budget
+        // Refuse up front when a kept entry's declared size cannot be true, or the kept entries already declare more than the budget
         var remaining = maxRewriteBytes;
-        foreach (var length in source.Entries.Where(entry => !blanks.ContainsKey(entry.FullName)).Select(entry => entry.Length))
+        foreach (var entry in source.Entries.Where(entry => !blanks.ContainsKey(entry.FullName)))
         {
-            if (length > remaining)
+            if (!IsDeclaredLengthPlausible(entry))
+            {
+                throw new InvalidDataException("A kept Zip entry declares a decompressed size smaller than its compressed data.");
+            }
+
+            if (entry.Length > remaining)
             {
                 return false;
             }
 
-            remaining -= length;
+            remaining -= entry.Length;
         }
 
-        // Stream the kept entries, counting the bytes actually decompressed against the same budget
+        // Stream the kept entries, counting the bytes actually decompressed against each declared size and the budget,
+        // so neither depends on how the runtime reads an entry whose declared size is false
         remaining = maxRewriteBytes;
-        var buffer = new byte[ReadBufferLength];
-        using var target = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
-        foreach (var entry in source.Entries)
+        var buffer = ArrayPool<byte>.Shared.Rent(ReadBufferLength);
+        try
         {
-            var copy = target.CreateEntry(entry.FullName, CompressionLevel.Fastest);
-            copy.LastWriteTime = entry.LastWriteTime;
-            using var writer = copy.Open();
-            if (blanks.TryGetValue(entry.FullName, out var root))
+            using var target = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
+            foreach (var entry in source.Entries)
             {
-                WriteEmptyRoot(writer, root);
-                continue;
-            }
-
-            using var reader = entry.Open();
-            int read;
-            while ((read = reader.Read(buffer)) > 0)
-            {
-                if (read > remaining)
+                var copy = target.CreateEntry(entry.FullName, CompressionLevel.Fastest);
+                copy.LastWriteTime = entry.LastWriteTime;
+                using var writer = copy.Open();
+                if (blanks.TryGetValue(entry.FullName, out var root))
                 {
-                    return false;
+                    WriteEmptyRoot(writer, root);
+                    continue;
                 }
 
-                remaining -= read;
-                writer.Write(buffer, 0, read);
+                using var reader = entry.Open();
+                long entryBytes = 0;
+                int read;
+                while ((read = reader.Read(buffer, 0, ReadBufferLength)) > 0)
+                {
+                    entryBytes += read;
+                    if (entryBytes > entry.Length)
+                    {
+                        throw new InvalidDataException("A kept Zip entry decompresses to more than the size it declares.");
+                    }
+
+                    if (read > remaining)
+                    {
+                        return false;
+                    }
+
+                    remaining -= read;
+                    writer.Write(buffer, 0, read);
+                }
             }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
         }
 
         return true;
     }
+
+    /// <summary>
+    ///     Decides whether the decompressed size a Zip entry declares can be true, given the size of its
+    ///     compressed data.
+    /// </summary>
+    /// <param name="entry">The entry.</param>
+    /// <returns>
+    ///     <see langword="true"/> when its compressed size is at most its declared size, plus a
+    ///     thousandth of it, plus <see cref="CompressionOverheadAllowance"/>; <see langword="false"/>
+    ///     when its compressed data is larger than any honest entry of that declared size could take.
+    /// </returns>
+    /// <remarks>
+    ///     <para>
+    ///         Both sizes come from the container's own records, so the check gives the same answer on
+    ///         every runtime. It is what keeps the rewrite's refusal of a false declaration independent of
+    ///         the runtime: .NET runtimes differ in how they read a stored entry that declares less than
+    ///         it holds (some read to its compressed length, some stop at the declared size, some fault),
+    ///         but a stored entry's compressed data is its content, so a declaration far below it is
+    ///         caught here on all of them before anything is decompressed.
+    ///     </para>
+    ///     <para>
+    ///         A compressed entry that declares less than it decompresses to without being larger than
+    ///         this bound is caught while streaming instead, by counting the bytes actually decompressed
+    ///         against the declaration; a runtime that stops at the declared size hands on no more than
+    ///         was declared and budgeted. Pure.
+    ///     </para>
+    /// </remarks>
+    private static bool IsDeclaredLengthPlausible(ZipArchiveEntry entry) =>
+        entry.CompressedLength <= entry.Length + (entry.Length / 1024) + CompressionOverheadAllowance;
 
     /// <summary>
     ///     Writes an XML document holding only an empty root element of the given name.
@@ -1808,7 +1969,10 @@ internal static class OfficePackageGuard
         StructureOversized,
 
         /// <summary>An entry is still undecided after <see cref="MaxPrologBytes"/>, so it cannot be shown to be free of a DTD.</summary>
-        UndecidedProlog
+        UndecidedProlog,
+
+        /// <summary>The container lists more than <see cref="MaxPackageEntries"/> entries.</summary>
+        TooManyEntries
     }
 
     /// <summary>
