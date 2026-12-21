@@ -55,12 +55,12 @@
          api/ folder is build output: it is git-ignored and excluded from LintMark and TextLint. -->
     <ApiMarkPackDocs>true</ApiMarkPackDocs>
     <!-- ApiMarkOutputDir is left at ApiMark's default, $(MSBuildProjectDirectory)\api, unless a
-         harness supplies ApiMarkOutputRoot. The packaging tests run 'dotnet pack' on this project
-         concurrently from several processes; because the generator writes into the project
-         directory, they would race on the same api/ files exactly as they once raced on the shared
-         obj/Release nuspec. Passing -p:ApiMarkOutputRoot=(unique folder) gives each pack its own
-         tree, and the per-project subfolder keeps a referenced project's reference out of this
-         project's package. Ordinary builds set nothing and keep the default location. -->
+         caller supplies ApiMarkOutputRoot. Nothing in this repository sets it, so ordinary and CI
+         builds keep the default location. The override dates from packaging tests that ran
+         'dotnet pack' concurrently and raced on the shared api/ files; those tests were replaced by
+         FileAssert checks of the CI-built packages. If a caller ever sets the property, the
+         per-project subfolder keeps each project's pages apart, because the property flows into
+         referenced projects and ApiMark deletes the previous run's pages it does not rewrite. -->
     <ApiMarkOutputDir Condition="'$(ApiMarkOutputRoot)' != ''">$(ApiMarkOutputRoot)\$(MSBuildProjectName)\api</ApiMarkOutputDir>
 
     <!-- SBOM Configuration: SbomMark embeds a CycloneDX 1.6 and an SPDX 2.3 SBOM in the package on 'dotnet pack';
@@ -88,8 +88,8 @@
          a mismatched pin anywhere would fail restore with NU1107. Neither package carries a native
          asset for any runtime identifier — see docs/design/ots/canvasnetvsdx.md for the
          rationale. -->
-    <PackageReference Include="DemaConsulting.CanvasNet.Vsdx" Version="0.3.0-beta.7" />
-    <PackageReference Include="DemaConsulting.CanvasNet" Version="0.3.0-beta.7" />
+    <PackageReference Include="DemaConsulting.CanvasNet.Vsdx" Version="0.3.0" />
+    <PackageReference Include="DemaConsulting.CanvasNet" Version="0.3.0" />
   </ItemGroup>
 
   <!-- Reviewed license conclusions of the third-party packages this package ships. Only packages in this project's
@@ -117,8 +117,8 @@
     <!-- ApiMark runs as an MSBuild task after Build; it contributes no runtime assets, so
          PrivateAssets="All" keeps it out of this package's dependency graph. The version is
          pinned exactly, as PdfKit and DocumentFormat.OpenXml are, for restore determinism. -->
-    <PackageReference Include="DemaConsulting.ApiMark.MSBuild" Version="0.6.2" PrivateAssets="All" />
-    <PackageReference Include="DemaConsulting.SbomMark.MSBuild" Version="0.1.6" PrivateAssets="all" />
+    <PackageReference Include="DemaConsulting.ApiMark.MSBuild" Version="0.7.0" PrivateAssets="All" />
+    <PackageReference Include="DemaConsulting.SbomMark.MSBuild" Version="0.2.0" PrivateAssets="all" />
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="11.0.101" PrivateAssets="All" />
   </ItemGroup>
 

@@ -24,6 +24,9 @@ In `DemaConsulting.DocDown.Pdf.Rendering`:
   US Letter, and for a crop box that is empty or does not overlap the media box it reports the media box; `Render`
   uses the same size, so a page whose boxes declare no area as written is rendered as PDF readers show it. `Render`
   also fits a page over the surface limit by itself, a backstop to DocDown's own whole-DPI fit
+- `PdfRenderLimitException` — the public type of an exhausted resource limit, which `Render` throws as the inner
+  exception of an `InvalidDataException`; `PageRenderer.DescribeFailure` matches it by type to give the fault DocDown's
+  fixed reason, and reads none of its message or `Code`
 
 The page count comes from `PdfKit.Core` rather than from `PdfDocument.PageCount`, because `CanvasNet.Pdf` refuses a
 document with no usable page (its stable `pdf-no-pages` code), whereas a valid zero-page document is an ordinary input

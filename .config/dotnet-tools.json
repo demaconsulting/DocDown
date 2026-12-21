@@ -65,7 +65,7 @@
       "rollForward": false
     },
     "demaconsulting.fileassert": {
-      "version": "0.6.1",
+      "version": "0.7.0",
       "commands": [
         "fileassert"
       ],
@@ -100,21 +100,21 @@
       "rollForward": false
     },
     "demaconsulting.canvasnet.tool": {
-      "version": "0.2.2",
+      "version": "0.3.0",
       "commands": [
         "canvasnet"
       ],
       "rollForward": false
     },
     "demaconsulting.apimark.tool": {
-      "version": "0.6.2",
+      "version": "0.7.0",
       "commands": [
         "apimark"
       ],
       "rollForward": false
     },
     "demaconsulting.sbommark.tool": {
-      "version": "0.1.6",
+      "version": "0.2.0",
       "commands": [
         "sbommark"
       ],

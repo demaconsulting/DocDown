@@ -44,9 +44,10 @@ all of them before returning.
 - **`DescribeFailure(Exception exception)`** — describes a fault `Render` threw by a fixed phrase for one of the
   rasterizer's own exception types, anywhere in the exception chain, outermost first: PdfKit's
   `PdfUnsupportedFeatureException` reads `the renderer does not support an element on the page`; PdfKit's
-  `PdfFormatException` reads `the renderer could not read the page's data`; CanvasNet.Pdf's render-limit exception,
-  which is not public and so is matched by its type name `PdfRenderLimitException`, reads `the page exceeds the
-  renderer's resource budget`; and its `PdfImageTooLargeException`, matched the same way, reads `an image on the page
+  `PdfFormatException` reads `the renderer could not read the page's data`; CanvasNet.Pdf's public
+  `PdfRenderLimitException`, matched by its type (CanvasNet.Pdf throws it as the inner exception of an
+  `InvalidDataException`, which the chain walk reaches), reads `the page exceeds the renderer's resource budget`; and
+  its `PdfImageTooLargeException`, which is not public and so is matched by its type name, reads `an image on the page
   exceeds the renderer's size limit`. Returns `{phrase} ({ExceptionTypeName})`, such as `the renderer could not read
   the page's data (PdfFormatException)`, or `null` for any other type, including CanvasNet's shared image exceptions,
   which the shared pipeline describes itself. No message, `Feature` token, or `Code` the exception carries is ever
@@ -103,7 +104,8 @@ password, an exhausted resource limit, or a document with no usable page.
   and `PdfFormatException` types `DescribeFailure` recognizes. See *PdfKit.Core*
   under the OTS integration design.
 - **CanvasNet.Pdf** (OTS) — `PdfDocument.Open(PdfKit.PdfDocument)`, `GetPageInfo` (the page's displayed size in points,
-  used to fit the DPI), and `Render`, which rasterize the page into a `Surface`. See *CanvasNet.Pdf* under the OTS
+  used to fit the DPI), and `Render`, which rasterize the page into a `Surface`, and the `PdfRenderLimitException` type
+  `DescribeFailure` recognizes. See *CanvasNet.Pdf* under the OTS
   integration design.
 - **CanvasNet** (OTS) — `PngCodec.Save`, which encodes the rendered `Surface` to PNG bytes, and
   `Surface.MaxDimension`, the surface limit the DPI is fitted to. See
