@@ -23,14 +23,14 @@
       "rollForward": false
     },
     "demaconsulting.sarifmark": {
-      "version": "2.0.1",
+      "version": "2.0.2",
       "commands": [
         "sarifmark"
       ],
       "rollForward": false
     },
     "demaconsulting.sonarmark": {
-      "version": "2.0.1",
+      "version": "2.0.2",
       "commands": [
         "sonarmark"
       ],
@@ -100,14 +100,14 @@
       "rollForward": false
     },
     "demaconsulting.canvasnet.tool": {
-      "version": "0.3.0",
+      "version": "0.4.1",
       "commands": [
         "canvasnet"
       ],
       "rollForward": false
     },
     "demaconsulting.apimark.tool": {
-      "version": "0.7.0",
+      "version": "0.8.0",
       "commands": [
         "apimark"
       ],
