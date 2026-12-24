@@ -74,7 +74,6 @@ words:
   - Visio
   - wordprocessingml
   - xunit
-  - Pandoc
   - Qube
   - reqstream
   - reviewmark
@@ -88,9 +87,6 @@ words:
   - sonarmark
   - sysml
   - versionmark
-  - Weasy
-  - WeasyPrint
-  - weasyprint
   - netstandard
   - pdfa
   - printmark

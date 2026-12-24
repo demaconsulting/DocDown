@@ -87,11 +87,11 @@ OTS items fall into two categories:
 | :--- | :--- |
 | ApiMark | Generates the packaged gradual-disclosure Markdown API reference |
 | BuildMark | Generates build-notes documentation from GitHub Actions metadata |
-| CanvasNet Tool | Renders document diagrams through the Pandoc filter; draws the hero image |
+| CanvasNet Tool | Draws the README hero image and checks that the committed picture is current |
 | FileAssert | Validates generated documents and packages against acceptance criteria |
 | LibFuzzer | Generates the inputs of the fuzz campaign and saves every input that crashes, hangs, or exhausts memory |
 | LintMark | Lints and auto-fixes Markdown files |
-| Pandoc | Converts Markdown documentation to HTML |
+| PrintMark | Compiles the Markdown documentation collections to PDF documents |
 | ReqStream | Enforces requirements-to-test traceability |
 | ReviewMark | Enforces file review coverage and currency |
 | SarifMark | Converts CodeQL SARIF results into a markdown report |
@@ -102,7 +102,6 @@ OTS items fall into two categories:
 | SysML2Tools | Validates the SysML2 architecture model and renders its views to SVG |
 | TextLint | Spell-checks documentation, configuration, and source files |
 | VersionMark | Captures and publishes tool-version information |
-| WeasyPrint | Converts HTML documentation to PDF |
 | xUnit | Discovers and executes unit and integration tests |
 | YamlLint | Lints and auto-fixes YAML files |
 

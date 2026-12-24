@@ -71,24 +71,21 @@ sections:
 
       - id: Quality-DocumentationGeneration
         title: >-
-          The repository shall rely on Pandoc, WeasyPrint, the CanvasNet tool, and ApiMark to generate its HTML
-          documentation, its PDF documentation, its diagrams, and the Markdown API reference shipped in each
-          library package.
+          The repository shall rely on PrintMark, the CanvasNet tool, and ApiMark to generate its PDF
+          documentation, its pictures, and the Markdown API reference shipped in each library package.
         tags: [quality]
         justification: |
-          Documentation generation depends on Pandoc's format conversion and
-          WeasyPrint's PDF rendering for the requirements, design, and verification
-          documents, on the CanvasNet tool's Pandoc filter for their diagrams, and on ApiMark to turn each packable assembly and its XML doc
+          Documentation generation depends on PrintMark's compilation of Markdown to PDF, which draws the
+          diagrams of the requirements, design, and verification documents itself, on the CanvasNet tool's
+          rendering of the repository pictures, and on ApiMark to turn each packable assembly and its XML doc
           comments into the api/ Markdown API reference shipped inside the NuGet
-          package. All four are documentation generators whose evidence is a
-          self-validation check, so this grouping requirement links their OTS
+          package. All three are documentation generators whose evidence is a
+          self-validation check or a FileAssert assertion, so this grouping requirement links their OTS
           requirements to the quality root so they participate in orphan detection
           without being falsely reported as disconnected from library functionality.
         children:
-          - DocDown-OTS-Pandoc
-          - DocDown-OTS-WeasyPrint
+          - DocDown-OTS-PrintMark
           - DocDown-OTS-ApiMark-DotNetGeneration
-          - DocDown-OTS-CanvasNetTool-PandocFilter
           - DocDown-OTS-CanvasNetTool-Render
 
       - id: Quality-ApiExampleCoverage

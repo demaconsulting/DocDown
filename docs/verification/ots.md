@@ -65,11 +65,11 @@ logs and crash artifacts of the scheduled fuzz workflow) is supplementary eviden
 | :--- | :--- |
 | ApiMark | Self-validation CLI suite: the named ApiMark_DotNetGeneration test |
 | BuildMark | Self-validation CLI suite plus pipeline evidence via build-notes document |
-| CanvasNet Tool | Self-validation CLI suite (`canvasnet --validate`) in the build-docs job |
+| CanvasNet Tool | Self-validation CLI suite (`canvasnet --validate`) and the hero banner check in the build-docs job |
 | FileAssert | Self-validation CLI suite plus transitive evidence from document assertions |
 | LibFuzzer | Corpus replay tests (seeds of the form the driver saves); scheduled campaign as supplementary evidence |
 | LintMark | Self-validation CLI suite (`lintmark --validate`) in the quality-checks job |
-| Pandoc | Pipeline evidence: FileAssert assertions on each generated HTML document |
+| PrintMark | Pipeline evidence: FileAssert assertions on each generated PDF document |
 | ReqStream | Self-validation CLI suite plus pipeline evidence via --enforce traceability |
 | ReviewMark | Self-validation CLI suite plus pipeline evidence via review plan/report |
 | SarifMark | Self-validation CLI suite plus pipeline evidence via SARIF markdown report |
@@ -80,6 +80,5 @@ logs and crash artifacts of the scheduled fuzz workflow) is supplementary eviden
 | SysML2Tools | Self-validation CLI suite plus FileAssert assertions on every rendered view SVG |
 | TextLint | Self-validation CLI suite (`textlint --validate`) in the quality-checks job |
 | VersionMark | Self-validation CLI suite plus pipeline evidence via version data |
-| WeasyPrint | Pipeline evidence: FileAssert assertions on each generated PDF document |
 | xUnit | Self-validation via discovery, execution, and TRX reporting of tests |
 | YamlLint | Self-validation CLI suite (`yamllint --validate`) in the quality-checks job |
