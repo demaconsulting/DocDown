@@ -135,6 +135,9 @@ machine-enforced by a reflection test over the package's exported types.
 - **System.Numerics.Tensors** (OTS, transitive) — shipped through CanvasNet. See *System.Numerics.Tensors*.
 - **FileScope** (OTS, transitive) — shipped through CanvasNet, whose opening of linked files is built on it. This
   package hands CanvasNet only in-memory bytes, so it never causes a file access through it. See *FileScope*.
+- **Fonts** (OTS, transitive) — the Liberation and Noto font packages (`DemaConsulting.Fonts` and its five data
+  packages) CanvasNet draws the text of a rendered page with, shipped through CanvasNet. This package never selects or
+  supplies a font, so the text of a rendered page is the same on every machine. See *Fonts*.
 
 ## Risk Control Measures
 
@@ -182,11 +185,12 @@ machine-enforced by a reflection test over the package's exported types.
   because the backend is only selected and only opens a document when rendering is requested.
 - **Independent per-call document instances.** `PageRenderer` opens and disposes its own PdfKit document and
   CanvasNet.Pdf wrapper per call rather than sharing mutable state across calls, so concurrent renders do not corrupt
-  each other's state. The one shared mutable state in the dependency graph — CanvasNet's lazily-built system font
-  catalog and its bundled-fallback font cache — is confirmed safe for concurrent use by design, not merely assumed: the
-  catalog build is a one-time `Lazy<T>` in execution-and-publication mode, so concurrent callers block on a single build
-  and share its published result, and the fallback cache is a dictionary guarded by a dedicated lock around both lookup
-  and population. The concurrent-render test in this package's test suite is the regression guard for this behavior.
+  each other's state. The one shared mutable state in the dependency graph — CanvasNet's process-wide cache of the
+  parsed bundled fonts (from the DemaConsulting.Fonts packages) — is confirmed safe for concurrent use by design, not
+  merely assumed: it is a bounded, thread-safe, least-recently-used cache whose entries each parse their font once
+  through a `Lazy<T>` in execution-and-publication mode, so concurrent callers block on a single parse and share its
+  published result, and a lock guards only the dictionary and the recency list. The concurrent-render test in this
+  package's test suite is the regression guard for this behavior.
 
 ## Data Flow
 
@@ -217,9 +221,10 @@ machine-enforced by a reflection test over the package's exported types.
 
 - **CanvasNet.Pdf replaces the previously used PDFtoImage (PDFium/SkiaSharp) backend.** CanvasNet.Pdf is fully managed.
   Its dependencies are CanvasNet and PdfKit.Core, both fully managed, and through CanvasNet the managed
-  `System.Numerics.Tensors` and `DemaConsulting.FileScope`; the shipped tool package is inspected to confirm none
-  carries a native binary. Adopting it removes the per-runtime-identifier native asset, the publish-matrix and
-  single-file-extraction concerns, and the process-wide rasterization lock that a native rasterizer required.
+  `System.Numerics.Tensors`, `DemaConsulting.FileScope`, and the `DemaConsulting.Fonts` packages; the shipped tool
+  package is inspected to confirm none carries a native binary. Adopting it removes the per-runtime-identifier native
+  asset, the publish-matrix and single-file-extraction concerns, and the process-wide rasterization lock that a native
+  rasterizer required.
 - **No `<RuntimeIdentifier>` in the library project, and nothing RID-specific to resolve.** The
   package is RID-agnostic end to end: a framework-dependent reference and a self-contained
   single-file publish behave the same way on every supported platform, because there is no

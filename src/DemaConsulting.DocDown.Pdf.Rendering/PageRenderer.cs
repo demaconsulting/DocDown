@@ -36,13 +36,14 @@ namespace DemaConsulting.DocDown.Pdf.Rendering;
 ///         fully-managed backend (see
 ///         <c>DemaConsulting.DocDown.Pdf</c>'s <c>PdfDocumentExtractor.ProbeAvailability</c>, which is likewise
 ///         unconditional and lock-free). The one shared mutable state in the dependency graph —
-///         <c>SystemFontCatalog</c>'s lazily-built system-font directory scan and its bundled-fallback
-///         font cache — is confirmed safe for concurrent use by design: the directory scan is a
-///         <see cref="System.Lazy{T}"/> in <see cref="System.Threading.LazyThreadSafetyMode.ExecutionAndPublication"/>
-///         mode (concurrent callers block on the single build and share its published result), and
-///         the bundled-fallback cache is a dictionary guarded by a dedicated lock around both lookup
-///         and population. The concurrent-render test in this package's test suite is the regression
-///         guard for this behavior.
+///         CanvasNet's process-wide face cache, which holds the parsed bundled fonts that the
+///         DemaConsulting.Fonts packages supply — is confirmed safe for concurrent use by design: it is
+///         a bounded, thread-safe, least-recently-used cache whose entries each parse their font once
+///         through a <see cref="System.Lazy{T}"/> in
+///         <see cref="System.Threading.LazyThreadSafetyMode.ExecutionAndPublication"/> mode
+///         (concurrent callers block on the single parse and share its published result), and a lock
+///         guards only the dictionary and the recency list. The concurrent-render test in this
+///         package's test suite is the regression guard for this behavior.
 ///     </para>
 /// </remarks>
 internal static class PageRenderer

@@ -110,7 +110,7 @@ sections:
               - id: DocDownWord-OpenXml-WordOpenXmlReader-MarksStrikeAndUnderlineInRedline
                 title: >-
                   WordOpenXmlReader shall, only in redline mode, render manual strikethrough as
-                  ~~text~~, double strikethrough as <del>text</del>, and underline as <u>text</u>,
+                  `~~text~~`, double strikethrough as `<del>text</del>`, and underline as `<u>text</u>`,
                   except inside a tracked insertion or deletion.
                 justification: |
                   Manual strike and underline are how many authors mark a redline by hand, so they

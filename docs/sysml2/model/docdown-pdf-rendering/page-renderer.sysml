@@ -25,4 +25,6 @@ package DocDownPdfRendering_PageRenderer {
     dependency PageRenderer to SystemNumericsTensors;
     // Shipped through CanvasNet, whose linked-file access is built on it; never invoked on this unit's path
     dependency PageRenderer to FileScope;
+    // Shipped through CanvasNet, which draws the text of a rasterized page with its fonts; never named on this unit's path
+    dependency PageRenderer to Fonts;
 }

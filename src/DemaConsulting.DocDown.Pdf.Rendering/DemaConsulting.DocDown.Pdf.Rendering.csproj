@@ -84,8 +84,8 @@
          rendering packages share the DemaConsulting.CanvasNet dependency, and two different exact
          pins for the same package would make DemaConsulting.DocDown.Tool (which references both
          rendering packages) unrestorable with an NU1107 version conflict. -->
-    <PackageReference Include="DemaConsulting.CanvasNet.Pdf" Version="0.3.0" />
-    <PackageReference Include="DemaConsulting.CanvasNet" Version="0.3.0" />
+    <PackageReference Include="DemaConsulting.CanvasNet.Pdf" Version="0.4.1" />
+    <PackageReference Include="DemaConsulting.CanvasNet" Version="0.4.1" />
     <!-- DemaConsulting.PdfKit.Core is the managed PDF parser the page renderer opens a document
          with before handing it to CanvasNet.Pdf, and that supplies the page count. It is pinned to
          the same exact version as DemaConsulting.DocDown.Pdf's PdfKit.Core reference, which
@@ -98,20 +98,34 @@
   <!-- Reviewed license conclusions of the third-party packages this package ships. Only packages in this project's
        restore graph are listed: a conclusion for an absent package is SBM3047, which TreatWarningsAsErrors turns
        into a failed pack. -->
-  <ItemGroup Label="Reviewed license conclusions (license register 2026-12-20)">
-    <SbomMarkConclude Include="DemaConsulting.CanvasNet" Version="[0.3.0-beta.5, 0.4.0-0)" Declared="MIT"
-                      License="MIT AND OFL-1.1-RFN AND OFL-1.1-no-RFN" Reason="nuspec MIT expression; bundled Liberation fonts under OFL-1.1 with the Reserved Font Name Liberation (licenses/LiberationFonts-OFL.txt) and Noto fonts under OFL-1.1 without a Reserved Font Name (licenses/NotoFonts-OFL.txt), as the package's own embedded SBOM concludes reviewed 2026-12-18" />
-    <SbomMarkConclude Include="DemaConsulting.CanvasNet.Pdf" Version="[0.3.0-beta.5, 0.4.0-0)" Declared="MIT"
-                      License="MIT" Reason="nuspec MIT expression; no third-party data in the package reviewed 2026-12-18" />
-    <SbomMarkConclude Include="DemaConsulting.FileScope" Version="[0.2.0, 0.3.0-0)" Declared="MIT"
-                      License="MIT" Reason="nuspec MIT expression; no third-party data and no runtime dependencies in the package; matches the conclusion in the CanvasNet embedded SBOM reviewed 2026-12-20" />
-    <SbomMarkConclude Include="DemaConsulting.PdfKit.CJK" Version="[0.1.0-beta.11, 0.2.0-0)" Declared="MIT"
+  <ItemGroup Label="Reviewed license conclusions (license register 2026-12-24)">
+    <SbomMarkConclude Include="DemaConsulting.CanvasNet" Version="[0.4.1]" Declared="MIT"
+                      License="MIT" Reason="nuspec MIT expression; since 0.4.0 the package bundles no fonts or other third-party data, because the fonts are the DemaConsulting.Fonts packages concluded below; reviewed 2026-12-24" />
+    <SbomMarkConclude Include="DemaConsulting.CanvasNet.Pdf" Version="[0.4.1]" Declared="MIT"
+                      License="MIT" Reason="nuspec MIT expression; no third-party data in the package reviewed 2026-12-24" />
+    <SbomMarkConclude Include="DemaConsulting.FileScope" Version="[0.2.1]" Declared="MIT"
+                      License="MIT" Reason="nuspec MIT expression; no third-party data and no runtime dependencies in the package; matches the conclusion in the CanvasNet embedded SBOM reviewed 2026-12-24" />
+    <SbomMarkConclude Include="DemaConsulting.Fonts" Version="[0.1.0]" Declared="MIT"
+                      License="MIT" Reason="nuspec MIT expression; DEMA Consulting's own library, no font data, reviewed 2026-12-24" />
+    <SbomMarkConclude Include="DemaConsulting.Fonts.Liberation" Version="[0.1.0]" Declared="OFL-1.1-RFN"
+                      License="MIT AND OFL-1.1-RFN" Reason="nuspec OFL-1.1-RFN (Liberation Fonts 2.1.5, unmodified, Reserved Font Names stated); MIT wrapper code; same conclusion as the package's own SBOM, reviewed 2026-12-24" />
+    <SbomMarkConclude Include="DemaConsulting.Fonts.NotoEmoji" Version="[0.1.0]" Declared="OFL-1.1-no-RFN"
+                      License="MIT AND OFL-1.1-no-RFN" Reason="nuspec OFL-1.1-no-RFN (Noto Emoji, unmodified, no Reserved Font Name); MIT wrapper code; same conclusion as the package's own SBOM, reviewed 2026-12-24" />
+    <SbomMarkConclude Include="DemaConsulting.Fonts.NotoMath" Version="[0.1.0]" Declared="OFL-1.1-no-RFN"
+                      License="MIT AND OFL-1.1-no-RFN" Reason="nuspec OFL-1.1-no-RFN (Noto Sans Math, unmodified, no Reserved Font Name); MIT wrapper code; same conclusion as the package's own SBOM, reviewed 2026-12-24" />
+    <SbomMarkConclude Include="DemaConsulting.Fonts.NotoSans" Version="[0.1.0]" Declared="OFL-1.1-no-RFN"
+                      License="MIT AND OFL-1.1-no-RFN" Reason="nuspec OFL-1.1-no-RFN (Noto Sans, unmodified, no Reserved Font Name); MIT wrapper code; same conclusion as the package's own SBOM, reviewed 2026-12-24" />
+    <SbomMarkConclude Include="DemaConsulting.Fonts.NotoSymbols" Version="[0.1.0]" Declared="OFL-1.1-no-RFN"
+                      License="MIT AND OFL-1.1-no-RFN" Reason="nuspec OFL-1.1-no-RFN (Noto Sans Symbols and Symbols 2, unmodified, no Reserved Font Name); MIT wrapper code; same conclusion as the package's own SBOM, reviewed 2026-12-24" />
+    <SbomMarkConclude Include="DemaConsulting.PdfKit.CJK" Version="[0.1.0]" Declared="MIT"
                       License="MIT AND BSD-3-Clause" Reason="nuspec MIT expression; embedded Adobe CMap and ToUnicode mapping data under BSD-3-Clause (licenses/thirdparty/adobe-cmap-resources/LICENSE.md and licenses/thirdparty/adobe-mapping-resources-pdf/LICENSE.txt) reviewed 2026-12-18" />
-    <SbomMarkConclude Include="DemaConsulting.PdfKit.Core" Version="[0.1.0-beta.11, 0.2.0-0)" Declared="MIT"
+    <SbomMarkConclude Include="DemaConsulting.PdfKit.Core" Version="[0.1.0]" Declared="MIT"
                       License="MIT AND BSD-3-Clause AND APAFML" Reason="nuspec MIT expression; embedded Adobe Glyph List under BSD-3-Clause; embedded Adobe core-14 AFM font metrics under the Adobe notice (licenses/thirdparty/adobe-core14-afm/MustRead.html), which is the SPDX APAFML text reviewed 2026-12-18" />
-    <SbomMarkConclude Include="DemaConsulting.PdfKit.Layout" Version="[0.1.0-beta.11, 0.2.0-0)" Declared="MIT"
+    <SbomMarkConclude Include="DemaConsulting.PdfKit.Layout" Version="[0.1.0]" Declared="MIT"
                       License="MIT" Reason="nuspec MIT expression; no third-party data in the package reviewed 2026-12-18" />
-    <SbomMarkConclude Include="System.Numerics.Tensors" Version="[11.0.0, 12.0.0-0)" Declared="MIT"
+    <SbomMarkConclude Include="System.IO.Hashing" Version="[11.0.1]" Declared="MIT"
+                      License="MIT AND BSD-2-Clause" Reason="nuspec MIT expression; the notices of THIRD-PARTY-NOTICES.TXT list xxHash under BSD-2-Clause and the Intel Slicing-by-8 CRC code under 'the BSD License' of opensource.org/licenses/bsd-license.html, which is the BSD-2-Clause text; reviewed 2026-12-24 under owner AND policy" />
+    <SbomMarkConclude Include="System.Numerics.Tensors" Version="[11.0.1]" Declared="MIT"
                       License="MIT AND BSD-3-Clause" Reason="nuspec MIT expression; the vectorized math of TensorPrimitives (for example Exp and Cosh) is based on amd/aocl-libm-ose code under BSD-3-Clause, whose notice the package ships in THIRD-PARTY-NOTICES.TXT; matches the conclusion in the CanvasNet embedded SBOM; reviewed 2026-12-20" />
   </ItemGroup>
 
@@ -120,7 +134,7 @@
     <!-- ApiMark runs as an MSBuild task after Build; it contributes no runtime assets, so
          PrivateAssets="All" keeps it out of this package's dependency graph. The version is
          pinned exactly, as PdfKit and DocumentFormat.OpenXml are, for restore determinism. -->
-    <PackageReference Include="DemaConsulting.ApiMark.MSBuild" Version="0.7.0" PrivateAssets="All" />
+    <PackageReference Include="DemaConsulting.ApiMark.MSBuild" Version="0.8.0" PrivateAssets="All" />
     <PackageReference Include="DemaConsulting.SbomMark.MSBuild" Version="0.2.0" PrivateAssets="all" />
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="11.0.101" PrivateAssets="All" />
   </ItemGroup>

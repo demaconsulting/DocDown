@@ -39,5 +39,6 @@ package DocDownPowerPointRendering {
         part canvasNetSvg : CanvasNetSvg;
         part systemNumericsTensors : SystemNumericsTensors;
         part fileScope : FileScope;
+        part fonts : Fonts;
     }
 }

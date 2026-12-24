@@ -59,6 +59,7 @@ sections:
           - DocDown-OTS-CanvasNet
           - DocDown-OTS-SystemNumericsTensors
           - DocDown-OTS-FileScope
+          - DocDown-OTS-Fonts
         tests:
           - DocDownVisioRendering_Render_ProbeDrawing_ProducesValidPngPages
           - DocDownVisioRendering_Render_Variant_ProducesValidPngPage
@@ -107,30 +108,72 @@ sections:
 
       - id: DocDownVisioRendering-PerPageFailureReportedAsNote
         title: >-
-          The system shall report per-page rasterization failures as plain notes, one note per
-          reason for at most five reasons and one closing note for the rest, each naming the failed
-          pages (at most 20, then the number of further pages) and a fixed reason chosen by the kind
-          of failure, never any message, token, or code the failure carries, continue with the
-          remaining pages, and still complete normally.
+          The system shall report each page whose rasterization fails as a plain note naming the page
+          and a reason.
         tags: [system]
         justification: |
           Rendering can fail on one page — an unsupported drawing feature or an out-of-memory at a
           high DPI — while the rest succeed. Recording the factual note that the attempted page
-          could not be rasterized keeps the run alive and keeps the report aligned with DocDown's
-          reduced output model: report what was attempted and what was produced, without adding an
-          acceptability judgment. A note without a reason leaves a reader unable to tell why the
-          page is missing, so the note states a reason; one note per reason, with a bounded page
-          list, keeps one cause from flooding the summary; and because notes are read by a model and
-          a renderer's message, token, or code can repeat drawing text (an arrowhead number, a
-          resource name), which would be a channel for planted instructions, the reason is a fixed
-          phrase that no drawing can change.
+          could not be rasterized keeps the report aligned with DocDown's reduced output model:
+          report what was attempted and what was produced, without adding an acceptability
+          judgment. A note without a reason leaves a reader unable to tell why the page is missing,
+          so the note states a reason.
         children:
           - DocDownVisioRendering-VisioPageRenderingExtractor-ReportsPageFailuresAsNotes
-          - DocDownVisioRendering-PageRenderer-DescribesFailures
         tests:
           - VisioPageRenderingExtractor_ExtractAsync_PageRenderFault_NoteNamesPageAndReason
-          - VisioPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut
+
+      - id: DocDownVisioRendering-PerPageFailureContained
+        title: >-
+          The system shall continue with the remaining pages after a page fails to rasterize, and
+          still complete normally.
+        tags: [system]
+        justification: |
+          One unrenderable page must cost only its own image. The pages that render still produce
+          their images, and the extraction still returns its outcome to the caller instead of
+          ending in an exception.
+        children:
+          - DocDownVisioRendering-VisioPageRenderingExtractor-ReportsPageFailuresAsNotes
+        tests:
+          - VisioPageRenderingExtractor_ExtractAsync_PageRenderFault_NoteNamesPageAndReason
+
+      - id: DocDownVisioRendering-PerPageFailureNotesGroupedByReason
+        title: >-
+          The system shall write one note per reason for at most five reasons, and one closing note
+          for the pages that failed for any further reason.
+        tags: [system]
+        justification: |
+          One note per reason keeps one cause from flooding the summary, and capping the reasons
+          keeps a drawing that fails every page for a reason of its own to a short list.
+        children:
+          - DocDownVisioRendering-VisioPageRenderingExtractor-ReportsPageFailuresAsNotes
+        tests:
           - VisioPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes
+
+      - id: DocDownVisioRendering-PerPageFailureNotesNameBoundedPages
+        title: >-
+          The system shall name at most 20 failed pages in each failure note, followed by the number
+          of further pages.
+        tags: [system]
+        justification: |
+          A bounded page list keeps a drawing where one cause fails hundreds of pages to a short
+          note while still stating how many pages the cause affected.
+        children:
+          - DocDownVisioRendering-VisioPageRenderingExtractor-ReportsPageFailuresAsNotes
+
+      - id: DocDownVisioRendering-PerPageFailureReasonFixedPhrase
+        title: >-
+          The system shall state the reason of each page failure as a fixed phrase chosen by the kind
+          of failure, never including any message, token, or code the failure carries.
+        tags: [system]
+        justification: |
+          Notes are read by a model, and a renderer's message, token, or code can repeat drawing
+          text (an arrowhead number, a resource name), which would be a channel for planted
+          instructions, so the reason is a fixed phrase that no drawing can change.
+        children:
+          - DocDownVisioRendering-PageRenderer-DescribesFailures
+        tests:
+          - VisioPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut
 
       - id: DocDownVisioRendering-NestedGroupsContained
         title: >-

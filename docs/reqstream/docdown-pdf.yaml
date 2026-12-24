@@ -909,7 +909,7 @@ sections:
           fully managed, but a consumer who only needs text, images, and metadata must be able to
           rely on this package alone being runtime-identifier agnostic. Every runtime dependency of
           this package - PdfKit.Core, PdfKit.Layout, PdfKit.CJK, CanvasNet.Pdf, CanvasNet, and the
-          System.Numerics.Tensors and FileScope packages CanvasNet brings - is fully managed, so the guarantee holds
+          System.Numerics.Tensors, FileScope, and Fonts packages CanvasNet brings - is fully managed, so the guarantee holds
           for the whole dependency graph and not merely for this assembly.
         children:
           - DocDown-OTS-PdfKitCore
@@ -919,6 +919,7 @@ sections:
           - DocDown-OTS-CanvasNet
           - DocDown-OTS-SystemNumericsTensors
           - DocDown-OTS-FileScope
+          - DocDown-OTS-Fonts
         tests:
           - DocDownPdf_Package_BuildOutput_ContainsNoNativeAssets
           - DocDownPdf_Package_ContainsNoNativeAssets

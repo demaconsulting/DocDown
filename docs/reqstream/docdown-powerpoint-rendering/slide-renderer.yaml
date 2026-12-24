@@ -21,6 +21,7 @@ sections:
               - DocDown-OTS-CanvasNet
               - DocDown-OTS-SystemNumericsTensors
               - DocDown-OTS-FileScope
+              - DocDown-OTS-Fonts
             tests:
               - SlideRenderer_Render_SingleSlide_ReturnsValidPng
               - SlideRenderer_Render_HigherDpi_ProducesLargerImage

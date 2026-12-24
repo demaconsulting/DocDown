@@ -122,6 +122,7 @@ includes:
   - docs/reqstream/ots/canvasnetsvg.yaml
   - docs/reqstream/ots/systemnumericstensors.yaml
   - docs/reqstream/ots/filescope.yaml
+  - docs/reqstream/ots/fonts.yaml
   - docs/reqstream/ots/canvasnet.yaml
   - docs/reqstream/ots/testresults.yaml
   - docs/reqstream/ots/help-cards.yaml
@@ -132,8 +133,7 @@ includes:
   - docs/reqstream/ots/tools/sonarmark.yaml
   - docs/reqstream/ots/tools/sysml2tools.yaml
   - docs/reqstream/ots/tools/reviewmark.yaml
-  - docs/reqstream/ots/tools/pandoc.yaml
-  - docs/reqstream/ots/tools/weasyprint.yaml
+  - docs/reqstream/ots/tools/printmark.yaml
   - docs/reqstream/ots/tools/fileassert.yaml
   - docs/reqstream/ots/openxml.yaml
   - docs/reqstream/ots/systemiopackaging.yaml

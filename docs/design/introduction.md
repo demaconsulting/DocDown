@@ -205,6 +205,9 @@ The following runtime OTS items, shipped with the packages, are also covered:
   DemaConsulting.DocDown.Visio.Rendering used to rasterize pages; it carries no native assets
 - **FileScope** — confined file-access library CanvasNet opens linked files with, shipped transitively
   with every package that references CanvasNet; DocDown never causes a file access through it
+- **Fonts** — `DemaConsulting.Fonts` and its five font data packages (Liberation and Noto fonts), which CanvasNet
+  draws all of its text with, shipped transitively with every package that references CanvasNet; DocDown never
+  selects a font
 - **HelpCards** — built-in help library, a runtime dependency of DemaConsulting.DocDown.Tool that serves
   `docdown help` from help cards embedded in the tool assembly
 - **Open XML SDK** — managed Open XML reader/writer, a runtime dependency of DemaConsulting.DocDown.Office
@@ -228,11 +231,11 @@ The following OTS tools, which build, test, and document the repository but neve
 - **ApiMark** — build-time API reference generator whose Markdown output is packed into each
   library's NuGet package
 - **BuildMark** — build-notes documentation tool
-- **CanvasNet Tool** — documentation diagram tool run as the Pandoc filter
+- **CanvasNet Tool** — authoring-time drawing tool for the README hero image
 - **FileAssert** — document assertion tool
 - **LibFuzzer** — coverage-guided fuzzing driver
 - **LintMark** — Markdown lint and auto-fix tool
-- **Pandoc** — Markdown-to-HTML conversion tool
+- **PrintMark** — Markdown-to-PDF document compiler
 - **ReqStream** — requirements traceability tool
 - **ReviewMark** — file review enforcement tool
 - **SarifMark** — SARIF report conversion tool
@@ -243,7 +246,6 @@ The following OTS tools, which build, test, and document the repository but neve
 - **SysML2Tools** — architecture model lint and diagram rendering tool
 - **TextLint** — spell-checking tool
 - **VersionMark** — tool-version documentation tool
-- **WeasyPrint** — HTML-to-PDF conversion tool
 - **xUnit** — unit-testing framework
 - **YamlLint** — YAML lint and auto-fix tool
 

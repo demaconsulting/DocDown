@@ -210,6 +210,8 @@ The following runtime OTS items, shipped with the packages, are also covered:
   DemaConsulting.DocDown.Visio.Rendering render tests rather than from a pipeline stage
 - **FileScope** — confined file-access library CanvasNet depends on, verified by transitive evidence from
   the CanvasNet decode and render tests and the inspection of the shipped tool package
+- **Fonts** — the font packages CanvasNet draws text with, verified by transitive evidence from the page, slide, and
+  drawing render tests and the inspection of the shipped tool package and its SBOM
 - **HelpCards** — built-in help library, verified by integration evidence from the
   DemaConsulting.DocDown.Tool help tests
 - **Open XML SDK** — managed Open XML reader/writer, verified by transitive evidence from the
@@ -232,12 +234,13 @@ The following OTS tools, which build, test, and document the repository but neve
 
 - **ApiMark** — build-time API reference generator, verified by its self-validation suite
 - **BuildMark** — build-notes documentation tool
-- **CanvasNet Tool** — documentation diagram tool, verified by its self-validation suite
+- **CanvasNet Tool** — authoring-time drawing tool for the README hero image, verified by its self-validation suite and
+  the hero banner check
 - **FileAssert** — document assertion tool
 - **LibFuzzer** — coverage-guided fuzzing driver, verified by the corpus replay tests, which replay seeds of the form
   it saves for a crashing, hanging, or memory-hungry input
 - **LintMark** — Markdown lint and auto-fix tool, verified by its self-validation suite
-- **Pandoc** — Markdown-to-HTML conversion tool
+- **PrintMark** — Markdown-to-PDF document compiler, verified by FileAssert checks of every compiled document
 - **ReqStream** — requirements traceability tool
 - **ReviewMark** — file review enforcement tool
 - **SarifMark** — SARIF report conversion tool
@@ -250,7 +253,6 @@ The following OTS tools, which build, test, and document the repository but neve
 - **SysML2Tools** — architecture model lint and diagram rendering tool
 - **TextLint** — spell-checking tool, verified by its self-validation suite
 - **VersionMark** — tool-version documentation tool
-- **WeasyPrint** — HTML-to-PDF conversion tool
 - **xUnit** — unit-testing framework
 - **YamlLint** — YAML lint and auto-fix tool, verified by its self-validation suite
 

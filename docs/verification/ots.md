@@ -15,7 +15,7 @@ every `DemaConsulting.DocDown.Pdf` extraction, so their evidence is transitive f
 CanvasNet.Pdf, CanvasNet.Pptx, CanvasNet.Vsdx, and CanvasNet are on the critical path of every rendered page (and
 CanvasNet.Pdf and CanvasNet of every decoded embedded image), so their evidence is transitive from the Pdf extraction
 and the Pdf, PowerPoint, and Visio rendering test suites, each of which names the exact tests that exercise them;
-CanvasNet.Charts, CanvasNet.Svg, System.Numerics.Tensors, and FileScope are never called and are evidenced by the
+CanvasNet.Charts, CanvasNet.Svg, System.Numerics.Tensors, FileScope, and Fonts are never called and are evidenced by the
 end-to-end tests of the packages that ship them. The Open XML SDK is on the critical path of every Word, Excel and
 PowerPoint extraction, so its evidence is transitive from those extraction tests, which name the exact tests that
 exercise it. `System.IO.Packaging` is referenced and called directly by `DemaConsulting.DocDown.Office` to open an OPC
@@ -49,6 +49,7 @@ logs and crash artifacts of the scheduled fuzz workflow) is supplementary eviden
 | CanvasNet.Svg | Transitive: PowerPoint tests of SVG-only and SVG-with-fallback pictures; tool package inspection |
 | CanvasNet.Vsdx | Transitive: Visio rendering tests; tool package inspection |
 | FileScope | Transitive: CanvasNet decode and render tests; tool package inspection |
+| Fonts | Transitive: page, slide, and drawing render tests; tool package and SBOM inspection |
 | HelpCards | Integration evidence from the DemaConsulting.DocDown.Tool help tests |
 | Open XML SDK | Transitive evidence from the Word, Excel and PowerPoint test suites |
 | PdfKit.CJK | Transitive: Pdf CJK text-extraction tests; tool package inspection |
@@ -64,11 +65,11 @@ logs and crash artifacts of the scheduled fuzz workflow) is supplementary eviden
 | :--- | :--- |
 | ApiMark | Self-validation CLI suite: the named ApiMark_DotNetGeneration test |
 | BuildMark | Self-validation CLI suite plus pipeline evidence via build-notes document |
-| CanvasNet Tool | Self-validation CLI suite (`canvasnet --validate`) in the build-docs job |
+| CanvasNet Tool | Self-validation CLI suite (`canvasnet --validate`) and the hero banner check in the build-docs job |
 | FileAssert | Self-validation CLI suite plus transitive evidence from document assertions |
 | LibFuzzer | Corpus replay tests (seeds of the form the driver saves); scheduled campaign as supplementary evidence |
 | LintMark | Self-validation CLI suite (`lintmark --validate`) in the quality-checks job |
-| Pandoc | Pipeline evidence: FileAssert assertions on each generated HTML document |
+| PrintMark | Pipeline evidence: FileAssert assertions on each generated PDF document |
 | ReqStream | Self-validation CLI suite plus pipeline evidence via --enforce traceability |
 | ReviewMark | Self-validation CLI suite plus pipeline evidence via review plan/report |
 | SarifMark | Self-validation CLI suite plus pipeline evidence via SARIF markdown report |
@@ -79,6 +80,5 @@ logs and crash artifacts of the scheduled fuzz workflow) is supplementary eviden
 | SysML2Tools | Self-validation CLI suite plus FileAssert assertions on every rendered view SVG |
 | TextLint | Self-validation CLI suite (`textlint --validate`) in the quality-checks job |
 | VersionMark | Self-validation CLI suite plus pipeline evidence via version data |
-| WeasyPrint | Pipeline evidence: FileAssert assertions on each generated PDF document |
 | xUnit | Self-validation via discovery, execution, and TRX reporting of tests |
 | YamlLint | Self-validation CLI suite (`yamllint --validate`) in the quality-checks job |

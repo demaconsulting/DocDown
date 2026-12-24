@@ -74,7 +74,6 @@ words:
   - Visio
   - wordprocessingml
   - xunit
-  - Pandoc
   - Qube
   - reqstream
   - reviewmark
@@ -82,16 +81,16 @@ words:
   - SARIF
   - sarifmark
   - cyclonedx
+  - acknowledgement
   - nullglob
   - sbommark
   - sboms
   - sonarmark
   - sysml
   - versionmark
-  - Weasy
-  - WeasyPrint
-  - weasyprint
   - netstandard
+  - pdfa
+  - printmark
   - yamlfix
   # Increment 2 (DemaConsulting.DocDown.Core) technical terms and intentional test identifiers
   - branchable

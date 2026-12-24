@@ -55,8 +55,8 @@ project.
 ## Test Environment
 
 - **Framework**: xUnit v3 under the .NET SDK, targeting net10.0 and net11.0
-- **Rasterizer**: CanvasNet.Vsdx, CanvasNet, System.Numerics.Tensors, and FileScope are fully managed and carry no
-  runtime-identifier-specific asset, so the render scenarios exercise the real rasterizer on every
+- **Rasterizer**: CanvasNet.Vsdx, CanvasNet, System.Numerics.Tensors, FileScope, and the Fonts packages are fully
+  managed and carry no runtime-identifier-specific asset, so the render scenarios exercise the real rasterizer on every
   operating system and framework in the CI matrix with no conditional skip path
 - **Filesystem**: a per-test `TempScratch` folder holds the extraction output
 - **Inputs**: the embedded `Resources/probe.vsdx` the self-test reads, loaded through
@@ -92,7 +92,7 @@ Per IEC 62304 §5.7.2, a system-level test run passes when:
 ## Test Scenarios
 
 Each scenario corresponds to one system requirement and names the real test method that evidences it.
-The CanvasNet.Vsdx, CanvasNet, System.Numerics.Tensors, and FileScope OTS items are verified by transitive
+The CanvasNet.Vsdx, CanvasNet, System.Numerics.Tensors, FileScope, and Fonts OTS items are verified by transitive
 evidence from these same scenarios; the exact tests are named in their OTS verification documents.
 
 ### The probe drawing renders to valid PNG pages
@@ -173,7 +173,10 @@ throw to the caller; that a message naming a relationship id, a font, and a part
 the fixed reason `the renderer could not read the page's data (InvalidDataException)`, with no word of the message;
 and that seven pages each failing with an exception type of its own give five notes and the closing note
 `Pages 6 and 7 could not be rasterized for 2 more reasons.` Evidence for
-`DocDownVisioRendering-PerPageFailureReportedAsNote`.
+`DocDownVisioRendering-PerPageFailureReportedAsNote`, `DocDownVisioRendering-PerPageFailureContained`,
+`DocDownVisioRendering-PerPageFailureNotesGroupedByReason`,
+`DocDownVisioRendering-PerPageFailureNotesNameBoundedPages` (through its unit requirement), and
+`DocDownVisioRendering-PerPageFailureReasonFixedPhrase`.
 
 ### A page-count fault becomes a single note and preserves delegated content
 

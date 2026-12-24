@@ -95,9 +95,9 @@ together and two different exact pins would fail restore.
 serializing calls behind a process-wide lock as the previous PDFium-based backend did, `PageRenderer`
 opens an independent `PdfDocument` and renders to an independent `Surface` per call, with no field or
 static mutable state of its own, so there is nothing a lock would need to protect for concurrent
-callers using distinct instances. The one accepted residual risk — `CanvasNet`'s lazily-initialized
-system font catalog, used when rasterizing text with a non-embedded font — is recorded as a risk
-control measure in the system design document rather than mitigated here.
+callers using distinct instances. The one accepted residual shared state — `CanvasNet`'s process-wide cache of the
+parsed bundled fonts, a bounded, thread-safe, least-recently-used cache whose entries each parse their font once — is
+recorded as a risk control measure in the system design document rather than mitigated here.
 
 **Containment as a risk control.** `CanvasNet.Pdf` types appear in exactly three source files — `PageRenderer.cs`,
 `PdfImageExtractor.cs`, and `PdfTextExtractor.cs` — and in no public signature of either package. A reflection test
@@ -106,16 +106,16 @@ types fails the build if any `CanvasNet.Pdf` type reaches the public surface, so
 seam without those types entering its own compilation.
 
 **Native assets.** None. Unlike the native-carrying package this one replaces, `CanvasNet.Pdf` and its dependencies —
-`CanvasNet`, `PdfKit.Core`, `System.Numerics.Tensors`, and `DemaConsulting.FileScope` — are fully managed.
-`DemaConsulting.DocDown.Pdf.Rendering`'s published output contains no `runtimes/` folder and no `.dll`, `.so`, or
-`.dylib` native binary, and the package declares no `<RuntimeIdentifier>`. The inspection of the shipped tool package
-(`DocDownTool_Package_CarriesNoNativeAssets`), which carries `CanvasNet.Pdf` and its dependencies, checks it carries
-nothing under `runtimes/`.
+`CanvasNet`, `PdfKit.Core`, `System.Numerics.Tensors`, `DemaConsulting.FileScope`, and the `DemaConsulting.Fonts`
+packages — are fully managed. `DemaConsulting.DocDown.Pdf.Rendering`'s published output contains no `runtimes/` folder
+and no `.dll`, `.so`, or `.dylib` native binary, and the package declares no `<RuntimeIdentifier>`. The inspection of
+the shipped tool package (`DocDownTool_Package_CarriesNoNativeAssets`), which carries `CanvasNet.Pdf` and its
+dependencies, checks it carries nothing under `runtimes/`.
 
 ### Licensing
 
 `CanvasNet.Pdf` is MIT, published by DEMA Consulting. Its dependencies come from the same maintainer: `CanvasNet` is
-`MIT AND OFL-1.1-RFN AND OFL-1.1-no-RFN`, because it bundles fonts under the SIL Open Font License 1.1, and
-`PdfKit.Core` is `MIT AND BSD-3-Clause AND APAFML`, because it embeds Adobe glyph and font-metric data — see *CanvasNet*
-and *PdfKit.Core*. The only copyleft terms in the graph are the font-scoped terms of OFL-1.1, which allow the fonts to
-be redistributed with any software and require only that a modified font stays under OFL-1.1.
+`MIT`; its fonts are the `DemaConsulting.Fonts` packages — see *CanvasNet* and *Fonts* — and
+`PdfKit.Core` is `MIT AND BSD-3-Clause AND APAFML`, because it embeds Adobe glyph and font-metric data — see
+*PdfKit.Core*. The only copyleft terms in the graph are the font-scoped terms of OFL-1.1 of the Fonts packages, which
+allow the fonts to be redistributed with any software and require only that a modified font stays under OFL-1.1.

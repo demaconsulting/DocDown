@@ -17,7 +17,8 @@ expected since each call opens its own document with no shared mutable state in 
 ### Test Environment
 
 - **Framework**: xUnit v3 under the .NET SDK, targeting net10.0 and net11.0
-- **Rasterizer**: PdfKit.Core, CanvasNet.Pdf, CanvasNet, System.Numerics.Tensors, and FileScope are fully managed
+- **Rasterizer**: PdfKit.Core, CanvasNet.Pdf, CanvasNet, System.Numerics.Tensors, FileScope, and the Fonts packages are
+  fully managed
   and carry no runtime-identifier-specific asset, so the render scenarios exercise the real parser and
   rasterizer on every host
 - **Filesystem**: none; documents are generated in memory and rendered to in-memory PNG bytes
@@ -154,7 +155,11 @@ own, nine steps through the image's name), which only a check that walks the ima
 Prove that 1,000 forms each naming the same 1,000 images from a resource context of their own are refused with `has
 more color-space resources than DocDown checks safely` once the check reaches its work limit, while the same shape at
 20 by 20 renders. Evidence for
-`DocDownPdfRendering-PageRenderer-RefusesCyclicColorSpaces` and the OTS requirement
+`DocDownPdfRendering-PageRenderer-RefusesCyclicColorSpaces`, `DocDownPdfRendering-PageRenderer-RefusesDeepColorSpaces`,
+`DocDownPdfRendering-PageRenderer-RefusesColorSpaceWorkBeyondBound`,
+`DocDownPdfRendering-PageRenderer-ChecksEachResourceContext`,
+`DocDownPdfRendering-PageRenderer-EndsCheckOfCyclicFormGraph`, and
+`DocDownPdfRendering-PageRenderer-RendersColorSpacesWithinLimits`, and the OTS requirement
 `DocDown-OTS-PdfKitCore-ColorSpaceModel`.
 
 #### A page is fitted to the surface limit

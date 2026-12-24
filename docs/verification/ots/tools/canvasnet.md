@@ -4,33 +4,19 @@ This document provides the verification evidence for the `CanvasNet Tool` OTS so
 
 ### Required Functionality
 
-The CanvasNet tool renders the diagram blocks of every release document through its Pandoc filter, and
-renders and compares the README hero image.
+The CanvasNet tool renders the README hero image from its SVG source and compares images, which
+`docs/images/render-hero.ps1` uses to draw the hero image and to check that the committed image is current.
 
 ### Verification Approach
 
 The CI build-docs job (Windows) runs `dotnet canvasnet --validate --results artifacts/canvasnet-self-validation.trx`
 before the first document is compiled, exercising the tool's built-in self-validation suite and recording the
-results for ReqStream. Every Pandoc step of the job then runs the CanvasNet filter, and FileAssert checks each
-generated document.
+results for ReqStream. The job then runs `pwsh docs/images/render-hero.ps1 -Check`, which uses the render and
+compare features on the real hero image: it draws `docs/images/hero.svg` again and compares it with the committed
+`hero.png`, failing the build when they differ. A passing job is evidence that both features work against the
+repository's own drawing.
 
 ### Test Scenarios
-
-#### CanvasNetTool_PandocFilter
-
-**Scenario**: Self-validation runs the tool as a Pandoc filter over a document with a diagram block.
-
-**Expected**: The diagram block is rendered into the output.
-
-**Requirement coverage**: `DocDown-OTS-CanvasNetTool-PandocFilter`.
-
-#### CanvasNetTool_RenderMermaid
-
-**Scenario**: Self-validation renders a Mermaid diagram.
-
-**Expected**: The diagram is drawn.
-
-**Requirement coverage**: `DocDown-OTS-CanvasNetTool-PandocFilter`.
 
 #### CanvasNetTool_RenderSvg
 
@@ -38,7 +24,7 @@ generated document.
 
 **Expected**: A well-formed SVG is written.
 
-**Requirement coverage**: `DocDown-OTS-CanvasNetTool-PandocFilter`.
+**Requirement coverage**: `DocDown-OTS-CanvasNetTool-Render`.
 
 #### CanvasNetTool_RenderPng
 

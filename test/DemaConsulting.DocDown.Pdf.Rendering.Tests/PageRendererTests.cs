@@ -3,6 +3,7 @@ using DemaConsulting.DocDown.Pdf.Rendering;
 using DemaConsulting.DocDown.Pdf.Rendering.Tests.TestData;
 using DemaConsulting.DocDown.Rendering.Shared;
 using DemaConsulting.DocDown.TestSupport;
+using Surface = DemaConsulting.CanvasNet.Canvas.Surface;
 
 namespace DemaConsulting.DocDown.Pdf.Rendering.Tests;
 
@@ -84,6 +85,52 @@ public class PageRendererTests
         var (width, height) = Png.ReadDimensions(rendered.Png);
         Assert.Equal(8000, width);
         Assert.Equal(333, height);
+    }
+
+    /// <summary>
+    ///     Proves text in a standard font is drawn as glyphs, from the fonts the CanvasNet dependency bundles.
+    /// </summary>
+    /// <remarks>
+    ///     The page names Helvetica without embedding it, so the glyphs come from the Liberation fonts of the
+    ///     DemaConsulting.Fonts packages, never from a font installed on the machine; that is the evidence
+    ///     for the Fonts OTS item. At 72 DPI one point is one pixel, and the fixture's baselines at 700 and
+    ///     660 points on an A4 page of 842 points put the ink within the top 200 pixels, so a drawn page has
+    ///     dark pixels there and none in the lower half.
+    /// </remarks>
+    [Fact]
+    public void PageRenderer_Render_StandardFontText_DrawsGlyphsFromBundledFonts()
+    {
+        // Arrange: a one-page document with two lines of Helvetica text near the top
+        var pdf = RenderingFixtures.SimpleText();
+
+        // Act: rasterize page 0 at 72 DPI and read the pixels back
+        var png = PageRenderer.Render(pdf, 0, 72).Png;
+        using var surface = PngCodec.Load(new MemoryStream(png));
+        var darkInTop = 0;
+        var darkInBottomHalf = 0;
+        for (var y = 0; y < surface.Height; y++)
+        {
+            for (var x = 0; x < surface.Width; x++)
+            {
+                if (Surface.Luma(surface[x, y]) >= 128)
+                {
+                    continue;
+                }
+
+                if (y < 200)
+                {
+                    darkInTop++;
+                }
+                else if (y >= surface.Height / 2)
+                {
+                    darkInBottomHalf++;
+                }
+            }
+        }
+
+        // Assert: the text is inked where it was placed, and the rest of the page is blank
+        Assert.True(darkInTop > 200, $"only {darkInTop} dark pixels where the text lines are");
+        Assert.Equal(0, darkInBottomHalf);
     }
 
     /// <summary>

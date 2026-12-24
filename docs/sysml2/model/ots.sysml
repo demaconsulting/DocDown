@@ -133,6 +133,16 @@ package OtsDependencies {
         }
     }
 
+    part def Fonts {
+        doc /* OTS: DemaConsulting.Fonts and its font data packages (Liberation, NotoSans, NotoMath, NotoSymbols, NotoEmoji). */
+
+        metadata info : SoftwareInfo {
+            designFiles = ("docs/design/ots/fonts.md");
+            verificationFiles = ("docs/verification/ots/fonts.md");
+            requirementFiles = ("docs/reqstream/ots/fonts.yaml");
+        }
+    }
+
     part def HelpCards {
         doc /* OTS: DemaConsulting.HelpCards. */
 

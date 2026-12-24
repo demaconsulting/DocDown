@@ -37,5 +37,6 @@ package DocDownVisioRendering {
         part canvasNetVsdx : CanvasNetVsdx;
         part systemNumericsTensors : SystemNumericsTensors;
         part fileScope : FileScope;
+        part fonts : Fonts;
     }
 }
