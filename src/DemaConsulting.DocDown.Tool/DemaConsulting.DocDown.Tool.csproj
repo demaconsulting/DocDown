@@ -138,7 +138,7 @@
     <SbomMarkConclude Include="DocumentFormat.OpenXml.Framework" Version="[3.5.1]" Declared="MIT"
                       License="MIT" Reason="nuspec MIT expression; upstream LICENSE of the Open XML SDK (MIT text) reviewed 2026-12-18" />
     <SbomMarkConclude Include="System.IO.Hashing" Version="[11.0.1]" Declared="MIT"
-                      License="MIT" Reason="nuspec MIT expression (nuget.org, 11.0.1); the shipped THIRD-PARTY-NOTICES.TXT is the repository-wide notice of dotnet/runtime, which lists third-party notices including xxHash and Slicing-by-8; the package declares MIT and is concluded MIT as DEMA Consulting's reviewed decision of 2026-12-24" />
+                      License="MIT AND BSD-2-Clause" Reason="nuspec MIT expression; the notices of THIRD-PARTY-NOTICES.TXT list xxHash under BSD-2-Clause and the Intel Slicing-by-8 CRC code under 'the BSD License' of opensource.org/licenses/bsd-license.html, which is the BSD-2-Clause text; reviewed 2026-12-24 under owner AND policy" />
     <SbomMarkConclude Include="System.IO.Packaging" Version="[11.0.1]" Declared="MIT"
                       License="MIT" Reason="nuspec MIT expression; the shipped THIRD-PARTY-NOTICES.TXT is the repository-wide notice of dotnet/runtime, and none of its entries covers code in System.IO.Packaging; reviewed 2026-12-18" />
     <SbomMarkConclude Include="System.Numerics.Tensors" Version="[11.0.1]" Declared="MIT"
