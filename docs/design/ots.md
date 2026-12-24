@@ -29,22 +29,23 @@ CanvasNet.Pdf's single-image decoder and CanvasNet; CanvasNet.Pdf, CanvasNet.Ppt
 CanvasNet.Charts and CanvasNet.Svg, which CanvasNet.Pptx draws slide charts and SVG pictures with, and PdfKit.Core,
 which the PDF renderer opens documents with) are the fully managed runtime libraries the optional rendering packages
 (`DemaConsulting.DocDown.Pdf.Rendering`, `DemaConsulting.DocDown.PowerPoint.Rendering`, and
-`DemaConsulting.DocDown.Visio.Rendering`) depend on to rasterize pages; System.Numerics.Tensors and FileScope are
-shipped transitively with every package that references CanvasNet; the Open XML SDK (`DocumentFormat.OpenXml`, with its
-transitive `DocumentFormat.OpenXml.Framework`) is the fully managed runtime library `DemaConsulting.DocDown.Office`
-depends on to read an Office document, alongside `System.IO.Packaging`, which it references directly to open an OPC
-container; `TestResults` is a runtime library that `DemaConsulting.DocDown.Tool` uses to serialize its `--validate`
-results. That difference changes what their integration designs must record — for PdfKit an exact version pin, the
-frameworks it publishes assets for, the containment that keeps its types off a public API, and the absence of native
-assets; for the CanvasNet family the exact version pin and the same public-surface containment, and the confirmed
-absence of native assets in their own dependency graph; for the Open XML SDK an exact version pin for restore
-determinism, and the fact that it and its Framework companion are one independently-sourced component carrying no native
-asset; for TestResults the one-directional dependency boundary that keeps it out of Core and Pdf — and it changes how
-they are verified: not from a pipeline stage completing, but from the tests that exercise them on every run. Each is
-referenced only by the packages that need it, so `DemaConsulting.DocDown.Core` keeps its zero-runtime-NuGet-dependency
-posture, and `DemaConsulting.DocDown.Pdf`, `DemaConsulting.DocDown.Pdf.Rendering`, and `DemaConsulting.DocDown.Office`
-all stay fully managed and runtime-identifier agnostic. HelpCards is, like TestResults, a fully managed runtime library
-of `DemaConsulting.DocDown.Tool` only: it serves the built-in `help` command from the help cards embedded in the tool
+`DemaConsulting.DocDown.Visio.Rendering`) depend on to rasterize pages; System.Numerics.Tensors, FileScope, and the
+Fonts packages (`DemaConsulting.Fonts` and its five font data packages) are shipped transitively with every package that
+references CanvasNet; the Open XML SDK (`DocumentFormat.OpenXml`, with its transitive
+`DocumentFormat.OpenXml.Framework`) is the fully managed runtime library `DemaConsulting.DocDown.Office` depends on to
+read an Office document, alongside `System.IO.Packaging`, which it references directly to open an OPC container;
+`TestResults` is a runtime library that `DemaConsulting.DocDown.Tool` uses to serialize its `--validate` results. That
+difference changes what their integration designs must record — for PdfKit an exact version pin, the frameworks it
+publishes assets for, the containment that keeps its types off a public API, and the absence of native assets; for the
+CanvasNet family the exact version pin and the same public-surface containment, and the confirmed absence of native
+assets in their own dependency graph; for the Open XML SDK an exact version pin for restore determinism, and the fact
+that it and its Framework companion are one independently-sourced component carrying no native asset; for TestResults
+the one-directional dependency boundary that keeps it out of Core and Pdf — and it changes how they are verified: not
+from a pipeline stage completing, but from the tests that exercise them on every run. Each is referenced only by the
+packages that need it, so `DemaConsulting.DocDown.Core` keeps its zero-runtime-NuGet-dependency posture, and
+`DemaConsulting.DocDown.Pdf`, `DemaConsulting.DocDown.Pdf.Rendering`, and `DemaConsulting.DocDown.Office` all stay fully
+managed and runtime-identifier agnostic. HelpCards is, like TestResults, a fully managed runtime library of
+`DemaConsulting.DocDown.Tool` only: it serves the built-in `help` command from the help cards embedded in the tool
 assembly, and the tool's help tests verify it on every run.
 
 ## OTS Categories
@@ -70,6 +71,7 @@ OTS items fall into two categories:
 | CanvasNet.Svg | PowerPoint rendering | Draws a slide's SVG pictures (preferred over any raster fallback) |
 | CanvasNet.Vsdx | Visio rendering | Fully managed Visio rasterization API |
 | FileScope | Pdf; all rendering | Confined file access CanvasNet opens linked files with; transitive, never invoked |
+| Fonts | Pdf; all rendering | Liberation and Noto fonts CanvasNet draws text with (six packages); transitive |
 | HelpCards | Tool | Built-in help library: serves `docdown help` from embedded cards |
 | Open XML SDK | Office | Reads Word, Excel, and PowerPoint documents |
 | PdfKit.CJK | Pdf | Predefined CJK CMaps for CID fonts without a ToUnicode map |

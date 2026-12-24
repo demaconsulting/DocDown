@@ -756,6 +756,26 @@ tests:
             - pattern: "tools/*/any/DemaConsulting.FileScope.dll"
               min: 2
               max: 2
+            # The font packages CanvasNet draws all of its text with (since CanvasNet 0.4.0): the core package and the
+            # five data packages that embed the Liberation and Noto fonts.
+            - pattern: "tools/*/any/DemaConsulting.Fonts.dll"
+              min: 2
+              max: 2
+            - pattern: "tools/*/any/DemaConsulting.Fonts.Liberation.dll"
+              min: 2
+              max: 2
+            - pattern: "tools/*/any/DemaConsulting.Fonts.NotoSans.dll"
+              min: 2
+              max: 2
+            - pattern: "tools/*/any/DemaConsulting.Fonts.NotoMath.dll"
+              min: 2
+              max: 2
+            - pattern: "tools/*/any/DemaConsulting.Fonts.NotoSymbols.dll"
+              min: 2
+              max: 2
+            - pattern: "tools/*/any/DemaConsulting.Fonts.NotoEmoji.dll"
+              min: 2
+              max: 2
 
   - name: DocDownPdf_Package_ContainsNoNativeAssets
     description: "The PDF packages are fully managed and runtime-identifier agnostic"
@@ -848,3 +868,26 @@ tests:
             # The SPDX 2.2 manifest of the replaced generator is gone.
             - pattern: "_manifest/spdx_2.2/**"
               max: 0
+
+  - name: DocDownTool_Package_SbomConcludesFontLicenses
+    description: "The tool package SBOM lists the font packages CanvasNet draws text with and concludes their licenses"
+    tags: [sbommark]
+    files:
+      # The tool package bundles every library and their dependencies, so its SBOM is the one that lists the six
+      # DemaConsulting.Fonts packages. Their licenses are the reviewed conclusions of the SbomMarkConclude items of the
+      # project files: MIT AND OFL-1.1-RFN for Liberation, MIT AND OFL-1.1-no-RFN for each Noto package, MIT for the core.
+      - pattern: "packages/DemaConsulting.DocDown.Tool.*.nupkg"
+        count: 1
+        zip:
+          files:
+            - pattern: "_manifest/cyclonedx_1.6/manifest.cdx.json"
+              min: 1
+              max: 1
+              text:
+                - contains: "DemaConsulting.Fonts.Liberation"
+                - contains: "DemaConsulting.Fonts.NotoSans"
+                - contains: "DemaConsulting.Fonts.NotoMath"
+                - contains: "DemaConsulting.Fonts.NotoSymbols"
+                - contains: "DemaConsulting.Fonts.NotoEmoji"
+                - contains: "OFL-1.1-RFN"
+                - contains: "OFL-1.1-no-RFN"

@@ -44,5 +44,6 @@ package DocDownPdf {
         part canvasNetPdf : CanvasNetPdf;
         part systemNumericsTensors : SystemNumericsTensors;
         part fileScope : FileScope;
+        part fonts : Fonts;
     }
 }

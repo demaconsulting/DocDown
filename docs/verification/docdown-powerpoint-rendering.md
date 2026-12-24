@@ -64,10 +64,9 @@ codec, which the package already depends on, so the test proves what each slide 
 ## Test Environment
 
 - **Framework**: xUnit v3 under the .NET SDK, targeting net10.0 and net11.0
-- **Rasterizer**: CanvasNet.Pptx, CanvasNet.Charts, CanvasNet.Svg, CanvasNet,
-  System.Numerics.Tensors, and FileScope are fully managed and carry no runtime-identifier-specific asset, so the
-  render scenarios exercise the real rasterizer on every operating system and framework in the CI
-  matrix with no conditional skip path
+- **Rasterizer**: CanvasNet.Pptx, CanvasNet.Charts, CanvasNet.Svg, CanvasNet, System.Numerics.Tensors, FileScope, and
+  the Fonts packages are fully managed and carry no runtime-identifier-specific asset, so the render scenarios exercise
+  the real rasterizer on every operating system and framework in the CI matrix with no conditional skip path
 - **Filesystem**: a per-test `TempScratch` folder holds the extraction output
 - **Inputs**: the embedded `Resources/probe.pptx` the self-test reads, loaded through
   `SelfTestProbe.Load`, and that probe with graphics slides appended at test time; no other committed
@@ -115,7 +114,7 @@ Per IEC 62304 §5.7.2, a system-level test run passes when:
 ## Test Scenarios
 
 Each scenario corresponds to one system requirement and names the real test method that evidences it.
-The CanvasNet.Pptx, CanvasNet.Charts, CanvasNet.Svg, CanvasNet, System.Numerics.Tensors, and FileScope OTS items
+The CanvasNet.Pptx, CanvasNet.Charts, CanvasNet.Svg, CanvasNet, System.Numerics.Tensors, FileScope, and Fonts OTS items
 are verified by transitive evidence from these same scenarios; the exact tests are named in their OTS
 verification documents.
 

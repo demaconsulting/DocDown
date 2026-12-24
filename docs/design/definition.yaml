@@ -115,6 +115,7 @@ input-files:
   - docs/design/ots/systemiopackaging.md
   - docs/design/ots/systemnumericstensors.md
   - docs/design/ots/filescope.md
+  - docs/design/ots/fonts.md
   - docs/design/ots/testresults.md
   - docs/design/ots/tools/apimark.md
   - docs/design/ots/tools/buildmark.md

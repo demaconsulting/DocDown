@@ -2020,6 +2020,14 @@ reviews:
       - "docs/design/ots/filescope.md"                                     # OTS integration design
       - "docs/verification/ots/filescope.md"                               # OTS verification
 
+  # OTS-Fonts Review (one per OTS item)
+  - id: OTS-Fonts
+    title: Review that Fonts Provides Required Functionality
+    paths:
+      - "docs/reqstream/ots/fonts.yaml"                                    # OTS requirements
+      - "docs/design/ots/fonts.md"                                         # OTS integration design
+      - "docs/verification/ots/fonts.md"                                   # OTS verification
+
   # OTS-CanvasNet Review (one per OTS item)
   - id: OTS-CanvasNet
     title: Review that CanvasNet Provides Required Functionality

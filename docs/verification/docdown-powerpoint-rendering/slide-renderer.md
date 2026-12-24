@@ -17,9 +17,9 @@ opens its own document with no shared mutable state in this unit.
 ### Test Environment
 
 - **Framework**: xUnit v3 under the .NET SDK, targeting net10.0 and net11.0
-- **Rasterizer**: CanvasNet.Pptx, CanvasNet.Charts, CanvasNet.Svg, CanvasNet,
-  System.Numerics.Tensors, and FileScope are fully managed and carry no runtime-identifier-specific asset, so the
-  render scenarios exercise the real rasterizer on every host
+- **Rasterizer**: CanvasNet.Pptx, CanvasNet.Charts, CanvasNet.Svg, CanvasNet, System.Numerics.Tensors, FileScope, and
+  the Fonts packages are fully managed and carry no runtime-identifier-specific asset, so the render scenarios exercise
+  the real rasterizer on every host
 - **Filesystem**: none; the embedded `probe.pptx` resource is loaded into memory, with graphics slides
   appended in memory for the graphics scenarios, and rendered to in-memory PNG bytes
 - **Pixel reading**: the graphics scenarios decode the rendered PNG through CanvasNet's own PNG codec

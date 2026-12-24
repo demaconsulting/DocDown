@@ -1,0 +1,45 @@
+---
+# DemaConsulting.Fonts OTS Software Requirements
+#
+# Requirements for DemaConsulting.Fonts and its five font data packages (Liberation, NotoSans, NotoMath,
+# NotoSymbols, and NotoEmoji), the font foundation CanvasNet draws all of its text with since 0.4.0. No DocDown
+# project references them directly and no type from them is named anywhere in DocDown's own code: DocDown hands
+# CanvasNet only in-memory document bytes and never selects or supplies a font. They ship transitively with every
+# package that references CanvasNet. Their evidence is therefore the DocDown tests that render text through
+# CanvasNet - the page, slide, and drawing rendering tests, which load the font assemblies and so need them
+# resolved - together with the inspection of the shipped tool package, which carries these assemblies and whose
+# SBOM concludes their licenses.
+
+sections:
+  - title: OTS Software Requirements
+    sections:
+      - title: Fonts Requirements
+        requirements:
+          - id: DocDown-OTS-Fonts
+            title: >-
+              The Fonts packages shall resolve as fully managed transitive dependencies of CanvasNet, with no native
+              asset, supply the fonts that draw the text of a rasterized page, slide, or drawing without depending on
+              the fonts installed on the machine, and carry the licenses of the fonts they embed.
+            justification: |
+              CanvasNet draws every character of a rasterized page with the Liberation and Noto fonts of these
+              packages, so they ship with DemaConsulting.DocDown.Pdf and the three rendering packages. DocDown never
+              calls them and never selects a font, so what DocDown relies on is that the dependencies resolve and
+              load wherever CanvasNet does and that the text of a rendered page is inked from the bundled fonts:
+              the rendering tests named here run CanvasNet with them resolved, and one of them checks that the
+              glyphs of a page that names a standard font are drawn where the text was placed and nowhere else.
+              The fonts are under the SIL Open Font License 1.1, which allows them to be redistributed with MIT
+              software provided their license travels with them and an unmodified font is shipped; DocDown ships
+              them through the packages as published, so the license conclusions of this repository (MIT AND
+              OFL-1.1-RFN for Liberation, MIT AND OFL-1.1-no-RFN for each Noto package, MIT for the core package)
+              must match what the packages declare and appear in the SBOM of the shipped package. The tool package
+              inspections check that the shipped package really carries the font assemblies in each framework
+              folder, carries no native asset, and lists the six packages in its SBOM with those conclusions.
+            tags: [ots]
+            tests:
+              - PageRenderer_Render_StandardFontText_DrawsGlyphsFromBundledFonts
+              - DocDownPdfRendering_Render_GeneratedPdf_ProducesValidPngPages
+              - SlideRenderer_Render_SingleSlide_ReturnsValidPng
+              - DocDownPowerPointRendering_Render_ProbePresentation_ProducesValidPngPages
+              - DocDownVisioRendering_Render_ProbeDrawing_ProducesValidPngPages
+              - DocDownTool_Package_CarriesNoNativeAssets
+              - DocDownTool_Package_SbomConcludesFontLicenses

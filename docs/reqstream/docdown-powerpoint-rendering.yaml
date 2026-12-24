@@ -58,6 +58,7 @@ sections:
           - DocDown-OTS-CanvasNet
           - DocDown-OTS-SystemNumericsTensors
           - DocDown-OTS-FileScope
+          - DocDown-OTS-Fonts
         tests:
           - DocDownPowerPointRendering_Render_ProbePresentation_ProducesValidPngPages
           - DocDownPowerPointRendering_Render_Variant_ProducesValidPngPages

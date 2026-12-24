@@ -9,7 +9,7 @@ PNGs. It provides a
 mutable, span-based 32-bit RGBA pixel buffer (`Surface`) and codecs for common image formats; the rendering
 packages use only the `Surface` type `CanvasNet.Pdf`/`CanvasNet.Pptx`/`CanvasNet.Vsdx` return and the
 `PngCodec` they save through. It was chosen because it is fully managed with no native asset, its
-license (MIT for its code, SIL Open Font License 1.1 for the fonts it bundles; see *Licensing*) is compatible with this
+license (MIT; the fonts it draws text with are separate packages, see *Fonts* and *Licensing*) is compatible with this
 repository's MIT license, and it is the library `CanvasNet.Pdf`,
 `CanvasNet.Pptx`, and `CanvasNet.Vsdx`
 themselves rasterize onto, so using it directly for PNG encoding keeps the whole rasterization path
@@ -21,9 +21,10 @@ because `CanvasNet.Pdf`'s single-image decoder is built on it: the decoder produ
 decoded embedded images. Its text extractor also uses `CanvasNet` itself, to decode a candidate scanned-page image
 (the PNG or JPEG the decoder returns) to pixels and measure their luma before it keeps hidden text over or under that
 image. `CanvasNet` depends on the
-Microsoft `System.Numerics.Tensors` package and on `DemaConsulting.FileScope`, which its opening of linked files is
-built on; both ship transitively with every package that references it (see *System.Numerics.Tensors* and
-*FileScope*).
+Microsoft `System.Numerics.Tensors` package, on `DemaConsulting.FileScope`, which its opening of linked files is
+built on, and, since 0.4.0, on `DemaConsulting.Fonts` and its five font data packages, which supply the fonts and
+the font selection it draws all text with and which it no longer bundles; all ship transitively with every package
+that references it (see *System.Numerics.Tensors*, *FileScope*, and *Fonts*).
 
 ### Related items, not one
 
@@ -105,7 +106,8 @@ fails the build if `Surface`, `PngCodec`, or any other `CanvasNet` type reaches 
 so a host can reference the registration seam without those types entering its own compilation.
 
 **Native assets.** None. `CanvasNet` is fully managed: its own dependencies are
-`System.Numerics.Tensors` and `DemaConsulting.FileScope`, and none of them ship a `runtimes/` asset. Neither
+`System.Numerics.Tensors`, `DemaConsulting.FileScope`, and the `DemaConsulting.Fonts` packages, and none of them ship
+a `runtimes/` asset. Neither
 `DemaConsulting.DocDown.Pdf.Rendering`'s, `DemaConsulting.DocDown.PowerPoint.Rendering`'s, nor
 `DemaConsulting.DocDown.Visio.Rendering`'s published output contains a native binary of any kind; the inspection of
 the shipped tool package (`DocDownTool_Package_CarriesNoNativeAssets`), which carries every CanvasNet assembly,
@@ -113,15 +115,11 @@ checks it carries nothing under `runtimes/`.
 
 ### Licensing
 
-`CanvasNet` is published by DEMA Consulting, the same maintainer as DocDown itself, and its concluded license is
-`MIT AND OFL-1.1-RFN AND OFL-1.1-no-RFN`. Its code is MIT, the license this repository uses. It also bundles fonts:
-the Liberation fonts under the SIL Open Font License 1.1 with the Reserved Font Name "Liberation"
-(`licenses/LiberationFonts-OFL.txt`), and the Noto fonts under the SIL Open Font License 1.1 without a Reserved Font
-Name (`licenses/NotoFonts-OFL.txt`). OFL-1.1 is a weak copyleft license scoped to the fonts: they may be bundled,
-embedded, and redistributed with any software, including software under another license, provided that their
-copyright notice and license travel with them, that they are not sold on their own, and that a modified font stays
-under OFL-1.1 and does not use a Reserved Font Name. DocDown ships the fonts unmodified, inside `CanvasNet`, so it
-meets these conditions by shipping the package as published. Its dependencies are `System.Numerics.Tensors`,
-`MIT AND BSD-3-Clause` from Microsoft — see *System.Numerics.Tensors* — and `DemaConsulting.FileScope`, MIT from the
-same maintainer — see *FileScope*. See also *CanvasNet.Vsdx*, which
+`CanvasNet` is published by DEMA Consulting, the same maintainer as DocDown itself, and its concluded license is `MIT`.
+Its code is MIT, the license this repository uses. Before 0.4.0 it also bundled the Liberation and Noto fonts and
+concluded `MIT AND OFL-1.1-RFN AND OFL-1.1-no-RFN`; since 0.4.0 the package bundles no font or other third-party
+data, and the fonts, under the SIL Open Font License 1.1, come from the `DemaConsulting.Fonts` packages, which are
+concluded, with the terms that apply to them, in their own right (see *Fonts*). Its other dependencies are
+`System.Numerics.Tensors`, `MIT AND BSD-3-Clause` from Microsoft — see *System.Numerics.Tensors* — and
+`DemaConsulting.FileScope`, MIT from the same maintainer — see *FileScope*. See also *CanvasNet.Vsdx*, which
 `DemaConsulting.DocDown.Visio.Rendering` depends on alongside `CanvasNet`.

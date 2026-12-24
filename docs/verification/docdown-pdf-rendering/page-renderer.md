@@ -17,7 +17,8 @@ expected since each call opens its own document with no shared mutable state in 
 ### Test Environment
 
 - **Framework**: xUnit v3 under the .NET SDK, targeting net10.0 and net11.0
-- **Rasterizer**: PdfKit.Core, CanvasNet.Pdf, CanvasNet, System.Numerics.Tensors, and FileScope are fully managed
+- **Rasterizer**: PdfKit.Core, CanvasNet.Pdf, CanvasNet, System.Numerics.Tensors, FileScope, and the Fonts packages are
+  fully managed
   and carry no runtime-identifier-specific asset, so the render scenarios exercise the real parser and
   rasterizer on every host
 - **Filesystem**: none; documents are generated in memory and rendered to in-memory PNG bytes

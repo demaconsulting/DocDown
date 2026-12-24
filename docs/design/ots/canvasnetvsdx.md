@@ -88,6 +88,6 @@ independently verified that expectation against a real `.vsdm` sample.
 ### Licensing
 
 `CanvasNet.Vsdx` is MIT, published by DEMA Consulting. Its one dependency, `CanvasNet`, from the same maintainer, is
-`MIT AND OFL-1.1-RFN AND OFL-1.1-no-RFN`, because it bundles fonts under the SIL Open Font License 1.1 — see
-*CanvasNet*. The only copyleft terms in the graph are the font-scoped terms of OFL-1.1, which allow the fonts to be
+`MIT` since 0.4.0, which moved the fonts into the `DemaConsulting.Fonts` packages — see *CanvasNet* and *Fonts*. The
+only copyleft terms in the graph are the font-scoped terms of OFL-1.1 of the Fonts packages, which allow the fonts to be
 redistributed with any software and require only that a modified font stays under OFL-1.1.

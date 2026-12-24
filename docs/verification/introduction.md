@@ -210,6 +210,8 @@ The following runtime OTS items, shipped with the packages, are also covered:
   DemaConsulting.DocDown.Visio.Rendering render tests rather than from a pipeline stage
 - **FileScope** — confined file-access library CanvasNet depends on, verified by transitive evidence from
   the CanvasNet decode and render tests and the inspection of the shipped tool package
+- **Fonts** — the font packages CanvasNet draws text with, verified by transitive evidence from the page, slide, and
+  drawing render tests and the inspection of the shipped tool package and its SBOM
 - **HelpCards** — built-in help library, verified by integration evidence from the
   DemaConsulting.DocDown.Tool help tests
 - **Open XML SDK** — managed Open XML reader/writer, verified by transitive evidence from the

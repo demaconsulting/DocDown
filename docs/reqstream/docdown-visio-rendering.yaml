@@ -59,6 +59,7 @@ sections:
           - DocDown-OTS-CanvasNet
           - DocDown-OTS-SystemNumericsTensors
           - DocDown-OTS-FileScope
+          - DocDown-OTS-Fonts
         tests:
           - DocDownVisioRendering_Render_ProbeDrawing_ProducesValidPngPages
           - DocDownVisioRendering_Render_Variant_ProducesValidPngPage

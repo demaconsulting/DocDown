@@ -15,7 +15,7 @@ every `DemaConsulting.DocDown.Pdf` extraction, so their evidence is transitive f
 CanvasNet.Pdf, CanvasNet.Pptx, CanvasNet.Vsdx, and CanvasNet are on the critical path of every rendered page (and
 CanvasNet.Pdf and CanvasNet of every decoded embedded image), so their evidence is transitive from the Pdf extraction
 and the Pdf, PowerPoint, and Visio rendering test suites, each of which names the exact tests that exercise them;
-CanvasNet.Charts, CanvasNet.Svg, System.Numerics.Tensors, and FileScope are never called and are evidenced by the
+CanvasNet.Charts, CanvasNet.Svg, System.Numerics.Tensors, FileScope, and Fonts are never called and are evidenced by the
 end-to-end tests of the packages that ship them. The Open XML SDK is on the critical path of every Word, Excel and
 PowerPoint extraction, so its evidence is transitive from those extraction tests, which name the exact tests that
 exercise it. `System.IO.Packaging` is referenced and called directly by `DemaConsulting.DocDown.Office` to open an OPC
@@ -49,6 +49,7 @@ logs and crash artifacts of the scheduled fuzz workflow) is supplementary eviden
 | CanvasNet.Svg | Transitive: PowerPoint tests of SVG-only and SVG-with-fallback pictures; tool package inspection |
 | CanvasNet.Vsdx | Transitive: Visio rendering tests; tool package inspection |
 | FileScope | Transitive: CanvasNet decode and render tests; tool package inspection |
+| Fonts | Transitive: page, slide, and drawing render tests; tool package and SBOM inspection |
 | HelpCards | Integration evidence from the DemaConsulting.DocDown.Tool help tests |
 | Open XML SDK | Transitive evidence from the Word, Excel and PowerPoint test suites |
 | PdfKit.CJK | Transitive: Pdf CJK text-extraction tests; tool package inspection |

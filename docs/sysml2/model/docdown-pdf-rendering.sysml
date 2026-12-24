@@ -37,5 +37,6 @@ package DocDownPdfRendering {
         part pdfKitCore : PdfKitCore;
         part systemNumericsTensors : SystemNumericsTensors;
         part fileScope : FileScope;
+        part fonts : Fonts;
     }
 }

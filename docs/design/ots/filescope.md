@@ -16,10 +16,11 @@ None, directly or through `CanvasNet`. Inside `CanvasNet`, only the core assembl
 the confined opening of files that a document *links to* — the images an SVG links to, the includes of other diagram
 sources, and the data files a chart specification names — under a link policy that refuses hard links and fails
 closed on network or unknown file systems. The PDF, PowerPoint, Visio, and chart renderers never use it, and the
-system-font scan does not either.
+font handling does not either.
 
 DocDown hands `CanvasNet` only the bytes of a document already in memory and sets no file resolver or file-access
-policy, so no DocDown path causes `CanvasNet` to open a file through FileScope. What DocDown relies on is only that
+policy, so no DocDown path causes `CanvasNet` to open a file through FileScope. `CanvasNet` 0.4.1 can also render a
+document from memory through a FileScope resolver; DocDown does not use that API. What DocDown relies on is only that
 the dependency resolves and loads wherever `CanvasNet` does.
 
 ### Integration Pattern

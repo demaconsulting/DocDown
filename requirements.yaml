@@ -122,6 +122,7 @@ includes:
   - docs/reqstream/ots/canvasnetsvg.yaml
   - docs/reqstream/ots/systemnumericstensors.yaml
   - docs/reqstream/ots/filescope.yaml
+  - docs/reqstream/ots/fonts.yaml
   - docs/reqstream/ots/canvasnet.yaml
   - docs/reqstream/ots/testresults.yaml
   - docs/reqstream/ots/help-cards.yaml

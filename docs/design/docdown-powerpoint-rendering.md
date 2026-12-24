@@ -139,6 +139,10 @@ machine-enforced by a reflection test over the package's exported types.
   with, shipped through CanvasNet. This package does not reference it, names no type from it, and
   hands CanvasNet only in-memory bytes, so it never causes a file access through it. See
   *FileScope* under the OTS integration design.
+- **Fonts** (OTS, transitive) — the Liberation and Noto font packages (`DemaConsulting.Fonts` and its five data
+  packages) CanvasNet draws the text of a rendered slide with, shipped through CanvasNet. This package does not
+  reference them, names no type from them, and never selects a font, so the text of a rendered slide is the same on
+  every machine. See *Fonts* under the OTS integration design.
 - **Open XML SDK** — reached only through the `DemaConsulting.DocDown.Office` project reference, for the delegated
   managed extraction. No type in this package names it.
 
@@ -226,7 +230,8 @@ machine-enforced by a reflection test over the package's exported types.
 ## Design Constraints
 
 - **CanvasNet.Pptx is a fully managed rasterizer with no native binaries.** Its transitive
-  dependencies (CanvasNet, CanvasNet.Charts, CanvasNet.Svg, System.Numerics.Tensors, and FileScope) are
+  dependencies (CanvasNet, CanvasNet.Charts, CanvasNet.Svg, System.Numerics.Tensors, FileScope, and the Fonts
+  packages) are
   confirmed to carry no native assets either.
   Adopting it means this backend never introduces a per-runtime-identifier native asset, a
   publish-matrix concern, or a process-wide rasterization lock.
