@@ -58,7 +58,9 @@ each framework folder and nothing under `runtimes/`. Evidence for `DocDown-OTS-F
 
 **Test**: `DocDownTool_Package_SbomConcludesFontLicenses` (FileAssert, `sbommark` tag)
 
-Checks the CycloneDX SBOM embedded in the packed tool package lists the six packages and carries the concluded licenses
+Checks the CycloneDX SBOM embedded in the packed tool package lists the five data packages by name, lists the core
+`DemaConsulting.Fonts` package by its exact component name with its declared and its reviewed concluded license MIT
+(so a data package whose name starts with the same text cannot satisfy it), and carries the concluded licenses
 `OFL-1.1-RFN` (Liberation) and `OFL-1.1-no-RFN` (the Noto packages). A package that no longer declares the reviewed
 license is not concluded by the pack, which reports SBM3049 instead, so a changed license is not silently carried.
 Evidence for `DocDown-OTS-Fonts`.

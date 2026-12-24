@@ -115,7 +115,7 @@ dependencies, checks it carries nothing under `runtimes/`.
 ### Licensing
 
 `CanvasNet.Pdf` is MIT, published by DEMA Consulting. Its dependencies come from the same maintainer: `CanvasNet` is
-`MIT` since 0.4.0, which moved the fonts into the `DemaConsulting.Fonts` packages — see *CanvasNet* and *Fonts* — and
+`MIT`; its fonts are the `DemaConsulting.Fonts` packages — see *CanvasNet* and *Fonts* — and
 `PdfKit.Core` is `MIT AND BSD-3-Clause AND APAFML`, because it embeds Adobe glyph and font-metric data — see
 *PdfKit.Core*. The only copyleft terms in the graph are the font-scoped terms of OFL-1.1 of the Fonts packages, which
 allow the fonts to be redistributed with any software and require only that a modified font stays under OFL-1.1.

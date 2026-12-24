@@ -213,7 +213,10 @@ a font, and a part path the document chose yields only the fixed reason
 `the renderer could not read the slide's data (InvalidDataException)`, with no word of the message; and
 that seven slides each failing with an exception type of its own give five notes and the closing note `Slides 6 and 7
 could not be rasterized for 2 more reasons.` Evidence for
-`DocDownPowerPointRendering-PerSlideFailureReportedAsNote`.
+`DocDownPowerPointRendering-PerSlideFailureReportedAsNote`, `DocDownPowerPointRendering-PerSlideFailureContained`,
+`DocDownPowerPointRendering-PerSlideFailureNotesGroupedByReason`,
+`DocDownPowerPointRendering-PerSlideFailureNotesNameBoundedSlides` (through its unit requirement), and
+`DocDownPowerPointRendering-PerSlideFailureReasonFixedPhrase`.
 
 ### A slide with an element the rasterizer cannot draw is rendered and the omission noted
 

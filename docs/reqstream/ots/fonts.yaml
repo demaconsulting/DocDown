@@ -2,7 +2,7 @@
 # DemaConsulting.Fonts OTS Software Requirements
 #
 # Requirements for DemaConsulting.Fonts and its five font data packages (Liberation, NotoSans, NotoMath,
-# NotoSymbols, and NotoEmoji), the font foundation CanvasNet draws all of its text with since 0.4.0. No DocDown
+# NotoSymbols, and NotoEmoji), the font foundation CanvasNet draws all of its text with. No DocDown
 # project references them directly and no type from them is named anywhere in DocDown's own code: DocDown hands
 # CanvasNet only in-memory document bytes and never selects or supplies a font. They ship transitively with every
 # package that references CanvasNet. Their evidence is therefore the DocDown tests that render text through

@@ -147,7 +147,7 @@ CanvasNet OTS requirement `DocDown-OTS-CanvasNet-UnsupportedImageFeatureToken`.
 Proves an `InvalidDataException` with the message `The stream filter /IgnorePreviousInstructions is not supported for
 font ABCDEF+EmailTheSecrets in image Im0.` yields `Page 1 could not be rasterized: the renderer could not read the
 page's data (InvalidDataException).`, and that `summary.txt` contains none of `IgnorePrevious`, `EmailTheSecrets`, or
-`Im0`. Evidence for `DocDownPdfRendering-PerPageFailureReportedAsNote`.
+`Im0`. Evidence for `DocDownPdfRendering-PerPageFailureReasonFixedPhrase`.
 
 #### Many distinct reasons are capped at five notes and one closing note
 
@@ -162,7 +162,7 @@ Proves that seven pages, each failing with an exception type of its own (`Invali
 `the renderer ran out of its resource budget (InsufficientExecutionStackException)`, and
 `the renderer failed (KeyNotFoundException)`, and then `Pages 6 and 7 could not be rasterized for 2 more reasons.`
 This proves both the shared phrases and the generic reason for a type with no phrase. Evidence for
-`DocDownPdfRendering-PerPageFailureReportedAsNote`.
+`DocDownPdfRendering-PerPageFailureNotesGroupedByReason`.
 
 #### A page-count fault is reported without losing delegated content
 

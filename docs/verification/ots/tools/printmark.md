@@ -84,7 +84,28 @@ find or read.
 
 **Requirement coverage**: `DocDown-OTS-PrintMark`.
 
+#### PrintMark_RequirementsPdf
+
+**Scenario**: FileAssert asserts the requirements PDF file exists, carries the expected metadata, contains at least
+one page, and includes expected document content. The requirements documents are compiled after ReqStream pass 1,
+so this result is available to the final ReqStream enforcement.
+
+**Expected**: FileAssert exits 0 for the requirements PDF document.
+
+**Requirement coverage**: `DocDown-OTS-PrintMark`.
+
+#### PrintMark_TraceMatrixPdf
+
+**Scenario**: FileAssert asserts the trace matrix PDF file exists, carries the expected metadata, contains at least
+one page, and includes expected document content. Like the requirements document, it is compiled after ReqStream
+pass 1 and its result is available to the final ReqStream enforcement.
+
+**Expected**: FileAssert exits 0 for the trace matrix PDF document.
+
+**Requirement coverage**: `DocDown-OTS-PrintMark`.
+
 ### Requirements Coverage
 
 - **`DocDown-OTS-PrintMark`**: PrintMark_BuildNotesPdf, PrintMark_CodeQualityPdf, PrintMark_ReviewPlanPdf,
-  PrintMark_ReviewReportPdf, PrintMark_DesignPdf, PrintMark_VerificationPdf, PrintMark_UserGuidePdf
+  PrintMark_ReviewReportPdf, PrintMark_DesignPdf, PrintMark_VerificationPdf, PrintMark_UserGuidePdf,
+  PrintMark_RequirementsPdf, PrintMark_TraceMatrixPdf

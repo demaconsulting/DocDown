@@ -173,7 +173,10 @@ throw to the caller; that a message naming a relationship id, a font, and a part
 the fixed reason `the renderer could not read the page's data (InvalidDataException)`, with no word of the message;
 and that seven pages each failing with an exception type of its own give five notes and the closing note
 `Pages 6 and 7 could not be rasterized for 2 more reasons.` Evidence for
-`DocDownVisioRendering-PerPageFailureReportedAsNote`.
+`DocDownVisioRendering-PerPageFailureReportedAsNote`, `DocDownVisioRendering-PerPageFailureContained`,
+`DocDownVisioRendering-PerPageFailureNotesGroupedByReason`,
+`DocDownVisioRendering-PerPageFailureNotesNameBoundedPages` (through its unit requirement), and
+`DocDownVisioRendering-PerPageFailureReasonFixedPhrase`.
 
 ### A page-count fault becomes a single note and preserves delegated content
 

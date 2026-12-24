@@ -127,33 +127,76 @@ sections:
 
       - id: DocDownPowerPointRendering-PerSlideFailureReportedAsNote
         title: >-
-          The system shall report per-slide rasterization failures as plain notes, one note per
-          reason for at most five reasons and one closing note for the rest, each naming the failed
-          slides (at most 20, then the number of further slides) and a fixed reason chosen by the
-          kind of failure, never any message, token, or code the failure carries, continue with the
-          remaining slides, and still complete normally.
+          The system shall report each slide whose rasterization fails as a plain note naming the
+          slide and a reason.
         tags: [system]
         justification: |
           Rendering can fail on one slide — a damaged slide part, group shapes nested beyond the
           rasterizer's bound, or an out-of-memory at a high DPI — while the rest succeed. (A single
           element the rasterizer cannot draw no longer costs the slide; see
-          DocDownPowerPointRendering-OmittedElementsReportedAsNote.) Recording the factual note that the attempted slide
-          could not be rasterized keeps the run alive and keeps the report aligned with DocDown's
-          reduced output model: report what was attempted and what was produced, without adding an
+          DocDownPowerPointRendering-OmittedElementsReportedAsNote.) Recording the factual note that
+          the attempted slide could not be rasterized keeps the report aligned with DocDown's reduced
+          output model: report what was attempted and what was produced, without adding an
           acceptability judgment. A note without a reason leaves a reader unable to tell an
-          unsupported shape from a damaged image, so the note states a reason. One note per reason,
-          with a bounded slide list, keeps a deck where one unsupported feature fails every slide
-          from flooding the summary. Notes are read by a model, and a renderer's message, token, or
-          code can repeat deck text, which would be a channel for planted instructions, so the reason
-          is a fixed phrase that no deck can change.
+          unsupported shape from a damaged image, so the note states a reason.
         children:
           - DocDownPowerPointRendering-PowerPointPageRenderingExtractor-ReportsSlideFailuresAsNotes
-          - DocDownPowerPointRendering-SlideRenderer-DescribesFailures
+        tests:
+          - DocDownPowerPointRendering_Extract_DeeplyNestedGroupSlide_IsProducedWithRasterNote
+
+      - id: DocDownPowerPointRendering-PerSlideFailureContained
+        title: >-
+          The system shall continue with the remaining slides after a slide fails to rasterize, and
+          still complete normally.
+        tags: [system]
+        justification: |
+          One unrenderable slide must cost only its own image. The slides that render still produce
+          their images, and the extraction still returns its outcome to the caller instead of
+          ending in an exception.
+        children:
+          - DocDownPowerPointRendering-PowerPointPageRenderingExtractor-ReportsSlideFailuresAsNotes
+        tests:
+          - DocDownPowerPointRendering_Extract_DeeplyNestedGroupSlide_IsProducedWithRasterNote
+
+      - id: DocDownPowerPointRendering-PerSlideFailureNotesGroupedByReason
+        title: >-
+          The system shall write one note per reason for at most five reasons, and one closing note
+          for the slides that failed for any further reason.
+        tags: [system]
+        justification: |
+          One note per reason keeps a deck where one unsupported feature fails every slide from
+          flooding the summary, and capping the reasons keeps a deck that fails every slide for a
+          reason of its own to a short list.
+        children:
+          - DocDownPowerPointRendering-PowerPointPageRenderingExtractor-ReportsSlideFailuresAsNotes
         tests:
           - PowerPointPageRenderingExtractor_ExtractAsync_TwoSlidesFailForOneReason_ReportsOneNote
-          - DocDownPowerPointRendering_Extract_DeeplyNestedGroupSlide_IsProducedWithRasterNote
-          - PowerPointPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut
           - PowerPointPageRenderingExtractor_ExtractAsync_ManyDistinctReasons_CapsTheNotes
+
+      - id: DocDownPowerPointRendering-PerSlideFailureNotesNameBoundedSlides
+        title: >-
+          The system shall name at most 20 failed slides in each failure note, followed by the number
+          of further slides.
+        tags: [system]
+        justification: |
+          A bounded slide list keeps a deck where one cause fails hundreds of slides to a short
+          note while still stating how many slides the cause affected.
+        children:
+          - DocDownPowerPointRendering-PowerPointPageRenderingExtractor-ReportsSlideFailuresAsNotes
+
+      - id: DocDownPowerPointRendering-PerSlideFailureReasonFixedPhrase
+        title: >-
+          The system shall state the reason of each slide failure as a fixed phrase chosen by the
+          kind of failure, never including any message, token, or code the failure carries.
+        tags: [system]
+        justification: |
+          Notes are read by a model, and a renderer's message, token, or code can repeat deck text,
+          which would be a channel for planted instructions, so the reason is a fixed phrase that
+          no deck can change.
+        children:
+          - DocDownPowerPointRendering-SlideRenderer-DescribesFailures
+        tests:
+          - PowerPointPageRenderingExtractor_ExtractAsync_FaultMessageNamingDocumentValues_LeavesNamesOut
 
       - id: DocDownPowerPointRendering-OmittedElementsReportedAsNote
         title: >-

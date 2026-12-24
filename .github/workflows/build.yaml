@@ -1015,12 +1015,13 @@ jobs:
           --results artifacts/fileassert-self-validation.trx
 
       # === COMPILE REQUIREMENTS AND TRACE MATRIX ===
-      # This section generates the Requirements and Trace Matrix documents. ReqStream
-      # self-validation runs here, then ReqStream --enforce consumes all previously generated
-      # TRX evidence (including FileAssert results for PrintMark and FileAssert OTS
-      # requirements). PrintMark compiles the final documents, and FileAssert
-      # validates their outputs. These final assertions do not contribute to OTS evidence but
-      # confirm the requirements pipeline produced well-formed documents.
+      # This section generates the Requirements and Trace Matrix documents, the eighth and ninth of the nine
+      # documents that PrintMark compiles. ReqStream self-validation runs here. The documents are produced in
+      # two passes because the PrintMark evidence of these two collections can only exist after they are
+      # compiled: pass 1 reports from all previously generated TRX evidence without enforcing, PrintMark compiles
+      # the two documents, and FileAssert validates them (the evidence for the PrintMark OTS requirement).
+      # Pass 2 runs ReqStream --enforce over the complete evidence, including that FileAssert result, regenerates
+      # the reports, and PrintMark and FileAssert build and validate the final documents again.
       # Downstream projects: Add any additional requirements steps here.
 
       - name: Create requirements output directories
@@ -1033,7 +1034,7 @@ jobs:
           --validate
           --results artifacts/reqstream-self-validation.trx
 
-      - name: Generate Requirements Report, Justifications, and Trace Matrix
+      - name: Generate Requirements Report, Justifications, and Trace Matrix (pass 1)
         run: >
           dotnet reqstream
           --requirements requirements.yaml
@@ -1041,9 +1042,8 @@ jobs:
           --report docs/requirements_doc/generated/requirements.md
           --justifications docs/requirements_doc/generated/justifications.md
           --matrix docs/requirements_report/generated/trace_matrix.md
-          --enforce
 
-      - name: Generate Requirements PDF with PrintMark
+      - name: Generate Requirements PDF with PrintMark (pass 1)
         env:
           VERSION: ${{ inputs.version }}
         shell: bash
@@ -1055,7 +1055,7 @@ jobs:
           --strict
           --output "docs/generated/DocDown Requirements.pdf"
 
-      - name: Generate Trace Matrix PDF with PrintMark
+      - name: Generate Trace Matrix PDF with PrintMark (pass 1)
         env:
           VERSION: ${{ inputs.version }}
         shell: bash
@@ -1067,10 +1067,50 @@ jobs:
           --strict
           --output "docs/generated/DocDown Trace Matrix.pdf"
 
-      - name: Assert Requirements Documents with FileAssert
+      - name: Assert Requirements Documents with FileAssert (pass 1)
         run: >
           dotnet fileassert
           --results artifacts/fileassert-requirements.trx
+          requirements
+
+      - name: Enforce requirements and regenerate the reports (pass 2)
+        run: >
+          dotnet reqstream
+          --requirements requirements.yaml
+          --tests "artifacts/**/*.trx"
+          --report docs/requirements_doc/generated/requirements.md
+          --justifications docs/requirements_doc/generated/justifications.md
+          --matrix docs/requirements_report/generated/trace_matrix.md
+          --enforce
+
+      - name: Generate Requirements PDF with PrintMark (pass 2)
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: >
+          dotnet printmark
+          --project docs/requirements_doc/printmark.yaml
+          --meta version="$VERSION"
+          --meta date="$(date +'%Y-%m-%d')"
+          --strict
+          --output "docs/generated/DocDown Requirements.pdf"
+
+      - name: Generate Trace Matrix PDF with PrintMark (pass 2)
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: >
+          dotnet printmark
+          --project docs/requirements_report/printmark.yaml
+          --meta version="$VERSION"
+          --meta date="$(date +'%Y-%m-%d')"
+          --strict
+          --output "docs/generated/DocDown Trace Matrix.pdf"
+
+      - name: Assert Requirements Documents with FileAssert (pass 2)
+        run: >
+          dotnet fileassert
+          --results artifacts/fileassert-requirements-final.trx
           requirements
 
       # === UPLOAD ARTIFACTS ===

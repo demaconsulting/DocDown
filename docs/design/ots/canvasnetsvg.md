@@ -37,5 +37,5 @@ the shipped tool package (`DocDownTool_Package_CarriesNoNativeAssets`) checks th
 ### Licensing
 
 `CanvasNet.Svg` is MIT, published by DEMA Consulting — the same license and maintainer as `CanvasNet.Pptx`. It carries
-no third-party data of its own. Its dependency `CanvasNet` is `MIT` since 0.4.0, which moved the fonts into the
+no third-party data of its own. Its dependency `CanvasNet` is `MIT`; its fonts are the
 `DemaConsulting.Fonts` packages — see *CanvasNet* and *Fonts*.

@@ -85,7 +85,7 @@ package (`DocDownTool_Package_CarriesNoNativeAssets`) checks it carries nothing 
 
 `CanvasNet.Pptx` is MIT, published by DEMA Consulting. Its dependencies `CanvasNet.Charts` and `CanvasNet.Svg` are also
 MIT from the same maintainer — see *CanvasNet.Charts* and *CanvasNet.Svg*. `CanvasNet`, from the same maintainer, is
-`MIT` since 0.4.0, which moved the fonts into the `DemaConsulting.Fonts` packages — see *CanvasNet* and *Fonts* —
+`MIT`; its fonts are the `DemaConsulting.Fonts` packages — see *CanvasNet* and *Fonts* —
 `System.Numerics.Tensors` is `MIT AND BSD-3-Clause` from Microsoft — see *System.Numerics.Tensors* — and
 `DemaConsulting.FileScope` is MIT — see *FileScope*.
 The only copyleft terms in the graph are the font-scoped terms of OFL-1.1 of the Fonts packages, which allow the fonts

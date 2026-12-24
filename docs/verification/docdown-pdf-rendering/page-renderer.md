@@ -155,7 +155,11 @@ own, nine steps through the image's name), which only a check that walks the ima
 Prove that 1,000 forms each naming the same 1,000 images from a resource context of their own are refused with `has
 more color-space resources than DocDown checks safely` once the check reaches its work limit, while the same shape at
 20 by 20 renders. Evidence for
-`DocDownPdfRendering-PageRenderer-RefusesCyclicColorSpaces` and the OTS requirement
+`DocDownPdfRendering-PageRenderer-RefusesCyclicColorSpaces`, `DocDownPdfRendering-PageRenderer-RefusesDeepColorSpaces`,
+`DocDownPdfRendering-PageRenderer-RefusesColorSpaceWorkBeyondBound`,
+`DocDownPdfRendering-PageRenderer-ChecksEachResourceContext`,
+`DocDownPdfRendering-PageRenderer-EndsCheckOfCyclicFormGraph`, and
+`DocDownPdfRendering-PageRenderer-RendersColorSpacesWithinLimits`, and the OTS requirement
 `DocDown-OTS-PdfKitCore-ColorSpaceModel`.
 
 #### A page is fitted to the surface limit

@@ -3,19 +3,18 @@
 ### Purpose
 
 `DemaConsulting.Fonts` and its five data packages — `DemaConsulting.Fonts.Liberation`, `.NotoSans`, `.NotoMath`,
-`.NotoSymbols`, and `.NotoEmoji` — are the DEMA Consulting font foundation that `CanvasNet` draws all of its text with
-(since `CanvasNet` 0.4.0). The core package holds no font data: it describes font faces, selects them (a deterministic
-fallback chain, the face that draws a character, and the resolution of a family list), and can find the fonts installed
-on the machine. The data packages embed the fonts themselves — Liberation, Noto Sans, Noto Sans Math, Noto Sans
-Symbols, Noto Sans Symbols 2, and Noto Emoji — each with its license text and provenance document. No DocDown project
-references any of them directly and no DocDown code names any of their types: they ship transitively with every DocDown
-package that references `CanvasNet` — `DemaConsulting.DocDown.Pdf`, `DemaConsulting.DocDown.Pdf.Rendering`,
-`DemaConsulting.DocDown.PowerPoint.Rendering`, and `DemaConsulting.DocDown.Visio.Rendering` — and with the
-`DemaConsulting.DocDown.Tool` package, which bundles those libraries and their dependencies. The six packages are
-recorded as **one** OTS item because they are one component by design: the data packages are of no use without the
-core package, `CanvasNet` declares all six together, and they are versioned and verified together. Before `CanvasNet`
-0.4.0 the fonts were bundled inside `CanvasNet` itself; the move changed where they come from and what they cost in
-the dependency graph, not what DocDown does.
+`.NotoSymbols`, and `.NotoEmoji` — are the DEMA Consulting font foundation that `CanvasNet` draws all of its text with.
+The core package holds no font data: it describes font faces, selects them (a deterministic fallback chain, the face
+that draws a character, and the resolution of a family list), and can find the fonts installed on the machine. The data
+packages embed the fonts themselves — Liberation, Noto Sans, Noto Sans Math, Noto Sans Symbols, Noto Sans Symbols 2, and
+Noto Emoji — each with its license text and provenance document. No DocDown project references any of them directly and
+no DocDown code names any of their types: they ship transitively with every DocDown package that references `CanvasNet`
+— `DemaConsulting.DocDown.Pdf`, `DemaConsulting.DocDown.Pdf.Rendering`, `DemaConsulting.DocDown.PowerPoint.Rendering`,
+and `DemaConsulting.DocDown.Visio.Rendering` — and with the `DemaConsulting.DocDown.Tool` package, which bundles those
+libraries and their dependencies. The six packages are recorded as **one** OTS item because they are one component by
+design: the data packages are of no use without the core package, `CanvasNet` declares all six together, and they are
+versioned and verified together. `CanvasNet` bundles no font itself: the fonts come from these packages, which is what
+they cost in the dependency graph and not a change in what DocDown does.
 
 ### Features Used
 
@@ -26,7 +25,7 @@ does not have is drawn from the next face of a fixed chain — Liberation, Noto 
 Noto Sans Symbols 2, and Noto Emoji, in that order — so a mathematical, symbol, or emoji character shows as a glyph
 and not as an empty box. The chain depends only on the packages, never on the machine. `CanvasNet` also matches the
 name of a font that a document names but does not embed against the fonts installed on the machine, through the
-system-font catalog of the core package, as it did before 0.4.0; fonts that the document embeds are used as they are.
+system-font catalog of the core package; fonts that the document embeds are used as they are.
 
 DocDown never selects a font and never asks `CanvasNet` for one. What DocDown relies on is that the dependency
 resolves and loads wherever `CanvasNet` does, that its fonts draw the text of a rasterized page, and that a rendered

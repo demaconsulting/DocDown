@@ -19,7 +19,7 @@ closed on network or unknown file systems. The PDF, PowerPoint, Visio, and chart
 font handling does not either.
 
 DocDown hands `CanvasNet` only the bytes of a document already in memory and sets no file resolver or file-access
-policy, so no DocDown path causes `CanvasNet` to open a file through FileScope. `CanvasNet` 0.4.1 can also render a
+policy, so no DocDown path causes `CanvasNet` to open a file through FileScope. `CanvasNet` can also render a
 document from memory through a FileScope resolver; DocDown does not use that API. What DocDown relies on is only that
 the dependency resolves and loads wherever `CanvasNet` does.
 

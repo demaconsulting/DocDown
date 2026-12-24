@@ -209,7 +209,9 @@ and a message naming a filter (`/IgnorePreviousInstructions`), a font (`ABCDEF+E
 `the renderer could not read the page's data (InvalidDataException)`, with no word of the message in `summary.txt`;
 and that seven pages each failing with an exception type of its own give five notes with their reasons and the
 closing note `Pages 6 and 7 could not be rasterized for 2 more reasons.` Evidence for
-`DocDownPdfRendering-PerPageFailureReportedAsNote`.
+`DocDownPdfRendering-PerPageFailureReportedAsNote`, `DocDownPdfRendering-PerPageFailureContained`,
+`DocDownPdfRendering-PerPageFailureNotesGroupedByReason`, `DocDownPdfRendering-PerPageFailureNotesNameBoundedPages`,
+and `DocDownPdfRendering-PerPageFailureReasonFixedPhrase`.
 
 ### Concurrent renders do not interfere
 

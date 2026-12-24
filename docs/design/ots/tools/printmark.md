@@ -26,4 +26,6 @@ code quality, review plan, review report, design, verification, user guide, requ
 `dotnet printmark --project docs/{collection}/printmark.yaml --strict` and writes the PDF into `docs/generated/`.
 Paths in a project file are relative to the folder of the project file. The build does not run the self-validation of
 PrintMark as evidence; the output is validated by FileAssert assertions on the generated PDF instead, so a successful
-FileAssert step is the integration evidence. Each invocation is a single process call with no persistent state.
+FileAssert step is the integration evidence. The requirements and trace matrix documents are compiled twice: after a
+first, non-enforcing ReqStream run, so that their FileAssert result exists as evidence, and again after the
+enforcing run that consumes it. Each invocation is a single process call with no persistent state.

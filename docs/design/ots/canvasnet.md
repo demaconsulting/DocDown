@@ -22,7 +22,7 @@ decoded embedded images. Its text extractor also uses `CanvasNet` itself, to dec
 (the PNG or JPEG the decoder returns) to pixels and measure their luma before it keeps hidden text over or under that
 image. `CanvasNet` depends on the
 Microsoft `System.Numerics.Tensors` package, on `DemaConsulting.FileScope`, which its opening of linked files is
-built on, and, since 0.4.0, on `DemaConsulting.Fonts` and its five font data packages, which supply the fonts and
+built on, and on `DemaConsulting.Fonts` and its five font data packages, which supply the fonts and
 the font selection it draws all text with and which it no longer bundles; all ship transitively with every package
 that references it (see *System.Numerics.Tensors*, *FileScope*, and *Fonts*).
 
@@ -116,9 +116,8 @@ checks it carries nothing under `runtimes/`.
 ### Licensing
 
 `CanvasNet` is published by DEMA Consulting, the same maintainer as DocDown itself, and its concluded license is `MIT`.
-Its code is MIT, the license this repository uses. Before 0.4.0 it also bundled the Liberation and Noto fonts and
-concluded `MIT AND OFL-1.1-RFN AND OFL-1.1-no-RFN`; since 0.4.0 the package bundles no font or other third-party
-data, and the fonts, under the SIL Open Font License 1.1, come from the `DemaConsulting.Fonts` packages, which are
+Its code is MIT, the license this repository uses. The package bundles no font or other third-party
+data: the fonts, under the SIL Open Font License 1.1, come from the `DemaConsulting.Fonts` packages, which are
 concluded, with the terms that apply to them, in their own right (see *Fonts*). Its other dependencies are
 `System.Numerics.Tensors`, `MIT AND BSD-3-Clause` from Microsoft — see *System.Numerics.Tensors* — and
 `DemaConsulting.FileScope`, MIT from the same maintainer — see *FileScope*. See also *CanvasNet.Vsdx*, which
