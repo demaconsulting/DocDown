@@ -205,8 +205,8 @@ The following runtime OTS items, shipped with the packages, are also covered:
   DemaConsulting.DocDown.Visio.Rendering used to rasterize pages; it carries no native assets
 - **FileScope** — confined file-access library CanvasNet opens linked files with, shipped transitively
   with every package that references CanvasNet; DocDown never causes a file access through it
-- **Fonts** — `DemaConsulting.Fonts` and its five font data packages (Liberation and Noto fonts), which CanvasNet
-  draws all of its text with, shipped transitively with every package that references CanvasNet; DocDown never
+- **Fonts** — `DemaConsulting.Fonts` and its six font data packages (Liberation, Noto, and Montserrat fonts), which
+  CanvasNet draws all of its text with, shipped transitively with every package that references CanvasNet; DocDown never
   selects a font
 - **HelpCards** — built-in help library, a runtime dependency of DemaConsulting.DocDown.Tool that serves
   `docdown help` from help cards embedded in the tool assembly

@@ -85,38 +85,40 @@
          the four carries a native asset for any runtime identifier — see
          docs/design/ots/canvasnetpptx.md, docs/design/ots/canvasnetcharts.md, and
          docs/design/ots/canvasnetsvg.md for the rationale. -->
-    <PackageReference Include="DemaConsulting.CanvasNet.Pptx" Version="0.4.1" />
-    <PackageReference Include="DemaConsulting.CanvasNet.Charts" Version="0.4.1" />
-    <PackageReference Include="DemaConsulting.CanvasNet.Svg" Version="0.4.1" />
-    <PackageReference Include="DemaConsulting.CanvasNet" Version="0.4.1" />
+    <PackageReference Include="DemaConsulting.CanvasNet.Pptx" Version="0.4.2" />
+    <PackageReference Include="DemaConsulting.CanvasNet.Charts" Version="0.4.2" />
+    <PackageReference Include="DemaConsulting.CanvasNet.Svg" Version="0.4.2" />
+    <PackageReference Include="DemaConsulting.CanvasNet" Version="0.4.2" />
   </ItemGroup>
 
   <!-- Reviewed license conclusions of the third-party packages this package ships. Only packages in this project's
        restore graph are listed: a conclusion for an absent package is SBM3047, which TreatWarningsAsErrors turns
        into a failed pack. -->
   <ItemGroup Label="Reviewed license conclusions (license register 2026-12-24)">
-    <SbomMarkConclude Include="DemaConsulting.CanvasNet" Version="[0.4.1]" Declared="MIT"
-                      License="MIT" Reason="nuspec MIT expression; since 0.4.0 the package bundles no fonts or other third-party data, because the fonts are the DemaConsulting.Fonts packages concluded below; reviewed 2026-12-24" />
-    <SbomMarkConclude Include="DemaConsulting.CanvasNet.Charts" Version="[0.4.1]" Declared="MIT"
-                      License="MIT" Reason="nuspec MIT expression; no third-party data in the package reviewed 2026-12-24" />
-    <SbomMarkConclude Include="DemaConsulting.CanvasNet.Pptx" Version="[0.4.1]" Declared="MIT"
-                      License="MIT" Reason="nuspec MIT expression; no third-party data in the package reviewed 2026-12-24" />
-    <SbomMarkConclude Include="DemaConsulting.CanvasNet.Svg" Version="[0.4.1]" Declared="MIT"
-                      License="MIT" Reason="nuspec MIT expression; no third-party data in the package reviewed 2026-12-24" />
+    <SbomMarkConclude Include="DemaConsulting.CanvasNet" Version="[0.4.2]" Declared="MIT"
+                      License="MIT" Reason="nuspec MIT expression; since 0.4.0 the package bundles no fonts or other third-party data, because the fonts are the DemaConsulting.Fonts packages concluded below; reviewed 2026-12-25" />
+    <SbomMarkConclude Include="DemaConsulting.CanvasNet.Charts" Version="[0.4.2]" Declared="MIT"
+                      License="MIT" Reason="nuspec MIT expression; no third-party data in the package reviewed 2026-12-25" />
+    <SbomMarkConclude Include="DemaConsulting.CanvasNet.Pptx" Version="[0.4.2]" Declared="MIT"
+                      License="MIT" Reason="nuspec MIT expression; no third-party data in the package reviewed 2026-12-25" />
+    <SbomMarkConclude Include="DemaConsulting.CanvasNet.Svg" Version="[0.4.2]" Declared="MIT"
+                      License="MIT" Reason="nuspec MIT expression; no third-party data in the package reviewed 2026-12-25" />
     <SbomMarkConclude Include="DemaConsulting.FileScope" Version="[0.2.1]" Declared="MIT"
                       License="MIT" Reason="nuspec MIT expression; no third-party data and no runtime dependencies in the package; matches the conclusion in the CanvasNet embedded SBOM reviewed 2026-12-24" />
-    <SbomMarkConclude Include="DemaConsulting.Fonts" Version="[0.1.0]" Declared="MIT"
-                      License="MIT" Reason="nuspec MIT expression; DEMA Consulting's own library, no font data, reviewed 2026-12-24" />
-    <SbomMarkConclude Include="DemaConsulting.Fonts.Liberation" Version="[0.1.0]" Declared="OFL-1.1-RFN"
-                      License="MIT AND OFL-1.1-RFN" Reason="nuspec OFL-1.1-RFN (Liberation Fonts 2.1.5, unmodified, Reserved Font Names stated); MIT wrapper code; same conclusion as the package's own SBOM, reviewed 2026-12-24" />
-    <SbomMarkConclude Include="DemaConsulting.Fonts.NotoEmoji" Version="[0.1.0]" Declared="OFL-1.1-no-RFN"
-                      License="MIT AND OFL-1.1-no-RFN" Reason="nuspec OFL-1.1-no-RFN (Noto Emoji, unmodified, no Reserved Font Name); MIT wrapper code; same conclusion as the package's own SBOM, reviewed 2026-12-24" />
-    <SbomMarkConclude Include="DemaConsulting.Fonts.NotoMath" Version="[0.1.0]" Declared="OFL-1.1-no-RFN"
-                      License="MIT AND OFL-1.1-no-RFN" Reason="nuspec OFL-1.1-no-RFN (Noto Sans Math, unmodified, no Reserved Font Name); MIT wrapper code; same conclusion as the package's own SBOM, reviewed 2026-12-24" />
-    <SbomMarkConclude Include="DemaConsulting.Fonts.NotoSans" Version="[0.1.0]" Declared="OFL-1.1-no-RFN"
-                      License="MIT AND OFL-1.1-no-RFN" Reason="nuspec OFL-1.1-no-RFN (Noto Sans, unmodified, no Reserved Font Name); MIT wrapper code; same conclusion as the package's own SBOM, reviewed 2026-12-24" />
-    <SbomMarkConclude Include="DemaConsulting.Fonts.NotoSymbols" Version="[0.1.0]" Declared="OFL-1.1-no-RFN"
-                      License="MIT AND OFL-1.1-no-RFN" Reason="nuspec OFL-1.1-no-RFN (Noto Sans Symbols and Symbols 2, unmodified, no Reserved Font Name); MIT wrapper code; same conclusion as the package's own SBOM, reviewed 2026-12-24" />
+    <SbomMarkConclude Include="DemaConsulting.Fonts" Version="[0.2.0]" Declared="MIT"
+                      License="MIT" Reason="nuspec MIT expression; DEMA Consulting's own library, no font data, reviewed 2026-12-25" />
+    <SbomMarkConclude Include="DemaConsulting.Fonts.Liberation" Version="[0.2.0]" Declared="OFL-1.1-RFN"
+                      License="MIT AND OFL-1.1-RFN" Reason="nuspec OFL-1.1-RFN (Liberation Fonts 2.1.5, unmodified, Reserved Font Names stated); MIT wrapper code; same conclusion as the package's own SBOM, reviewed 2026-12-25" />
+    <SbomMarkConclude Include="DemaConsulting.Fonts.Montserrat" Version="[0.2.0]" Declared="OFL-1.1-no-RFN"
+                      License="MIT AND OFL-1.1-no-RFN" Reason="nuspec OFL-1.1-no-RFN (Montserrat 7.222, unmodified static files, no Reserved Font Name); MIT wrapper code; same conclusion as the package's own SBOM, reviewed 2026-12-25" />
+    <SbomMarkConclude Include="DemaConsulting.Fonts.NotoEmoji" Version="[0.2.0]" Declared="OFL-1.1-no-RFN"
+                      License="MIT AND OFL-1.1-no-RFN" Reason="nuspec OFL-1.1-no-RFN (Noto Emoji, unmodified, no Reserved Font Name); MIT wrapper code; same conclusion as the package's own SBOM, reviewed 2026-12-25" />
+    <SbomMarkConclude Include="DemaConsulting.Fonts.NotoMath" Version="[0.2.0]" Declared="OFL-1.1-no-RFN"
+                      License="MIT AND OFL-1.1-no-RFN" Reason="nuspec OFL-1.1-no-RFN (Noto Sans Math, unmodified, no Reserved Font Name); MIT wrapper code; same conclusion as the package's own SBOM, reviewed 2026-12-25" />
+    <SbomMarkConclude Include="DemaConsulting.Fonts.NotoSans" Version="[0.2.0]" Declared="OFL-1.1-no-RFN"
+                      License="MIT AND OFL-1.1-no-RFN" Reason="nuspec OFL-1.1-no-RFN (Noto Sans 2.015 Regular, Bold, Italic and Bold Italic, unmodified, no Reserved Font Name); MIT wrapper code; same conclusion as the package's own SBOM, reviewed 2026-12-25" />
+    <SbomMarkConclude Include="DemaConsulting.Fonts.NotoSymbols" Version="[0.2.0]" Declared="OFL-1.1-no-RFN"
+                      License="MIT AND OFL-1.1-no-RFN" Reason="nuspec OFL-1.1-no-RFN (Noto Sans Symbols and Symbols 2, unmodified, no Reserved Font Name); MIT wrapper code; same conclusion as the package's own SBOM, reviewed 2026-12-25" />
     <SbomMarkConclude Include="DocumentFormat.OpenXml" Version="[3.5.1]" Declared="MIT"
                       License="MIT" Reason="nuspec MIT expression; upstream LICENSE of the Open XML SDK (MIT text) reviewed 2026-12-18" />
     <SbomMarkConclude Include="DocumentFormat.OpenXml.Framework" Version="[3.5.1]" Declared="MIT"

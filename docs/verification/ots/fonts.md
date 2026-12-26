@@ -1,7 +1,7 @@
 ## Fonts Verification
 
 This document provides the verification evidence for the Fonts OTS software item (`DemaConsulting.Fonts` and the data
-packages `DemaConsulting.Fonts.Liberation`, `.NotoSans`, `.NotoMath`, `.NotoSymbols`, and `.NotoEmoji`).
+packages `DemaConsulting.Fonts.Liberation`, `.Montserrat`, `.NotoSans`, `.NotoMath`, `.NotoSymbols`, and `.NotoEmoji`).
 Requirements for this OTS item are defined in the Fonts OTS Software Requirements document.
 
 ### Required Functionality
@@ -18,7 +18,7 @@ package.** There is no direct call site, so the functional evidence is that ever
 produces a valid page image with the dependencies resolved, and that one page that names a standard font without
 embedding it is inked where its text was placed and nowhere else. That test reads the rendered pixels back, so a
 renderer that drew no glyphs (a missing font assembly, or a font that failed to load) fails it. The packaging evidence
-is a check over the packed tool package, which carries the six assemblies in each framework folder, and over its SBOM,
+is a check over the packed tool package, which carries the seven assemblies in each framework folder, and over its SBOM,
 which lists the packages with the license conclusions reviewed in this repository. The behavior of the packages
 themselves (font selection, glyph fallback, coverage) is verified by the Fonts and CanvasNet repositories. No
 OTS-specific test is written.
@@ -50,17 +50,17 @@ expected size. Evidence for `DocDown-OTS-Fonts`.
 
 **Test**: `DocDownTool_Package_CarriesNoNativeAssets` (FileAssert, `packages` tag)
 
-Checks the packed tool package carries `DemaConsulting.Fonts.dll` and the five data assemblies
-(`DemaConsulting.Fonts.Liberation.dll`, `.NotoSans.dll`, `.NotoMath.dll`, `.NotoSymbols.dll`, and `.NotoEmoji.dll`) in
-each framework folder and nothing under `runtimes/`. Evidence for `DocDown-OTS-Fonts`.
+Checks the packed tool package carries `DemaConsulting.Fonts.dll` and the six data assemblies
+(`DemaConsulting.Fonts.Liberation.dll`, `.Montserrat.dll`, `.NotoSans.dll`, `.NotoMath.dll`, `.NotoSymbols.dll`, and
+`.NotoEmoji.dll`) in each framework folder and nothing under `runtimes/`. Evidence for `DocDown-OTS-Fonts`.
 
 #### The SBOM concludes the font licenses
 
 **Test**: `DocDownTool_Package_SbomConcludesFontLicenses` (FileAssert, `sbommark` tag)
 
-Checks the CycloneDX SBOM embedded in the packed tool package lists the five data packages by name, lists the core
+Checks the CycloneDX SBOM embedded in the packed tool package lists the six data packages by name, lists the core
 `DemaConsulting.Fonts` package by its exact component name with its declared and its reviewed concluded license MIT
 (so a data package whose name starts with the same text cannot satisfy it), and carries the concluded licenses
-`OFL-1.1-RFN` (Liberation) and `OFL-1.1-no-RFN` (the Noto packages). A package that no longer declares the reviewed
-license is not concluded by the pack, which reports SBM3049 instead, so a changed license is not silently carried.
-Evidence for `DocDown-OTS-Fonts`.
+`OFL-1.1-RFN` (Liberation) and `OFL-1.1-no-RFN` (the Noto and Montserrat packages). A package that no longer declares
+the reviewed license is not concluded by the pack, which reports SBM3049 instead, so a changed license is not silently
+carried. Evidence for `DocDown-OTS-Fonts`.

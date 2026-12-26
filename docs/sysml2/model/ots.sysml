@@ -134,7 +134,7 @@ package OtsDependencies {
     }
 
     part def Fonts {
-        doc /* OTS: DemaConsulting.Fonts and its font data packages (Liberation, NotoSans, NotoMath, NotoSymbols, NotoEmoji). */
+        doc /* OTS: DemaConsulting.Fonts and its font data packages (Liberation, Montserrat, NotoSans, NotoMath, NotoSymbols, NotoEmoji). */
 
         metadata info : SoftwareInfo {
             designFiles = ("docs/design/ots/fonts.md");

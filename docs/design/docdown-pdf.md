@@ -121,9 +121,9 @@ Additional interface constraints:
   *System.Numerics.Tensors*.
 - **FileScope** (OTS, transitive) - shipped through CanvasNet, whose opening of linked files is built on it. This
   package hands CanvasNet only in-memory bytes, so it never causes a file access through it. See *FileScope*.
-- **Fonts** (OTS, transitive) - the Liberation and Noto font packages (`DemaConsulting.Fonts` and its five data
-  packages) CanvasNet draws all of its text with, shipped through CanvasNet. This package draws no text itself and never
-  selects a font. See *Fonts*.
+- **Fonts** (OTS, transitive) - the Liberation, Noto, and Montserrat font packages (`DemaConsulting.Fonts` and its six
+  data packages) CanvasNet draws all of its text with, shipped through CanvasNet. This package draws no text itself and
+  never selects a font. See *Fonts*.
 
 Every one of these is fully managed and carries no native asset. The package does not rasterize
 pages: page rasterization lives in the separate `DemaConsulting.DocDown.Pdf.Rendering` package.
