@@ -60,7 +60,9 @@ Checks the packed tool package carries `DemaConsulting.Fonts.dll` and the six da
 
 Checks the CycloneDX SBOM embedded in the packed tool package lists the six data packages by name, lists the core
 `DemaConsulting.Fonts` package by its exact component name with its declared and its reviewed concluded license MIT
-(so a data package whose name starts with the same text cannot satisfy it), and carries the concluded licenses
+(so a data package whose name starts with the same text cannot satisfy it), lists the `DemaConsulting.Fonts.Montserrat`
+component with its declared `OFL-1.1-no-RFN` and its reviewed concluded MIT and `OFL-1.1-no-RFN` (so another package
+that carries the same license ids cannot satisfy it), and carries the concluded licenses
 `OFL-1.1-RFN` (Liberation) and `OFL-1.1-no-RFN` (the Noto and Montserrat packages). A package that no longer declares
 the reviewed license is not concluded by the pack, which reports SBM3049 instead, so a changed license is not silently
 carried. Evidence for `DocDown-OTS-Fonts`.

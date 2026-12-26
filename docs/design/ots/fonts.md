@@ -66,13 +66,13 @@ under `runtimes/`.
 font data, so its concluded license is MIT. The data packages each declare the license of the fonts they embed and carry
 that license text (`licenses/thirdparty/OFL.txt`) and a provenance document: `DemaConsulting.Fonts.Liberation` declares
 `OFL-1.1-RFN` — the Liberation fonts under the SIL Open Font License 1.1 with the Reserved Font Name "Liberation" — and
-the five Noto and Montserrat packages declare `OFL-1.1-no-RFN` — the Noto and Montserrat fonts under the SIL Open Font
-License 1.1 without a Reserved Font Name. With the MIT wrapper code of each package, the concluded licenses are
-`MIT AND OFL-1.1-RFN` for Liberation and `MIT AND OFL-1.1-no-RFN` for each Noto package and for Montserrat, as the
+the four Noto packages and the Montserrat package declare `OFL-1.1-no-RFN` — the Noto and Montserrat fonts under the SIL
+Open Font License 1.1 without a Reserved Font Name. With the MIT wrapper code of each package, the concluded licenses
+are `MIT AND OFL-1.1-RFN` for Liberation and `MIT AND OFL-1.1-no-RFN` for each Noto package and for Montserrat, as the
 packages' own SBOMs conclude and as `CanvasNet` and PrintMark conclude them. OFL-1.1 is a weak copyleft license scoped
-to the fonts: they may be bundled, embedded, and redistributed
-with any software, including software under another license, provided that their copyright notice and license travel
-with them, that they are not sold on their own, and that a modified font stays under OFL-1.1 and does not use a Reserved
+to the fonts: they may be bundled, embedded, and redistributed with any software, including software under another
+license, provided that their copyright notice and license travel with them, that they are not sold on their own, and
+that a modified font stays under OFL-1.1 and does not use a Reserved
 Font Name. DocDown ships the fonts unmodified, inside the data packages, so it meets these conditions by shipping the
 packages as published; the license text and the SBOM entries travel with every DocDown package that depends on them, and
 the SBOM of the tool package lists them with their reviewed concluded licenses.
