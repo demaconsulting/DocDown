@@ -89,6 +89,7 @@ words:
   - sysml
   - versionmark
   - netstandard
+  - newpage
   - pdfa
   - printmark
   - yamlfix
