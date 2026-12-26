@@ -68,9 +68,9 @@ stack (see *CanvasNet.Vsdx*), so a pathological page fails as an exception for t
 - **FileScope** (OTS, transitive) — shipped through CanvasNet, whose opening of linked files is built on it;
   this unit names no type from it and hands CanvasNet only in-memory bytes, so it never causes a file
   access through it. See *FileScope* under the OTS integration design.
-- **Fonts** (OTS, transitive) — the Liberation and Noto font packages CanvasNet draws the text of a rendered page
-  with, shipped through CanvasNet; this unit names no type from them and never selects a font. See *Fonts* under the
-  OTS integration design.
+- **Fonts** (OTS, transitive) — the Liberation, Noto, and Montserrat font packages CanvasNet draws the text of a
+  rendered page with, shipped through CanvasNet; this unit names no type from them and never selects a font. See
+  *Fonts* under the OTS integration design.
 
 Unlike `DemaConsulting.DocDown.PowerPoint.Rendering`'s `SlideRenderer`, this unit has no
 `CanvasNet.Charts`-equivalent dependency to carry, since CanvasNet.Vsdx has no chart-rasterization

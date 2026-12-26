@@ -30,7 +30,7 @@ CanvasNet.Charts and CanvasNet.Svg, which CanvasNet.Pptx draws slide charts and 
 which the PDF renderer opens documents with) are the fully managed runtime libraries the optional rendering packages
 (`DemaConsulting.DocDown.Pdf.Rendering`, `DemaConsulting.DocDown.PowerPoint.Rendering`, and
 `DemaConsulting.DocDown.Visio.Rendering`) depend on to rasterize pages; System.Numerics.Tensors, FileScope, and the
-Fonts packages (`DemaConsulting.Fonts` and its five font data packages) are shipped transitively with every package that
+Fonts packages (`DemaConsulting.Fonts` and its six font data packages) are shipped transitively with every package that
 references CanvasNet; the Open XML SDK (`DocumentFormat.OpenXml`, with its transitive
 `DocumentFormat.OpenXml.Framework`) is the fully managed runtime library `DemaConsulting.DocDown.Office` depends on to
 read an Office document, alongside `System.IO.Packaging`, which it references directly to open an OPC container;
@@ -71,7 +71,7 @@ OTS items fall into two categories:
 | CanvasNet.Svg | PowerPoint rendering | Draws a slide's SVG pictures (preferred over any raster fallback) |
 | CanvasNet.Vsdx | Visio rendering | Fully managed Visio rasterization API |
 | FileScope | Pdf; all rendering | Confined file access CanvasNet opens linked files with; transitive, never invoked |
-| Fonts | Pdf; all rendering | Liberation and Noto fonts CanvasNet draws text with (six packages); transitive |
+| Fonts | Pdf; all rendering | Liberation, Noto, Montserrat fonts CanvasNet draws text with (7 packages); transitive |
 | HelpCards | Tool | Built-in help library: serves `docdown help` from embedded cards |
 | Open XML SDK | Office | Reads Word, Excel, and PowerPoint documents |
 | PdfKit.CJK | Pdf | Predefined CJK CMaps for CID fonts without a ToUnicode map |

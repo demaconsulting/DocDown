@@ -22,7 +22,7 @@ decoded embedded images. Its text extractor also uses `CanvasNet` itself, to dec
 (the PNG or JPEG the decoder returns) to pixels and measure their luma before it keeps hidden text over or under that
 image. `CanvasNet` depends on the
 Microsoft `System.Numerics.Tensors` package, on `DemaConsulting.FileScope`, which its opening of linked files is
-built on, and on `DemaConsulting.Fonts` and its five font data packages, which supply the fonts and
+built on, and on `DemaConsulting.Fonts` and its six font data packages, which supply the fonts and
 the font selection it draws all text with and which it no longer bundles; all ship transitively with every package
 that references it (see *System.Numerics.Tensors*, *FileScope*, and *Fonts*).
 

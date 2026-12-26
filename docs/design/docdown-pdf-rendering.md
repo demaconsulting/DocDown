@@ -135,9 +135,9 @@ machine-enforced by a reflection test over the package's exported types.
 - **System.Numerics.Tensors** (OTS, transitive) — shipped through CanvasNet. See *System.Numerics.Tensors*.
 - **FileScope** (OTS, transitive) — shipped through CanvasNet, whose opening of linked files is built on it. This
   package hands CanvasNet only in-memory bytes, so it never causes a file access through it. See *FileScope*.
-- **Fonts** (OTS, transitive) — the Liberation and Noto font packages (`DemaConsulting.Fonts` and its five data
-  packages) CanvasNet draws the text of a rendered page with, shipped through CanvasNet. This package never selects or
-  supplies a font, so the text of a rendered page is the same on every machine. See *Fonts*.
+- **Fonts** (OTS, transitive) — the Liberation, Noto, and Montserrat font packages (`DemaConsulting.Fonts` and its six
+  data packages) CanvasNet draws the text of a rendered page with, shipped through CanvasNet. This package never
+  selects or supplies a font, so the text of a rendered page is the same on every machine. See *Fonts*.
 
 ## Risk Control Measures
 
