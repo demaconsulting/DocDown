@@ -10,12 +10,11 @@ the text as Markdown, embedded images, and optionally rendered page images to vi
 
 ## Prerequisites
 
-This repository builds `docdown` itself, so run the tool built from this repository's source
-rather than an installed release. `dotnet run` builds it on first use; run it inside the
-repository:
+`docdown` is a local .NET tool (`DemaConsulting.DocDown.Tool`) pinned in
+`.config/dotnet-tools.json`; add it to the manifest if it is missing. Run it inside the repository:
 
 ```pwsh
-dotnet run --project src/DemaConsulting.DocDown.Tool -c Release -f net10.0 -- --version
+dotnet tool restore
 ```
 
 ## Scratch Folder
@@ -35,7 +34,7 @@ Never pass `--overwrite overwrite`.
 1. Extract the document; the last line of output is the path to `summary.txt`:
 
    ```pwsh
-   dotnet run --project src/DemaConsulting.DocDown.Tool -c Release -f net10.0 -- --input path/to/data-sheet.pdf --scratch {scratch}/data-sheet
+   dotnet docdown --input path/to/data-sheet.pdf --scratch {scratch}/data-sheet
    ```
 
 2. Read `summary.txt` first, then `content.md` (linking to `images/`), then
@@ -44,11 +43,11 @@ Never pass `--overwrite overwrite`.
    pages needed and **view the PNGs** in `pages/`:
 
    ```pwsh
-   dotnet run --project src/DemaConsulting.DocDown.Tool -c Release -f net10.0 -- --input path/to/data-sheet.pdf --scratch {scratch}/data-sheet-p12 --pages --page-range 12-14
+   dotnet docdown --input path/to/data-sheet.pdf --scratch {scratch}/data-sheet-p12 --pages --page-range 12-14
    ```
 
-For options, the output layout, per-format behavior and limits, and error messages, run the
-`help` command with the same `dotnet run` prefix. Topics: `getting-started`, `command-line`,
+For options, the output layout, per-format behavior and limits, and error messages, run
+`dotnet docdown help` (DocDown 0.3.0+). Topics: `getting-started`, `command-line`,
 `output-layout`, `page-images`, `troubleshooting`, and one per format (`pdf`, `word`, `excel`,
 `powerpoint`, ...).
 
