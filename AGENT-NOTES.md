@@ -8,6 +8,9 @@
 
 ## Build, Test, and Tooling
 
+- [2026-12-27] A local design PDF build fails with PM0024 (missing SVG) until the SysML2 views are rendered; running
+  sysml2tools render first, as CI does, avoids it (docs/design, build.yaml)
+
 ## False Positives and Analyzer Exceptions
 
 ## Standards and Agent Gaps
