@@ -9,63 +9,63 @@
       ]
     },
     "demaconsulting.printmark.tool": {
-      "version": "0.1.8",
+      "version": "0.1.10",
       "commands": [
         "printmark"
       ],
       "rollForward": false
     },
     "demaconsulting.sarifmark": {
-      "version": "2.0.2",
+      "version": "2.0.3",
       "commands": [
         "sarifmark"
       ],
       "rollForward": false
     },
     "demaconsulting.sonarmark": {
-      "version": "2.0.2",
+      "version": "2.0.3",
       "commands": [
         "sonarmark"
       ],
       "rollForward": false
     },
     "demaconsulting.reqstream": {
-      "version": "2.0.1",
+      "version": "2.1.1",
       "commands": [
         "reqstream"
       ],
       "rollForward": false
     },
     "demaconsulting.buildmark": {
-      "version": "2.1.0",
+      "version": "2.1.1",
       "commands": [
         "buildmark"
       ],
       "rollForward": false
     },
     "demaconsulting.versionmark": {
-      "version": "2.1.0",
+      "version": "2.1.1",
       "commands": [
         "versionmark"
       ],
       "rollForward": false
     },
     "demaconsulting.reviewmark": {
-      "version": "2.1.0",
+      "version": "2.1.2",
       "commands": [
         "reviewmark"
       ],
       "rollForward": false
     },
     "demaconsulting.fileassert": {
-      "version": "0.7.1",
+      "version": "0.7.2",
       "commands": [
         "fileassert"
       ],
       "rollForward": false
     },
     "demaconsulting.textlint.tool": {
-      "version": "0.2.0",
+      "version": "0.2.1",
       "commands": [
         "textlint"
       ],
@@ -79,14 +79,14 @@
       "rollForward": false
     },
     "demaconsulting.yamllint.tool": {
-      "version": "0.1.2",
+      "version": "0.2.0",
       "commands": [
         "yamllint"
       ],
       "rollForward": false
     },
     "demaconsulting.sysml2tools.tool": {
-      "version": "0.3.0",
+      "version": "0.3.1",
       "commands": [
         "sysml2tools"
       ],
@@ -100,7 +100,7 @@
       "rollForward": false
     },
     "demaconsulting.apimark.tool": {
-      "version": "0.8.0",
+      "version": "0.8.1",
       "commands": [
         "apimark"
       ],
