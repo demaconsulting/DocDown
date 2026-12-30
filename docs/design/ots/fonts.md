@@ -40,10 +40,10 @@ writes and describes; they are never compared with a document's own fonts.
 ### Integration Pattern
 
 None of the seven packages is referenced by a DocDown project; NuGet resolves them through `CanvasNet`'s own
-dependencies, at the versions `CanvasNet` declares. They are deliberately not pinned here: DocDown does not use them,
-and `CanvasNet` declares the versions it was built against, so the `CanvasNet` pin decides them. The licenses are
-concluded in each package that ships them (`SbomMarkConclude` items with an exact version, reviewed 2026-12-25), so a
-newer version of one of them has to be reviewed again.
+dependencies, at the versions `CanvasNet` declares. They are deliberately not referenced here: DocDown does not use
+them, and `CanvasNet` declares the versions it was built against, so the `CanvasNet` version decides them. The licenses
+are concluded in each package that ships them (`SbomMarkConclude` items guarded by the declared license, reviewed
+2026-12-25), so a version that stops declaring that license is reviewed again.
 
 **Build integration.** The packages add nothing to a consuming build.
 

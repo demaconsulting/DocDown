@@ -1,29 +1,26 @@
 ---
 version: 2
-updates:
-  # Maintain dependencies for NuGet
-  - package-ecosystem: "nuget"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-    open-pull-requests-limit: 10
-    groups:
-      nuget-dependencies:
-        patterns:
-          - "*"
 
-  # Maintain dependencies for the fuzz harness (outside the solution, so the root entry does not see it)
-  - package-ecosystem: "nuget"
-    directory: "/fuzz/DemaConsulting.DocDown.Fuzz"
+# One NuGet pull request per week for the solution and the fuzz harness. The harness is outside the solution, so it needs
+# its own directory; 'multi-ecosystem-groups' combines the updates of every entry that names the group into a single
+# pull request (a 'groups' entry alone makes one pull request per directory).
+# https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#multi-ecosystem-groups-
+multi-ecosystem-groups:
+  nuget-dependencies:
     schedule:
       interval: "weekly"
       day: "monday"
+
+updates:
+  # Maintain dependencies for NuGet (the solution, the fuzz harness and the dotnet tools manifest)
+  - package-ecosystem: "nuget"
+    directories:
+      - "/"
+      - "/fuzz/DemaConsulting.DocDown.Fuzz"
+    patterns:
+      - "*"
+    multi-ecosystem-group: "nuget-dependencies"
     open-pull-requests-limit: 10
-    groups:
-      fuzz-nuget-dependencies:
-        patterns:
-          - "*"
 
   # Maintain dependencies for GitHub Actions
   - package-ecosystem: "github-actions"

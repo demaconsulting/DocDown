@@ -3,7 +3,7 @@
 #
 # Requirements for CanvasNet.Svg, the fully-managed SVG rendering library CanvasNet.Pptx uses to
 # draw a slide picture that carries an SVG. DemaConsulting.DocDown.PowerPoint.Rendering references it
-# so the dependency resolves at the same pinned version at restore/publish time; no type from it is
+# so the dependency resolves at the same version at restore/publish time; no type from it is
 # named anywhere in DocDown's own code, so its evidence comes from the DocDown slide-rendering tests
 # that render a slide whose picture can only be shown by drawing its SVG - including a picture whose
 # deliberately different raster fallback must not be what appears - and from the inspection of the

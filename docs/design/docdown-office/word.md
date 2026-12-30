@@ -69,8 +69,8 @@ The constraints each interface carries, stated in full:
 
 - **DemaConsulting.DocDown.Core** — the extraction contract, the sink, the options, the content inventory, the
   extraction-note shape, and the output layout. See the *DemaConsulting.DocDown.Core System Design*.
-- **DocumentFormat.OpenXml** (OTS) — the managed Open XML SDK the package is built on, pinned to
-  an exact version in the project file for restore determinism and SBOM reproducibility. See the
+- **DocumentFormat.OpenXml** (OTS) — the managed Open XML SDK the package is built on, referenced
+  at a plain (minimum) version in the project file. See the
   *DocumentFormat.OpenXml* OTS design.
 - **System.IO.Packaging** (OTS, direct package reference of `DemaConsulting.DocDown.Office`) — the OPC
   container reader underneath the SDK. See
@@ -169,8 +169,8 @@ Word extraction reads materially better than the same document routed through PD
   streaming reader.
 - **Trimming and AOT publishing stay off.** The tool project records that the overall stack has not
   been verified for trim or AOT publishing.
-- **`DocumentFormat.OpenXml` is pinned to an exact version in the project file.** The pin exists for supply-chain and
-  SBOM reproducibility rather than API fragility.
+- **`DocumentFormat.OpenXml` is a plain (minimum) version in the project file.** It is not pinned: the SDK follows
+  semantic versioning, and Dependabot raises the minimum.
 - **The legacy binary formats are detected but never extracted.** A `.doc` is reported as
   unreadable with a plain explanation that DocDown does not support the legacy binary Office
   formats.

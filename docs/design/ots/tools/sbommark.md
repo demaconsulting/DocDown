@@ -34,12 +34,12 @@ sets `SbomMarkConformance` to `ntia-2021`, so that `dotnet pack` evaluates the s
 
 Each project lists, as `SbomMarkConclude` items, the reviewed concluded license of every third-party package in its
 own restore graph, and only those: an item for a package outside the graph is a warning that the projects'
-`TreatWarningsAsErrors` would turn into a failed pack. A review covers the pinned major version but not the
-pre-releases of the next major version (for a pre-1.0 package, the pinned minor and its pre-releases) and records the
-declared license it was based on, so a dependency update within the range keeps the conclusion and a changed declared
-license withdraws it. The two warnings a routine update can raise, a version outside the reviewed range and a changed
-declared license, are kept as warnings with `WarningsNotAsErrors`, so a dependency bump stays a visible warning in its
-pull request rather than a failed build.
+`TreatWarningsAsErrors` would turn into a failed pack. An item carries no `Version`, so it covers every resolved
+version of the package, and records the declared license it was based on (`Declared`), so a dependency update keeps
+the conclusion while the package still declares that license and a changed declared license withdraws it. The two
+warnings a routine update can raise, a stale item (SBM3046) and a changed declared license (SBM3049), are kept as
+warnings with `WarningsNotAsErrors`, so a dependency bump stays a visible warning in its pull request rather than a
+failed build.
 The project files are the source of the conclusions and their reasons.
 
 The six libraries reference each other as ordinary NuGet dependencies, so their SBOMs need no further setting. The

@@ -35,10 +35,10 @@ references CanvasNet; the Open XML SDK (`DocumentFormat.OpenXml`, with its trans
 `DocumentFormat.OpenXml.Framework`) is the fully managed runtime library `DemaConsulting.DocDown.Office` depends on to
 read an Office document, alongside `System.IO.Packaging`, which it references directly to open an OPC container;
 `TestResults` is a runtime library that `DemaConsulting.DocDown.Tool` uses to serialize its `--validate` results. That
-difference changes what their integration designs must record — for PdfKit an exact version pin, the frameworks it
+difference changes what their integration designs must record — for PdfKit the minimum version, the frameworks it
 publishes assets for, the containment that keeps its types off a public API, and the absence of native assets; for the
-CanvasNet family the exact version pin and the same public-surface containment, and the confirmed absence of native
-assets in their own dependency graph; for the Open XML SDK an exact version pin for restore determinism, and the fact
+CanvasNet family the shared minimum version and the same public-surface containment, and the confirmed absence of native
+assets in their own dependency graph; for the Open XML SDK the minimum version, and the fact
 that it and its Framework companion are one independently-sourced component carrying no native asset; for TestResults
 the one-directional dependency boundary that keeps it out of Core and Pdf — and it changes how they are verified: not
 from a pipeline stage completing, but from the tests that exercise them on every run. Each is referenced only by the
@@ -105,11 +105,11 @@ OTS items fall into two categories:
 | xUnit | Discovers and executes unit and integration tests |
 | YamlLint | Lints and auto-fixes YAML files |
 
-SharpFuzz and LibFuzzer are invoked by `fuzz/run-fuzz.ps1` and the scheduled `.github/workflows/fuzz.yaml`
-workflow rather than by the build: SharpFuzz is a dotnet tool pinned in `.config/dotnet-tools.json` together with
-the exact `SharpFuzz` package version of the fuzz harness, and LibFuzzer is a downloaded release executable,
-pinned by release tag and SHA-256 in `fuzz/run-fuzz.ps1` and bumped together with its design and verification
-documents.
+SharpFuzz and LibFuzzer are invoked by `fuzz/run-fuzz.ps1` and the scheduled `.github/workflows/fuzz.yaml` workflow
+rather than by the build: SharpFuzz is a dotnet tool in `.config/dotnet-tools.json` kept at the same version as the
+`SharpFuzz` package of the fuzz harness (one Dependabot group bumps both), and LibFuzzer is a downloaded release
+executable, pinned by release tag and SHA-256 in `fuzz/run-fuzz.ps1` and bumped together with its design and
+verification documents.
 
 Each runtime item's design document (`docs/design/ots/{ots-name}.md`) and each tool's design document
 (`docs/design/ots/tools/{tool-name}.md`) records its Purpose, Features Used, and Integration Pattern. Their

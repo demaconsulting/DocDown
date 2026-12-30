@@ -40,9 +40,8 @@ No other `CanvasNet.Vsdx` surface is used, and no type from it is named anywhere
 package. Its usage is confined to `PageRenderer`: a stateless, per-call open-render-dispose
 sequence with no retained configuration and no process-level state of this package's own.
 
-**Version pinning.** The package reference is pinned to an exact version rather than a
-floating minimum, for the same reason `DemaConsulting.DocDown.PowerPoint.Rendering` pins
-`CanvasNet.Pptx` — a floating reference could pick up a breaking change between builds.
+**Versioning.** The package reference is a plain (minimum) version, kept at the same version as the other
+CanvasNet references (see `CanvasNet.Pptx`) by the Dependabot group. No exact pin is used.
 
 **No `CanvasNet.Charts`-equivalent dependency.** Unlike `CanvasNet.Pptx`, which depends on
 `CanvasNet.Charts` to rasterize embedded charts on a slide, `CanvasNet.Vsdx` has no comparable

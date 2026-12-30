@@ -43,9 +43,9 @@ without an SVG is drawn from its raster image; a native chart is drawn from its 
 package. Its usage is confined to `SlideRenderer`: a stateless, per-call open-render-dispose
 sequence with no retained configuration and no process-level state of this package's own.
 
-**Version pinning.** The package reference is pinned to an exact version rather than a
-floating minimum, for the same reason `DemaConsulting.DocDown.Pdf.Rendering` pins `CanvasNet.Pdf` —
-a floating reference could pick up a breaking change between builds.
+**Versioning.** The package reference is a plain (minimum) version, kept at the same version as the other
+CanvasNet references (see `CanvasNet.Pdf`) by the Dependabot group. No exact pin is used; a version bump is
+accepted only when the build and the tests, which exercise the rendering on every run, pass.
 
 **Thread-safety.** `CanvasNet.Pptx` does not document its thread-safety either way. `SlideRenderer`
 opens an independent `PptxDocument` and renders to an independent `Surface` per call, with no field

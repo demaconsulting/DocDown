@@ -86,10 +86,10 @@ a hard cap of 536,870,897 pixels that no value raises. The declared size is chec
 is read, so an oversized image costs no decode work. A passed-through JPEG is not subject to the
 budget.
 
-**Version pinning.** The package reference is pinned to an exact version rather than a floating
-minimum, for the same reason `DemaConsulting.DocDown.Pdf` pins PdfKit — a floating reference could pick up a
-breaking change between builds. Both packages pin the same version, because the tool references them
-together and two different exact pins would fail restore.
+**Versioning.** The package reference is a plain (minimum) version. `CanvasNet.Pdf` and `CanvasNet` are kept at
+the same version, because the tool references them together; the Dependabot group raises them in one pull
+request. No exact pin is used; a version bump is accepted only when the build and the tests, which exercise
+the rendering on every run, pass.
 
 **Thread-safety.** `CanvasNet.Pdf` does not document its thread-safety either way. Rather than
 serializing calls behind a process-wide lock as the previous PDFium-based backend did, `PageRenderer`

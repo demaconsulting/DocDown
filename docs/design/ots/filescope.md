@@ -26,8 +26,8 @@ the dependency resolves and loads wherever `CanvasNet` does.
 ### Integration Pattern
 
 `DemaConsulting.FileScope` is not referenced by any DocDown project; NuGet resolves it through `CanvasNet`'s own
-dependency, at the version `CanvasNet` declares or later. It is deliberately not pinned here: DocDown does not use it,
-and `CanvasNet` declares the version it was built against, so the `CanvasNet` pin decides it.
+dependency, at the version `CanvasNet` declares or later. It is deliberately not referenced here: DocDown does not use
+it, and `CanvasNet` declares the version it was built against, so the `CanvasNet` version decides it.
 
 **Build integration.** The package carries build targets that add a list of banned file-system APIs to a consuming
 project, but only when that project opts in. DocDown does not opt in, so the package has no effect on DocDown's build.
