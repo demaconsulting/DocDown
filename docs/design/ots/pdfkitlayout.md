@@ -71,7 +71,8 @@ not marked hidden and `ExcludeHiddenText` keeps it; its reasons are still kept p
 once per extraction, over the selected pages of the already-open `PdfKit.Core` document, inside
 `PdfTextExtractor`. It holds no state between calls.
 
-**Version pinning.** Pinned to the same exact version as `PdfKit.Core` (see the project file), for the same reason.
+**Versioning.** A plain (minimum) version, kept at the same version as `PdfKit.Core` (see the project file) by
+the Dependabot group. No exact pin is used.
 
 **Containment as a risk control.** `PdfKit.Layout` types appear only in `PdfTextExtractor.cs`, `PdfRegionWriter.cs`, and
 `PdfDocumentExtractor.cs` (which passes the analysis between units) and in no public

@@ -21,13 +21,15 @@ input reaches, so that the fuzzer can steer toward inputs that crash, hang, or e
 ### Integration Pattern
 
 The fuzz harness (`fuzz/DemaConsulting.DocDown.Fuzz`) is an executable outside the solution and outside the project
-roots of `build.ps1`, so the build and the test runs never see it. It references the `SharpFuzz` package, pinned to an
-exact version, and the DocDown projects; it reaches the internal command-line parser of the tool through
+roots of `build.ps1`, so the build and the test runs never see it. It references the `SharpFuzz` package, at a plain
+(minimum) version, and the DocDown projects; it reaches the internal command-line parser of the tool through
 `InternalsVisibleTo`. The package reference is the only place where SharpFuzz appears in code: the fuzz targets
 (`fuzz/DemaConsulting.DocDown.Fuzz/Targets`) are plain functions of a span of bytes, so they are also compiled into
 `DemaConsulting.DocDown.Tool.Tests` and replayed there without SharpFuzz.
 
-The `sharpfuzz` tool is pinned to the same version in `.config/dotnet-tools.json`. `fuzz/run-fuzz.ps1` publishes the
+The `sharpfuzz` tool (`sharpfuzz.commandline`) is kept at the same version in `.config/dotnet-tools.json`; the single
+NuGet Dependabot entry covers the repository root and the harness, and its one group bumps both together.
+`fuzz/run-fuzz.ps1` publishes the
 harness, copies the published folder, and instruments the copy:
 
 1. The assemblies whose names start with `DemaConsulting.DocDown.`, `DemaConsulting.PdfKit.`,

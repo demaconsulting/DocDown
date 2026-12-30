@@ -26,9 +26,9 @@
 
   <!-- Fuzzing Dependencies -->
   <ItemGroup>
-    <!-- SharpFuzz is pinned to an exact version: it must match the pinned sharpfuzz.commandline tool that instruments
-         the assemblies, and is bumped together with it. Only this executable references it; the code under test and
-         the replay tests do not. -->
+    <!-- SharpFuzz is a plain (minimum) version: it must match the sharpfuzz.commandline tool that instruments
+         the assemblies, and the single NuGet Dependabot entry bumps both in one grouped pull request. Only this
+         executable references it; the code under test and the replay tests do not. -->
     <PackageReference Include="SharpFuzz" Version="2.3.0" />
   </ItemGroup>
 

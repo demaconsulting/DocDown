@@ -192,10 +192,9 @@ extraction a faithful data container rather than a flattened dump:
   part and 1 GiB per package (see *Risk Control Measures*). The chart data table is bounded at a fixed
   number of plotted points so one logged sweep cannot crowd out the rest of the workbook, and the chart
   part states when the remainder was omitted.
-- **`DocumentFormat.OpenXml` is pinned to an exact restore version.** A floating reference would let a
-  restore substitute a different patch, changing the resolved dependency set recorded in the generated
-  SBOM and breaking build reproducibility. See *DocumentFormat.OpenXml* under the OTS integration
-  design.
+- **`DocumentFormat.OpenXml` is a plain (minimum) version.** It is not pinned to an exact version; the SDK
+  follows semantic versioning, and Dependabot raises the minimum. See *DocumentFormat.OpenXml* under the OTS
+  integration design.
 - **`ProbeAvailability` is unconditional.** Nothing about this backend is environment-dependent — there
   is no native asset, no installed application, and no registration to check — so the probe is
   satisfied by construction and reports `Available()` everywhere the subsystem loads.

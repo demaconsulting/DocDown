@@ -16,7 +16,7 @@ themselves rasterize onto, so using it directly for PNG encoding keeps the whole
 — decode, draw, and encode — on one dependency rather than introducing a second, unrelated
 image-encoding library.
 
-`DemaConsulting.DocDown.Pdf` also references `CanvasNet` directly, pinned in lockstep with `CanvasNet.Pdf`,
+`DemaConsulting.DocDown.Pdf` also references `CanvasNet` directly, kept at the same version as `CanvasNet.Pdf`,
 because `CanvasNet.Pdf`'s single-image decoder is built on it: the decoder produces the PNG files of
 decoded embedded images. Its text extractor also uses `CanvasNet` itself, to decode a candidate scanned-page image
 (the PNG or JPEG the decoder returns) to pixels and measure their luma before it keeps hidden text over or under that
@@ -30,8 +30,8 @@ that references it (see *System.Numerics.Tensors*, *FileScope*, and *Fonts*).
 
 `CanvasNet`, `CanvasNet.Pdf`, `CanvasNet.Pptx`, `CanvasNet.Vsdx`, `CanvasNet.Charts`, and `CanvasNet.Svg` are
 recorded as **separate** OTS items, not one,
-even though all six are published by the same maintainer (DEMA Consulting) and pinned to the same
-exact version. The governing rule is *one OTS item per independently-sourced component*, and unlike
+even though all six are published by the same maintainer (DEMA Consulting) and kept at the same
+version. The governing rule is *one OTS item per independently-sourced component*, and unlike
 `DocumentFormat.OpenXml` and its `Framework` companion — which are one component with an
 implementation seam, never referenced independently — `CanvasNet` is a general-purpose, standalone
 canvas and codec library with its own purpose (bitmap I/O for BMP, PNG, TIFF, JPEG, and GIF) that
@@ -89,12 +89,11 @@ with no retained configuration and no process-level state of any of these packag
 `DemaConsulting.DocDown.Pdf` its usage is confined to `PdfTextExtractor`: at most one codec `Load` and one luma pass
 per candidate scanned-page image, disposed at once.
 
-**Version pinning.** The package reference is pinned to an exact version rather than a floating
-minimum, for the same reproducibility reason `DemaConsulting.DocDown.Pdf` pins PdfKit, and additionally because
-`CanvasNet.Pdf`/`CanvasNet.Pptx`/`CanvasNet.Vsdx`'s own `Surface` and `CanvasNet`'s `PngCodec` must
-agree on the same
-pixel-buffer layout — a floating reference on any of these packages independently could desynchronize
-the set.
+**Versioning.** The package reference is a plain (minimum) version, not an exact pin. The
+`CanvasNet.Pdf`/`CanvasNet.Pptx`/`CanvasNet.Vsdx` `Surface` and the `CanvasNet` `PngCodec` must
+agree on the same pixel-buffer layout, so the whole family is kept at the same version: the Dependabot group
+raises every CanvasNet reference in one pull request, and a bump is accepted only when the build and the tests
+pass.
 
 **Containment as a risk control.** `CanvasNet` types appear in exactly one renderer source file per rendering
 package — `PageRenderer.cs` in `DemaConsulting.DocDown.Pdf.Rendering`,

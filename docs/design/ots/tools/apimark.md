@@ -24,7 +24,7 @@ repository's dependency graph through ApiMark.
 
 ### Version
 
-**The pin is an exact stable release.** The exposure it carries is bounded:
+**The reference is a plain (minimum) version.** The exposure it carries is bounded:
 
 - **What is exposed is documentation, not runtime behavior.** ApiMark is a build-time tool with
   `PrivateAssets="All"`. It contributes no assembly, no native asset, and no dependency to any
@@ -33,8 +33,8 @@ repository's dependency graph through ApiMark.
   compiled output, and cannot reach a consumer's application code.
 - **The failure mode is loud, not silent.** The MSBuild task runs after `Build` and fails the
   build on error. A regression surfaces as a red build in CI, not as a quietly corrupt artifact.
-- **The pin is exact.** The reference cannot float onto a later release, so no restore can
-  change the generator without a reviewed commit.
+- **A change of generator is reviewed.** Dependabot raises the version in a pull request, so no restore changes
+  the generator without a reviewed commit.
 
 ### Features Used
 
@@ -68,11 +68,9 @@ it does not appear in any produced `.nuspec` dependency list and does not flow t
 *does* flow to consumers is the generated Markdown, as package content rather than as a
 dependency.
 
-**Version pinning — the same rule applied to PdfKit and the Open XML SDK.** The reference is
-pinned to an exact version for restore determinism and SBOM reproducibility: a
-floating reference would allow a restore to substitute a different generator and silently change
-the documentation shipped in a package. The pin is also what bounds the exposure described
-above.
+**Versioning — a plain (minimum) version.** The reference is a plain version, not an exact pin; Dependabot raises
+it. A new generator version changes the documentation shipped in a package only through a reviewed pull request,
+which is what bounds the exposure described above.
 
 **Disabled where there is no consumer API.** Every test project and `DemaConsulting.DocDown.TestSupport`
 set `DisableApiMark=true`. They are not packable and expose no consumer surface, so a generated

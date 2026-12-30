@@ -21,11 +21,11 @@ SVG. No member of `CanvasNet.Svg` is called from this package's code.
 ### Integration Pattern
 
 `CanvasNet.Svg` is referenced as a real runtime dependency of the `DemaConsulting.DocDown.PowerPoint.Rendering`
-package so the CanvasNet packages resolve to the same pinned version at restore time, rather than letting NuGet pick
+package so the CanvasNet packages resolve to the same version at restore time, rather than letting NuGet pick
 the transitive version through `CanvasNet.Pptx` alone. This mirrors how `CanvasNet.Charts` is referenced.
 
-**Version pinning.** Pinned to the same exact version as `CanvasNet.Pptx` and `CanvasNet`, for the same
-reproducibility reason.
+**Versioning.** A plain (minimum) version, kept at the same version as `CanvasNet.Pptx` and `CanvasNet` by the
+Dependabot group, for the same reason. No exact pin is used.
 
 **Containment as a risk control.** No `CanvasNet.Svg` type is named anywhere in this package's code; the reflection
 test that fails the build on a CanvasNet type reaching the public surface also covers it.

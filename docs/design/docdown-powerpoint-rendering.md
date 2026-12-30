@@ -125,7 +125,7 @@ machine-enforced by a reflection test over the package's exported types.
   dependency resolves at restore/publish time; no type from it appears anywhere in this package's
   code. See *CanvasNet.Charts* under the OTS integration design.
 - **CanvasNet.Svg** (OTS) — the fully managed SVG rendering library CanvasNet.Pptx uses internally
-  for SVG content on a slide. This package references it only so its version is pinned alongside
+  for SVG content on a slide. This package references it only so its version is kept alongside
   CanvasNet.Pptx and the dependency resolves at restore/publish time; no type from it appears
   anywhere in this package's code. See *CanvasNet.Svg* under the OTS integration design.
 - **CanvasNet** (OTS) — the fully managed 2D canvas/codec library CanvasNet.Pptx builds on; this

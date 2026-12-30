@@ -26,8 +26,8 @@ before any page is read. `PdfKit.Core` would otherwise try to load the assembly 
 needs a predefined CMap; the explicit call keeps the CMaps available in a trimmed, single-file, or ahead-of-time
 compiled host, where an assembly nothing references statically can be dropped.
 
-**Version pinning.** Pinned to the same exact version as `PdfKit.Core`, its only dependency, so every restore sees a
-single `PdfKit.Core` version (see the project file).
+**Versioning.** A plain (minimum) version, kept at the same version as `PdfKit.Core`, its only dependency, so every
+restore sees a single `PdfKit.Core` version (see the project file). No exact pin is used.
 
 **Containment as a risk control.** `PdfKit.CJK` types appear only in `PdfDocumentExtractor.cs` and in no public
 signature; the reflection test that guards `PdfKit.Core` covers it.

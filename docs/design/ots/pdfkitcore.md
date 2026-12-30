@@ -125,9 +125,9 @@ sequence per extraction: a document is opened from a buffered byte array, read, 
 `ExtractAsync` call (or a single `PageRenderer` call). There is no global initialization, no configuration object
 retained between calls, and no process-level state.
 
-**Version pinning.** The package reference is pinned to an exact version (see the project file) rather than a floating
-minimum, because PdfKit is pre-1.0 and a minor version may change its public API. The pinned version is the version
-`CanvasNet.Pdf` itself depends on (checked whenever either pin moves), so a restore sees one version.
+**Versioning.** The package reference is a plain (minimum) version (see the project file). It is kept at the
+`PdfKit.Core` version that `CanvasNet.Pdf` itself depends on, so a restore sees one version. No exact pin is used;
+PdfKit is pre-1.0, so a bump is accepted only when the build and the tests pass.
 
 **Lossless image export.** `TryExportFile` never throws for malformed data; it either returns a file whose
 compressed data is byte-identical to the stream, or refuses with a stable reason. For a PNG export it validates the
